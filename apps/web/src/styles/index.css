@@ -252,14 +252,6 @@
     transition: all 0.2s;
   }
 
-  .dark input[type="text"],
-  .dark input[type="number"],
-  .dark input[type="time"],
-  .dark select {
-    background-color: var(--muted);
-    color: var(--foreground);
-  }
-
   /* 移除全局 hover 样式，使用 Tailwind 类控制 */
 
   /* 移除全局 focus 样式，使用 Tailwind 类控制 */
@@ -297,6 +289,14 @@
 
   input[type="number"] {
     appearance: textfield;
+  }
+
+  .dark input[type="text"],
+  .dark input[type="number"],
+  .dark input[type="time"],
+  .dark select {
+    background-color: var(--muted);
+    color: var(--foreground);
   }
 
   input[type="text"]::-webkit-calendar-picker-indicator {
@@ -772,18 +772,18 @@
       0 1px 2px rgb(15 23 42 / 2.5%);
   }
 
-  .control-surface:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--primary-soft) 24%, var(--card));
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--primary) 26%, var(--input)),
-      0 2px 5px rgb(15 23 42 / 4.5%);
-  }
-
   .dark .control-surface {
     background: var(--muted);
     box-shadow:
       inset 0 0 0 1px var(--input),
       0 1px 3px rgb(0 0 0 / 18%);
+  }
+
+  .control-surface:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--primary-soft) 24%, var(--card));
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--primary) 26%, var(--input)),
+      0 2px 5px rgb(15 23 42 / 4.5%);
   }
 
   .dark .control-surface:hover:not(:disabled) {
@@ -800,8 +800,8 @@
   }
 
   select.control-surface,
-  select.control-surface:hover:not(:disabled),
   .dark select.control-surface,
+  select.control-surface:hover:not(:disabled),
   .dark select.control-surface:hover:not(:disabled) {
     background-image: var(--select-chevron);
     background-position: right 0.625rem center;
