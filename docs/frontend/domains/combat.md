@@ -133,7 +133,7 @@ CombatTasks（app-page > app-stack-section > CombatWorkspace）
 - 点击搜索结果只打开该条目的详情预览，不改写配置输入、不写入任何会话选中态；预览读取本身需要工作区更新，属于相关更新。
 - 切换作业类型会卸载卡片 DOM，但 store 由工作区持有；识别方式与干员/匹配/视图界面偏好保留，关键词/关卡/排序在下次打开发现时重置。
 
-回归：`CombatTasks.test.tsx` 的 “keeps the set list out of local search and recognition-mode renders” 用列表组件渲染计数验证输入不推动列表；同文件的模式切换用例验证局部状态跨卡片卸载保留。`panelState.test.ts` 覆盖通知、相同值与退订。
+页面级列表渲染隔离与模式切换后的局部状态保留当前没有自动测试，改动时在浏览器中核对；`panelState.test.ts` 覆盖通知、相同值与退订。
 
 ### 4. 作业集视图派生
 
@@ -183,10 +183,10 @@ CombatTasks（app-page > app-stack-section > CombatWorkspace）
 
 - 既有端点、Query key、配置 key、既有本地存储键、pending 标记与 wire 形状均未变化；新增的 `la-pluma-copilot-queue-v1` 只保存本页作业队列，`/api/copilot-files` 只服务来源栏的 JSON 导入（文件选择或粘贴 JSON 文件），`/agent/copilot-queues/*` 与队列 continue/skip 只服务 Web UI 队列 Run，旧本地草稿与服务端配置可直接读取。
 - 服务端执行参数、作业集模式映射、幂等键与停止语义未变化；队列 Run 使用 `run_copilot_queue` 独立操作名与 `copilot-queue` 任务类型，不改变 `run_copilot_set`。
-- 保持作业输入/搜索的 `name`、状态文案与关键 `aria-*` 契约；队列面板不再有独立「执行队列」按钮，执行入口回到作业卡头部；DOM/CSS 类名和默认态视觉随卡片布局调整，但交互与局部状态边界由下列回归测试覆盖。
+- 保持作业输入/搜索的 `name`、状态文案与关键 `aria-*` 契约；队列面板不再有独立「执行队列」按钮，执行入口回到作业卡头部；DOM/CSS 类名和默认态视觉随卡片布局调整，交互与局部状态边界见下方[回归与关联](#回归与关联)。
 - 面板控件统一组合 shadcn 生成原语与 shared 应用组件：搜索框一律 `SearchField`（`InputGroup` + 清除按钮，`aria-label`、`clearLabel` 由调用点给定）；多行作业输入用 `Textarea`（`field-sizing-fixed` 保留 `rows`）；识别方式、难度与高级参数用 `Select`（`items` + `SelectValue`，保留 `id`/`name`/可访问名）；字段标签与说明用 `Field`/`FieldLabel`/`FieldTitle`/`FieldDescription`，高级设置折叠用 `Disclosure`；只读状态、计数与来源 pill 用非交互 `Badge`；可点击的关卡、干员、悖论结果与发现卡主体用 `Item`（`render={<button type="button" />}`）；错误与警告块用 shared `InlineAlert`，局部加载/空态按容器大小用 `Loading` 或 compact `EmptyState`。队列行、拖拽把手与文件输入触发器属于自定义交互，保留原组合。
 - 详情层与弹层的层序契约：手机详情层使用 `SheetContent`（自带 overlay）；桌面（含 stacked）必须用 `Sheet` + `SheetPrimitive.Popup` 自组合，不能改用 `SheetContent`，否则会强制叠加 scrim；非模态时 `modal=false` 并保留外部点击关闭，stacked 时按模态焦点契约。详情字段不再输出 `dl`/`dt`/`dd`，由 `Field` 组合承担标签/值语义；作业集摘要的失败原因使用 `InlineAlert` + `ItemGroup`，计数与「下一关」使用 `Badge`。
-- 页面视觉回归入口见[开发指南](../../development/README.md)；面板行为与订阅隔离由下列回归测试覆盖。
+- 页面视觉回归入口见[开发指南](../../development/README.md)；面板行为与订阅隔离见下方[回归与关联](#回归与关联)。
 
 ## 搜索与预览
 
@@ -326,7 +326,7 @@ CombatTasks（app-page > app-stack-section > CombatWorkspace）
 
 ### 回归测试
 
-以下路径相对于 `apps/web/src/`：领域回归在 `features/combat` 与 `pages/combat`；入口命令见[验证命令](#验证命令)。
+以下路径相对于 `apps/web/src/`：模型与 hooks 回归在 `features/combat`；页面接线当前没有自动测试，按关键不变量在浏览器中核对。入口命令见[验证命令](#验证命令)。
 
 关键不变量：
 
@@ -345,7 +345,7 @@ CombatTasks（app-page > app-stack-section > CombatWorkspace）
 以下命令均在仓库根目录执行。
 
 ```sh
-pnpm --filter la-pluma-next-client exec vitest run src/features/combat src/pages/combat
+pnpm --filter la-pluma-next-client exec vitest run src/features/combat
 ```
 
 完整验证与视觉回归入口见[开发指南](../../development/README.md)。

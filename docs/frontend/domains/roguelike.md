@@ -205,7 +205,7 @@ maa-cli 0.7.8 只认识部分主题、模式与参数；MaaCore 新增的黑流�
 以下命令均在仓库根目录执行。
 
 ```sh
-pnpm --filter la-pluma-next-client exec vitest run src/features/roguelike src/features/runtime-status src/pages/roguelike
+pnpm --filter la-pluma-next-client exec vitest run src/features/roguelike src/features/runtime-status
 ```
 
 完整验证与视觉回归入口见[开发指南](../../development/README.md)。

@@ -163,7 +163,7 @@ OperatorTraining（app-page > app-stack-section > TrainingWorkspace）
 
 - Query key、默认读取时机、失效作用域与 `uncertain` 保旧语义保持；新增失败行为仅限计数首次失败可见/可重试与队列写入失败后的权威重读。选择器关闭不改变候选/计数读取的启动时机。
 - 端点路径与失效发布作用域未变；队列命令 API 未变，设置所有者 `update` 接受字段 patch，计划 basis 扩为四项并新增 context 捕获参数；`training-plan-applied` window 事件仍未恢复。
-- 保留表单 `id` 前缀、`aria-*`、焦点回归与交互契约；工作区已采用四面板 `Card` 与新的布局/间距，组件类名、CSS 与默认态视觉可继续演进并按实际改动在浏览器中人工核对。页面壳统一为 `app-page > app-stack-section > Workspace`；选择器焦点、标签和交互由下列组件/页面回归测试覆盖。
+- 保留表单 `id` 前缀、`aria-*`、焦点回归与交互契约；工作区已采用四面板 `Card` 与新的布局/间距，组件类名、CSS 与默认态视觉可继续演进并按实际改动在浏览器中人工核对。页面壳统一为 `app-page > app-stack-section > Workspace`；选择器焦点、标签和交互见下方[回归与关联](#回归与关联)。
 - 材料缺口表、折叠区与字段行分别由 shared `Table`、`Disclosure`、`Field`/`Badge`/`InlineAlert`/`SearchField` 承担；手写 table、原生 details 与队列/计划字段行类已删除，训练页 CSS 只保留工作区、队列、阶段、设置与状态容器布局。
 - `getOpenStagePlan` 归 `planDisplay.ts`；它不是 feature 公开面成员，供渲染层与计划所有者使用。
 
@@ -419,7 +419,7 @@ applyTrainingPlan({ plan: getOpenStagePlan(plan), settings: 所有者当前 sett
 
 ### 回归测试
 
-以下路径相对于 `apps/web/src/`：领域回归在 `features/training` 与 `pages/training`；跨域联动回归在 `pages/dashboard/Dashboard.test.tsx`、`pages/automation/AutomationTasks.config.test.tsx` 与 `features/resource-invalidation/**`。入口命令见[验证命令](#验证命令)。
+以下路径相对于 `apps/web/src/`：模型与 hooks 回归在 `features/training`；跨域联动回归在 `features/resource-invalidation/**`；总览与自动化的页面级联动当前没有自动测试，按关键不变量在浏览器中核对。入口命令见[验证命令](#验证命令)。
 
 关键不变量：
 
@@ -434,7 +434,7 @@ applyTrainingPlan({ plan: getOpenStagePlan(plan), settings: 所有者当前 sett
 在仓库根目录执行：
 
 ```sh
-pnpm --filter la-pluma-next-client exec vitest run src/features/training src/pages/training
+pnpm --filter la-pluma-next-client exec vitest run src/features/training src/features/resource-invalidation
 ```
 
 完整验证与视觉回归入口见[开发指南](../../development/README.md)。

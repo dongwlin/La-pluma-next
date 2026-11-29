@@ -33,7 +33,7 @@
 
 - 不改变四路读取的首屏时机、失效作用域与 Query key。
 - `activeTab` 只由 URL 查询串承载，不写入配置、Query 或 localStorage；筛选、排序与掉落统计周期仍不持久化。
-- 保持 tab/panel 的 `data-statistics-tab-*` / `data-statistics-panel-*` id、`aria-controls`/`aria-labelledby` 配对、表单 `id` 与默认态视觉；筛选菜单、tab 导航、URL 同步与局部状态由下列回归测试覆盖。
+- 保持 tab/panel 的 `data-statistics-tab-*` / `data-statistics-panel-*` id、`aria-controls`/`aria-labelledby` 配对、表单 `id` 与默认态视觉；筛选菜单、tab 导航、URL 同步与局部状态见下方[回归与关联](#回归与关联)。
 - 两张面板的 KPI 分组用真实 1px 发丝线表达分隔：容器 `data-statistics-kpi-grid` 提供外框、圆角裁切与 `var(--card)` 底面，单元格 `data-statistics-kpi` 保持不透明的 `var(--card)`；不再用 `gap: 1px` 加背景色模拟分隔线。仓库 KPI 会在 `grid-cols-2` 与 `md:grid-cols-3` 两档换行，其行列分隔由 `data-statistics-kpi-grid-depot` 的 `nth-child` 规则按断点维护；干员 KPI 单行三格使用 `divide-x divide-border`。
 - 状态组件统一走 shared 原语：查询错误由 `StatisticsQueryError` 渲染 `InlineAlert`（保留 `alert` 语义与重试），只读数量/次数 pill 使用 `Badge`，空态与加载使用 `EmptyState compact` / `Loading`，不可用动作使用 `UnavailableAction`；面板内不再手写同类状态容器。
 
@@ -97,7 +97,7 @@ DataStatistics（app-page > app-stack-section > StatisticsWorkspace）
 
 - 四路 Query key、统计页订阅的失效作用域、`staleTime`/`gcTime`/重试策略未变；首屏仍同时启动四路读取。
 - 识别/材料命令的端点、幂等键与超时未变，发布时机与“成功后发布”规则也未变；发布作用域以《共享资源归属与失效端口》为准，其中干员识别成功会发布 `catalog`，仓库识别与材料刷新不会（见「识别命令」第 5 节）。材料刷新仍不重读干员目录。
-- 保持 tab/panel id、`aria-controls`/`aria-labelledby`、表单 `id` 与默认态视觉；掉落记录视图保留 `h2` → 两个 `h3` 的标题层级。筛选菜单、tab 导航、URL 同步与局部状态由下列回归测试覆盖。
+- 保持 tab/panel id、`aria-controls`/`aria-labelledby`、表单 `id` 与默认态视觉；掉落记录视图保留 `h2` → 两个 `h3` 的标题层级。筛选菜单、tab 导航、URL 同步与局部状态见下方[回归与关联](#回归与关联)。
 
 ## 识别命令
 
@@ -195,7 +195,7 @@ DataStatistics（app-page > app-stack-section > StatisticsWorkspace）
 
 ### 回归测试
 
-以下路径相对于 `apps/web/src/`：领域回归在 `features/statistics` 与 `pages/statistics`；跨域联动回归在 `features/training/api/index.test.ts`、`pages/training/OperatorTraining.test.tsx`、`pages/dashboard/Dashboard.test.tsx` 与 `features/resource-invalidation/**`。入口命令见[验证命令](#验证命令)。
+以下路径相对于 `apps/web/src/`：模型与 hooks 回归在 `features/statistics`；跨域联动回归在 `features/resource-invalidation/**`；统计、训练与总览的页面级联动当前没有自动测试，按关键不变量在浏览器中核对。入口命令见[验证命令](#验证命令)。
 
 关键不变量：
 
@@ -210,7 +210,7 @@ DataStatistics（app-page > app-stack-section > StatisticsWorkspace）
 在仓库根目录执行：
 
 ```sh
-pnpm --filter la-pluma-next-client exec vitest run src/features/statistics src/pages/statistics
+pnpm --filter la-pluma-next-client exec vitest run src/features/statistics src/features/resource-invalidation
 ```
 
 完整验证与视觉回归入口见[开发指南](../../development/README.md)。

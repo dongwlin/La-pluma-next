@@ -82,7 +82,7 @@
 | `src/app/layout/AppTabbar.tsx` | `data-region="tabbar"` |
 | `src/shared/components/PageShell.tsx` | `data-region="page"`、`data-page-kind`、`data-page-layout`、`data-page-surface` |
 
-判定基于 TSX AST 的 JSX 属性：带值锚点要求字面量值匹配，`data-page-kind` 等只要求属性存在。规则只检查存在性，不检查数量、位置、条件渲染或运行时可见性；同一锚点重复出现不会失败，唯一性与实际作用仍由 `app.pw.ts` 的浏览器断言和评审确认。
+判定基于 TSX AST 的 JSX 属性：带值锚点要求字面量值匹配，`data-page-kind` 等只要求属性存在。规则只检查存在性，不检查数量、位置、条件渲染或运行时可见性；同一锚点重复出现不会失败，唯一性与实际作用仍由评审和浏览器人工核对确认。
 
 ## 5. 全局样式作用域
 
@@ -120,7 +120,7 @@ pnpm --filter la-pluma-next-client verify
 
 本地 `pnpm verify` 包含护栏与 `stylelint`；CI 将它们作为客户端检查的独立步骤运行。
 
-回归集中在 `apps/web/scripts/guardrails.test.ts`：
+脚本当前没有自动测试；修改规则时可用下列正例与反例手工核对判定，再运行命令确认现有源码树仍通过：
 
 - 正例：跨域公开面 import、同域相对 import、shared import、领域容器使用 fetch/计时器、页面经 `@/features/<domain>` 调用领域 hook、命名空间/动态导入只用领域 hook、页面仅 type-only 导入传输层类型、类型引用与 `typeof fetch` 等 TypeQuery、模块级同名本地 helper、import/export 别名与非全局赋值解构不误报、模型不依赖组件、壳层锚点齐全、全局样式声明值与注释中的同名文本、顶层 at-rule 语句后的真实选择器、布局测试的 prototype stub 与行为断言；
 - 反例：深路径、跨域相对绕过、shared→features、features→app、features→根入口、task-execution→runtime-status、双域依赖环、`features/a/model/**` import `features/a/components/**`（含 `import type`）、页面直接 import 传输层、页面经公开面（含 `export *`、同文件 `import`/`export` 的本地命名/默认/命名空间转发、`export * as`、命名空间、字面量动态 import）导入领域端点、页面导入本域 `@/features/<domain>/api` 或经根入口命名空间/动态 import 调用本域端点、页面使用 `fetch`/`WebSocket`/`localStorage`/`setInterval`（含 `window[...]` 计算属性与 `['fetch']` 字面量计算键、`window as any`/非空断言/括号包装、从全局对象变量声明/解构参数默认值/赋值解构（含嵌套对象模式）重命名、`window.window` 属性链、`window.top`/`parent` 代理与 `document.defaultView` 及其 `window.document` 变体）、命名空间/动态 import 经 as/非空/括号/satisfies 包装、局部别名、参数默认值/赋值解构/字面量计算键或 `.then` 包装回调访问端点、缺失壳层文件或锚点、全局样式中的页面/领域选择器、布局测试中的类名/内联样式/类选择器/兄弟顺序/精确滚动参数；

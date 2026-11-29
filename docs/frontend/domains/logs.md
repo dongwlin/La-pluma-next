@@ -117,7 +117,7 @@ Activity 隐藏取消进行中的读取并转为 `cancelled`，保留选择与�
 定向验证：
 
 ```sh
-pnpm --filter la-pluma-next-client exec vitest run src/features/logs src/pages/logs
+pnpm --filter la-pluma-next-client exec vitest run src/features/logs
 ```
 
 关键不变量包括事实完整保留、未知/错误/缺字段兜底、详情输出源记录、搜索源文本、分组成员保留、固定 Run 范围、本地清屏、相同快照不报未读、失败保旧、取消与迟到响应、Activity 隐藏恢复，以及历史选择和清理裁决。真实导航、Activity 行为与视觉布局没有自动浏览器门禁，改动后在浏览器中人工核对；日志页没有整页截图基线（整页基线只覆盖 dashboard 与 automation 的深色 desktop/mobile 投影）。

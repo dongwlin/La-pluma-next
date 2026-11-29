@@ -162,9 +162,8 @@ AutomationTasks（app-page > app-stack-section > AutomationWorkspace）
 不能把 `lostpointercapture` 当成取消，否则会导致真实拖拽没有保存。当前实现把
 `pointermove`/`pointerup`/`pointercancel` 挂到 `document`，排序不再依赖
 capture 是否仍属于手柄；`lostpointercapture` 不再取消排序。capture 仍会
-尽力建立，用于指针离开手柄时的浏览器语义。该行为由
-`AutomationTasks.layout.test.tsx` 的“commits a pointer drag even when the
-browser releases pointer capture”用例固定。性能复测采用[性能采样工具](../../../apps/web/tests/performance/README.md)中的相同场景与完成条件。
+尽力建立，用于指针离开手柄时的浏览器语义。该行为当前没有自动测试，改动时
+按上述指针生命周期在浏览器中核对。性能复测采用[性能采样工具](../../../apps/web/tests/performance/README.md)中的相同场景与完成条件。
 
 ### 4. 定时编辑
 
@@ -479,7 +478,7 @@ Infrast 任务在 `mode=10000` 时仍以 `filename`/`plan_index` 两个 Core 字
 
 ### 回归测试
 
-以下路径相对于 `apps/web/src/`：领域回归在 `features/automation` 与 `pages/automation`；入口命令见[验证命令](#验证命令)。
+以下路径相对于 `apps/web/src/`：模型回归在 `features/automation`；页面级执行、配置与拖拽接线当前没有自动测试，按关键不变量在浏览器中核对。入口命令见[验证命令](#验证命令)。
 
 关键不变量：
 
@@ -493,7 +492,7 @@ Infrast 任务在 `mode=10000` 时仍以 `filename`/`plan_index` 两个 Core 字
 以下命令均在仓库根目录执行。
 
 ```sh
-pnpm --filter la-pluma-next-client exec vitest run src/features/automation src/pages/automation
+pnpm --filter la-pluma-next-client exec vitest run src/features/automation
 ```
 
 完整验证与视觉回归入口见[开发指南](../../development/README.md)。

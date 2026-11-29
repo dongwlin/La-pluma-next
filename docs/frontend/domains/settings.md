@@ -88,7 +88,7 @@ ConfigManager（app-page > app-stack-section > SettingsWorkspace）
 | 自动更新草稿/保存状态 | `AutoUpdateConfigPanel` | 连接、设备、目录、组件更新面板 |
 | 配置目录状态 | `ConfigDirectoryPanel` | 连接、设备、更新卡片内面板、资源源/实例表单 |
 
-`ConfigManager.subscriptions.test.tsx` 用领域 hook 的调用次数作为面板渲染次数的代理，覆盖“设备/更新状态不驱动连接表单”和“草稿编辑不驱动更新/目录面板”。各面板通过 `notify` 发送全局提示，不订阅通知正文，因此更新/设备产生的全局提示也不会重渲染连接表单。
+面板订阅按上述 owner 隔离：设备/更新状态不驱动连接表单，草稿编辑不驱动更新/目录面板；各面板通过 `notify` 发送全局提示，不订阅通知正文，因此更新/设备产生的全局提示也不会重渲染连接表单。该隔离当前没有自动测试，改动时在浏览器中核对。
 
 ### 3. 区块导航与草稿生命期
 
@@ -140,7 +140,7 @@ ConfigManager（app-page > app-stack-section > SettingsWorkspace）
 ### 6. 兼容与维护约束
 
 - Query key、失效作用域、失败保旧、设备命令 wire、更新顺序与自动更新本地键均未变；三个配置 Query 改为页面挂载时一起读取。
-- 保持三个配置表单的标签关联、字段 id 与行为契约；DOM 使用 `Card` / `Field` / `InlineAlert` 结构，页内目录滚动定位、草稿保留与保存反馈由下列回归测试覆盖。
+- 保持三个配置表单的标签关联、字段 id 与行为契约；DOM 使用 `Card` / `Field` / `InlineAlert` 结构，页内目录滚动定位、草稿保留与保存反馈见下方[回归与关联](#回归与关联)。
 - 设备面板常驻；在途命令只在 Activity 隐藏或页面卸载时取消，滚动与目录跳转不卸载面板。
 
 ## 配置编辑与保存
@@ -539,7 +539,7 @@ owner 的完整提交语义不变，同一时刻只有一次：
 
 ### 回归测试
 
-以下路径相对于 `apps/web/src/`：领域回归在 `features/settings` 与 `pages/settings`，物品图标 epoch 回归在 `features/game-data/model/itemIconCache.test.ts`；入口命令见[验证命令](#验证命令)。
+以下路径相对于 `apps/web/src/`：回归在 `features/settings`，物品图标 epoch 回归在 `features/game-data/model/itemIconCache.test.ts`；页面接线当前没有自动测试，按关键不变量在浏览器中核对。入口命令见[验证命令](#验证命令)。
 
 关键不变量：
 
@@ -559,7 +559,6 @@ owner 的完整提交语义不变，同一时刻只有一次：
 ```sh
 pnpm --filter la-pluma-next-client exec vitest run \
   src/features/settings \
-  src/pages/settings \
   src/features/game-data/model/itemIconCache.test.ts
 ```
 

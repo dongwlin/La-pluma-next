@@ -43,11 +43,11 @@ Query 缓存只保存**服务端只读资源**的最近一次成功结果，不�
 - 页面卸载、Activity 隐藏/恢复与浏览器刷新不调用 `queryClient.clear()`；缓存按 `gcTime` 自然回收，只有测试或明确的全局重置入口可以主动清空。
 - 客户端内部使用 TanStack Query 的默认 query hash 与结构共享，不额外包装 key 序列化。
 
-回归：`app/providers/QueryProvider.test.tsx` 验证 Provider 重建、页面 remount，以及 Activity 隐藏后观察者注销、新鲜数据直接复用、过期数据重取与超过 `gcTime` 后重新加载。
+Provider 重建保留缓存、页面 remount，以及 Activity 隐藏后观察者注销、新鲜数据直接复用、过期数据重取与超过 `gcTime` 后重新加载，这些路径当前没有自动测试，改动时按上述规则在浏览器中核对。
 
 ## 3. 默认查询策略
 
-默认值在 `shared/query/queryClient.ts` 的 `queryDefaultOptions` 中集中定义，测试锁定这些数值：
+默认值在 `shared/query/queryClient.ts` 的 `queryDefaultOptions` 中集中定义，不在调用点覆盖：
 
 | 选项 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -225,26 +225,9 @@ queryFn: async ({ signal }) => unwrapApiResponse(await getDepotData(signal))
 
 活动 key 与 Query 覆盖值统一见第 4 节；Read 与失败处理见[总览完整快照与设备采样](../frontend/domains/dashboard.md#完整快照与设备采样)。通知配置读取使用 `notificationConfigQueryOptions()`，保存成功后用 `setQueryData` 写回同一 key，不建立模块级快照。
 
-## 12. 本层回归入口
+## 12. 测试现状
 
-| 文件 | 覆盖 |
-| --- | --- |
-| `apps/web/src/shared/query/queryClient.test.ts` | 默认 staleTime/gcTime/重取/网络模式、重试分类与上限、退避、写请求不重试 |
-| `apps/web/src/shared/query/queryKeys.test.ts` | `[domain, resource, ...params]` 形状、同域 key 结构一致 |
-| `apps/web/src/app/providers/QueryProvider.test.tsx` | Provider 重建保留同一缓存、同 key 单次请求与共享缓存、页面卸载/重挂载；Activity 隐藏后观察者注销、新鲜数据复用、超过 staleTime 重取、超过 gcTime 回收后重新加载；文档焦点不重取、重连重取过期资源 |
-| `apps/web/src/app/App.test.tsx` | Activity 保活、隐藏工作区错误边界与恢复 |
-| `apps/web/src/features/automation/components/NotificationSettings.test.tsx` | 通知配置 Query 读取与失败、保存成功后 `setQueryData` 回写、测试通知命令与会话清理 |
-
-基础设施的针对性复现命令（仓库根目录）：
-
-```sh
-pnpm --filter la-pluma-next-client exec vitest run \
-  src/shared/query \
-  src/app/providers/QueryProvider.test.tsx \
-  src/app/App.test.tsx
-```
-
-领域 Query、页面接线、命令与会话回归由第 9–11 节链接的领域契约维护；跨域失效测试见[资源所有权](resource-ownership.md)。完整检查使用 `pnpm verify`。
+Query 基础设施与通知配置当前没有自动测试：默认策略、Provider 重建、Activity 生命周期与 key 结构按上文契约在改动时人工核对。领域 Query、页面接线、命令与会话由第 9–11 节链接的领域契约维护；跨域失效见[资源所有权](resource-ownership.md)。完整检查使用 `pnpm verify`。
 
 ## 关联
 

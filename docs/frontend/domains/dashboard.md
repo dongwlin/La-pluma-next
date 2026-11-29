@@ -177,7 +177,7 @@ Dashboard（app-page > app-stack-section > DashboardWorkspace；首屏门禁与�
 - 温度去重依赖 `dataUpdatedAt` 与缓存对象身份；同一毫秒内两次成功的完全相同采样在 Query 结构共享下可能被视为重复。5s 轮询下属于理论边界，未额外引入序列号。
 - `DashboardSkeleton` 仍保留自己的网格测量与加载态 DOM，未纳入区域组件；首屏视觉依赖现有骨架结构。
 - 总览没有展开/折叠状态；若后续新增，应按使用点留在对应区域，不进入快照 store。
-- 流程区域只验证组合与局部展示；真实执行、停止与占用路径仍由执行控制器和既有页面/控制器测试覆盖。
+- 流程区域只验证组合与局部展示；真实执行、停止与占用路径由执行控制器契约保证，当前没有自动测试，改动时在浏览器中核对。
 
 ## 完整快照与设备采样
 
@@ -296,7 +296,7 @@ Dashboard（app-page > app-stack-section > DashboardWorkspace；首屏门禁与�
 
 ### 回归测试
 
-以下路径相对于 `apps/web/src/`：领域回归在 `features/dashboard` 与 `pages/dashboard`，设备采样与预览会话回归在 `features/device-mirror`，跨域资源 key 回归在 `features/automation/model` 与 `features/statistics/model`；入口命令见[验证命令](#验证命令)。
+以下路径相对于 `apps/web/src/`：模型与 hooks 回归在 `features/dashboard`，设备采样与预览会话回归在 `features/device-mirror`，跨域资源 key 回归在 `features/automation/model` 与 `features/statistics/model`；页面接线当前没有自动测试，按关键不变量在浏览器中核对。入口命令见[验证命令](#验证命令)。
 
 关键不变量：
 
@@ -315,7 +315,6 @@ Dashboard（app-page > app-stack-section > DashboardWorkspace；首屏门禁与�
 ```sh
 pnpm --filter la-pluma-next-client exec vitest run \
   src/features/dashboard \
-  src/pages/dashboard \
   src/features/device-mirror \
   src/features/automation/model \
   src/features/statistics/model \

@@ -168,11 +168,9 @@ Activity 语义：隐藏会清理订阅 Effect，期间发布不会直接刷新�
 | --- | --- |
 | `features/resource-invalidation/model/resourceInvalidation.test.ts` | 去重发布、空发布忽略、revision、注销、监听器异常隔离 |
 | `features/resource-invalidation/hooks/useResourceInvalidation.test.tsx` | 作用域过滤、首挂载不补发、Activity 隐藏/恢复补发、卸载注销、最新 handler |
-| `features/settings/model/updateCommands.test.ts`、`pages/settings/ConfigManager.layout.test.tsx` | 资源/渠道/core 更新的作用域；失败不发布；CLI 只失效版本 |
-| `pages/statistics/DataStatistics.layout.test.tsx` | 统计按作用域失效；识别快照写入与发布 |
-| `pages/automation/AutomationTasks.config.test.tsx` | 失效重读等待在途保存、Activity 恢复补发、本地禁用时间点保留 |
-| `pages/training/OperatorTraining.test.tsx` | 外部队列/目录/识别作用域、自发布忽略、计划应用发布 |
-| `pages/dashboard/Dashboard.test.tsx` | 完整快照失效刷新、单路失败保旧、隐藏期间失效恢复 |
+| `features/settings/model/updateCommands.test.ts` | 资源/渠道/core 更新的作用域；失败不发布；CLI 只失效版本 |
+
+页面级失效联动（设置、统计、自动化、养成、总览）没有自动测试，改动时按第 5–6 节的发布与接收映射在浏览器中核对。
 
 针对性命令（仓库根目录）：
 
