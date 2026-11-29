@@ -113,15 +113,6 @@
     }
   }
 
-  .dashboard-flow-skeleton .dashboard-flow-activity {
-    height: 82.5px;
-  }
-
-  .dashboard-flow-skeleton .dashboard-flow-stages {
-    height: 101px;
-    overflow: hidden;
-  }
-
   .dashboard-device-skeleton {
     height: 101px;
     overflow: hidden;
@@ -192,6 +183,15 @@
 
   .dashboard-flow-stages {
     padding: 1rem;
+  }
+
+  .dashboard-flow-skeleton .dashboard-flow-activity {
+    height: 82.5px;
+  }
+
+  .dashboard-flow-skeleton .dashboard-flow-stages {
+    height: 101px;
+    overflow: hidden;
   }
 
   .dashboard-flow-stages .brand-chip {
@@ -386,10 +386,6 @@
   }
 
   @media (width < 640px) {
-    .dashboard-flow-skeleton .dashboard-flow-stages {
-      height: 131px;
-    }
-
     .dashboard-flow-command {
       grid-template-columns: minmax(0, 1fr);
       gap: 0.875rem;
@@ -412,6 +408,10 @@
 
     .dashboard-flow-stages {
       padding: 0.875rem;
+    }
+
+    .dashboard-flow-skeleton .dashboard-flow-stages {
+      height: 131px;
     }
   }
 
