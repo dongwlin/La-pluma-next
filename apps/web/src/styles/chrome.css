@@ -183,6 +183,11 @@
       height: 1.125rem;
     }
 
+    .la-pluma-app .theme-toggle-btn:focus-visible {
+      outline: 2px solid color-mix(in srgb, var(--primary) 72%, white);
+      outline-offset: -2px;
+    }
+
     .la-pluma-app .theme-toggle-btn:hover:not(.is-active) {
       background: color-mix(in srgb, var(--card) 38%, transparent);
       color: var(--foreground);
@@ -190,11 +195,6 @@
 
     .la-pluma-app .theme-toggle-btn.is-active {
       color: var(--primary-foreground);
-    }
-
-    .la-pluma-app .theme-toggle-btn:focus-visible {
-      outline: 2px solid color-mix(in srgb, var(--primary) 72%, white);
-      outline-offset: -2px;
     }
 
     .la-pluma-app .la-pluma-github-link {
