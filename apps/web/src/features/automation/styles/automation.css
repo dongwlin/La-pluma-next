@@ -669,16 +669,16 @@
     display: grid;
   }
 
-  .automation-schedule-time-row.is-off .automation-time-input {
-    opacity: 0.55;
-  }
-
   .automation-time-input {
     flex: 0 0 6.25rem;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.04em;
     text-align: center;
+  }
+
+  .automation-schedule-time-row.is-off .automation-time-input {
+    opacity: 0.55;
   }
 
   .automation-schedule-row-remove,
@@ -787,16 +787,16 @@
     box-shadow: none;
   }
 
-  .automation-task-editor.is-current .automation-flow-card-header {
-    border-bottom-color: color-mix(in srgb, var(--primary) 42%, var(--border));
-  }
-
   .automation-task-editor .automation-flow-card-header {
     align-items: center;
     flex-direction: row;
     gap: 1rem;
     margin-bottom: 1rem;
     padding-bottom: 0.875rem;
+  }
+
+  .automation-task-editor.is-current .automation-flow-card-header {
+    border-bottom-color: color-mix(in srgb, var(--primary) 42%, var(--border));
   }
 
   .automation-task-editor .automation-flow-card-identity,
