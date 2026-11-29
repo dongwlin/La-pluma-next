@@ -217,6 +217,10 @@
     color: var(--primary);
   }
 
+  .automation-field-helper svg {
+    margin-top: 0.0625rem;
+  }
+
   .automation-sequence-empty strong,
   .automation-editor-empty strong {
     color: var(--foreground);
@@ -851,10 +855,6 @@
     color: var(--tertiary-foreground);
     font-size: 0.6875rem;
     line-height: 1.45;
-  }
-
-  .automation-field-helper svg {
-    margin-top: 0.0625rem;
   }
 
   .automation-param-field:is(.is-checkbox, .is-star-select, .is-facility-select) .automation-field-helper {

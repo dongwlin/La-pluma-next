@@ -727,7 +727,7 @@
     color: var(--primary-foreground) !important;
   }
 
-  [data-slot="checkbox"][data-indeterminate] [data-slot="checkbox-indicator"] svg {
+  [data-slot="checkbox"][data-indeterminate] [data-slot="checkbox-indicator"] :is(svg) {
     display: none;
   }
 

@@ -137,27 +137,6 @@
     object-fit: contain;
   }
 
-  .training-material-tree {
-    list-style: none;
-    padding: 0;
-    color: var(--foreground);
-    font-size: 0.875rem;
-  }
-
-  .training-material-tree li > div {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    min-height: 44px;
-  }
-
-  .training-material-tree ul {
-    margin-left: 1rem;
-    padding-left: 0.75rem;
-    border-left: 1px solid var(--border);
-  }
-
   .training-plan-controls {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -216,6 +195,27 @@
   .training-sync-status strong {
     color: inherit;
     font-weight: 600;
+  }
+
+  .training-material-tree {
+    list-style: none;
+    padding: 0;
+    color: var(--foreground);
+    font-size: 0.875rem;
+  }
+
+  .training-material-tree li > div {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    min-height: 44px;
+  }
+
+  .training-material-tree ul {
+    margin-left: 1rem;
+    padding-left: 0.75rem;
+    border-left: 1px solid var(--border);
   }
 
   .training-plan-warnings {
