@@ -175,6 +175,11 @@
     transition: color 160ms ease, background 160ms ease;
   }
 
+  .roguelike-theme-option:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
   .roguelike-theme-option:hover:not([aria-pressed="true"]) {
     background: color-mix(in srgb, var(--primary-soft) 45%, var(--muted));
     color: var(--foreground);
@@ -183,11 +188,6 @@
   .roguelike-theme-option[aria-pressed="true"] {
     background: var(--primary-soft);
     color: var(--primary-strong);
-  }
-
-  .roguelike-theme-option:focus-visible {
-    outline: 2px solid var(--primary);
-    outline-offset: 2px;
   }
 
   .roguelike-theme-copy {
