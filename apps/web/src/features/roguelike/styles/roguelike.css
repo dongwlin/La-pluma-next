@@ -335,8 +335,7 @@
 
   @media (width >= 1360px) {
     .roguelike-workspace-grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      grid-template-rows: max-content auto;
+      grid-template: max-content auto / repeat(3, minmax(0, 1fr));
       grid-template-areas:
         "mode mode monitor"
         "main settings monitor";

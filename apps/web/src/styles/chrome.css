@@ -117,11 +117,6 @@
     }
 
     .la-pluma-app .la-pluma-scroll-host {
-      -webkit-mask-image: linear-gradient(
-        to bottom,
-        transparent 0,
-        #000 var(--layout-navbar-safe-height)
-      );
       mask-image: linear-gradient(
         to bottom,
         transparent 0,
@@ -293,7 +288,7 @@
     background: var(--muted);
     box-shadow:
       inset 0 0 0 1px var(--border),
-      0 1px 3px rgba(0, 0, 0, 0.14);
+      0 1px 3px rgb(0 0 0 / 14%);
   }
 
   .la-pluma-sidebar-avatar img {
@@ -353,7 +348,7 @@
   }
 
   .la-pluma-app :where(.la-pluma-tabbar-link[data-app-tab='dashboard'].is-active) svg {
-    fill: currentColor;
+    fill: currentcolor;
     stroke: none;
   }
 
@@ -568,10 +563,7 @@
       display: block;
       position: absolute;
       z-index: 0;
-      top: 0;
-      right: 0;
-      bottom: 0;
-      left: 0;
+      inset: 0;
       width: auto;
       height: auto;
       background: linear-gradient(
@@ -585,13 +577,6 @@
     }
 
     .la-pluma-app .la-pluma-scroll-host {
-      -webkit-mask-image: linear-gradient(
-        to bottom,
-        transparent 0,
-        #000 var(--layout-navbar-safe-height),
-        #000 calc(100% - var(--layout-tabbar-reserved-height)),
-        transparent 100%
-      );
       mask-image: linear-gradient(
         to bottom,
         transparent 0,

@@ -107,7 +107,7 @@
     --primary-action: #06c;
     --primary-action-pressed: #0055b3;
     --primary-action-hover: color-mix(in srgb, var(--primary) 78%, black);
-    --primary-soft: rgba(0, 122, 255, 0.12);
+    --primary-soft: rgb(0 122 255 / 12%);
     --success-text: #1f7a36;
     --success-action: #248a3d;
     --warning-text: #8a4b00;
@@ -161,7 +161,7 @@
     --primary-action: #06c;
     --primary-action-pressed: #0055b3;
     --primary-action-hover: color-mix(in srgb, var(--primary) 78%, black);
-    --primary-soft: rgba(10, 132, 255, 0.2);
+    --primary-soft: rgb(10 132 255 / 20%);
     --success-text: #30d158;
     --success-action: #1f7a36;
     --warning-text: #ff9f0a;
@@ -266,8 +266,6 @@
 
   select {
     appearance: none;
-    -webkit-appearance: none;
-    -moz-appearance: none;
     background-image: var(--select-chevron);
     background-position: right 0.625rem center;
     background-repeat: no-repeat;
@@ -282,7 +280,7 @@
 
   select option {
     background-color: white;
-    color: rgb(17, 24, 39);
+    color: rgb(17 24 39);
     padding: 0.5rem;
   }
 
@@ -293,12 +291,12 @@
 
   input[type="number"]::-webkit-inner-spin-button,
   input[type="number"]::-webkit-outer-spin-button {
-    -webkit-appearance: none;
+    appearance: none;
     margin: 0;
   }
 
   input[type="number"] {
-    -moz-appearance: textfield;
+    appearance: textfield;
   }
 
   input[type="text"]::-webkit-calendar-picker-indicator {
@@ -402,16 +400,16 @@
 
   @media (prefers-contrast: more) {
     :root {
-      --border: rgba(60, 60, 67, 0.32);
-      --input: rgba(60, 60, 67, 0.46);
+      --border: rgb(60 60 67 / 32%);
+      --input: rgb(60 60 67 / 46%);
       --muted-foreground: #48484a;
       --tertiary-foreground: #48484a;
     }
 
     html.dark,
     #app-root.dark {
-      --border: rgba(235, 235, 245, 0.3);
-      --input: rgba(235, 235, 245, 0.46);
+      --border: rgb(235 235 245 / 30%);
+      --input: rgb(235 235 245 / 46%);
       --muted-foreground: #d1d1d6;
       --tertiary-foreground: #d1d1d6;
     }
@@ -434,17 +432,17 @@
   }
 
   ::-webkit-scrollbar-track {
-    background: rgba(0, 0, 0, 0.05);
+    background: rgb(0 0 0 / 5%);
     border-radius: var(--radius-sm);
   }
 
   ::-webkit-scrollbar-thumb {
-    background: rgba(0, 0, 0, 0.2);
+    background: rgb(0 0 0 / 20%);
     border-radius: var(--radius-sm);
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(0, 0, 0, 0.3);
+    background: rgb(0 0 0 / 30%);
   }
 
 }
@@ -460,6 +458,7 @@
 
   .status-border-beam {
     --status-beam-opacity: 0.84;
+
     position: relative;
     isolation: isolate;
   }
@@ -480,10 +479,9 @@
       color-mix(in srgb, var(--primary) 54%, transparent) 300deg,
       transparent 326deg 360deg
     );
-    -webkit-mask:
+    mask:
       linear-gradient(#000 0 0) content-box,
       linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
     mask-composite: exclude;
     opacity: 0;
     pointer-events: none;
@@ -557,15 +555,15 @@
     background: var(--card);
     box-shadow:
       0 0 0 1px var(--border),
-      0 1px 3px rgba(15, 23, 42, 0.05),
-      0 14px 40px rgba(15, 23, 42, 0.05);
+      0 1px 3px rgb(15 23 42 / 5%),
+      0 14px 40px rgb(15 23 42 / 5%);
   }
 
   .dark .surface-panel {
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.06),
+      inset 0 1px 0 rgb(255 255 255 / 6%),
       0 0 0 1px var(--border),
-      0 16px 40px rgba(0, 0, 0, 0.28);
+      0 16px 40px rgb(0 0 0 / 28%);
   }
 
   .surface-soft {
@@ -754,16 +752,16 @@
   .surface-panel-hover:hover:not(:disabled) {
     transform: translateY(-1px);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.82),
+      inset 0 1px 0 rgb(255 255 255 / 82%),
       0 0 0 1px color-mix(in srgb, var(--primary) 20%, var(--border)),
-      0 16px 38px color-mix(in srgb, var(--primary) 9%, rgba(15, 23, 42, 0.07));
+      0 16px 38px color-mix(in srgb, var(--primary) 9%, rgb(15 23 42 / 7%));
   }
 
   .dark .surface-panel-hover:hover:not(:disabled) {
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      inset 0 1px 0 rgb(255 255 255 / 8%),
       0 0 0 1px color-mix(in srgb, var(--primary) 24%, var(--border)),
-      0 18px 44px rgba(0, 0, 0, 0.34);
+      0 18px 44px rgb(0 0 0 / 34%);
   }
 
   .control-surface {
@@ -771,28 +769,28 @@
     color: var(--foreground);
     box-shadow:
       inset 0 0 0 1px var(--input),
-      0 1px 2px rgba(15, 23, 42, 0.025);
+      0 1px 2px rgb(15 23 42 / 2.5%);
   }
 
   .control-surface:hover:not(:disabled) {
     background: color-mix(in srgb, var(--primary-soft) 24%, var(--card));
     box-shadow:
       inset 0 0 0 1px color-mix(in srgb, var(--primary) 26%, var(--input)),
-      0 2px 5px rgba(15, 23, 42, 0.045);
+      0 2px 5px rgb(15 23 42 / 4.5%);
   }
 
   .dark .control-surface {
     background: var(--muted);
     box-shadow:
       inset 0 0 0 1px var(--input),
-      0 1px 3px rgba(0, 0, 0, 0.18);
+      0 1px 3px rgb(0 0 0 / 18%);
   }
 
   .dark .control-surface:hover:not(:disabled) {
     background: color-mix(in srgb, var(--primary-soft) 20%, var(--muted));
     box-shadow:
       inset 0 0 0 1px color-mix(in srgb, var(--primary-strong) 24%, var(--input)),
-      0 2px 6px rgba(0, 0, 0, 0.24);
+      0 2px 6px rgb(0 0 0 / 24%);
   }
 
   input.control-surface,
@@ -814,7 +812,7 @@
   .control-active {
     background: var(--foreground);
     color: var(--background);
-    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+    box-shadow: 0 8px 20px rgb(15 23 42 / 12%);
   }
 
   .dark .control-active {
@@ -826,7 +824,7 @@
     background: color-mix(in srgb, var(--card) 70%, transparent);
     color: var(--primary);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.72),
+      inset 0 1px 0 rgb(255 255 255 / 72%),
       0 0 0 1px color-mix(in srgb, var(--primary) 14%, transparent),
       0 10px 26px color-mix(in srgb, var(--primary) 12%, transparent);
   }
@@ -835,7 +833,7 @@
     background: var(--muted);
     color: var(--primary-strong);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      inset 0 1px 0 rgb(255 255 255 / 8%),
       0 0 0 1px var(--border);
   }
 
@@ -1070,15 +1068,15 @@
   }
 
   .dark ::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, 0.05);
+    background: rgb(255 255 255 / 5%);
   }
 
   .dark ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.2);
+    background: rgb(255 255 255 / 20%);
   }
 
   .dark ::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.3);
+    background: rgb(255 255 255 / 30%);
   }
 
   button.w-8.h-8,

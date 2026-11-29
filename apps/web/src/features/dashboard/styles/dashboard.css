@@ -208,6 +208,7 @@
 
   .dashboard-summary-card {
     --summary-accent: var(--primary);
+
     position: relative;
     height: 100%;
     overflow: hidden;
@@ -433,6 +434,7 @@
   @media (width < 640px) {
     .la-pluma-app .dashboard-page {
       --dashboard-card-gap: 1rem;
+
       padding-top: 0;
       margin-right: 0.125rem;
       margin-left: 0.125rem;

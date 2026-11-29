@@ -1,42 +1,24 @@
 {
   "_comment": "stylelint ratchet 基线：按文件记录存量违规数（文件 -> 规则 -> 数量）。禁止手工放宽，仅可通过 `pnpm --filter la-pluma-next-client stylelint:baseline` 在违规数下降或有意的重构后重新生成。",
-  "_total": 131,
+  "_total": 20,
   "files": {
     "src/features/automation/styles/automation.css": {
-      "alpha-value-notation": 3,
-      "color-function-alias-notation": 3,
-      "color-function-notation": 4,
-      "declaration-empty-line-before": 1,
-      "no-descending-specificity": 8,
-      "selector-not-notation": 1
+      "no-descending-specificity": 8
     },
     "src/features/dashboard/styles/dashboard.css": {
-      "declaration-empty-line-before": 2,
       "no-descending-specificity": 3
     },
     "src/features/roguelike/styles/roguelike.css": {
-      "declaration-block-no-redundant-longhand-properties": 1,
       "no-descending-specificity": 1
     },
     "src/features/training/styles/training.css": {
       "no-descending-specificity": 2
     },
-    "src/styles/index.css": {
-      "alpha-value-notation": 27,
-      "color-function-alias-notation": 27,
-      "color-function-notation": 28,
-      "declaration-empty-line-before": 1,
-      "no-descending-specificity": 5,
-      "property-no-vendor-prefix": 6
-    },
     "src/styles/chrome.css": {
-      "alpha-value-notation": 1,
-      "color-function-alias-notation": 1,
-      "color-function-notation": 1,
-      "declaration-block-no-redundant-longhand-properties": 1,
-      "no-descending-specificity": 1,
-      "property-no-vendor-prefix": 2,
-      "value-keyword-case": 1
+      "no-descending-specificity": 1
+    },
+    "src/styles/index.css": {
+      "no-descending-specificity": 5
     }
   }
 }

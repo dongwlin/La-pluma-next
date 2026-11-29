@@ -248,6 +248,7 @@
 
   .automation-sequence-item {
     --automation-sequence-gap: 0.125rem;
+
     position: relative;
     display: grid;
     min-width: 0;
@@ -288,7 +289,7 @@
     transform-origin: bottom;
   }
 
-  .automation-sequence-item:not(.is-selected):not(.is-current):hover::before {
+  .automation-sequence-item:not(.is-selected, .is-current):hover::before {
     background: color-mix(in srgb, var(--card) 52%, transparent);
   }
 
@@ -368,8 +369,8 @@
   }
 
   .automation-sequence-delete:hover {
-    background: rgba(239, 68, 68, 0.09);
-    color: rgb(239, 68, 68);
+    background: rgb(239 68 68 / 9%);
+    color: rgb(239 68 68);
   }
 
   .automation-sequence-select {
@@ -1106,11 +1107,11 @@
   }
 
   [data-page-kind="automation"] {
-    --automation-hairline: rgba(60, 60, 67, 0.1);
+    --automation-hairline: rgb(60 60 67 / 10%);
   }
 
   .dark [data-page-kind="automation"] {
-    --automation-hairline: rgba(235, 235, 245, 0.12);
+    --automation-hairline: rgb(235 235 245 / 12%);
   }
 
   [data-page-kind="automation"] :is(
