@@ -22,9 +22,9 @@ La Pluma Next 是面向《明日方舟》自动化的本地 Web 控制台：Reac
 | 启动前后端 | `pnpm dev`；单独启动 `pnpm dev:client` / `pnpm dev:server` |
 | 构建 | `pnpm build`：客户端类型检查、构建与 precache 校验；服务端语法检查 |
 | 测试 | `pnpm test`：客户端 Vitest + 服务端 `node:test` |
-| 客户端快速回归 | `pnpm verify:fast`：客户端 guardrails、oxlint、类型检查与相对 `origin/main` 的改动测试（包含已提交改动；只验证未提交改动时直接运行 `vitest run --changed`）；不含样式预算、构建与服务端流程，全量回归仍用 `pnpm verify` |
-| 主要质量检查 | `pnpm verify`：两个包的 guardrails、类型检查、测试与构建，客户端另含 oxlint 与样式预算 |
-| 样式预算 | `pnpm --filter la-pluma-next-client stylelint:ratchet` |
+| 客户端快速回归 | `pnpm verify:fast`：客户端 guardrails、oxlint、类型检查与相对 `origin/main` 的改动测试（包含已提交改动；只验证未提交改动时直接运行 `vitest run --changed`）；不含样式检查、构建与服务端流程，全量回归仍用 `pnpm verify` |
+| 主要质量检查 | `pnpm verify`：两个包的 guardrails、类型检查、测试与构建，客户端另含 oxlint 与 stylelint |
+| 样式检查 | `pnpm --filter la-pluma-next-client stylelint` |
 | 生产启动 | `pnpm start` |
 
 `pnpm verify` 不覆盖服务端覆盖率与容器启动检查；CI 会补跑这两项。
@@ -91,7 +91,7 @@ La Pluma Next 是面向《明日方舟》自动化的本地 Web 控制台：Reac
 
 1. 跑定向检查：改动包的测试、类型检查与对应专项脚本。
 2. 跑 `pnpm verify`。
-3. 改前端样式、布局或构建配置时人工核对受影响的页面与 README 截图；样式预算已包含在 `pnpm verify` 中。
+3. 改前端样式、布局或构建配置时人工核对受影响的页面与 README 截图；样式检查已包含在 `pnpm verify` 中。
 4. 纯文档改动核对命令、路径、链接与完整 diff；CI 不会替你发现文档事实错误。
 5. 交付说明写清实际执行过哪些检查、哪些仍未验证。
 

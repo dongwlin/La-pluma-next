@@ -45,17 +45,15 @@ PORT=3100 LA_PLUMA_DEV_PORT=5273 pnpm dev
 
 视口高度契约由 `apps/web/src/styles/viewport-contract.test.ts` 静态审计：壳层与启动壳的 dvh → lvh → vh 分支、弹层高度 token、日志控制台与 more-sheet 的 `vh` 前置兜底、DESIGN 登记的局部例外与裸视口单位 allowlist。平台支持口径与完整契约以[设计规范](../../DESIGN.md#viewport-contract)为准；修改视口单位或弹层高度前，先核对 DESIGN 的视口契约与上述静态测试入口。
 
-### stylelint 预算制（ratchet）
+### stylelint 检查
 
-存量违规数冻结在 `apps/web/stylelint-baseline.json`（按文件粒度记录，文件移动/改名时比单一总数更稳）。存量违规一律 warning，不阻塞本地开发；拦净新增靠脚本：
+样式规则全部为 error 级别，任何违规都让 `stylelint` 以非零状态退出，不存在容忍基线：
 
 ```bash
-pnpm --filter la-pluma-next-client stylelint           # 本地查看违规（全部 warning）
-pnpm --filter la-pluma-next-client stylelint:ratchet   # 预算校验（CI 同款，超出基线即失败）
-pnpm --filter la-pluma-next-client stylelint:baseline  # 违规数下降或有意的迁移/重构后重新生成基线
+pnpm --filter la-pluma-next-client stylelint           # 本地查看违规，与 CI 同一判定
 ```
 
-`pnpm verify` 包含样式预算检查。CI 将客户端检查、客户端构建与服务端检查拆成并行任务，`stylelint:ratchet` 归客户端检查；服务端保留编译器版本断言和一次 `typecheck`，完整测试通过 `test:coverage` 运行一次，同时检查行为与覆盖率阈值（见 `.github/workflows/ci.yml`）。
+`pnpm verify` 包含样式检查。CI 将客户端检查、客户端构建与服务端检查拆成并行任务，`stylelint` 归客户端检查；服务端保留编译器版本断言和一次 `typecheck`，完整测试通过 `test:coverage` 运行一次，同时检查行为与覆盖率阈值（见 `.github/workflows/ci.yml`）。
 
 CI 在 PR/main 运行客户端检查、构建与服务端检查，PR 和发布还验证两种原生架构的容器启动。纯文档变更合入 main 时不再重复触发 CI。必选的 `verify` 状态是适用任务的汇总结果，详见[工作流说明](../../.github/workflows/README.md)。
 
@@ -151,16 +149,16 @@ pnpm --filter la-pluma-next-server test:coverage
 # 依赖/职责护栏（verify 已包含；单独运行便于定位）
 pnpm --filter la-pluma-next-client guardrails
 
-# 全仓 guardrails + lint + 样式预算 + 类型 + 测试 + 构建（本地完整检查入口）
+# 全仓 guardrails + lint + stylelint + 类型 + 测试 + 构建（本地完整检查入口）
 pnpm verify
 
-# 前端快速回路：guardrails + lint + 类型检查 + 相对 origin/main 的改动测试（不含样式预算、构建与服务端）
+# 前端快速回路：guardrails + lint + 类型检查 + 相对 origin/main 的改动测试（不含样式检查、构建与服务端）
 pnpm verify:fast
 
-# 样式预算可单独定位
-pnpm --filter la-pluma-next-client stylelint:ratchet
+# 样式检查可单独定位
+pnpm --filter la-pluma-next-client stylelint
 ```
 
-`stylelint:ratchet` 复用本地缓存（`.stylelintcache`，已忽略；oxlint 不写缓存）；客户端 Vitest 默认最多 4 个 worker，服务端测试默认最多 4 个并发进程，分别用 `LA_PLUMA_TEST_WORKERS` 与 `LA_PLUMA_TEST_CONCURRENCY` 调整。并发只降低同时运行的进程数，不改变逐文件进程隔离。
+客户端 Vitest 默认最多 4 个 worker，服务端测试默认最多 4 个并发进程，分别用 `LA_PLUMA_TEST_WORKERS` 与 `LA_PLUMA_TEST_CONCURRENCY` 调整。并发只降低同时运行的进程数，不改变逐文件进程隔离。
 
 `verify:fast` 的测试以 `origin/main` 为固定基线，分支上的提交仍会被覆盖；只检查未提交改动时直接运行 `pnpm --filter la-pluma-next-client exec vitest run --changed`。基线 ref 不存在时命令会报错，需先 fetch 或显式传入可用 ref。

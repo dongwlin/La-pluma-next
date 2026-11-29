@@ -173,7 +173,7 @@ La Pluma Next 是一个高密度的本地自动化控制台，不是营销页面
 - **域内 CSS 按普通 CSS 处理**：功能域样式文件不经过 Tailwind 入口的编译与降级流水线，不要在其中使用 `@apply`/`@theme` 等 Tailwind 指令；需要厂商前缀的能力按现有写法显式补齐（如 `-webkit-user-select`），浏览器下限仍以 v4 目标为准。
 - **token 单源**：语义 token（颜色、圆角、间距、字号、控件高度等）只在 `index.css` 的 `:root` / `html.dark, #app-root.dark` / 媒体查询中定义一次；结构布局 token（`--layout-*`）只由 `layout.css` 定义。浅色、深色与 `prefers-contrast` 的最终生效值都写在这里；`chrome.css` 不再出现同名重定义。
 - **深色切换**：主题仍同时给 `html` 与 `#app-root` 加 `.dark`；`html.dark` 与 `#app-root.dark` 都保留为有效选择器。
-- **冻结入口**：`index.css`、`layout.css` 与 `chrome.css` 是全局样式的冻结入口，不接收新增页面级选择器；页面样式按上一条归属功能域目录。拦截机制：stylelint 预算制（ratchet）冻结存量违规数、只拦净新增，用法见 [开发文档](docs/development/README.md) 的「样式治理」一节。
+- **冻结入口**：`index.css`、`layout.css` 与 `chrome.css` 是全局样式的冻结入口，不接收新增页面级选择器；页面样式按上一条归属功能域目录。拦截机制：stylelint 规则全部为 error 级别，违规即失败，用法见 [开发文档](docs/development/README.md) 的「样式治理」一节。
 
 ### 层序（z-index scale）
 

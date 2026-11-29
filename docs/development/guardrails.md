@@ -118,7 +118,7 @@ pnpm --filter la-pluma-next-client guardrails
 pnpm --filter la-pluma-next-client verify
 ```
 
-本地 `pnpm verify` 包含护栏与样式预算 `stylelint:ratchet`；CI 将它们作为客户端检查的独立步骤运行。
+本地 `pnpm verify` 包含护栏与 `stylelint`；CI 将它们作为客户端检查的独立步骤运行。
 
 回归集中在 `apps/web/scripts/guardrails.test.ts`：
 

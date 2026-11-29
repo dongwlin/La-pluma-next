@@ -66,8 +66,8 @@ jobs:
         run: pnpm --filter la-pluma-next-client lint
       - name: Test the client
         run: pnpm --filter la-pluma-next-client test
-      - name: Check stylesheet budget
-        run: pnpm --filter la-pluma-next-client stylelint:ratchet
+      - name: Check stylesheets
+        run: pnpm --filter la-pluma-next-client stylelint
 
   client-build:
     runs-on: ubuntu-26.04
