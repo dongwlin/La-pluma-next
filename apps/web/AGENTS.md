@@ -43,7 +43,7 @@
 - 保持 `theme, base, components, page, utilities` 层序，使用现有语义 token 和 Tailwind v4 canonical 类名；动态状态使用完整类名映射，不拼接 Tailwind 类名。
 - 层序 token 只从 `--layout-z-*` 取；不在组件中新增裸 z-index 层（局部 0/1/2 等仍可）。
 - Dialog、Sheet、筛选菜单等 Base UI 弹层走 `document.body` portal，不受应用根作用域包裹；PWA 安装/更新提示是 `#app-root.la-pluma-app` 内的固定表面，不是 portal，样式按应用根作用域核对。样式改动同时核对弹层、深浅主题和响应式断点。
-- 视口高度契约：应用壳与启动壳只通过 `--layout-viewport-height` / `--boot-viewport-height` 的 dvh → lvh → vh 分支取高；需要限制高度的 Dialog 与移动 Sheet 复用 `--layout-dialog-max-height` / `--layout-sheet-max-height`；页内固定高度块用 `svh`。生产代码不新增裸视口高度；静态 allowlist 按文件登记，除 `chrome.css` more-sheet 与 `ScrcpyDeviceView` 沉浸层两个局部例外外，还包含 token owner 与既有 fallback（`index.html`、`layout.css`、`index.css`、`automation.css`、`logs.css`）；新增使用裸视口单位的文件必须登记。
+- 视口高度契约：应用壳与启动壳只通过 `--layout-viewport-height` / `--boot-viewport-height` 的 dvh → lvh → vh 分支取高；需要限制高度的 Dialog 与移动 Sheet 复用 `--layout-dialog-max-height` / `--layout-sheet-max-height`；页内固定高度块用 `svh`。生产代码不新增裸视口高度；现存裸视口高度集中在 `index.html`、`layout.css`、`index.css`、`chrome.css`、`automation.css`、`logs.css`、`statistics.css` 与 `ScrcpyDeviceView.tsx`，新增文件需要在评审中说明用途与兜底。
 - 视口断点只使用 DESIGN 批准集合（`sm`/`md`/`workbench`/`lg`/`flow-card`/`xl`/`wide`），成对边界写 `width < Npx` / `width >= Npx`；JS 媒体查询由 `@/shared/lib/breakpoints` 的 `BREAKPOINTS` 生成，不新增 arbitrary `min-[...]`/`max-[...]` 断点。
 - 修改分包或 PWA 配置时确保所有 JS chunk 进入预缓存；新增 chunk 同步 `createWorkboxConfig` 的匹配规则。保留 API、health、信令路由的导航回退排除，以及启动主题和静态启动壳行为。
 

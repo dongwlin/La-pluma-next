@@ -43,7 +43,7 @@ PORT=3100 LA_PLUMA_DEV_PORT=5273 pnpm dev
 
 视口断点集合与方向以 [设计规范](../../DESIGN.md#breakpoints) 的 Breakpoints 表为准：CSS 使用 `width < Npx` / `width >= Npx` 区间语法，JS 媒体查询用 `apps/web/src/shared/lib/breakpoints.ts` 的 `BREAKPOINTS` 生成，不新增未登记阈值。
 
-视口高度契约由 `apps/web/src/styles/viewport-contract.test.ts` 静态审计：壳层与启动壳的 dvh → lvh → vh 分支、弹层高度 token、日志控制台与 more-sheet 的 `vh` 前置兜底、DESIGN 登记的局部例外与裸视口单位 allowlist。平台支持口径与完整契约以[设计规范](../../DESIGN.md#viewport-contract)为准；修改视口单位或弹层高度前，先核对 DESIGN 的视口契约与上述静态测试入口。
+视口高度契约以[设计规范](../../DESIGN.md#viewport-contract)为准：壳层与启动壳的 dvh → lvh → vh 分支、弹层高度 token、日志控制台这类页内固定块的 `svh` + `vh` 兜底，以及 `chrome.css` more-sheet 与 `ScrcpyDeviceView` 沉浸层两个局部例外。该契约没有自动检查，修改视口单位或弹层高度前先核对 DESIGN，并在浏览器中核对受影响页面与断点。
 
 ### stylelint 检查
 
@@ -99,7 +99,7 @@ pnpm screenshots:readme
 
 - **断言 CSS 类名**（`classList.contains('min-h-11')`、`toHaveClass('surface-soft')`）。Vitest 不做 CSS 处理，样式表根本不参与求值，这类断言只是在核对 JSX 里的字符串字面量：改类名就红，视觉零变化。点按区尺寸、断点显隐、材质层级、层级顺序目前没有自动像素门禁，需要在浏览器中人工核对。唯一例外是 `<html>` 上的 `dark` 类——它是 Tailwind `@custom-variant dark` 的契约本体，不是样式细节。
 - **断言 DOM 形状**：子元素顺序、包裹层数量、骨架屏占位块数量。这类断言把 JSX 结构写死在测试里，等价重构（换包裹层、拆组件、调列表结构）都会误报。**业务数量**可以断言（8 个导航目的地、3 个 Tab、2 个开关），但要用语义选择器数（`[role="tab"]`、`[data-app-tab]`、`[role="switch"]`），不要数 `.some-class`。
-- **枚举式 grep CSS 源文件**（“这几个 `@keyframes` 名字必须存在”）：删掉声明不会报错，但枚举清单会随重构腐烂。选择器是否被应用根作用域包住，只有浏览器能判定，需要在浏览器中人工核对。唯一保留的是 `apps/web/src/styles/animations.test.ts`：它机械核对「每个 `animation` 引用都能在全部样式表里找到对应 `@keyframes` 声明」，不枚举名字，补的是 stylelint `no-unknown-animations` 只解析单文件的缺口。
+- **枚举式 grep CSS 源文件**（“这几个 `@keyframes` 名字必须存在”）：删掉声明不会报错，但枚举清单会随重构腐烂。选择器是否被应用根作用域包住，只有浏览器能判定，需要在浏览器中人工核对。跨样式表的 `animation` → `@keyframes` 引用完整性也没有自动检查，改动动画声明时同样需要人工核对。
 
 ### 覆盖分工
 
@@ -110,7 +110,6 @@ pnpm screenshots:readme
 | 布局、断点、材质、遮罩层、视觉层级 | 人工验收 | 浏览器中核对受影响页面、主题与视口 |
 | Portal 弹层（Dialog、AlertDialog、Sheet、DropdownMenu） | 人工验收 | 打开状态核对遮罩、定位与交互 |
 | 应用根固定提示（PWA 安装/更新） | 人工验收 | 打开状态核对固定表面与偏移 |
-| CSS 引用完整性（`@keyframes`） | 单测 | `src/styles/animations.test.ts` |
 
 新增样式约束时优先写行为断言——只断言结果（元素实际位置、可见性），不复述选择器；视觉效果在浏览器中人工核对。
 
