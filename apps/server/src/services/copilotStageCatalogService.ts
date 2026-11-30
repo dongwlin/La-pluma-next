@@ -22,11 +22,6 @@ export type CopilotStageMatch =
   | { readonly status: 'ambiguous'; readonly candidates: readonly CopilotStageCatalogEntry[] }
   | { readonly status: 'missing' };
 
-export interface CopilotStageCatalogPorts {
-  requestJson?: (url: string) => Promise<{ data: unknown }>;
-  now?: () => number;
-}
-
 export interface CopilotStageCatalog {
   /** 最近一次成功加载的条目，可能已过期；从不发起请求。 */
   snapshot(): readonly CopilotStageCatalogEntry[];
@@ -120,9 +115,9 @@ async function defaultRequestJson(url: string): Promise<{ data: unknown }> {
  * 过期后重新读取，刷新失败时继续使用上一份并短暂退避；
  * 输入已经是内部 stage id 时不依赖目录，站点不可用时仍可搜索。
  */
-export function createCopilotStageCatalog(ports: CopilotStageCatalogPorts = {}): CopilotStageCatalog {
-  const requestJson = ports.requestJson ?? defaultRequestJson;
-  const now = ports.now ?? Date.now;
+export function createCopilotStageCatalog(): CopilotStageCatalog {
+  const requestJson = defaultRequestJson;
+  const now = Date.now;
   let cached: { entries: readonly CopilotStageCatalogEntry[]; fetchedAt: number } | null = null;
   let inflight: Promise<readonly CopilotStageCatalogEntry[]> | null = null;
 

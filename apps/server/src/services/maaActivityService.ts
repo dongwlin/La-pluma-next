@@ -86,7 +86,7 @@ export interface MaaActivityTableState {
   checkedAt: number | null;
 }
 
-export interface MaaActivityRuntime {
+interface MaaActivityRuntime {
   now?: () => number;
   cache?: Map<string, CachedActivity>;
   negativeCache?: Map<string, CachedNegativeActivity>;
