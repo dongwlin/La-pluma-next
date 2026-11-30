@@ -356,18 +356,6 @@ API 导出：`getRunSnapshot(signal?)`、`getRun(runId, signal?)`、`stopRun(run
 
 ### 7.4 各域接线
 
-- **自动化**（`scope:'automation'`，按 `trackedOperationId==='run_daily_flow'` 判定）：手动执行只提交一次 `run_daily_flow`，202 后页脚只由 `trackedRun` 决定；进度读 `run.progress`，逐项结果只读 `schedule.runId===trackedRunId` 的 `taskResults`；空闲且无持有 run 时“最近执行”可回退展示 `schedule.lastResult`，该字段不用于身份或完成判断；不单独轮询 `schedules/execution`，不写全局运行字段；cron/Telegram 发起的流程不显示成本页执行。
-- **作业**（`scope:'combat'`）：单作业走 `run_task`，作业集走 `run_copilot_set`；页面三种模式映射为 `continuous`/`manual`，manual 用 `progress.nextEntry` 渲染“开始下一关”，继续不新建 run；逐项状态只来自 `progress.taskResults` 与 `result.summary`；继续 409 时保持等待并可重试，`AGENT_COPILOT_SET_SESSION_LOST` 提示重新提交；终态后按服务端计划进度重建待执行选择。
-- **总览**（`scope:'dashboard'`）：日常入口提交一次 `run_daily_flow`（`waitForCompletion=false`），只展示当前活动，不提供活动作业执行入口；启动禁用与文案只来自共享投影；本页发起的流程终态只在“实际观察过活动”后提示一次；不读 `schedules/execution.isRunning` 判断运行。
-- **统计识别**（`scope:'statistics'`）：以 `waitForCompletion=true` 提交 `run_task`，命令确认成功后才轮询解析端点；超时或本地取消只结束本地等待，不调用停止；继续时复用同一幂等键确认已有 Run，绝不产生第二个设备命令；识别成功由 `commandOwner` 发布失效。
-- **肉鸽**（`scope:'roguelike'`）：`run_task` 以 `waitForCompletion=false` 提交；运行/提交在途锁定表单；停止提供“终止”与“等待战斗结束”，等待态只由 `progress.stopIntent` 或 `pendingStop` 派生；停止请求成功但 15s 内看不到 `stopping`/终态时解锁允许重试，等待态不算停止确认。
-- **设置**（更新 run）：`model/updateRunPort.ts` 通过 `adoptSubmission` 采纳 `runId` 并等待观察到的终态；“停止更新”只停止该 `runId`，不退化为本地中止；旧同步响应没有 `runId` 时不伪造身份。
+各域通过控制器提交并订阅同一份快照，`scope` 区分发起方：`automation`（按 `trackedOperationId==='run_daily_flow'` 认领今日流程）、`combat`、`dashboard`、`statistics`、`roguelike`；设置更新通过 `adoptSubmission` 采纳 `runId`。页面级按钮状态、进度投影与焦点规则归各领域文档；控制器只保证提交、观察、按身份停止与身份持久化。
 
-### 7.5 当前限制
-
-- 自动化页只展示本页发起并持有的 run，以及概览快捷入口发起的同一 `run_daily_flow`；cron、Telegram 或其它操作发起的流程不会成为 `trackedRun`，全局展示由运行状态投影提供。
-- 作业页刷新后不会自动恢复作业集预览，需要用户重新预览才能看到列表与“开始下一关”；`waiting` run 本身仍可观察且不会被重提。
-- 作业集 `waiting` 在全局投影里按“设备忙、等待继续”处理，Dashboard 会禁用启动入口；界面暂不提供跨页继续入口。
-- 前端 fixture 性能测试不覆盖真实后端读取租约文件的 I/O 成本与提交在途刷新的服务端成本；这部分需要真实后端采样。
-
-页面层面的面板组合、表单与视觉契约分别见[领域文档](../specs/domain/dashboard.md)；兼容入口与移除条件见[前端兼容入口与移除规则](frontend.md#兼容入口与移除规则)。
+各页面层面的面板组合、表单与视觉契约见[领域契约索引](../README.md#领域契约)；兼容入口与移除条件见[前端兼容入口与移除规则](frontend.md#兼容入口与移除规则)。
