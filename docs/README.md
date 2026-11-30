@@ -73,4 +73,4 @@ docs/
 | [依赖与职责护栏](development/guardrails.md) | 分层、公开面、页面职责、布局/样式/测试护栏与限制 |
 | [维护说明](development/maintaining.md) | 分支、发布、运行时依赖与文档归属 |
 
-性能采样的方法与指标限制随工具维护在 [apps/web/tests/performance/README.md](../apps/web/tests/performance/README.md)。任务过程和一次性证据不加入现行文档索引。
+性能采样的方法与指标限制随工具维护在 [apps/web/scripts/browser/performance/README.md](../apps/web/scripts/browser/performance/README.md)。任务过程和一次性证据不加入现行文档索引。

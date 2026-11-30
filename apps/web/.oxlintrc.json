@@ -52,7 +52,6 @@
     {
       "files": [
         "scripts/**/*.ts",
-        "tests/**/*.ts",
         "vite.config.ts"
       ],
       "env": {

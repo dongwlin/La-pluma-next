@@ -77,4 +77,4 @@
 | [兼容入口与移除规则](../../docs/frontend/compatibility.md) | 删除旧接口、存储键或恢复逻辑前。 |
 | [设计规范](../../DESIGN.md) | 修改视觉、交互、token、主题与样式层序前；此处是设计规则的单一来源。 |
 | [通用组件库](../../docs/frontend/components.md) | 选用或调整公共控件、更新组件 API 时。 |
-| [性能采样说明](tests/performance/README.md) | 性能优化或报告性能结论前，确认采样协议和指标限制。 |
+| [性能采样说明](scripts/browser/performance/README.md) | 性能优化或报告性能结论前，确认采样协议和指标限制。 |

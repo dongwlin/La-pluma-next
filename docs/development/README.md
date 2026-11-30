@@ -59,7 +59,7 @@ CI 在 PR/main 运行客户端检查、构建与服务端检查，PR 和发布�
 
 ### README 界面截图
 
-README 的「界面预览」由 `apps/web/tests/screenshots/` 单独生成，只输出浅色主题；它复用 `apps/web/tests/visual/` 保留的确定性 harness、固定 fixture、固定时间与 Playwright 镜像，不读取本机配置。
+README 的「界面预览」由 `apps/web/scripts/browser/screenshots/` 单独生成，只输出浅色主题；它复用 `apps/web/scripts/browser/visual/` 的确定性 harness、固定 fixture、固定时间与 Playwright 镜像，不读取本机配置。
 
 ```bash
 pnpm screenshots:readme
@@ -67,9 +67,9 @@ pnpm screenshots:readme
 
 - 桌面：1440×900，输出 `screenshots/automation-web-light.png`
 - 移动：440×956，输出 `screenshots/automation-mobile-light.png`
-- 展示用任务流在 `apps/web/tests/screenshots/fixtures.ts` 覆盖；基础接口继续复用 `apps/web/tests/visual/fixtures.ts`
+- 展示用任务流在 `apps/web/scripts/browser/screenshots/fixtures.ts` 覆盖；基础接口继续复用 `apps/web/scripts/browser/visual/fixtures.ts`
 - 截图展示“无最近执行”的空闲状态，不包含示例执行结果
-- 桌面截图侧栏身份固定为阿米娅；头像使用 `apps/web/tests/screenshots/assets/amiya.png`，不依赖外部图片网络
+- 桌面截图侧栏身份固定为阿米娅；头像使用 `apps/web/scripts/browser/screenshots/assets/amiya.png`，不依赖外部图片网络
 - 这是文档资产生成器，不加入 `pnpm verify` 的检查链，也没有 CI 截图门禁；更新后审阅图片差异并随文档提交
 
 ### Tailwind v4 与样式分层
@@ -90,7 +90,7 @@ pnpm screenshots:readme
 
 ## 文件类型
 
-`apps/web/` 下的应用代码、构建脚本与测试一律使用 TypeScript。`tsc -b` 通过两个 project 覆盖：`tsconfig.app.json` 检查 `src`，`tsconfig.node.json` 检查 `vite.config.ts`、`scripts/**`、`tests/visual/**` 与 `tests/performance/**`。Node 侧脚本直接以 `node xxx.ts` 运行（Node 24 原生类型擦除，脚本只使用可擦除语法：不用 `enum`、`namespace` 与构造器参数属性）。
+`apps/web/` 下的应用代码、构建脚本与浏览器工具一律使用 TypeScript。`tsc -b` 通过两个 project 覆盖：`tsconfig.app.json` 检查 `src`，`tsconfig.node.json` 检查 `vite.config.ts` 与 `scripts/**`。Node 侧脚本直接以 `node xxx.ts` 运行（Node 24 原生类型擦除，脚本只使用可擦除语法：不用 `enum`、`namespace` 与构造器参数属性）。
 
 ## 常用检查
 

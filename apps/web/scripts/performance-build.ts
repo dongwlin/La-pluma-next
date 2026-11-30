@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFil
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { build, loadConfigFromFile } from 'vite'
-import { createProfilingOverlay } from '../tests/performance/profiling-overlay.ts'
+import { createProfilingOverlay } from './browser/performance/profiling-overlay.ts'
 
 const webRoot = path.resolve(import.meta.dirname, '..')
 const repoRoot = path.resolve(webRoot, '../..')
@@ -50,7 +50,7 @@ await build({
   plugins: [...(loaded.config.plugins ?? []), createProfilingOverlay(path.join(sourceWebRoot, 'src/main.tsx'))],
   build: { ...loaded.config.build, outDir: dist, emptyOutDir: true },
 })
-const overlayFile = path.join(webRoot, 'tests/performance/profiling-overlay.ts')
+const overlayFile = path.join(webRoot, 'scripts/browser/performance/profiling-overlay.ts')
 const files: string[] = []
 const collect = (directory: string) => {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {

@@ -8,7 +8,7 @@ const PORT = Number(process.env.PORT || 4300)
 export default defineConfig({
   testDir: __dirname,
   testMatch: '**/*.pw.ts',
-  outputDir: path.resolve(__dirname, '..', '..', 'test-results', 'screenshots'),
+  outputDir: path.resolve(__dirname, '..', '..', '..', 'test-results', 'screenshots'),
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   workers: 1,

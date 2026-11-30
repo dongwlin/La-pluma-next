@@ -81,4 +81,4 @@ Activity 隐藏保留页面 React 状态并清理 Effects；它与真正卸载�
 
 客户端 `verify` 执行依赖与页面职责护栏、lint、stylelint、类型检查与构建；布局、交互和生命周期需要在浏览器中人工核对，静态护栏不证明运行时所有权。
 
-性能测试的场景、采样方法与解释限制见[性能采样说明](../../apps/web/tests/performance/README.md)。比较必须保持构建、数据、设备、浏览器及操作语义一致；DOM mutation 和 CDP 指标不能当作 React render 或 commit 次数，日志总耗时包含轮询等待。不能根据结构缩减推断性能提升。
+性能测试的场景、采样方法与解释限制见[性能采样说明](../../apps/web/scripts/browser/performance/README.md)。比较必须保持构建、数据、设备、浏览器及操作语义一致；DOM mutation 和 CDP 指标不能当作 React render 或 commit 次数，日志总耗时包含轮询等待。不能根据结构缩减推断性能提升。

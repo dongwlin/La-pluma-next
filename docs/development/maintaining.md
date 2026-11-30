@@ -99,6 +99,6 @@ WebRTC 安装会从 `hqw700/ScrcpyOverWebRTC` 的 GitHub Release 下载 `cloudph
 | 共享资源所有权、跨域失效作用域与收发映射 | [资源归属与失效端口](../architecture/resource-ownership.md) |
 | 旧入口消费者、支持窗口与移除条件 | [兼容入口](../frontend/compatibility.md) |
 | 领域特有的面板、命令、竞态与回归 | 各领域文档；通用规则链接到上述契约 |
-| 日常检查与性能方法 | [开发指南](README.md)、[性能采样说明](../../apps/web/tests/performance/README.md) |
+| 日常检查与性能方法 | [开发指南](README.md)、[性能采样说明](../../apps/web/scripts/browser/performance/README.md) |
 
 文件移动或合并时，同步修复索引、相对路径、章节锚点和源码/脚本中的文档引用。已完成任务的历史证据应固定到交付提交，避免用当前路径冒充仍在维护的文档；不为旧路径建立第二份正文或长期占位文件。

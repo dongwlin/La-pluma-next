@@ -163,7 +163,7 @@ AutomationTasks（app-page > app-stack-section > AutomationWorkspace）
 `pointermove`/`pointerup`/`pointercancel` 挂到 `document`，排序不再依赖
 capture 是否仍属于手柄；`lostpointercapture` 不再取消排序。capture 仍会
 尽力建立，用于指针离开手柄时的浏览器语义。该行为当前没有自动测试，改动时
-按上述指针生命周期在浏览器中核对。性能复测采用[性能采样工具](../../../apps/web/tests/performance/README.md)中的相同场景与完成条件。
+按上述指针生命周期在浏览器中核对。性能复测采用[性能采样工具](../../../apps/web/scripts/browser/performance/README.md)中的相同场景与完成条件。
 
 ### 4. 定时编辑
 
@@ -238,7 +238,7 @@ capture 是否仍属于手柄；`lostpointercapture` 不再取消排序。captur
 - 任务配置编辑器已从 `AutomationWorkspace` 拆出；工作区仍持有配置订阅、
   选中项、连接测试、删除撤销、排序、加载门控与布局编排，编辑组件只接收
   显式 props。流程、定时与摘要在各自面板中，表单结构或参数规则未改变。
-- 指针排序的性能比较必须先验证保存完成条件；旧版取消结果不可直接与成功保存耗时比较。采样方法见[性能采样工具](../../../apps/web/tests/performance/README.md)。
+- 指针排序的性能比较必须先验证保存完成条件；旧版取消结果不可直接与成功保存耗时比较。采样方法见[性能采样工具](../../../apps/web/scripts/browser/performance/README.md)。
 
 ## 纯模型与排序
 

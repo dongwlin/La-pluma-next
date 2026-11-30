@@ -55,12 +55,15 @@ test('README automation screenshot', async ({ page }, testInfo) => {
     const sidebarIdentity = page.getByLabel('阿米娅：今天也请多指教')
     await sidebarIdentity.waitFor({ state: 'visible' })
     await expect.poll(
-      () => sidebarIdentity.locator('img').evaluate(image => ({
-        src: image.currentSrc,
-        complete: image.complete,
-        naturalWidth: image.naturalWidth,
-        naturalHeight: image.naturalHeight,
-      })),
+      () => sidebarIdentity.locator('img').evaluate((image) => {
+        const img = image as HTMLImageElement
+        return {
+          src: img.currentSrc,
+          complete: img.complete,
+          naturalWidth: img.naturalWidth,
+          naturalHeight: img.naturalHeight,
+        }
+      }),
     ).toEqual({
       src: expect.stringContaining('/game-assets/avatar/char_002_amiya.png'),
       complete: true,
@@ -80,7 +83,7 @@ test('README automation screenshot', async ({ page }, testInfo) => {
   await expectNoBrowserErrors(page)
 
   await page.screenshot({
-    path: path.resolve(__dirname, '..', '..', '..', '..', 'screenshots', outputName),
+    path: path.resolve(__dirname, '..', '..', '..', '..', '..', 'screenshots', outputName),
     fullPage: false,
     animations: 'disabled',
     caret: 'hide',

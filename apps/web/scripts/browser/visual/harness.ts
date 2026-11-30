@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, type Route } from '@playwright/test'
-import { THEME_STORAGE_KEY } from '../../src/shared/theme/bootTheme'
-import { DEFAULT_THEME_ID } from '../../src/shared/theme/registry'
+import { THEME_STORAGE_KEY } from '../../../src/shared/theme/bootTheme'
+import { DEFAULT_THEME_ID } from '../../../src/shared/theme/registry'
 import {
   apiFixtures,
   FIXED_NOW,
