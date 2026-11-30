@@ -10,8 +10,7 @@
  *   有意的延迟加载断环手段，不在本检查范围，见 docs）；
  * - 未归层文件：新增顶层模块或目录必须先归入既有层，避免无声绕过依赖检查。
  *
- * 存量例外只允许登记在 `guardrails-baseline.json`：按规则与文件记录数量、理由和
- * 移除条件。新文件或超出登记数量的违规直接失败；违规数下降后应同步下调基线。
+ * 违规必须为零：任何一条违规都直接失败，不设存量例外表。
  */
 
 import { readFileSync } from 'node:fs';
@@ -38,50 +37,6 @@ export interface GuardrailViolation {
   line: number;
   message: string;
 }
-
-export interface BaselineEntry {
-  rule: GuardrailRule;
-  file: string;
-  count: number;
-  /** 为什么暂时保留；必须说明当前无法消除的具体原因。 */
-  reason: string;
-  /** 移除条件：满足后删除该条目与对应违规。 */
-  remove: string;
-}
-
-export interface GuardrailsBaseline {
-  version: number;
-  entries: BaselineEntry[];
-}
-
-export interface BaselineFailure {
-  rule: GuardrailRule;
-  file: string;
-  actual: number;
-  allowed: number;
-  lines: number[];
-}
-
-export interface BaselineReduction {
-  rule: GuardrailRule;
-  file: string;
-  actual: number;
-  allowed: number;
-}
-
-export interface BaselineResult {
-  failures: BaselineFailure[];
-  reductions: BaselineReduction[];
-}
-
-export const GUARDRAIL_RULES: readonly GuardrailRule[] = [
-  'explicit-any',
-  'suppression-directive',
-  'double-assertion',
-  'layer-inversion',
-  'import-cycle',
-  'unlayered-file'
-];
 
 type Layer = 'utils' | 'config' | 'services' | 'controllers' | 'routes' | 'scripts' | 'entry';
 
@@ -197,7 +152,7 @@ function collectTypeEscapes(sourceFile: SourceFile, parsed: ts.SourceFile, viola
       'suppression-directive',
       sourceFile.path,
       scanner.getTokenPos(),
-      '@ts-ignore / @ts-nocheck / @ts-expect-error 隐藏类型错误；应修正类型或登记具名例外'
+      '@ts-ignore / @ts-nocheck / @ts-expect-error 隐藏类型错误；应修正类型'
     );
   }
 }
@@ -341,82 +296,4 @@ export function analyzeSources(files: readonly SourceFile[]): GuardrailViolation
   }
 
   return violations;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-export function parseBaseline(value: unknown): GuardrailsBaseline {
-  if (!isRecord(value)) throw new Error('guardrails baseline 必须是对象');
-  if (value.version !== 1) throw new Error('guardrails baseline 的 version 必须为 1');
-  if (!Array.isArray(value.entries)) throw new Error('guardrails baseline 的 entries 必须是数组');
-
-  const seen = new Set<string>();
-  const entries = value.entries.map((raw, index) => {
-    if (!isRecord(raw)) throw new Error(`guardrails baseline entries[${index}] 必须是对象`);
-    const { rule, file, count, reason, remove } = raw;
-    if (typeof rule !== 'string' || !GUARDRAIL_RULES.includes(rule as GuardrailRule)) {
-      throw new Error(`guardrails baseline entries[${index}] 的 rule 未知: ${String(rule)}`);
-    }
-    if (typeof file !== 'string' || file.length === 0) {
-      throw new Error(`guardrails baseline entries[${index}] 缺少 file`);
-    }
-    if (typeof count !== 'number' || !Number.isInteger(count) || count < 1) {
-      throw new Error(`guardrails baseline entries[${index}] 的 count 必须是正整数`);
-    }
-    if (typeof reason !== 'string' || reason.trim().length === 0) {
-      throw new Error(`guardrails baseline entries[${index}] 缺少 reason`);
-    }
-    if (typeof remove !== 'string' || remove.trim().length === 0) {
-      throw new Error(`guardrails baseline entries[${index}] 缺少 remove（移除条件）`);
-    }
-    const key = `${rule}\u0000${file}`;
-    if (seen.has(key)) throw new Error(`guardrails baseline 重复登记 ${rule} / ${file}`);
-    seen.add(key);
-    return { rule: rule as GuardrailRule, file, count, reason, remove };
-  });
-
-  return { version: 1, entries };
-}
-
-function baselineKey(rule: GuardrailRule, file: string): string {
-  return `${rule}\u0000${file}`;
-}
-
-export function applyBaseline(
-  violations: readonly GuardrailViolation[],
-  baseline: GuardrailsBaseline
-): BaselineResult {
-  const grouped = new Map<string, GuardrailViolation[]>();
-  for (const violation of violations) {
-    const key = baselineKey(violation.rule, violation.file);
-    const group = grouped.get(key) ?? [];
-    group.push(violation);
-    grouped.set(key, group);
-  }
-
-  const failures: BaselineFailure[] = [];
-  for (const [key, group] of grouped) {
-    const [rule, file] = key.split('\u0000') as [GuardrailRule, string];
-    const allowed = baseline.entries.find(entry => baselineKey(entry.rule, entry.file) === key)?.count ?? 0;
-    if (group.length <= allowed) continue;
-    failures.push({
-      rule,
-      file,
-      actual: group.length,
-      allowed,
-      lines: group.map(violation => violation.line).sort((left, right) => left - right)
-    });
-  }
-
-  const reductions: BaselineReduction[] = [];
-  for (const entry of baseline.entries) {
-    const actual = grouped.get(baselineKey(entry.rule, entry.file))?.length ?? 0;
-    if (actual < entry.count) {
-      reductions.push({ rule: entry.rule, file: entry.file, actual, allowed: entry.count });
-    }
-  }
-
-  return { failures, reductions };
 }

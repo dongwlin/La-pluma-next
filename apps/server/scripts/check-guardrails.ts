@@ -1,18 +1,7 @@
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  applyBaseline,
-  collectServerSources,
-  analyzeSources,
-  parseBaseline
-} from './guardrails.ts';
-import type {
-  BaselineFailure,
-  BaselineReduction,
-  GuardrailViolation,
-  GuardrailsBaseline
-} from './guardrails.ts';
+import { analyzeSources, collectServerSources } from './guardrails.ts';
+import type { GuardrailViolation } from './guardrails.ts';
 import { isDirectExecution } from './scriptSupport.ts';
 import { checkTypeScriptPin } from './toolchain.ts';
 
@@ -21,24 +10,16 @@ const defaultServerRoot = path.resolve(path.dirname(fileURLToPath(import.meta.ur
 export interface GuardrailsRunOptions {
   serverRoot: string;
   repoRoot: string;
-  baselinePath?: string;
 }
 
 export interface GuardrailsEvaluation {
   exitCode: number;
   lines: string[];
   violations: GuardrailViolation[];
-  failures: BaselineFailure[];
-  reductions: BaselineReduction[];
 }
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function loadBaseline(baselinePath: string): GuardrailsBaseline {
-  const raw: unknown = JSON.parse(readFileSync(baselinePath, 'utf8'));
-  return parseBaseline(raw);
 }
 
 export function evaluateGuardrails(options: GuardrailsRunOptions): GuardrailsEvaluation {
@@ -59,48 +40,17 @@ export function evaluateGuardrails(options: GuardrailsRunOptions): GuardrailsEva
   }
   for (const problem of pinProblems) lines.push(`✗ ${problem}`);
 
-  const baselinePath = options.baselinePath ?? path.join(options.serverRoot, 'guardrails-baseline.json');
-  let baseline: GuardrailsBaseline;
-  try {
-    baseline = loadBaseline(baselinePath);
-  } catch (error) {
-    lines.push(`✗ guardrails baseline 无效（${baselinePath}）：${errorMessage(error)}`);
-    lines.push('Guardrails failed.');
-    return { exitCode: 1, lines, violations: [], failures: [], reductions: [] };
-  }
-
   const sources = collectServerSources(options.serverRoot);
   const violations = analyzeSources(sources);
-  const { failures, reductions } = applyBaseline(violations, baseline);
+  lines.push(`Guardrail scope: ${sources.length} TypeScript file(s), ${violations.length} occurrence(s).`);
 
-  const baselineCount = baseline.entries.reduce((total, entry) => total + entry.count, 0);
-  lines.push(
-    `Guardrail scope: ${sources.length} TypeScript file(s), ${violations.length} occurrence(s), ` +
-      `baseline allows ${baselineCount} in ${baseline.entries.length} file rule(s).`
-  );
-
-  const failingKeys = new Set(failures.map(failure => `${failure.rule}\u0000${failure.file}`));
-  for (const failure of failures) {
-    lines.push(
-      `✗ [${failure.rule}] ${failure.file}: ${failure.actual} occurrence(s), ` +
-        `baseline allows ${failure.allowed} (lines ${failure.lines.join(', ')})`
-    );
-    for (const violation of violations) {
-      if (`${violation.rule}\u0000${violation.file}` !== `${failure.rule}\u0000${failure.file}`) continue;
-      lines.push(`    ${violation.file}:${violation.line} ${violation.message}`);
-    }
+  for (const violation of violations) {
+    lines.push(`✗ [${violation.rule}] ${violation.file}:${violation.line} ${violation.message}`);
   }
 
-  for (const reduction of reductions) {
-    lines.push(
-      `ℹ [${reduction.rule}] ${reduction.file}: ${reduction.actual} occurrence(s), ` +
-        `baseline still allows ${reduction.allowed}; lower or remove the entry`
-    );
-  }
-
-  const exitCode = pinProblems.length > 0 || failures.length > 0 ? 1 : 0;
+  const exitCode = pinProblems.length > 0 || violations.length > 0 ? 1 : 0;
   lines.push(exitCode === 0 ? 'Guardrails passed.' : 'Guardrails failed.');
-  return { exitCode, lines, violations, failures, reductions };
+  return { exitCode, lines, violations };
 }
 
 if (isDirectExecution(import.meta.url)) {
@@ -109,7 +59,7 @@ if (isDirectExecution(import.meta.url)) {
     repoRoot: path.resolve(defaultServerRoot, '..', '..')
   });
   for (const line of evaluation.lines) {
-    if (line.startsWith('✗') || line.startsWith('Guardrails failed.') || line.startsWith('ℹ')) {
+    if (line.startsWith('✗') || line.startsWith('Guardrails failed.')) {
       console.error(line);
     } else {
       console.log(line);

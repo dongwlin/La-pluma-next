@@ -2,7 +2,7 @@
 
 ## 职责与组织
 
-服务端运行在 Node.js 24+ 上，源码全部为 TypeScript ESM：Node 原生类型擦除直接运行 `.ts`，生产不经过编译器。相对导入使用真实 `.ts` 扩展名，且只使用可擦除语法（不用 `enum`、`namespace`、构造器参数属性和 `import =`）。类型门禁以 `tsc --noEmit` 独立执行（NodeNext、strict、noEmit、erasableSyntaxOnly、verbatimModuleSyntax，固定 TypeScript 6.0.3），覆盖 `apps/server/**/*.ts`；`allowJs` 已移除，源码目录出现 `.js` / `.mjs` / `.cjs` 时 `typecheck` 直接失败，避免未检查文件被 tsc 全绿掩盖。`guardrails` 检查显式 `any`、类型抑制指令、经 any/unknown 的双重断言、分层方向与静态导入环；存量例外登记在 `guardrails-baseline.json`，每条含理由与移除条件。服务文件、函数与变量使用现有的 camelCase 命名。
+服务端运行在 Node.js 24+ 上，源码全部为 TypeScript ESM：Node 原生类型擦除直接运行 `.ts`，生产不经过编译器。相对导入使用真实 `.ts` 扩展名，且只使用可擦除语法（不用 `enum`、`namespace`、构造器参数属性和 `import =`）。类型门禁以 `tsc --noEmit` 独立执行（NodeNext、strict、noEmit、erasableSyntaxOnly、verbatimModuleSyntax，固定 TypeScript 6.0.3），覆盖 `apps/server/**/*.ts`；`allowJs` 已移除，源码目录出现 `.js` / `.mjs` / `.cjs` 时 `typecheck` 直接失败，避免未检查文件被 tsc 全绿掩盖。`guardrails` 检查显式 `any`、类型抑制指令、经 any/unknown 的双重断言、分层方向与静态导入环，任何违规直接失败。服务文件、函数与变量使用现有的 camelCase 命名。
 
 | 位置 | 修改边界 |
 | --- | --- |
@@ -55,16 +55,15 @@
 
 | 规则 | 约束 | 失败方式 |
 | --- | --- | --- |
-| `explicit-any` | 不新增显式 `any` | 超出基线即失败 |
-| `suppression-directive` | 不使用 `@ts-` 抑制指令 | 超出基线即失败 |
-| `double-assertion` | 不写经 `any` / `unknown` 的双重断言 | 超出基线即失败 |
+| `explicit-any` | 不新增显式 `any` | 直接失败 |
+| `suppression-directive` | 不使用 `@ts-` 抑制指令 | 直接失败 |
+| `double-assertion` | 不写经 `any` / `unknown` 的双重断言 | 直接失败 |
 | `layer-inversion` | `utils` / `config` → `services` → `controllers` → `routes` → `app.ts` / `server.ts` 单向；入口只依赖 `utils`、`config`、`services`、`routes`、`scripts` 与其他入口，不直接依赖 `controllers`；`scripts` 可调用业务代码，业务代码不得依赖 `scripts` | 直接失败 |
 | `import-cycle` | 静态 `import` / `export ... from` 不得成环 | 直接失败 |
 | `unlayered-file` | 新增顶层模块或目录必须先归入既有层 | 直接失败 |
 
 - 范围是 `apps/server/**/*.ts`。
 - 动态 `import()` 不参与环检查：它用于延迟加载重模块或有意断开静态环（养成应用与调度、执行端口与数据解析），静态环本身必须为零。
-- 存量例外登记在 `guardrails-baseline.json`，每条写清 `reason` 与 `remove`（移除条件）；违规数下降后应下调 `count`，护栏会提示可下调项。
 - 同一命令核对 TypeScript 版本三处一致：`package.json` 的精确声明、根 `pnpm-lock.yaml` 的 `apps/server` importer、实际安装的编译器。
 
 ## 延伸阅读

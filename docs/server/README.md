@@ -12,9 +12,9 @@
 utils / config → services → controllers → routes → app.ts / server.ts
 ```
 
-- `utils/`、`config/` 提供连接默认值、跨平台路径与响应、文件、日志等工具；`services/` 持有 MAA/ADB 子进程、Run、调度、通知等业务逻辑；`controllers/` 承接请求解析、校验与响应封装（含成功/失败 envelope 装配）；`routes/` 只做端点映射与 router 装配；`app.ts`/`server.ts` 是仅有的两个顶层入口（`apps/server/scripts/guardrails.ts:90-123`）。`apps/server/src/routes/agent.ts` 是 Agent API 聚合入口，只声明契约文档与领域 router 的挂载清单，不缓存运行状态、不直接发起副作用（`apps/server/src/routes/agent.ts:16-31`）。
-- 每层只允许导入同层或更低层，逐层允许目标表维护在 `apps/server/scripts/guardrails.ts:106-112`；`scripts/` 是维护工具入口，可调用业务代码，业务代码不得依赖 `scripts`。
-- `pnpm --filter la-pluma-next-server guardrails` 是服务端唯一的静态正确性门禁，也是 `verify` 的第一步：`layer-inversion` 检查分层方向、`import-cycle` 检查静态 `import` / `export ... from` 成环、`unlayered-file` 要求新增顶层模块或目录先归入既有层，三者直接失败；`explicit-any`、`suppression-directive`、`double-assertion` 超出 `guardrails-baseline.json` 登记数即失败，存量例外逐条写明理由与移除条件。动态 `import()` 不参与环检查，静态环必须为零（`apps/server/scripts/guardrails.ts`、`apps/server/guardrails-baseline.json`）。
+- `utils/`、`config/` 提供连接默认值、跨平台路径与响应、文件、日志等工具；`services/` 持有 MAA/ADB 子进程、Run、调度、通知等业务逻辑；`controllers/` 承接请求解析、校验与响应封装（含成功/失败 envelope 装配）；`routes/` 只做端点映射与 router 装配；`app.ts`/`server.ts` 是仅有的两个顶层入口（`apps/server/scripts/guardrails.ts:66-76`）。`apps/server/src/routes/agent.ts` 是 Agent API 聚合入口，只声明契约文档与领域 router 的挂载清单，不缓存运行状态、不直接发起副作用（`apps/server/src/routes/agent.ts:16-31`）。
+- 每层只允许导入同层或更低层，逐层允许目标表维护在 `apps/server/scripts/guardrails.ts:56-64`；`scripts/` 是维护工具入口，可调用业务代码，业务代码不得依赖 `scripts`。
+- `pnpm --filter la-pluma-next-server guardrails` 是服务端唯一的静态正确性门禁，也是 `verify` 的第一步：`layer-inversion` 检查分层方向、`import-cycle` 检查静态 `import` / `export ... from` 成环、`unlayered-file` 要求新增顶层模块或目录先归入既有层，三者直接失败；`explicit-any`、`suppression-directive`、`double-assertion` 同样任何一处即失败，不设存量例外。动态 `import()` 不参与环检查，静态环必须为零（`apps/server/scripts/guardrails.ts`）。
 
 
 ## 请求管道（createLaPlumaApp）
