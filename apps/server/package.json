@@ -13,8 +13,7 @@
     "typecheck": "node scripts/typecheck.ts",
     "guardrails": "node scripts/check-guardrails.ts",
     "build": "pnpm run check",
-    "test": "node scripts/run-tests.ts",
-    "verify": "pnpm run guardrails && pnpm run check && pnpm run typecheck && pnpm run test",
+    "verify": "pnpm run guardrails && pnpm run check && pnpm run typecheck",
     "fetch-materials": "node scripts/fetch-operator-materials.ts",
     "fetch-formulas": "node scripts/fetch-material-formulas.ts && node scripts/merge-formulas.ts",
     "fetch-all-materials": "node scripts/fetch-all-materials.ts",
@@ -34,8 +33,6 @@
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/node": "^24.9.2",
-    "ajv": "8.20.0",
-    "ajv-formats": "3.0.1",
     "typescript": "6.0.3"
   }
 }

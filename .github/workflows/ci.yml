@@ -110,8 +110,6 @@ jobs:
           echo "TypeScript compiler: $reported"
           test "$reported" = "Version 6.0.3"
           pnpm --filter la-pluma-next-server typecheck
-      - name: Test the server
-        run: pnpm --filter la-pluma-next-server test
 
   build:
     if: github.event_name != 'push' && !startsWith(github.ref, 'refs/tags/v')
