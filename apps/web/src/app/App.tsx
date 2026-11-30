@@ -30,8 +30,8 @@ function AppSurface() {
   const { pathname } = useLocation()
   const activeTab = useActiveAppTab()
 
-  // dev 画布绕开 AppShell 的应用级观察轮询；布局 chrome 由画廊按主题契约直接检查。
-  if (isDevRoutePathname(pathname)) {
+  // dev 画布绕开 AppShell 的应用级观察轮询；DEV 是编译期常量，生产构建据此连同画廊模块一起消除。
+  if (import.meta.env.DEV && isDevRoutePathname(pathname)) {
     return (
       <Layout activeTab={activeTab}>
         <ThemeGalleryPage />
