@@ -81,7 +81,7 @@
 - 页面在 `uncertain` 或“有数据但重取失败”时显示警告条与“重新加载”，并禁用计划预览/应用；重载成功后警告消失。写入失败也触发一次权威重读。
 - 写入成功但刷新失败仍发布失效（服务端已变化）；本页不为自己的发布做第二次重读。
 
-失效联动：写入确认成功后发布 `cause:'training-queue'`，并带 `detail:{source:'training-queue-command'}`。只有写入响应确认任务流程 `synced` 时才包含 `automation-config`；自动同步不重注册 cron，因此不发布 `automation-schedule`。`TrainingWorkspace` 忽略带该 detail 的发布（权威快照已写入同一 key），外部发布仍触发重读。候选与计数不因队列写入失效；材料刷新/识别按 `materials`/`operbox`/`depot` 触发重取。计划在命令开始时立即作废（包括撤销），读取到 revision 变化时作废，设置版本变化时作废，游戏日/客户端类型与冻结值不一致时隐藏详情与应用入口。
+失效联动：写入确认成功后发布 `cause:'training-queue'`，并带 `detail:{source:'training-queue-command'}`；具体作用域与 `synced` 条件见[失效总表](../../architecture/data.md#4-共享资源归属与失效端口)。`TrainingWorkspace` 忽略带该 detail 的发布（权威快照已写入同一 key），外部发布仍触发重读。候选与计数不因队列写入失效。计划在命令开始时立即作废（包括撤销），读取到 revision 变化时作废，设置版本变化时作废，游戏日/客户端类型与冻结值不一致时隐藏详情与应用入口。
 
 生命周期：队列所有者是模块级单例；Activity 隐藏只注销页面 Effect，不中断串行链与写后刷新；隐藏期间完成的命令仍写应用级 Query 缓存。真正卸载后重挂载从缓存读取结果；pending 显示取决于命令是否完成，不由旧页面闭包维护。首屏 `useTrainingPlan()` 把队列快照交给计划所有者，采用 `flowSync` 并把 `settings` 交给设置所有者 hydrate；用户先编辑设置则不采用迟到的首屏值。
 
@@ -155,7 +155,7 @@ interface TrainingPlanBasis {
 
 1. `userConfigCoordinator.settle([USER_CONFIG_KEYS.automationTasks])` 等待本设备 automation 配置已入队保存完成；仍有未确认草稿时拒绝应用并提示先同步配置。
 2. 排空后重新校验四项 basis 与刷新状态，再读取设置所有者最新值提交。
-3. 服务端确认后发布 `automation-config`/`automation-schedule`/`dashboard-snapshot`（`cause:'plan-applied'`，`detail` 含关卡数、流程名与可选任务名），然后强制重读队列。
+3. 服务端确认后按[失效总表](../../architecture/data.md#4-共享资源归属与失效端口)发布应用作用域（`cause:'plan-applied'`，`detail` 含关卡数、流程名与可选任务名），然后强制重读队列。
 4. 服务端以新 automation 配置重新注册已存在的默认定时任务；注册失败（含只有部分时间点成功）时响应 `scheduleSync` 为 `{attempted:true, success:false}`，所有者保留已应用计划并显示可重试的部分成功提示。重读队列失败同样返回 `partial`，不重复提交应用请求。
 
 服务端写入前按当前连接 profile 的游戏日、归一化客户端类型与实时关卡开放状态复核；跨日、切服或计划内关卡关闭返回 409 `AGENT_TRAINING_PLAN_STALE`。所有者清空 plan/basis、重读队列并按原因提示重新预览，已存在的部分成功 warning 保留。队列刷新失败警告中的“重新加载”先作废旧预览；计划面板部分成功提示中的“重新加载”只重读队列，不清除已应用计划与无关 warning。应用成功保留预览；应用失败清空计划并重读队列。部分成功 warning 不被无关 `invalidate()` 清除；重新生成会清空，重新应用按新结果替换或恢复。
@@ -168,4 +168,4 @@ interface TrainingPlanBasis {
 - 设置所有者串行提交并裁决旧响应：每次只提交 patch，只有最新编辑能改变页面值，最新失败回滚 `persisted`，首次 hydrate 只采用一次；快照未就绪时不写默认隐藏字段。
 - 计划有效期：四项 basis 任一变化即作废旧计划（单侧缺失的上下文交给服务端兜底），队列命令开始即作废；应用前等待 automation 配置排空并在 pending 时拒绝；部分成功保留计划并提示，warning 不被无关 `invalidate()` 清除。
 - UI 契约：四个面板保留 `role="region"`/`aria-labelledby` 与既有标题 id；队列标题可接收焦点并在操作后回归；添加入口是队列卡右上角 `aria-label="添加干员"` 的图标按钮；选择器 toolbar 保留 `role="toolbar"`、roving `tabIndex` 与方向键/Home/End；`data-training-operator-name` 与 `data-training-stage-row` 锚点不变；材料表保留 `aria-label="材料筹备明细"` 与 `scope="col"`。
-- 失效发布：写成功才发布，本页忽略自己的 `detail.source` 发布；显式应用发布 automation/调度/总览三类作用域，synced 队列写入只发布 `automation-config`。
+- 失效发布：写成功才发布，本页忽略自己的 `detail.source` 发布；显式应用、synced 队列写入与设置保存的作用域见[失效总表](../../architecture/data.md#4-共享资源归属与失效端口)。

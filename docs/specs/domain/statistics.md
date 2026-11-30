@@ -16,7 +16,7 @@
 - 三个 `SegmentedTabPanel` 都 `keepMounted`；非当前 tab 在跑完 hooks 后返回 `null`，四路读取仍在首屏并行启动。tab 切换不重建 Query 观察者，不丢筛选、排序、菜单打开状态、掉落周期或图标缓存。
 - 当前 tab 由 URL `?tab=` 决定，是深链与前进/后退的唯一来源；缺失或未知回落 `operbox`，默认值不写入查询串；切换用 `replace` 更新当前历史项。总览掉落摘要用 `statisticsTabRoute('drops')` 直达。
 - 命令投影只有一份：`useStatisticsCommands()` 在工作区调用一次 `useStatisticsCommandState()`，把 `isRunning`、`activeTask`、`activeKind`、按钮文案与两个动作投影给干员/仓库面板。按钮的 loading/disabled 由命令投影与后端可用性共同派生；后端不可用时禁用并用 `UnavailableAction` 包裹，在 `aria-label` 与 tooltip 给出原因；运行态优先，按钮显示“正在执行/正在获取”。
-- 解析快照写回 `gameDataKeys.resource('depot')`/`('operbox')`；跨域失效由命令所有者发布，工作区只订阅 `depot`/`operbox`/`catalog`/`drops` 并按 key 失效。
+- 解析快照写回 `gameDataKeys.resource('depot')`/`('operbox')`；工作区只订阅本域相关作用域并按 key 失效，完整接收映射见[失效总表](../../architecture/data.md#4-共享资源归属与失效端口)。
 - 工作区不保存资源副本、loading 或 request id；四路 Query 的启用不依赖当前 tab。
 
 读取失败与恢复：
@@ -70,8 +70,8 @@ Activity：隐藏清理页面与面板 Effects（菜单弹层监听、Query 观�
 
 - 命令确认成功且解析完成后发布一次（`cause:'recognition'`）；命令失败、Run 失败、解析失败与超时都不发布。
 - 页面把完整快照写入 `game-data` 的 `depot`/`operbox` key（写入前取消该 key 的在途读取），所有者随后发布并携带 `detail:{authoritativeSnapshot:true}`；统计页只对同时满足 `cause:'recognition'` 与该标记的发布跳过 `depot`/`operbox` 失效，避免立即重读自己刚写入的资源。写入失败时发布不带标记，统计页照常按 key 失效重取。Activity 隐藏期间完成时，恢复由失效 hook 补发一次不带标记的合成事件，四个作用域各失效一次。
-- `catalog` 不跳过：干员识别成功还会发布 `catalog`（仓库识别不发布），统计页只跳过 `depot`/`operbox`，`catalog` 仍按 key 失效重取。重取时远端目录不可用或为空才回退 operbox 快照的 `allOpers`，且仅在该快照存在且带 `allOpers` 时有内容；旧服务端或不含目录的快照回退为空。远端失败且回退为空时 `catalog` 读取失败，远端成功但为空且回退为空时返回空目录。
-- 材料刷新不触发目录重读（目录不含材料数据），影响由 `materials` 作用域表达，养成页据此重读候选与计数。
+- `catalog` 不跳过：干员识别成功还会发布 `catalog`（仓库识别不发布），统计页只跳过 `depot`/`operbox`，`catalog` 仍按 key 失效重取；目录重取的回退链见[前端数据层](../../architecture/data.md#23-query-key)。
+- 材料刷新不触发目录重读（目录不含材料数据），其影响由 `materials` 作用域表达。
 
 生命周期：所有者是模块级单例，寿命不跟随页面；页面重挂载时按钮仍显示进行中，不重复提交。解析成功写入应用级 QueryClient，隐藏期间完成也不丢权威快照。命令状态不写 Zustand、localStorage 或 URL；刷新后恢复的是执行控制器持久化的 Run 身份，不会自动重新发起识别。
 
