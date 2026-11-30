@@ -260,23 +260,15 @@ function CombatWorkspace() {
 | 页面派生 | task flow 的图标与参数表单由 `AVAILABLE_TASKS` 派生；schedule 的启用状态与条目都从 `draft` 派生；错误文案取协调器 `error`，保存/恢复失败以固定 id 的 error toast 展示并提供“重新同步” action，成功清除错误后关闭同 id toast |
 | 页面局部状态 | 拖拽中的顺序由 `hooks/useTaskFlowSorting` 渲染本地预览，松手时才作为一次编辑写入协调器；选中项、连接测试反馈与删除撤销 toast 归 `AutomationWorkspace`，picker 与执行详情分别归 `AutomationTaskPicker`、`AutomationExecutionSummary`；`isRunning`/`isSubmitting` 期间流程编辑锁定，定时与通知卡仍按各自状态独立保存；当前工作区仍只调用 `useUserConfig` 的 `update`，面板不持有保存队列 |
 
-pending 标记存在但本地草稿不可读时，协调器必须删除该标记并回退服务端；该行为由适配器回归固定。
+pending 标记存在但本地草稿不可读时，协调器必须删除该标记并回退服务端。
 
 兼容约束：保留配置 key、本地键、pending 键与 wire 形状；服务端载荷只有不可恢复形状（非对象、task flow 非数组、条目缺 `id`）才整份回退本地草稿，单条任务的可恢复字段缺失由归一化补齐。保存失败时通过固定 id 的 error toast 与“重新同步” action 反馈，保留 pending 草稿；跨会话恢复草稿时同样以该 toast 提示并可重试。配置未 `ready` 时日常页不渲染可编辑表单；不得为了回滚清理用户存储，也不得因配置加载失败覆盖未确认草稿。
 
-## 7. 回归证据
+## 7. 改动核对
 
-| 测试 | 覆盖 |
-| --- | --- |
-| `features/user-config/model/configCoordinator.test.ts` | 非 React：服务端加载与迁移、加载/失败状态与恢复、未同步草稿优先、损坏草稿回退、迟到加载丢弃、强制刷新中止旧加载、提交串行与旧提交不确认新草稿、标记被外部替换、提交去抖合并、本地写去抖与提交/卸载前 flush、内容等价跳过、完整提交失败与重试防重入、编辑中断重试、跨重挂载队列与状态、异构适配器拒绝、`settle` 写入屏障等待在途提交并报告失败草稿 |
-| `features/user-config/hooks/useUserConfig.test.tsx` | 首次加载与订阅渲染、`loadState`/`loadError` 与恢复、编辑写回、`autoHydrate: false`、失败提示与重试后清空 |
-| `features/roguelike/model/roguelikeConfig.test.ts` | 肉鸽适配器：原 key/pending/本地键/300ms、wire 形状、缺省字段与非法载荷解码、本地键损坏清理、完整提交与读取失败信封 |
-| `features/combat/model/combatConfig.test.ts` | 作业适配器：原 key/pending/本地键/300ms、wire 形状、`app→cli` 与 raid `1`/`2` 迁移、缺省字段与非法载荷解码、本地键损坏清理、裸字符串执行方式、完整提交与读取失败信封 |
-| `features/automation/model/automationConfig.test.ts` | 自动化适配器：原 key/pending/本地键、300ms 提交去抖 + 250ms 本地写去抖、wire 去掉界面字段、`entries`/`times` 兼容、任务条目归一化（缺 `commandId`/`params`/`name`/`enabled`、未知命令、显式参数优先）、任务参数迁移与客户端类型同步、不可恢复载荷拒绝、本地键损坏清理、配置+schedule 完整提交、schedule 半失败、保存期间新草稿跳过旧 schedule、禁用项参与的本地草稿指纹、读取失败信封 |
+页面接线（肉鸽、作业、自动化）与页面级配置流程按上文契约在浏览器与真实链路中核对。
 
-页面接线（肉鸽、作业、自动化）与页面级配置流程没有自动测试，按上文契约与浏览器核对验证。
-
-复现命令（仓库根目录）：
+完整检查命令（仓库根目录）：
 
 ```sh
 pnpm --filter la-pluma-next-client verify
@@ -286,4 +278,4 @@ pnpm --filter la-pluma-next-client verify
 
 ## 关联
 
-- [开发文档](../development/README.md)：测试治理与常用检查。
+- [开发文档](../development/README.md)：常用检查。

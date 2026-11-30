@@ -11,8 +11,7 @@
     "correctness": "error"
   },
   "ignorePatterns": [
-    "dist/**",
-    "coverage/**"
+    "dist/**"
   ],
   "rules": {
     "no-control-regex": "off",
@@ -153,31 +152,5 @@
         ]
       }
     },
-    {
-      "files": [
-        "src/pages/**/*.{test,spec}.{ts,tsx}"
-      ],
-      "rules": {
-        "no-restricted-imports": [
-          "error",
-          {
-            "patterns": [
-              {
-                "regex": "^@/app(?:/.*)?$",
-                "message": "pages 是组合层，不得反向依赖 @/app。"
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "files": [
-        "src/shared/theme/bootTheme.test.ts"
-      ],
-      "rules": {
-        "no-eval": "off"
-      }
-    }
   ]
 }

@@ -117,7 +117,7 @@ RoguelikeTasks（app-page > app-stack-section > RoguelikeWorkspace）
 
 面板只渲染 `isRoguelikeOptionVisible` 过滤后的字段：主题、模式与开关变化会同时改变字段集合与命令参数，但策略设置标题不再显示字段计数。草稿里保留的旧主题取值不删除，但下拉值必须属于当前主题的候选表：越界值在下拉项中标注“不适用于当前主题”，执行前校验会拒绝并提示重新选择，命令构造也不会写入；隐藏字段的残留值不参与校验与下发。
 
-模型不读取配置通道或执行状态，因此可以用纯 Node 测试覆盖目录、参数顺序、可见性、空值过滤、默认值解析、归一化与校验。
+模型不读取配置通道或执行状态，目录、参数顺序、可见性、空值过滤、默认值解析、归一化与校验都保持为纯函数。
 
 ### 4. 执行路径：CLI 与动态任务
 
@@ -173,13 +173,9 @@ maa-cli 0.7.8 只认识部分主题、模式与参数；MaaCore 新增的黑流�
 
 ## 回归与关联
 
-### 回归测试
+### 关键不变量
 
-以下路径相对于 `apps/web/src/`：领域回归在 `features/roguelike/model`；入口命令见[验证命令](#验证命令)。
-
-执行进度回归集中在 `runProgress.test.ts`：快照解析与字段归一、模式过滤、最近 5 局截断、`lastRun` 选择（含 operation/模式/摘要校验与不继承 tracked 标签）、旧服务端回退、黑流块解析与 60/180/300 秒新鲜度、里程碑去重与策略标签；`runSummary.test.ts` 覆盖终态摘要与结算字段回退。任务目录、默认值、归一化、执行计划与校验分别由 `roguelikeTasks.test.ts`、`roguelikeValidation.test.ts`、`roguelikeConfig.test.ts` 与 `executionState.test.ts` 覆盖；`hooks/useRoguelikeExecution.test.tsx` 覆盖启动不推送全局进度提示、提交失败仍使用 `execution` 通知。面板渲染与宽屏栅格需在浏览器中人工核对。
-
-关键不变量：
+以下行为改动时在浏览器与真实链路中核对。
 
 - 命令拼接：空值与未勾选项不写入，声明 `defaultValue` 的字段始终写入（沙洲遗闻 `-m 1`、重启锚点 `-m 16`、集成战略 `--roles 稳扎稳打`），未声明默认值的 select 省略（集成战略 `--mode`），主题/模式不适用的字段、不属于当前主题候选表的下拉值与非法整数不写入；列表字段逐项重复参数名；没有 CLI 参数名的字段不进入命令行。
 - 执行路径：主题、模式或字段全部被 maa-cli 支持时保持原 CLI 命令；黑流树海、`10001`/`20001`/`30001`/`30003`、重启锚点、`clearStore` 或任一只有 Core 参数名的开关生效时改写为 `run` + taskConfig，且动态参数补齐 CLI 缺省与 Core 缺省不一致的字段。
@@ -199,16 +195,6 @@ maa-cli 0.7.8 只认识部分主题、模式与参数；MaaCore 新增的黑流�
 - 模式是局部状态：不进入配置 wire，跨模式草稿合并、空主题拒绝，Activity 隐藏保留而真正卸载回到 `roguelike`。
 - 执行接线：按当前模式提交，停止/超时/失败/断线恢复由控制器 runId 持有，不重新提交；等待战斗结束期间 run 仍是 `running`，页面不触发 15s 停止确认超时，也不显示“正在终止”。
 - 执行进度回退：活动期读 `run.progress.roguelike`，终态成功读 `run.result.summary.progress`、失败或中断读 `run.error.details.summary.progress`；字段缺失或类型不符时回退到摘要/任务状态，不把活动 run、原始 stderr 或退出码当作结算；刷新后仅当 `lastRun` 的 `operationId` 与摘要 command 匹配时展示，身份解析期间显示加载态。
-
-### 验证命令
-
-以下命令均在仓库根目录执行。
-
-```sh
-pnpm --filter la-pluma-next-client exec vitest run src/features/roguelike src/features/runtime-status
-```
-
-完整验证与视觉回归入口见[开发指南](../../development/README.md)。
 
 ### 关联契约
 

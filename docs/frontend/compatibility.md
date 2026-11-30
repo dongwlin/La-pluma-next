@@ -25,7 +25,7 @@ API 路径均相对于 `/api/agent`。这里的“未声明移除日期”表示
 
 ## 旧自动化断点的接受与恢复
 
-旧键没有 `runId`，任务列表和本地索引不足以作为执行身份。迁移入口只在 `useAutomationExecution` 当前挂载取得第一份快照后处理一次；它不创建新的执行意图、不恢复页面逐项执行循环。实现见 [flowCheckpoint.ts](../../apps/web/src/features/automation/model/flowCheckpoint.ts) 与 [flowCheckpoint.test.ts](../../apps/web/src/features/automation/model/flowCheckpoint.test.ts)；页面执行接线当前没有自动测试。
+旧键没有 `runId`，任务列表和本地索引不足以作为执行身份。迁移入口只在 `useAutomationExecution` 当前挂载取得第一份快照后处理一次；它不创建新的执行意图、不恢复页面逐项执行循环。实现见 [flowCheckpoint.ts](../../apps/web/src/features/automation/model/flowCheckpoint.ts)；页面执行接线按契约在浏览器中核对。
 
 接受规则：
 
@@ -59,6 +59,6 @@ API 路径均相对于 `/api/agent`。这里的“未声明移除日期”表示
 
 ## 验证与性能证据
 
-兼容回归入口包括自动化旧断点与 combat 配置迁移的模型测试，以及服务端路由、Run、快照和作业集测试；task-execution API 与页面执行接线当前没有自动测试，依赖评审与浏览器核对。依赖/职责护栏负责阻止边界回退；默认态视觉、浏览器交互与性能采样分别验证自己的范围，不能相互替代。
+兼容回归以服务端路由、Run、快照和作业集测试为准；task-execution API 与页面执行接线按契约在浏览器中核对。依赖/职责护栏负责阻止边界回退；默认态视觉、浏览器交互与性能采样分别验证自己的范围，不能相互替代。
 
-性能对照需使用相同构建、场景和采样协议；方法与限制见[性能采样说明](../../apps/web/tests/performance/README.md)。指针拖拽取消与成功保存不是同一种完成语义，普通 production 的 DOM 变化不能报告为 React commit。兼容场景需要各自的行为测试，不能用截图或性能结果代替。
+性能对照需使用相同构建、场景和采样协议；方法与限制见[性能采样说明](../../apps/web/tests/performance/README.md)。指针拖拽取消与成功保存不是同一种完成语义，普通 production 的 DOM 变化不能报告为 React commit。兼容场景需要按契约在浏览器中核对，不能用截图或性能结果代替。

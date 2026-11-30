@@ -133,7 +133,7 @@ CombatTasks（app-page > app-stack-section > CombatWorkspace）
 - 点击搜索结果只打开该条目的详情预览，不改写配置输入、不写入任何会话选中态；预览读取本身需要工作区更新，属于相关更新。
 - 切换作业类型会卸载卡片 DOM，但 store 由工作区持有；识别方式与干员/匹配/视图界面偏好保留，关键词/关卡/排序在下次打开发现时重置。
 
-页面级列表渲染隔离与模式切换后的局部状态保留当前没有自动测试，改动时在浏览器中核对；`panelState.test.ts` 覆盖通知、相同值与退订。
+页面级列表渲染隔离与模式切换后的局部状态保留改动时在浏览器中核对。
 
 ### 4. 作业集视图派生
 
@@ -150,7 +150,7 @@ CombatTasks（app-page > app-stack-section > CombatWorkspace）
 | 续跑/当前项投影 | 优先 Run 当前项，其次续跑目标，否则第一个作业；越界回退第一个作业，供摘要与详情层回退 |
 | 完成计数 | `max(0, 选择数 - 待执行数)` |
 
-模型不访问 React、Query、配置通道或执行控制器，规则由 `copilotSetView.test.ts` 直接覆盖。
+模型不访问 React、Query、配置通道或执行控制器，派生规则归 `copilotSetView.ts`。
 
 队列同步与视图输入：
 
@@ -324,11 +324,9 @@ CombatTasks（app-page > app-stack-section > CombatWorkspace）
 
 ## 回归与关联
 
-### 回归测试
+### 关键不变量
 
-以下路径相对于 `apps/web/src/`：模型与 hooks 回归在 `features/combat`；页面接线当前没有自动测试，按关键不变量在浏览器中核对。入口命令见[验证命令](#验证命令)。
-
-关键不变量：
+以下行为改动时在浏览器与真实链路中核对。
 
 - 搜索/预览旧响应裁决：代次与 request id 不匹配一律静默返回 `cancelled`，取消经 tracked key 精确中止在途 fetch；请求/服务端失败显示网络或服务端消息，不再伪装成“作业不存在”。搜索失败在弹窗内显示错误与重试，不回落旧结果、默认列表或空态；持有干员读取中或失败时卡片标记「拥有状态未知」，匹配弹窗显示加载或失败与重试。
 - 预览读取顺序：作业集计划优先、失败回退成员列表；`empty` 只用于成功但为空的真实内容。
@@ -339,16 +337,6 @@ CombatTasks（app-page > app-stack-section > CombatWorkspace）
 - 等待与结果：等待态跨 tab 可继续，普通作业 tab 不重复渲染页面级等待区；终态结果跨 tab 常驻且使用 `role="status"`，运行中或等待中不显示旧结果；异集合等待不泄露「下一关」；进度面板职责不变。
 - 详情层：上方预览成功或点击队列行时打开同一个详情层。点击列表卡片时抽屉立即用条目数据打开，详情响应到达或失败后清空这份乐观目标；预览成功前先显示抽屉壳与加载态。桌面（含 stacked）由 `Sheet` + `SheetPrimitive.Popup` 自组合：非模态时不带 scrim 且焦点可归还，stacked 时按模态焦点契约；手机使用 `SheetContent`（含 overlay）的模态焦点契约。详情字段使用 `Field`/`FieldTitle`/`FieldContent` 而非 `dl`/`dt`/`dd`，状态、完成模式、干员需求与干员组为 `Badge`，干员列表为 `Item`；作业集续跑摘要放在详情层，页面只有一个作业列表。
 - 局部状态隔离：搜索/识别方式输入不推动作业集列表渲染，面板会话跨卡片卸载保留。
-
-### 验证命令
-
-以下命令均在仓库根目录执行。
-
-```sh
-pnpm --filter la-pluma-next-client exec vitest run src/features/combat
-```
-
-完整验证与视觉回归入口见[开发指南](../../development/README.md)。
 
 ### 关联契约
 

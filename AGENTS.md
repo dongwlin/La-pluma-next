@@ -9,9 +9,7 @@
 | 安装依赖 | `pnpm install`（复现 CI 时加 `--frozen-lockfile`） |
 | 启动前后端 | `pnpm dev`；单独启动 `pnpm dev:client` / `pnpm dev:server` |
 | 构建 | `pnpm build`：客户端类型检查、构建与 precache 校验；服务端语法检查 |
-| 测试 | `pnpm test`：客户端 Vitest + 服务端 `node:test` |
-| 客户端快速回归 | `pnpm verify:fast`：客户端 guardrails、oxlint、类型检查与相对 `origin/main` 的改动测试；不含样式检查、构建与服务端流程 |
-| 主要质量检查 | `pnpm verify`：两个包的 guardrails、类型检查、测试与构建，客户端另含 oxlint 与 stylelint |
+| 主要质量检查 | `pnpm verify`：两个包的 guardrails 与构建；客户端另含 oxlint、stylelint 与类型检查，服务端另含语法检查、类型检查与测试 |
 | 样式检查 | `pnpm --filter la-pluma-next-client stylelint` |
 | 生产启动 | `pnpm start` |
 

@@ -149,7 +149,7 @@ ConfigManager（app-page > app-stack-section > SettingsWorkspace）
 
 设备发现、连接测试、版本、配置目录与打开目录由设置设备领域负责，见[设置设备连接与系统资源](#设备连接与系统资源)；组件更新与自动更新由 `model/updateCommands.ts`、`model/autoUpdateConfig.ts` 及其 hooks 持有，见[设置组件更新与自动更新](#组件更新与自动更新)。自动更新的归一化模型仍在 `model/configNormalization.ts`，草稿、提交与调度状态机归自动更新所有者。
 
-验证入口见文末[回归测试](#回归测试)。
+改动核对要点见文末[关键不变量](#关键不变量)。
 
 ### 1. 定位与边界
 
@@ -537,32 +537,18 @@ owner 的完整提交语义不变，同一时刻只有一次：
 
 ## 回归与关联
 
-### 回归测试
+### 关键不变量
 
-以下路径相对于 `apps/web/src/`：回归在 `features/settings`，物品图标 epoch 回归在 `features/game-data/model/itemIconCache.test.ts`；页面接线当前没有自动测试，按关键不变量在浏览器中核对。入口命令见[验证命令](#验证命令)。
-
-关键不变量：
+以下行为改动时在浏览器与真实链路中核对。
 
 - 草稿裁决：三个配置区块的初始读取与 refresh 不覆盖未保存编辑，保存期间编辑返回 `superseded`，后续自动保存补齐最新草稿；重置已移除。
 - 实例选项与资源源：实例保存只提交 `instance_options`、连接保存只提交 `connection`；资源源保存不发送空白凭据、`clearCdk` 写回 `cdk = false`、响应不回显明文。
 - 设备命令：取消跟随页面/Activity 而不是区块可见性，查找与测试 loading 互不影响，测试期间编辑标记 `test.superseded`，选择回填保留未知字段与最新编辑。
 - 更新互斥与失效：单槽位重复发起返回 `ignored`，命令等待 Run 终态后才完成，停止只作用于本次 `runId`；core 更新在选中渠道与已装渠道不同时强制安装，core/热更新发布资源失效并推进图标 epoch，CLI 只重取版本；更新失败只走全局 toast，资源重试为 toast action；自动更新自动保存 = 写 user config + 应用调度，成功静默、失败可重试、非法时间不请求，跨 Activity 隐藏继续完成，迟到读取不覆盖编辑。
 - 草稿隔离：connection/instance/resource 三个 owner 各自持有草稿与保存状态，三个配置 Query 同时读取；设备/更新/版本状态与全局通知不重渲染连接表单。
-- 页内导航：六个区块标题、右侧目录、滚动高亮、锚点跳转与兼容事件由 `useSettingsSectionNavigation` 的行为测试覆盖；目录项使用 `aria-current="location"`。
+- 页内导航：六个区块标题、右侧目录、滚动高亮、锚点跳转与兼容事件由 `useSettingsSectionNavigation` 持有；目录项使用 `aria-current="location"`。
 
-设置页保留页内导航、草稿保留与保存反馈的行为回归；页面视觉按实际改动在浏览器中人工核对。
-
-### 验证命令
-
-以下命令均在仓库根目录执行。
-
-```sh
-pnpm --filter la-pluma-next-client exec vitest run \
-  src/features/settings \
-  src/features/game-data/model/itemIconCache.test.ts
-```
-
-完整验证与视觉回归入口见[开发指南](../../development/README.md)。
+改动后在浏览器中人工核对页内导航、草稿保留与保存反馈。
 
 ### 关联契约
 

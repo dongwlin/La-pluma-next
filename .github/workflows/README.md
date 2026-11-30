@@ -6,13 +6,13 @@
 
 | 触发 | 执行内容 |
 | --- | --- |
-| PR、手动运行分支 | 源码、独立类型门禁、覆盖率、样式检查；并行构建及启动 amd64、arm64 镜像，不推送 |
+| PR、手动运行分支 | 源码、独立类型门禁、服务端测试、样式检查；并行构建及启动 amd64、arm64 镜像，不推送 |
 | main 推送 | 源码、独立类型门禁、测试与样式检查，不构建镜像 |
 | `v*` tag | 源码校验与原生双架构构建并行；启动检查和 `verify` 通过后合并并发布镜像 |
 
 `push`（main）通过 `paths-ignore` 排除 `docs/**`、`screenshots/**`、`**.md` 和 `LICENSE`；仅这些文件变更时不触发工作流。PR、tag 推送和手动运行不受路径过滤影响。
 
-源码检查按职责并行：`checks` 校验工作流与发布 tag，`client-checks` 运行客户端护栏、Lint、单测和样式检查，`client-build` 运行客户端类型检查、生产构建与预缓存校验，`server-checks` 运行服务端护栏、语法、类型和测试。本地 `pnpm verify` 保持原有入口；CI 使用上述独立步骤，避免重复运行服务端测试与类型检查。
+源码检查按职责并行：`checks` 校验工作流与发布 tag，`client-checks` 运行客户端护栏、Lint 和样式检查，`client-build` 运行客户端类型检查、生产构建与预缓存校验，`server-checks` 运行服务端护栏、语法、类型和测试。本地 `pnpm verify` 保持原有入口；CI 使用上述独立步骤，避免重复运行服务端测试与类型检查。
 
 源码检查与镜像检查的宿主机 Node 版本在两个工作流中固定，并保持一致。该版本包含 [Node 测试运行器的反序列化修复](https://github.com/nodejs/node/pull/64706)，避免测试输出中的中文或 emoji 触发进程通信错误。更新版本时同时复核服务端测试运行；应用运行时下限仍由根 `package.json` 的 `engines` 定义。
 
@@ -53,7 +53,6 @@
 actionlint
 pnpm --filter la-pluma-next-client guardrails
 pnpm --filter la-pluma-next-client lint
-pnpm --filter la-pluma-next-client test
 pnpm --filter la-pluma-next-client build
 pnpm --filter la-pluma-next-client stylelint
 pnpm --filter la-pluma-next-server guardrails

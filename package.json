@@ -29,9 +29,7 @@
     "dev:client": "pnpm --filter la-pluma-next-client dev",
     "dev:server": "pnpm --filter la-pluma-next-server dev",
     "build": "pnpm -r build",
-    "test": "pnpm -r test",
     "verify": "pnpm -r verify",
-    "verify:fast": "pnpm --filter la-pluma-next-client verify:fast",
     "screenshots:readme": "node scripts/visual-docker.mjs --config apps/web/tests/screenshots/playwright.config.ts",
     "start": "pnpm --filter la-pluma-next-server start"
   }

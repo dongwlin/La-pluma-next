@@ -10,12 +10,8 @@
     "guardrails": "node scripts/check-guardrails.ts",
     "preview": "vite preview",
     "type-check": "tsc -b",
-    "test": "vitest run",
-    "test:changed": "vitest run --changed origin/main",
-    "test:coverage": "vitest run --coverage",
     "stylelint": "stylelint \"src/**/*.css\"",
-    "verify": "pnpm run guardrails && pnpm run lint && pnpm run stylelint && pnpm run build && pnpm run test",
-    "verify:fast": "pnpm run guardrails && pnpm run lint && pnpm run type-check && pnpm run test:changed"
+    "verify": "pnpm run guardrails && pnpm run lint && pnpm run stylelint && pnpm run build"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

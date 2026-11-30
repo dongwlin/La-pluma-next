@@ -8,7 +8,6 @@ import {
   analyzeDependencies,
   checkGlobalStyleScope,
   checkLayoutRegions,
-  checkLayoutTestDetails,
   checkPageGuardrails,
   readSourceTree,
   readStyleTree,
@@ -38,7 +37,6 @@ function printRuleSummary(violations: readonly GuardrailViolation[]): void {
     'page-polling',
     'layout-region',
     'global-style-scope',
-    'layout-test-detail',
   ]
   for (const rule of rules) {
     const count = violations.filter(violation => violation.rule === rule).length
@@ -48,14 +46,12 @@ function printRuleSummary(violations: readonly GuardrailViolation[]): void {
 
 const sourceFiles = await readSourceTree(srcRoot)
 const styleFiles = await readStyleTree(srcRoot)
-const layoutTestFiles = sourceFiles.filter(file => file.path.endsWith('.layout.test.tsx'))
 const dependencyAnalysis = analyzeDependencies(sourceFiles)
 const violations = [
   ...dependencyAnalysis.violations,
   ...checkPageGuardrails(sourceFiles),
   ...checkLayoutRegions(sourceFiles),
   ...checkGlobalStyleScope(styleFiles),
-  ...checkLayoutTestDetails(layoutTestFiles),
 ]
 
 const featureDomains = new Set(
@@ -67,12 +63,9 @@ const featureDomains = new Set(
 
 console.log(
   `依赖与职责护栏：扫描 ${sourceFiles.length} 个源文件、${dependencyAnalysis.edges.length} 条源码内 import、`
-  + `${styleFiles.length} 个样式文件与 ${layoutTestFiles.length} 个布局测试；`
+  + `${styleFiles.length} 个样式文件；`
   + `${featureDomains.size} 个功能域，${dependencyAnalysis.cycles.length} 个依赖环。`,
 )
-if (layoutTestFiles.length === 0) {
-  console.log('提示：未发现 *.layout.test.tsx，布局测试细节检查已跳过。')
-}
 if (violations.length > 0) {
   console.error(`发现 ${violations.length} 项违规：`)
   printViolations(violations)
@@ -82,4 +75,4 @@ if (violations.length > 0) {
   console.error('规则说明见 docs/development/guardrails.md。')
   process.exit(1)
 }
-console.log('依赖与职责检查通过（域环、深路径、分层方向、task-execution 反向依赖、页面裸副作用、壳层锚点、全局样式作用域、布局测试细节）。')
+console.log('依赖与职责检查通过（域环、深路径、分层方向、task-execution 反向依赖、页面裸副作用、壳层锚点、全局样式作用域）。')

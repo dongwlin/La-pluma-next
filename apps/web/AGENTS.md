@@ -57,7 +57,7 @@
 | 分包、Service Worker、启动壳、base path | 运行客户端构建并检查相应回归；构建已包含预缓存完整性校验，启动壳或首帧变化还需人工核对。 |
 | 性能优化 | 使用既有性能采样协议；比较双方保持构建、数据、设备和完成语义一致，不把 DOM mutation 或 CDP 指标当作 React render/commit 次数。 |
 
-- 改动后的快速回路用 `pnpm verify:fast`（guardrails、oxlint 与类型检查）；提交前仍运行 `pnpm verify` 覆盖样式检查与构建。
+- 改动后的快速回路用 `pnpm --filter la-pluma-next-client guardrails && pnpm --filter la-pluma-next-client lint && pnpm --filter la-pluma-next-client type-check`；提交前仍运行 `pnpm --filter la-pluma-next-client verify` 覆盖样式检查与构建。
 - README 截图使用匹配已安装 Playwright 版本的 Docker 镜像；截图不可跨环境复用。
 
 ## 延伸阅读

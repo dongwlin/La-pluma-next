@@ -73,12 +73,12 @@ Activity 隐藏保留页面 React 状态并清理 Effects；它与真正卸载�
 
 [`previewStore`](../../apps/web/src/features/device-mirror/store/previewStore.ts)以 `preview-storage` version 2 持久化 `mode`、`quality`、`fps`、`maxSize`、`bitrateMbps`。`off`、`snapshot`、`live` 的选择本身即偏好：新应用加载时恢复上次合法模式（`off` 也合法），导航切页保留运行时偏好。v1 旧数据仅在旧 `autoStart === true` 时沿用其中的 `mode`（该字段随版本 2 移除），否则升级后首次加载从 `off` 开始，此后选择直接持久化。多标签页之间不做实时同步：每次偏好动作只把本次涉及的字段合并进最新落盘值——`setMode` 只写模式，预设画质写整组数值，自定义画质只写 `quality` 与被修改的数值字段——因此另一标签页的无关改动不会回退字段，各标签页在刷新后收敛到同一份偏好，同一瞬间的双页并发写入仍以最后落盘者为准。预设画质使用预设数值，自定义值须通过字段范围校验。恢复、迁移与坏值回退见 [previewStore.ts](../../apps/web/src/features/device-mirror/store/previewStore.ts)；该行为当前没有自动测试。
 
-[`useScrcpyWebRTC`](../../apps/web/src/features/device-mirror/hooks/useScrcpyWebRTC.ts)在收到设备 offer 并设置本地 SDP 后立即发送 answer，后续候选经既有信令逐个发送，不等待 ICE 收集完成；设备 SDP 未声明 trickle 时也沿用 Scrcpy 的候选转发协议。每次登录信令服务前先删除旧 `scrcpy_webrtc_auth_token`，成功后只保存本次返回的有效凭据；失败清理同样删除凭据，不能复用旧 token。信令服务重启、连接失败与 transport 清理的回归见[信令测试](../../apps/web/src/features/device-mirror/hooks/useScrcpyWebRTC.test.tsx)。
+[`useScrcpyWebRTC`](../../apps/web/src/features/device-mirror/hooks/useScrcpyWebRTC.ts)在收到设备 offer 并设置本地 SDP 后立即发送 answer，后续候选经既有信令逐个发送，不等待 ICE 收集完成；设备 SDP 未声明 trickle 时也沿用 Scrcpy 的候选转发协议。每次登录信令服务前先删除旧 `scrcpy_webrtc_auth_token`，成功后只保存本次返回的有效凭据；失败清理同样删除凭据，不能复用旧 token。信令服务重启、连接失败与 transport 清理的契约由[`useScrcpyWebRTC`](../../apps/web/src/features/device-mirror/hooks/useScrcpyWebRTC.ts) 持有。
 
 ## 样式、验证与性能方法
 
 `main.tsx` 只引入启动族 `styles` 并挂载 App。全局层序、语义 token、Tailwind v4 映射与 chrome 视觉归 `apps/web/src/styles/`；领域页面 CSS 放在 `features/<domain>/styles/`，由领域根入口引入并归入 `@layer page`。通用组件复用 `shared/components`；新增页面不重复实现导航、安全区或主题。样式边界详见[开发指南](../development/README.md)与[通用组件库](components.md)，主题注册与新增主题契约见[主题系统](themes.md)。
 
-客户端 `verify` 执行依赖与页面职责护栏、lint、stylelint、类型检查、单元测试和构建；布局、交互和生命周期需要在浏览器中人工核对，静态护栏不证明运行时所有权。测试可深路径构造领域内部状态，但不进入生产依赖图。
+客户端 `verify` 执行依赖与页面职责护栏、lint、stylelint、类型检查与构建；布局、交互和生命周期需要在浏览器中人工核对，静态护栏不证明运行时所有权。
 
 性能测试的场景、采样方法与解释限制见[性能采样说明](../../apps/web/tests/performance/README.md)。比较必须保持构建、数据、设备、浏览器及操作语义一致；DOM mutation 和 CDP 指标不能当作 React render 或 commit 次数，日志总耗时包含轮询等待。不能根据结构缩减推断性能提升。

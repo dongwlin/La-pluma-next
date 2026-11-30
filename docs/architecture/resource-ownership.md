@@ -162,23 +162,7 @@ publishResourceInvalidation({
 
 Activity 语义：隐藏会清理订阅 Effect，期间发布不会直接刷新；恢复时 hook 补发一次合成事件，避免“隐藏期间资源已变化但页面仍显示旧值”。真正卸载后重挂载由页面首屏读取负责，不重放历史事件。
 
-## 7. 本层回归入口
-
-| 文件（相对于 `apps/web/src/`） | 覆盖 |
-| --- | --- |
-| `features/resource-invalidation/model/resourceInvalidation.test.ts` | 去重发布、空发布忽略、revision、注销、监听器异常隔离 |
-| `features/resource-invalidation/hooks/useResourceInvalidation.test.tsx` | 作用域过滤、首挂载不补发、Activity 隐藏/恢复补发、卸载注销、最新 handler |
-| `features/settings/model/updateCommands.test.ts` | 资源/渠道/core 更新的作用域；失败不发布；CLI 只失效版本 |
-
-页面级失效联动（设置、统计、自动化、养成、总览）没有自动测试，改动时按第 5–6 节的发布与接收映射在浏览器中核对。
-
-针对性命令（仓库根目录）：
-
-```sh
-pnpm --filter la-pluma-next-client exec vitest run src/features/resource-invalidation
-```
-
-端点与 signal 回归见[资源请求契约](resource-requests.md)，key 与缓存回归见[Query 规范](query-cache.md)，领域命令测试由对应领域契约维护。完整检查使用 `pnpm --filter la-pluma-next-client verify`。
+页面级失效联动（设置、统计、自动化、养成、总览）改动时按第 5–6 节的发布与接收映射在浏览器中核对。
 
 ## 关联
 

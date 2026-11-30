@@ -84,7 +84,7 @@ DataStatistics（app-page > app-stack-section > StatisticsWorkspace）
 | `model/depotSummary.ts` | `summarizeDepot`、`summarizeDepotTypes`、`getDepotTypeLabel` | 分类按库存件数降序，件数相同保留首次出现顺序；`itemCount` 用服务端快照值；空快照返回全零 |
 | `model/dropRecords.ts` | `sortDropItems`、`sortDropStages`、`DROP_ITEM_DISPLAY_LIMIT` | 材料按数量、关卡按战斗次数降序；并列保留服务端键顺序；最多展示 20 种材料 |
 
-这些模块不访问 React、Query、命令所有者或网络，可用纯 Node 测试覆盖。
+这些模块不访问 React、Query、命令所有者或网络，保持为纯函数。
 
 ### 5. Activity 与卸载
 
@@ -193,27 +193,15 @@ DataStatistics（app-page > app-stack-section > StatisticsWorkspace）
 
 ## 回归与关联
 
-### 回归测试
+### 关键不变量
 
-以下路径相对于 `apps/web/src/`：模型与 hooks 回归在 `features/statistics`；跨域联动回归在 `features/resource-invalidation/**`；统计、训练与总览的页面级联动当前没有自动测试，按关键不变量在浏览器中核对。入口命令见[验证命令](#验证命令)。
-
-关键不变量：
+以下行为改动时在浏览器与真实链路中核对。
 
 - 命令所有者是模块级单例且单飞：Activity 隐藏/重挂载不重建、不重复提交设备命令；继续路径只确认、等待或轮询（幂等回放与“继续解析”），不重新执行设备命令。
 - 解析轮询：`data: null`、失败信封与坏载荷视为“尚未可用”，超时前继续轮询；取消只结束本地等待。
 - 解析成功才写入 `game-data` 快照并发布失效；命令失败、Run 失败、解析失败与超时都不发布。
 - 当前 tab 跟随 URL：`?tab=drops` 直接打开掉落记录，未知取值回落默认 tab，选择默认 tab 时移除查询串。
 - 非当前 tab 面板仍启动首屏读取（`null` 渲染）；掉落周期切换进入 Query key，目标周期无缓存时用 `keepPreviousData` 占位并显示“正在读取新周期...”，已有缓存但过期时显示该周期缓存并在后台重取、刷新按钮显示“正在刷新...”，读取失败时自动回退到最近成功周期并 toast 提示、回退过程不闪现错误面；只有首次加载失败（没有可回退周期）才显示错误面板与重试。
-
-### 验证命令
-
-在仓库根目录执行：
-
-```sh
-pnpm --filter la-pluma-next-client exec vitest run src/features/statistics src/features/resource-invalidation
-```
-
-完整验证与视觉回归入口见[开发指南](../../development/README.md)。
 
 ### 关联契约
 
