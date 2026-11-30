@@ -1,6 +1,6 @@
 # 设置
 
-本域拥有设置页的区块组合、配置草稿与保存、设备命令、系统资源读取、组件更新与自动更新。执行 Run、Query 与失效的通用契约见[执行身份与生命周期](../../architecture/execution.md)与[前端数据层](../../architecture/data.md)。
+本域拥有设置页的区块组合、配置草稿与保存、设备命令、系统资源读取、组件更新与自动更新。
 
 ## 页面与面板
 
@@ -134,7 +134,7 @@ Activity 隐藏或页面卸载会 abort 两条设备链的本地等待，但不�
 
 更新 MaaCore 时比较已保存渠道与已装版本推断的渠道（`resolveCoreChannel`，区分 stable/beta/alpha）：不同则把目标渠道传给 update-core，服务端走 `install <channel> --force` 并回写；相同则不传版本，走 `maa update`。成功载荷的 `steps` 由实测状态派生，`channelPersisted` 标记渠道是否写入 `cli.toml`；为 false 时更新仍算成功，但文案必须说明未持久化，不得声称已切换。
 
-成功后：资源变化推进 `laPlumaItemIconVersion` 并按[失效端口](../../architecture/data.md#共享资源归属与失效端口)发布 `catalog`、`materials`、`training-plan`、`dashboard-snapshot`（`cause:'resource-update'`）；CLI 更新只失效 `settings/version`，不推进 epoch、不发布资源作用域。完成提示在 Run 终态时立即发出，版本重取与失效随后执行，按钮先恢复可点。失败与取消不发布失效。
+成功后：资源变化推进 `laPlumaItemIconVersion` 并按[失效端口](../../architecture/data.md#4-共享资源归属与失效端口)发布 `catalog`、`materials`、`training-plan`、`dashboard-snapshot`（`cause:'resource-update'`）；CLI 更新只失效 `settings/version`，不推进 epoch、不发布资源作用域。完成提示在 Run 终态时立即发出，版本重取与失效随后执行，按钮先恢复可点。失败与取消不发布失效。
 
 ### 自动更新
 

@@ -845,7 +845,7 @@ const COPILOT_FILE_LOAD_POLL_MS = 2000;
  * 条目置为 running。
  *
  * 该前提依赖 MaaCore 的 copilot_list 执行顺序，升级 MaaCore 或更换 CLI 后需按
- * `docs/server/integrations.md` 的真实设备核对步骤复核。观察只是结算前的投影：
+ * `docs/specs/domain/integrations.md` 的真实设备核对步骤复核。观察只是结算前的投影：
  * 组结束仍按命令退出码与最后加载的文件重新结算，读取失败或事件落在读取窗口外
  * 不会把未确认条目判为成功。
  */

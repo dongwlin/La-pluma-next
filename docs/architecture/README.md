@@ -21,4 +21,4 @@ La Pluma Next 是一个面向《明日方舟》自动化的本地 Web 控制台�
 
 ## 验证入口
 
-`pnpm verify` 是两个包 guardrails、lint、stylelint、类型检查与构建的汇总入口；具体命令与适用场景见[开发指南](../development/README.md)和[验证归属](../specs/dev/testing.md#验证归属)。静态护栏只证明依赖方向与字面原语，不证明运行时所有权；布局、交互、执行生命周期与真实设备链路需要浏览器或真实链路核对。
+`pnpm verify` 是两个包 guardrails、lint、stylelint、类型检查与构建的汇总入口；具体命令与适用场景见[开发指南](../development/README.md)和[验证归属](../specs/dev/testing.md#3-验证归属)。静态护栏只证明依赖方向与字面原语，不证明运行时所有权；布局、交互、执行生命周期与真实设备链路需要浏览器或真实链路核对。

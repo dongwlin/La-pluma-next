@@ -1,6 +1,6 @@
 # 依赖与职责护栏
 
-客户端 `verify` 的第一步。规则实现在 `apps/web/scripts/guardrails.ts`，CLI 为 `apps/web/scripts/check-guardrails.ts`；它做静态事实判断，不证明运行时所有权，也不替代执行、配置或 Query 的行为契约。
+本文件维护客户端依赖与职责护栏的检查项、验证入口与已知限制。规则实现在 `apps/web/scripts/guardrails.ts`，CLI 为 `apps/web/scripts/check-guardrails.ts`；它只做静态事实判断，不证明运行时所有权。
 
 ## 检查什么
 

@@ -55,7 +55,7 @@ Core/CLI/资源更新作为 Run 执行：Core 与资源更新经 `execMaaCommand
 - `getGameClientState` 用 `dumpsys window` 解析前台包名（优先 `mCurrentFocus`，回落 `mFocusedApp`），与客户端类型期望包名比对。
 - `captureScreen` 三步执行并按步骤设超时与 SIGKILL：检查设备 3s、按需连接 5s、`exec-out screencap -p` 读取屏幕 8s；超时错误标注失败步骤，图像以 base64 与采集时间返回。
 
-## 日志文件与检查点
+## 日志文件边界与检查点
 
 - MAA 日志目录由 `maa dir log` 解析并按进程缓存，失败有 30 秒冷却。文件列表递归收集 `.log` 并按修改时间倒序。
 - `readLogFile` 先对日志目录与请求路径取 `realpath`，再按目录边界与扩展名检查：只允许目录内 `.log`，目录外符号链接与悬空目标拒绝。

@@ -26,7 +26,7 @@ utils / config → services → controllers → routes → app.ts / server.ts
 
 请求 id：请求头 `x-request-id` 可选，合法值为 1–64 位字母、数字与 `.`、`_`、`:`、`-`，首字符必须是字母或数字。合法值原样沿用，同一值出现在响应头 `x-request-id`、响应 `meta.requestId` 与该请求日志；缺失、超长或含其他字符时丢弃客户端值并生成 UUID，不回显非法输入。中间件位于鉴权与解析之前，所以 401/400 等前置失败、响应 meta 与日志共用同一个 id。
 
-认证与限流：设置 `LA_PLUMA_TOKEN` 后，信令票据入口与 `/api` 都需要令牌；未设置时认证关闭；`/health`、`/readiness` 与只读 `/game-assets` 不经过鉴权。令牌请求头、令牌比较、401/429 语义、认证失败与信令签发的限流阈值/窗口/来源判定由[部署指南](../guides/deployment.md#跨域与访问来源)统一维护。实现上令牌两侧先 SHA-256 再 `timingSafeEqual`，401 带 `WWW-Authenticate`；限流键优先 `req.ip`，来源条目有上限，窗口、阈值与时钟可注入。
+认证与限流：设置 `LA_PLUMA_TOKEN` 后，信令票据入口与 `/api` 都需要令牌；未设置时认证关闭；`/health`、`/readiness` 与只读 `/game-assets` 不经过鉴权。令牌请求头、令牌比较、401/429 语义、认证失败与信令签发的限流阈值/窗口/来源判定由[部署指南](../../guides/deployment.md#跨域与访问来源)统一维护。实现上令牌两侧先 SHA-256 再 `timingSafeEqual`，401 带 `WWW-Authenticate`；限流键优先 `req.ip`，来源条目有上限，窗口、阈值与时钟可注入。
 
 响应 envelope：
 
@@ -143,7 +143,7 @@ Telegram：只有渠道启用且配置了 `botToken` 与 `chatId` 时，先注�
 
 `<trainingDataDir>` 默认 `apps/server/data`；`LA_PLUMA_TRAINING_DATA_DIR` 同时重定向养成队列、自动化任务与养成数据快照。
 
-### Run 存储与幂等
+### Run 存储与幂等记录
 
 - 磁盘快照为单文件 `{version, savedAt, runs[]}`，版本固定 `1`。状态变更只置脏标记，由微任务排队原子写盘；控制器、调度入口与关闭收尾在关键点显式 flush。
 - 启动恢复逐字段校验身份、状态、时间戳与序号；重复 `runId`/`sequence`/幂等键、版本不符或缺终态时间戳都抛不可重试的 `AGENT_RUN_STORE_INVALID`。恢复时所有活动 run 转 `interrupted`（`reason=server_restart`），不自动续跑；随后按保留策略清理终态。

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 依赖与职责护栏 CLI。
 //
-// 阻断项边界见 docs/development/guardrails.md。
+// 阻断项边界见 docs/specs/dev/guardrails.md。
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -72,7 +72,7 @@ if (violations.length > 0) {
   console.error('')
   printRuleSummary(violations)
   console.error('')
-  console.error('规则说明见 docs/development/guardrails.md。')
+  console.error('规则说明见 docs/specs/dev/guardrails.md。')
   process.exit(1)
 }
 console.log('依赖与职责检查通过（域环、深路径、分层方向、task-execution 反向依赖、页面裸副作用、壳层锚点、全局样式作用域）。')

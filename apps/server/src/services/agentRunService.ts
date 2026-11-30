@@ -1,7 +1,7 @@
 /**
  * Agent Run 记录、幂等与持久化
  *
- * Run 是执行身份与终态的唯一来源（见 docs/architecture/execution-lifecycle.md）。
+ * Run 是执行身份与终态的唯一来源（见 docs/architecture/execution.md）。
  * 本模块只维护记录本身：创建/转换/停止意图/幂等与磁盘快照；设备租约、子进程与
  * 流程进度是另外的投影，由调用方组合。
  *
