@@ -60,7 +60,6 @@ export default function AutomationTaskPicker({
             >
               <strong>{task.name}</strong>
               {addedCount > 0 && <small>{addedCount}</small>}
-              <Plus size={14} strokeWidth={2} />
             </DropdownMenuItem>
           )
         })}

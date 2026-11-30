@@ -536,7 +536,7 @@
   .automation-task-picker-option {
     display: grid;
     min-width: 0;
-    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.5rem;
     border-radius: var(--radius-md);
