@@ -92,7 +92,7 @@ const depot = unwrapApiResponse(result)
 | 函数 | 端点 | 载荷校验 |
 | --- | --- | --- |
 | `getTodayDrops(signal?)` | `GET /agent/drops/today` | 日记录对象（`records` 数组 + `summary` 对象）或旧版记录数组；拒绝业务错误信封 |
-| `getDropStatistics(days?, signal?)` | `GET /agent/drops/statistics?days=` | `total`/`items`/`stages` 对象；`dailyTrend` 为可选数组；拒绝业务错误信封 |
+| `getDropStatistics(days?, signal?)` | `GET /agent/drops/statistics?days=` | `total` 必须为对象且必含 `sanity`/`battles`/`medicine`/`stone` 四个数值；`items` 必须为对象；`stages` 必须为对象且每项必含数值 `battles` 与对象 `items`；`dailyTrend` 为可选数组；拒绝业务错误信封 |
 | `getOpenTodayStages(signal?)` | `GET /agent/stages/open-today` | `open`/`closed` 数组 |
 
 识别解析命令 `parseDepotData(signal?)` / `parseOperBoxData(signal?)` 仍是只写命令，留在 statistics；启动、等待日志可解析、超时与取消由[统计识别命令与失效联动](../frontend/domains/statistics.md#识别命令)的命令所有者接线。取消只结束本地等待，不撤销服务端解析。
@@ -180,20 +180,6 @@ const depot = unwrapApiResponse(result)
 3. 既有页面的 request id / generation guard 仅在接入 Query 之前保留，但 Query 的 `signal` 必须真正取消网络，不能只丢弃响应。
 4. 失效与重取策略由[共享资源归属与失效端口](resource-ownership.md)约束，不在传输层增加跨域失效。
 
-## 8. 回归证据
+## 8. 测试现状
 
-| 文件 | 覆盖 |
-| --- | --- |
-| `apps/web/src/shared/api/readApi.test.ts` | signal 传到 fetch、`success=false`、坏载荷、非信封 JSON、2xx 以外状态、`HTTP_502` 描述、取消保持 `AbortError`、已取消不请求、传输失败分类、旧信封形状、`unwrapApiResponse` |
-| `apps/web/src/shared/api/client.test.ts` | 离线/后端不可用文案；`DOMException` 取消不被改写 |
-| `apps/web/src/shared/api/apiResponse.test.ts` | 空响应、非 JSON、结构化 Agent 错误；非信封原始载荷保持原样 |
-| `apps/web/src/features/game-data/api/index.test.ts` | 仓库/持有干员/目录 signal、旧空值、坏载荷、取消；图标 URL 编码、携带 epoch 且不发请求 |
-| `apps/web/src/features/statistics/api/index.test.ts` | 掉落/开放关卡 signal、空值与坏载荷、路由误包错误信封、取消不追加停止请求 |
-| `apps/web/src/features/training/api/index.test.ts` | 候选列表信号与旧数组形状、队列坏载荷、revision/flowSync 保留 |
-| `apps/web/src/features/automation/api/index.test.ts` | 活动与调度状态 signal、坏载荷、服务端失败码、既有执行参数与幂等键 |
-| `apps/web/src/features/settings/api/index.test.ts` | 版本/配置目录/配置/设备发现 signal、旧字符串目录、空目录拒绝、connection 已知字段校验、缺失字段与未知字段保留 |
-| `apps/web/src/features/logs/api/index.test.ts` | 实时轮询 signal、文件列表与内容 signal、坏内容、取消保持 `AbortError` |
-| `apps/web/src/features/combat/api/index.test.ts` | 搜索/详情/计划 signal、PRTS 代理对象、坏计划载荷、404 错误码 |
-| `apps/web/src/features/device-mirror/api/index.test.ts` | WebRTC 状态 signal 与坏载荷、设备状态 signal 与 `null` 保留、既有组合启动 |
-
-运行上述对应测试可验证传输层取消、错误分类与领域载荷校验；Query 生命周期、领域会话和命令接线的回归由各自契约维护。
+传输层与各领域 API 当前没有自动测试；取消语义、错误分类、旧载荷兼容与 Query `signal` 透传按上文契约在改动时人工核对。Query 生命周期、领域会话和命令接线见各自契约。
