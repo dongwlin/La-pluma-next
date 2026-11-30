@@ -40,7 +40,7 @@ docs/
 
 | 文档 | 内容 |
 | --- | --- |
-| [服务端架构与请求契约](server/README.md) | 分层方向、请求管道、响应契约与测试入口 |
+| [服务端架构与请求契约](server/README.md) | 分层方向、请求管道、响应契约与验证命令 |
 | [运行时初始化、就绪与关闭](server/runtime-lifecycle.md) | 组装启动、就绪判定、执行准入与关闭流程 |
 | [持久化与运行数据](server/persistence.md) | 数据位置与默认值、写入原子性、损坏 fail-closed 与恢复语义 |
 | [日常流程与定时触发](server/scheduling.md) | 任务流计划、执行编排、cron 触发与通知/养成回写 |
@@ -69,8 +69,8 @@ docs/
 
 | 文档 | 内容 |
 | --- | --- |
-| [开发指南](development/README.md) | 样式/测试治理、文件类型与常用检查 |
+| [开发指南](development/README.md) | 样式治理、文件类型与常用检查 |
 | [依赖与职责护栏](development/guardrails.md) | 分层、公开面、页面职责、布局/样式/测试护栏与限制 |
 | [维护说明](development/maintaining.md) | 分支、发布、运行时依赖与文档归属 |
 
-性能采样的方法与指标限制随工具维护在 [apps/web/tests/performance/README.md](../apps/web/tests/performance/README.md)。任务过程和一次性证据不加入现行文档索引。
+性能采样的方法与指标限制随工具维护在 [apps/web/scripts/browser/performance/README.md](../apps/web/scripts/browser/performance/README.md)。任务过程和一次性证据不加入现行文档索引。

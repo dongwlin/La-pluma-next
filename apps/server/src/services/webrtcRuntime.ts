@@ -22,7 +22,7 @@ const RELEASE_SHA256 = '5fd5ea12d4ab1645db13d46fbefcceff8d4d94401a347509cd8a79f0
 /** 安装成功后写入运行目录的版本标记；缺失或损坏按未知旧版本处理，触发升级。 */
 export const WEBRTC_RUNTIME_MARKER_FILENAME = 'la-pluma-runtime.json';
 
-/** 网卡条目只读取地址、掩码、协议族与内部标记；`os.networkInterfaces()` 与测试替身都满足。 */
+/** 网卡条目只读取地址、掩码、协议族与内部标记；`os.networkInterfaces()` 与端口实现都满足。 */
 export interface WebrtcNetworkInterface {
   address: string;
   netmask?: string | null;
@@ -126,7 +126,7 @@ function ipv4Number(address: string): number {
  * 选择设备可访问的宿主机 IPv4 地址。
  *
  * 显式覆盖必须是 IPv4；自动选择时优先与设备地址同一网段的网卡，其次才使用
- * 第一个 LAN 网卡，保证容器网桥不会抢在真实网卡之前。测试可注入接口表。
+ * 第一个 LAN 网卡，保证容器网桥不会抢在真实网卡之前。可注入接口表。
  */
 export function getWebrtcHostIp(
   address = '',

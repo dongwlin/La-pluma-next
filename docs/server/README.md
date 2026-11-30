@@ -2,7 +2,7 @@
 
 > [← 返回文档索引](../README.md)
 
-服务端是运行在 Node.js 上的 Express 应用：`apps/server/src/app.ts` 装配请求管道并挂载路由，`apps/server/src/server.ts` 负责 HTTP/HTTPS 传输、启动初始化与关闭。本文描述分层方向、请求管道、响应契约与测试入口；端点使用与错误码的完整说明见 [Agent API 使用指南](../api/agent.md)，执行与 Run 语义见[执行身份与生命周期契约](../architecture/execution-lifecycle.md)，后端组装概述见[架构与技术栈](../architecture/README.md)。
+服务端是运行在 Node.js 上的 Express 应用：`apps/server/src/app.ts` 装配请求管道并挂载路由，`apps/server/src/server.ts` 负责 HTTP/HTTPS 传输、启动初始化与关闭。本文描述分层方向、请求管道与响应契约；端点使用与错误码的完整说明见 [Agent API 使用指南](../api/agent.md)，执行与 Run 语义见[执行身份与生命周期契约](../architecture/execution-lifecycle.md)，后端组装概述见[架构与技术栈](../architecture/README.md)。
 
 ## 分层与依赖方向
 
@@ -12,10 +12,10 @@
 utils / config → services → controllers → routes → app.ts / server.ts
 ```
 
-- `utils/`、`config/` 提供连接默认值、跨平台路径与响应、文件、日志等工具；`services/` 持有 MAA/ADB 子进程、Run、调度、通知等业务逻辑；`controllers/` 承接请求解析、校验与响应封装（含成功/失败 envelope 装配）；`routes/` 只做端点映射与 router 装配；`app.ts`/`server.ts` 是仅有的两个顶层入口（`apps/server/scripts/guardrails.ts:90-123`）。`apps/server/src/routes/agent.ts` 是 Agent API 聚合入口，只声明契约文档与领域 router 的挂载清单，不缓存运行状态、不直接发起副作用（`apps/server/src/routes/agent.ts:16-31`）。
-- 每层只允许导入同层或更低层，逐层允许目标表维护在 `apps/server/scripts/guardrails.ts:106-112`；`scripts/` 是维护工具入口，可调用业务代码，业务代码不得依赖 `scripts`。
-- `pnpm --filter la-pluma-next-server guardrails` 是服务端唯一的静态正确性门禁，也是 `verify` 的第一步：`layer-inversion` 检查分层方向、`import-cycle` 检查静态 `import` / `export ... from` 成环、`unlayered-file` 要求新增顶层模块或目录先归入既有层，三者直接失败；`explicit-any`、`suppression-directive`、`double-assertion` 超出 `guardrails-baseline.json` 登记数即失败，存量例外逐条写明理由与移除条件。动态 `import()` 不参与环检查，静态环必须为零（`apps/server/scripts/guardrails.ts`、`apps/server/guardrails-baseline.json`）。
-- 测试与 fixture 不参与分层与依赖环检查，但仍检查类型逃生舱（`apps/server/scripts/guardrails.ts:118-120`）。
+- `utils/`、`config/` 提供连接默认值、跨平台路径与响应、文件、日志等工具；`services/` 持有 MAA/ADB 子进程、Run、调度、通知等业务逻辑；`controllers/` 承接请求解析、校验与响应封装（含成功/失败 envelope 装配）；`routes/` 只做端点映射与 router 装配；`app.ts`/`server.ts` 是仅有的两个顶层入口（`apps/server/scripts/guardrails.ts:66-76`）。`apps/server/src/routes/agent.ts` 是 Agent API 聚合入口，只声明契约文档与领域 router 的挂载清单，不缓存运行状态、不直接发起副作用（`apps/server/src/routes/agent.ts:16-31`）。
+- 每层只允许导入同层或更低层，逐层允许目标表维护在 `apps/server/scripts/guardrails.ts:56-64`；`scripts/` 是维护工具入口，可调用业务代码，业务代码不得依赖 `scripts`。
+- `pnpm --filter la-pluma-next-server guardrails` 是服务端唯一的静态正确性门禁，也是 `verify` 的第一步：`layer-inversion` 检查分层方向、`import-cycle` 检查静态 `import` / `export ... from` 成环、`unlayered-file` 要求新增顶层模块或目录先归入既有层，三者直接失败；`explicit-any`、`suppression-directive`、`double-assertion` 同样任何一处即失败，不设存量例外。动态 `import()` 不参与环检查，静态环必须为零（`apps/server/scripts/guardrails.ts`）。
+
 
 ## 请求管道（createLaPlumaApp）
 
@@ -78,7 +78,7 @@ utils / config → services → controllers → routes → app.ts / server.ts
 - `name` 只用于展示：非字符串或缺失时回退 `copilot.json`；字符串去掉路径成分、仅保留安全字符并统一为 `.json` 后缀；落盘文件名固定为 `<uuid>.json`，不采用用户提供的名称。
 - 成功响应沿用统一 envelope，`data` 为 `{ path, name, bytes, stage, stageId }`，`path` 是受管目录内的绝对路径；`stage` 是按资源地图表解析出的可读关卡代号，`stageId` 是作业文件里的原始标识，解析不到代号时 `stage` 回退为 `stageId`；校验失败返回 400 `COPILOT_FILE_INVALID`，`details.reason` 标识具体校验项，不回显文件内容。
 - `/copilot-files` 的 JSON parser 上限取 `COPILOT_FILE_MAX_BYTES` 的 6 倍再加 64 KiB 包装余量（最坏控制字符转义为 `\uXXXX`），恰好 2 MiB 的 `content` 可以完整通过；请求体超过该上限返回 413 `AGENT_REQUEST_BODY_TOO_LARGE`。service 独立校验 `content` 的 UTF-8 字节数不超过 2 MiB，超限返回 400 `COPILOT_FILE_INVALID`（`reason: content_too_large`），HTTP 入口不再先于 service 拦截合法文件。
-- 文件写入 `resolveAppPaths().appDataDir/copilot-imports/`，目录不存在时创建，文件权限为 `0o600`；错误与日志都不记录文件内容。路由工厂 `createCopilotFilesRouter({ saveFile?, resolveStage? })` 与 service 的 `dataDir` 选项用于测试注入（`apps/server/src/services/copilotFileService.ts:61-67,220-240`、`apps/server/src/routes/copilotFiles.ts:16-25`）。
+- 文件写入 `resolveAppPaths().appDataDir/copilot-imports/`，目录不存在时创建，文件权限为 `0o600`；错误与日志都不记录文件内容。路由工厂 `createCopilotFilesRouter({ saveFile?, resolveStage? })` 与 service 的 `dataDir` 选项可注入替换（`apps/server/src/services/copilotFileService.ts:61-67,220-240`、`apps/server/src/routes/copilotFiles.ts:16-25`）。
 
 ## 探针：/health 与 /readiness
 
@@ -89,13 +89,7 @@ utils / config → services → controllers → routes → app.ts / server.ts
 
 `createLaPlumaServer(options)` 同步解析端口与 HTTPS 配置（提供有效 HTTPS 选项时用 `node:https`，否则 `node:http`）、组装生命周期与就绪投影，返回尚未监听的句柄；`start()` 幂等，按注册顺序执行 `agent-run-store`、`http-transport`（含信令网关挂载）与 `runtime-initialization`，执行收尾与预览关闭经各自挂接步骤参与，关闭顺序由注册顺序取反决定（`apps/server/src/server.ts:228-241,260-325`）。关闭时先停止接受新连接并等待在途响应，keep-alive 连接在响应完成后立即释放，预算耗尽才强制断开全部连接（`apps/server/src/server.ts:146-218`）。直接执行入口先安装 SIGINT/SIGTERM 处理再 `start()`：重复信号复用同一次关闭，关闭未完全成功以非零退出码退出；启动失败的回滚复用统一释放入口（`apps/server/src/server.ts:327-372,386-451`）。
 
-## 测试入口
-
-- 测试使用 `node:test`，断言默认 `node:assert/strict`（存量个别文件仍用 `node:assert`）；放在相关模块的 `__tests__/*.test.ts`，TS 测试同样只使用可擦除语法；发现规则只认 `__tests__` 目录下的 `.test.ts`，跳过 `data`、`debug` 与 `node_modules`（`apps/server/scripts/testFiles.ts:14,19-35`）。
-- HTTP 回归通过 `createLaPlumaApp` 组装应用，用临时监听器发起真实请求：`node:http` 的 `createServer` 包装应用并绑定 `127.0.0.1` 的端口 0，再对取得的地址发请求；不恢复调度、Telegram 或真实设备运行时（`apps/server/src/__tests__/readiness.test.ts:59-71`）。
-- 组装与启动均支持依赖注入：应用级可注入 env、信令网关、前端静态目录、用户配置存储、readiness 快照与限流参数（窗口、阈值、假时钟）（`apps/server/src/app.ts:29-45`）；服务器级可注入 Run 存储初始化、运行时初始化、日志、关闭截止时间与执行收尾选项（`apps/server/src/server.ts:60-72`）。
-
-### 验证命令
+## 验证命令
 
 以下命令从仓库根目录执行（`apps/server/package.json`）：
 
@@ -104,11 +98,7 @@ utils / config → services → controllers → routes → app.ts / server.ts
 | 类型与依赖护栏 | `pnpm --filter la-pluma-next-server guardrails` |
 | 后端语法检查 | `pnpm --filter la-pluma-next-server check` |
 | 后端类型检查 | `pnpm --filter la-pluma-next-server typecheck` |
-| 后端回归 | `pnpm --filter la-pluma-next-server test` |
-| 覆盖率检查 | `pnpm --filter la-pluma-next-server test:coverage` |
 | 全部质量检查 | `pnpm --filter la-pluma-next-server verify` |
-
-`test` 逐文件、逐进程执行测试，避免模块单例与环境变量相互污染；默认最多 4 个进程并发，可用 `LA_PLUMA_TEST_CONCURRENCY` 调整，输出仍按文件顺序归并打印。`test:coverage` 使用同一批测试文件与同样的逐文件进程隔离，但保持串行统计。定向回归可直接 `node --test` 单个测试文件，例如 `node --test apps/server/src/services/__tests__/maaCallbackService.test.ts`（`apps/server/scripts/run-tests.ts`、`apps/server/scripts/testFiles.ts:4-8`）。
 
 ## 延伸阅读
 

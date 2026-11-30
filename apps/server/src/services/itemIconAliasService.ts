@@ -30,11 +30,6 @@ interface AliasCacheEntry {
 
 const aliasCache = new Map<string, AliasCacheEntry>();
 
-/** 仅供测试隔离；生产进程按文件 mtime/size 自然失效，不主动清缓存。 */
-export function resetItemIconAliasCacheForTests(): void {
-  aliasCache.clear();
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

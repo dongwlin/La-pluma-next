@@ -11,7 +11,7 @@ const logger = createLogger('DropRecord');
 const APP_PATHS = resolveAppPaths();
 
 // 历史查询按天读取记录文件，天数上限防止非法 query 触发无界文件读取；
-// 目录支持环境变量注入，供测试隔离运行数据。
+// 目录可由运行配置重定向，避免把运行数据写入源码树。
 export const MAX_DROP_HISTORY_DAYS = 365;
 const DROP_RECORDS_DIR = APP_PATHS.dropRecordsDir;
 const MATERIALS_PATH = APP_PATHS.materialsPath;

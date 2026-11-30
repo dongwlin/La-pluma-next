@@ -97,7 +97,7 @@ export interface WebrtcStopSummary {
   released: WebrtcReleasedResource[];
 }
 
-/** 只读取子进程退出状态的投影；真实 ChildProcess 与测试替身都满足。 */
+/** 只读取子进程退出状态的投影；真实 ChildProcess 与端口实现都满足。 */
 export interface WebrtcProcessState {
   exitCode: number | null;
   signalCode: NodeJS.Signals | string | null;

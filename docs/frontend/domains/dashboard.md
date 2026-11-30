@@ -115,7 +115,7 @@ Dashboard（app-page > app-stack-section > DashboardWorkspace；首屏门禁与�
 - 预览会话由 device-mirror 的应用级 `PreviewSessionProvider` 持有；总览经 `usePreviewSession`/`usePreviewSnapshot` 消费共享视频流与截图。Activity 隐藏只解除当前视频绑定，切页不重连；文档隐藏暂停不影响业务快照。
 - 点击预览画面不再导航，概览保持当前页；预览模式仍只由卡片头部的“关闭 / 快照 / 实时”控制切换。总览与共享设备画面共用[预览状态模型](device-mirror.md#状态模型)：错误、快照旧帧标记与重试语义一致；共享画面通过“预览设置”模态窗承载连接、画质与按需采样的连接详情，不再有常显控制轨或独立的完整控制台布局。
 - 总览不显示共享画面的服务/画质操作；基础设施错误在总览以“刷新状态”恢复，在共享画面模态窗内同时提供刷新与继续操作。
-- 区域测试只验证流程区域不条件卸载预览入口；真正的连接/截图生命周期仍由 device-mirror 的预览测试覆盖。
+- 流程区域不条件卸载预览入口；连接/截图生命周期归 device-mirror 的预览会话契约。
 
 ### 6. 局部展示计算
 
@@ -136,7 +136,7 @@ Dashboard（app-page > app-stack-section > DashboardWorkspace；首屏门禁与�
 | `getUsageTone` | `null`/`<75` → normal；`>=75` → warning；`>=90` → danger |
 | `buildTemperatureSeries` | 空历史返回 `null`；单点复制为水平线；稳定区间（最大值−最小值 `<0.1`）增加 ±1 纵向余量；`y = 25 − ((value − chartMin) / spread) × 18`；“近 N 秒”至少显示 5 秒 |
 
-这两个模块不访问 React、Query、store 或网络，可用纯 Node 测试覆盖。
+这两个模块不访问 React、Query、store 或网络，保持为纯函数。
 
 ### 7. Activity 与卸载
 
@@ -158,7 +158,7 @@ Dashboard（app-page > app-stack-section > DashboardWorkspace；首屏门禁与�
 
 - 保持端点、响应信封、`la-pluma-dashboard-cache` v1、store 字段与 DOM/CSS 兼容（运行期新增 `lastRefreshError`，不持久化）；Query key 与默认策略以[Query 缓存与键规范](../../architecture/query-cache.md)为准。
 - 行为变化：
- 1. **温度点去重（缺陷修复）。** 迁移前 `useDashboardDeviceStats` 在 Activity 恢复重跑 Effect 时会把缓存中的同一份样本再追加一次，随后立即采样又追加一次，导致“近 N 秒”偏大。现在同一 `dataUpdatedAt` 的缓存回放只记录一次；新采样仍逐次追加。相关回归见 `useDashboardDeviceStats.test.tsx` 与 store 测试。
+ 1. **温度点去重（缺陷修复）。** 迁移前 `useDashboardDeviceStats` 在 Activity 恢复重跑 Effect 时会把缓存中的同一份样本再追加一次，随后立即采样又追加一次，导致“近 N 秒”偏大。现在同一 `dataUpdatedAt` 的缓存回放只记录一次；新采样仍逐次追加。
   2. **设备采样投影的启动时机。** 投影从页面顶层移到工作区（页面脱离骨架后）。骨架阶段没有设备区域，可见行为不变；采样间隔、暂停与失败保旧未变。
   3. **状态消息不再重渲染页面。** 流程卡通过 `notify` 发送提示，总览不再因全局通知正文整体重渲染；显示内容与计时器由 sonner 通知器持有。
   4. **执行订阅随工作区挂载。** 首屏骨架期间不再建立流程卡的执行订阅；骨架期间完成的 run 不产生页面内终态提示，全局运行投影仍独立展示。页面正常装载后的观察、身份与提示规则不变。
@@ -294,11 +294,9 @@ Dashboard（app-page > app-stack-section > DashboardWorkspace；首屏门禁与�
 
 ## 回归与关联
 
-### 回归测试
+### 关键不变量
 
-以下路径相对于 `apps/web/src/`：模型与 hooks 回归在 `features/dashboard`，设备采样与预览会话回归在 `features/device-mirror`，跨域资源 key 回归在 `features/automation/model` 与 `features/statistics/model`；页面接线当前没有自动测试，按关键不变量在浏览器中核对。入口命令见[验证命令](#验证命令)。
-
-关键不变量：
+以下行为改动时在浏览器与真实链路中核对。
 
 - 完整快照只做原子提交：单路失败、坏载荷或 completion 越界整体失败并保留旧快照；协调器单飞、`force` 补一次、探针不否决、预期失败静默。
 - 活动卡 phase（loading/active/none/unavailable/stale）矩阵；`la-pluma-dashboard-cache` v1 的版本/形状/时钟偏差校验，失败刷新不覆盖成功缓存。
@@ -307,22 +305,6 @@ Dashboard（app-page > app-stack-section > DashboardWorkspace；首屏门禁与�
 - 设备使用率条以 `progressbar` 语义暴露当前值/最大值与可访问名，tone 只影响 indicator；摘要 pill 使用非交互 `Badge`，掉落摘要单行省略文本不拆行。
 - 连接通知：仅 `offline`/`unavailable` 发送固定 id 的常驻 toast，`checking` 保持当前通知，恢复自动 dismiss；离线不带 action，后端不可用时的“重试连接”复用完整快照协调器；通知组件返回 `null`，不改变页面布局。
 - 掉落摘要：同关卡累加、跨关卡合并为 `items`、同物品按 `itemId` 合并；卡片不显示关卡代号，单行溢出省略；`recent` 保留按关卡聚合用于缓存兼容，原始逐条记录接口与数据页列表语义不变。
-
-### 验证命令
-
-以下命令均在仓库根目录执行。
-
-```sh
-pnpm --filter la-pluma-next-client exec vitest run \
-  src/features/dashboard \
-  src/features/device-mirror \
-  src/features/automation/model \
-  src/features/statistics/model \
-  src/features/resource-invalidation \
-  src/features/runtime-status
-```
-
-完整验证与视觉回归入口见[开发指南](../../development/README.md)。
 
 ### 关联契约
 

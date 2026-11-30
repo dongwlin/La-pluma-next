@@ -7,14 +7,10 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createBootThemeTags } from './scripts/vite/bootAssets.ts'
 import { createDevServerConfig } from './scripts/vite/devServer.ts'
-import { normalizeBasePath, resolveTestWorkers } from './scripts/vite/env.ts'
+import { normalizeBasePath } from './scripts/vite/env.ts'
 import { createDevPwaMiddleware, createManifestLinkTag, createWebManifest, createWorkboxConfig } from './scripts/vite/pwa.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-
-interface ClientViteConfig extends UserConfig {
-  test: { maxWorkers: number }
-}
 
 const createDevPwaSupportPlugin = (basePath: string): Plugin => ({
   name: 'la-pluma-dev-pwa-support',
@@ -34,7 +30,7 @@ const createBootAssetsPlugin = (): Plugin => ({
   },
 })
 
-const createViteConfig = (basePath: string, env: Record<string, string | undefined> = {}): ClientViteConfig => ({
+const createViteConfig = (basePath: string, env: Record<string, string | undefined> = {}): UserConfig => ({
   base: basePath,
   resolve: {
     alias: {
@@ -44,9 +40,6 @@ const createViteConfig = (basePath: string, env: Record<string, string | undefin
   },
   optimizeDeps: {
     exclude: ['@tanstack/react-virtual']
-  },
-  test: {
-    maxWorkers: resolveTestWorkers(process.env.LA_PLUMA_TEST_WORKERS)
   },
   plugins: [
     createDevPwaSupportPlugin(basePath),

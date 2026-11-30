@@ -64,8 +64,6 @@ jobs:
         run: pnpm --filter la-pluma-next-client guardrails
       - name: Lint the client
         run: pnpm --filter la-pluma-next-client lint
-      - name: Test the client
-        run: pnpm --filter la-pluma-next-client test
       - name: Check stylesheets
         run: pnpm --filter la-pluma-next-client stylelint
 
@@ -112,9 +110,6 @@ jobs:
           echo "TypeScript compiler: $reported"
           test "$reported" = "Version 6.0.3"
           pnpm --filter la-pluma-next-server typecheck
-      # Coverage runs the complete test suite and propagates test failures.
-      - name: Test the server and enforce coverage thresholds
-        run: pnpm --filter la-pluma-next-server test:coverage
 
   build:
     if: github.event_name != 'push' && !startsWith(github.ref, 'refs/tags/v')

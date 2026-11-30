@@ -19,19 +19,16 @@ const MAX_PROBE_CACHE_ENTRIES = 64;
 export interface ProbeCache<T> {
   /** TTL 内返回缓存值；同键在途读取直接共享，不重复执行 load。 */
   read(key: string, load: () => Promise<T>): Promise<T>;
-  reset(): void;
 }
 
 interface ProbeCacheOptions {
   ttlMs: number;
   maxEntries?: number;
-  now?: () => number;
 }
 
 export function createProbeCache<T>({
   ttlMs,
-  maxEntries = MAX_PROBE_CACHE_ENTRIES,
-  now = Date.now
+  maxEntries = MAX_PROBE_CACHE_ENTRIES
 }: ProbeCacheOptions): ProbeCache<T> {
   const entries = new Map<string, { timestamp: number; value: T }>();
   const pending = new Map<string, Promise<T>>();
@@ -39,7 +36,7 @@ export function createProbeCache<T>({
   return {
     read(key, load) {
       const cached = entries.get(key);
-      if (cached && now() - cached.timestamp < ttlMs) return Promise.resolve(cached.value);
+      if (cached && Date.now() - cached.timestamp < ttlMs) return Promise.resolve(cached.value);
 
       const inFlight = pending.get(key);
       if (inFlight) return inFlight;
@@ -47,7 +44,7 @@ export function createProbeCache<T>({
       let request: Promise<T>;
       request = load()
         .then(value => {
-          entries.set(key, { timestamp: now(), value });
+          entries.set(key, { timestamp: Date.now(), value });
           if (entries.size > maxEntries) {
             const oldestKey = entries.keys().next().value;
             if (oldestKey !== undefined) entries.delete(oldestKey);
@@ -59,10 +56,6 @@ export function createProbeCache<T>({
         });
       pending.set(key, request);
       return request;
-    },
-    reset() {
-      entries.clear();
-      pending.clear();
     }
   };
 }
@@ -103,11 +96,4 @@ export function readOrientationProbe(
   return orientationProbes.read(statusProbeKey(adbPath, address), () => getAndroidDisplayState(adbPath, address).catch(
     (error): OrientationStatusFailure => ({ error: readErrorMessage(error), adbPath, address })
   ));
-}
-
-export function resetStatusProbeCacheForTests(): void {
-  versionProbes.reset();
-  adbProbes.reset();
-  webrtcProbes.reset();
-  orientationProbes.reset();
 }

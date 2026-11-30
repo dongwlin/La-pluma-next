@@ -17,10 +17,6 @@ export interface CopilotFileRequest extends ApiRequestLike {
 
 export type CopilotFileResponseWriter = ApiResponseWriter;
 
-export type CopilotFileSaver = (input: CopilotFileInput) => Promise<CopilotFileResult>;
-
-export type CopilotStageResolver = (payload: unknown) => Promise<CopilotStageIdentity>;
-
 /** 上传响应的展示关卡投影：`stage` 为可读代号，`stageId` 为作业文件里的原始标识。 */
 export interface CopilotFileSavedResult extends CopilotFileResult {
   stage?: string;
@@ -59,15 +55,12 @@ function projectCopilotFileStage(
   };
 }
 
-export function createCopilotFileHandler(
-  saveFile: CopilotFileSaver = saveCopilotFile,
-  resolveStage: CopilotStageResolver = resolveCopilotStageIdentity
-): (req: CopilotFileRequest, res: CopilotFileResponseWriter) => Promise<void> {
+export function createCopilotFileHandler(): (req: CopilotFileRequest, res: CopilotFileResponseWriter) => Promise<void> {
   return async (req, res) => {
     const input = readCopilotFileInput(req.body);
     try {
-      const saved = await saveFile(input);
-      const stage = await resolveStage({ content: input.content });
+      const saved = await saveCopilotFile(input);
+      const stage = await resolveCopilotStageIdentity({ content: input.content });
       sendSuccess(res, req, projectCopilotFileStage(saved, stage), '作业文件已保存');
     } catch (error) {
       if (error instanceof CopilotFileInvalidError) {

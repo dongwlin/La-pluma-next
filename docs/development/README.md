@@ -53,13 +53,13 @@ PORT=3100 LA_PLUMA_DEV_PORT=5273 pnpm dev
 pnpm --filter la-pluma-next-client stylelint           # 本地查看违规，与 CI 同一判定
 ```
 
-`pnpm verify` 包含样式检查。CI 将客户端检查、客户端构建与服务端检查拆成并行任务，`stylelint` 归客户端检查；服务端保留编译器版本断言和一次 `typecheck`，完整测试通过 `test:coverage` 运行一次，同时检查行为与覆盖率阈值（见 `.github/workflows/ci.yml`）。
+`pnpm verify` 包含样式检查。CI 将客户端检查、客户端构建与服务端检查拆成并行任务，`stylelint` 归客户端检查；服务端保留编译器版本断言和一次 `typecheck`（见 `.github/workflows/ci.yml`）。
 
 CI 在 PR/main 运行客户端检查、构建与服务端检查，PR 和发布还验证两种原生架构的容器启动。纯文档变更合入 main 时不再重复触发 CI。必选的 `verify` 状态是适用任务的汇总结果，详见[工作流说明](../../.github/workflows/README.md)。
 
 ### README 界面截图
 
-README 的「界面预览」由 `apps/web/tests/screenshots/` 单独生成，只输出浅色主题；它复用 `apps/web/tests/visual/` 保留的确定性 harness、固定 fixture、固定时间与 Playwright 镜像，不读取本机配置。
+README 的「界面预览」由 `apps/web/scripts/browser/screenshots/` 单独生成，只输出浅色主题；它复用 `apps/web/scripts/browser/visual/` 的确定性 harness、固定 fixture、固定时间与 Playwright 镜像，不读取本机配置。
 
 ```bash
 pnpm screenshots:readme
@@ -67,9 +67,9 @@ pnpm screenshots:readme
 
 - 桌面：1440×900，输出 `screenshots/automation-web-light.png`
 - 移动：440×956，输出 `screenshots/automation-mobile-light.png`
-- 展示用任务流在 `apps/web/tests/screenshots/fixtures.ts` 覆盖；基础接口继续复用 `apps/web/tests/visual/fixtures.ts`
+- 展示用任务流在 `apps/web/scripts/browser/screenshots/fixtures.ts` 覆盖；基础接口继续复用 `apps/web/scripts/browser/visual/fixtures.ts`
 - 截图展示“无最近执行”的空闲状态，不包含示例执行结果
-- 桌面截图侧栏身份固定为阿米娅；头像使用 `apps/web/tests/screenshots/assets/amiya.png`，不依赖外部图片网络
+- 桌面截图侧栏身份固定为阿米娅；头像使用 `apps/web/scripts/browser/screenshots/assets/amiya.png`，不依赖外部图片网络
 - 这是文档资产生成器，不加入 `pnpm verify` 的检查链，也没有 CI 截图门禁；更新后审阅图片差异并随文档提交
 
 ### Tailwind v4 与样式分层
@@ -84,51 +84,18 @@ pnpm screenshots:readme
 - **preflight 对齐**：v4 移除了按钮 `cursor: pointer` 与 `:disabled` 的 default cursor，并把 placeholder 改为 currentColor/50%、默认 border-color 改为 currentColor；`index.css` 的 base 层保留了 v3 等价规则（按钮 pointer、disabled default、placeholder gray-400、border gray-200），避免 cursor 这类截图捕获不到的行为回归。
 - **浏览器下限**：Tailwind v4 依赖原生 cascade layers、`color-mix()`、OKLCH 与 `@property`，前端最低支持 **Safari 16.4+ / Chrome 111+ / Firefox 128+**。低于该下限的浏览器不再保证样式正确。
 
-## 测试治理
+## 依赖与职责护栏
 
-### 断言只看用户能感知的输出
-
-前端测试锁的是**行为**，不是**实现**。允许断言的对象：
-
-- 可访问性契约：`role`、`aria-*`、`disabled`、`tabIndex`、label 的 `htmlFor` 关联
-- 用户可见文本与状态：文本内容、加载中/禁用/选中态的实际效果
-- 交互结果：回调入参、store 状态、`location.pathname`、请求入参
-- 渲染位置：portal 是否落在 `document.body` 且没有被塞回应用根（用 `closest('.la-pluma-app')` 断言）
-
-明确禁止：
-
-- **断言 CSS 类名**（`classList.contains('min-h-11')`、`toHaveClass('surface-soft')`）。Vitest 不做 CSS 处理，样式表根本不参与求值，这类断言只是在核对 JSX 里的字符串字面量：改类名就红，视觉零变化。点按区尺寸、断点显隐、材质层级、层级顺序目前没有自动像素门禁，需要在浏览器中人工核对。唯一例外是 `<html>` 上的 `dark` 类——它是 Tailwind `@custom-variant dark` 的契约本体，不是样式细节。
-- **断言 DOM 形状**：子元素顺序、包裹层数量、骨架屏占位块数量。这类断言把 JSX 结构写死在测试里，等价重构（换包裹层、拆组件、调列表结构）都会误报。**业务数量**可以断言（8 个导航目的地、3 个 Tab、2 个开关），但要用语义选择器数（`[role="tab"]`、`[data-app-tab]`、`[role="switch"]`），不要数 `.some-class`。
-- **枚举式 grep CSS 源文件**（“这几个 `@keyframes` 名字必须存在”）：删掉声明不会报错，但枚举清单会随重构腐烂。选择器是否被应用根作用域包住，只有浏览器能判定，需要在浏览器中人工核对。跨样式表的 `animation` → `@keyframes` 引用完整性也没有自动检查，改动动画声明时同样需要人工核对。
-
-### 覆盖分工
-
-| 关注点 | 归属 | 手段 |
-| --- | --- | --- |
-| 纯逻辑（解析、格式化、store、URL 生成） | 单元测试 | 直接调函数 |
-| 竞态、轮询、生命周期、WebRTC 状态机 | jsdom 组件/钩子测试 | 假定时器 + 回调断言 |
-| 布局、断点、材质、遮罩层、视觉层级 | 人工验收 | 浏览器中核对受影响页面、主题与视口 |
-| Portal 弹层（Dialog、AlertDialog、Sheet、DropdownMenu） | 人工验收 | 打开状态核对遮罩、定位与交互 |
-| 应用根固定提示（PWA 安装/更新） | 人工验收 | 打开状态核对固定表面与偏移 |
-
-新增样式约束时优先写行为断言——只断言结果（元素实际位置、可见性），不复述选择器；视觉效果在浏览器中人工核对。
-
-### 已知缺陷的预期失败标记
-
-表征测试需要记录当前确实不满足目标不变量时，用 `it.fails` 而不是删除断言或写下“当前错误行为正确”的断言：CI 保持绿色，场景仍可执行，修复落地后该用例会转为失败。承接修复的任务必须删除 `.fails` 标记、保留原断言，并把它作为新行为的回归测试。用例名与注释要写明缺失的不变量，不能只写“当前行为”。契约清单见[配置持久化协调器](../architecture/config-persistence.md)。
-
-### 依赖与职责护栏
-
-`apps/web/scripts/check-guardrails.ts` 已作为客户端 `verify` 的第一步，检查功能域依赖环、公开面/深路径、`app → pages → features → shared` 分层方向、`task-execution` 反向依赖、页面文件直接持有传输/存储/轮询原语，以及壳层稳定锚点、全局样式作用域与布局测试细节。规则明细、允许方向与已知限制见[依赖与职责护栏](guardrails.md)。
+`apps/web/scripts/check-guardrails.ts` 已作为客户端 `verify` 的第一步，检查功能域依赖环、公开面/深路径、`app → pages → features → shared` 分层方向、`task-execution` 反向依赖、页面文件直接持有传输/存储/轮询原语，以及壳层稳定锚点与全局样式作用域。规则明细、允许方向与已知限制见[依赖与职责护栏](guardrails.md)。
 
 ## 文件类型
 
-`apps/web/` 下的应用代码、构建脚本与测试一律使用 TypeScript。`tsc -b` 通过两个 project 覆盖：`tsconfig.app.json` 检查 `src`，`tsconfig.node.json` 检查 `vite.config.ts`、`scripts/**`、`tests/visual/**` 与 `tests/performance/**`。Node 侧脚本直接以 `node xxx.ts` 运行（Node 24 原生类型擦除，脚本只使用可擦除语法：不用 `enum`、`namespace` 与构造器参数属性）。
+`apps/web/` 下的应用代码、构建脚本与浏览器工具一律使用 TypeScript。`tsc -b` 通过两个 project 覆盖：`tsconfig.app.json` 检查 `src`，`tsconfig.node.json` 检查 `vite.config.ts` 与 `scripts/**`。Node 侧脚本直接以 `node xxx.ts` 运行（Node 24 原生类型擦除，脚本只使用可擦除语法：不用 `enum`、`namespace` 与构造器参数属性）。
 
 ## 常用检查
 
 ```bash
-# 前端类型检查和构建（类型检查覆盖 src、vite.config.ts、scripts 与 tests/{visual,performance}）
+# 前端类型检查和构建（类型检查覆盖 src、vite.config.ts 与 scripts，含 scripts/browser/{visual,performance}）
 # 构建会校验 dist/assets/*.js 全部进入 dist/sw.js 的 precache 清单；
 # 新增 chunk 时必须同步 createWorkboxConfig 的 globPatterns，否则构建失败。
 pnpm --filter la-pluma-next-client build
@@ -142,22 +109,12 @@ pnpm --filter la-pluma-next-server typecheck
 # 后端类型与依赖护栏（any / 类型抑制 / 双重断言 / 分层方向 / 静态导入环，verify 已包含）
 pnpm --filter la-pluma-next-server guardrails
 
-# 后端覆盖率（固定统计范围与渐进阈值，独立于 verify）
-pnpm --filter la-pluma-next-server test:coverage
-
 # 依赖/职责护栏（verify 已包含；单独运行便于定位）
 pnpm --filter la-pluma-next-client guardrails
 
-# 全仓 guardrails + lint + stylelint + 类型 + 测试 + 构建（本地完整检查入口）
+# 全仓 guardrails + lint + stylelint + 类型 + 构建（本地完整检查入口）
 pnpm verify
-
-# 前端快速回路：guardrails + lint + 类型检查 + 相对 origin/main 的改动测试（不含样式检查、构建与服务端）
-pnpm verify:fast
 
 # 样式检查可单独定位
 pnpm --filter la-pluma-next-client stylelint
 ```
-
-客户端 Vitest 默认最多 4 个 worker，服务端测试默认最多 4 个并发进程，分别用 `LA_PLUMA_TEST_WORKERS` 与 `LA_PLUMA_TEST_CONCURRENCY` 调整。并发只降低同时运行的进程数，不改变逐文件进程隔离。
-
-`verify:fast` 的测试以 `origin/main` 为固定基线，分支上的提交仍会被覆盖；只检查未提交改动时直接运行 `pnpm --filter la-pluma-next-client exec vitest run --changed`。基线 ref 不存在时命令会报错，需先 fetch 或显式传入可用 ref。

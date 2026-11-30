@@ -30,7 +30,7 @@ export function collectFiles(rootDir: string, extensions: readonly string[]): st
   return files;
 }
 
-/** 统一使用 POSIX 分隔符，保证报告、基线文件与跨平台输出一致。 */
+/** 统一使用 POSIX 分隔符，保证报告与跨平台输出一致。 */
 export function relativePath(rootDir: string, filePath: string): string {
   return path.relative(rootDir, filePath).split(path.sep).join('/');
 }

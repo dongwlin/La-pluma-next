@@ -111,7 +111,7 @@ async function fetchJson(url: string): Promise<unknown> {
   return response.json();
 }
 
-/** 测试与手工运行可替换的副作用端口。 */
+/** 手工运行可替换的副作用端口。 */
 export interface FetchAllMaterialsDeps {
   fetchJson?: (url: string) => Promise<unknown>;
   readFile?: (filePath: string) => Promise<string>;

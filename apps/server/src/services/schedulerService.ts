@@ -47,14 +47,14 @@ const scheduleFlowExecutor = createScheduleFlowExecutor({
   ports: createScheduleExecutionPorts()
 });
 
-// 进程内定时触发源注册表（cron 计划与自动更新共用）；测试经工厂注入假 cron 和假时钟。
+// 进程内定时触发源注册表（cron 计划与自动更新共用）；工厂可注入 cron 与时钟。
 const scheduleTriggerRuntime = createTriggerRuntime({
   runScheduleFlow: executeScheduledTaskFromCron
 });
 
 export { buildScheduledTaskFlowPlan, validateScheduledTaskFlow };
 
-/** 测试与运行时装配可替换执行器；默认仍使用模块级单例。 */
+/** 运行时装配可替换执行器；默认仍使用模块级单例。 */
 export interface ScheduledFlowExecutionContext {
   executor?: ScheduleFlowExecutor;
 }
@@ -217,7 +217,7 @@ export async function executeScheduledTaskFromCron(
 }
 
 /**
- * 创建定时触发源注册表；默认执行入口为日常流程与自动更新，测试可注入假 cron、假时钟与执行端口。
+ * 创建定时触发源注册表；默认执行入口为日常流程与自动更新，可注入 cron、时钟与执行端口。
  */
 export function createScheduleTriggerRuntime(
   options: ScheduleTriggerRuntimeOptions = {}

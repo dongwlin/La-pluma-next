@@ -9,7 +9,7 @@
  *
  * 闸门只描述本进程。已经开始的执行由关闭流程停止并按实际结果结算；闸门本身不
  * 停止任何资源，也不跨实例协调。每次组装启动安装一个新的闸门，因此进程内重新
- * 组装（测试或进程内重启）不会继承上一份关闭状态。
+ * 组装不会继承上一份关闭状态。
  */
 
 import { agentError } from '../utils/apiHelper.ts';
@@ -78,10 +78,6 @@ export function installExecutionAdmissionGate(
   return gate;
 }
 
-export function getExecutionAdmissionGate(): ExecutionAdmissionGate | null {
-  return activeGate;
-}
-
 export function assertExecutionAdmissionOpen(
   code: ExecutionAdmissionErrorCode,
   message: string
@@ -95,9 +91,4 @@ export function assertExecutionAdmissionOpen(
  */
 export function closeExecutionAdmission(reason = 'shutdown'): ExecutionAdmissionStatus | null {
   return activeGate ? activeGate.close(reason) : null;
-}
-
-/** 仅测试使用：清除闸门，使同一进程内的下一个测试从放行状态开始。 */
-export function clearExecutionAdmissionGateForTests(): void {
-  activeGate = null;
 }

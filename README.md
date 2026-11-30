@@ -71,7 +71,7 @@ pnpm dev
 | [配置与跨平台支持](docs/guides/configuration.md) | 运行平台、ADB 连接、Telegram 通知与 Bot 命令 |
 | [Agent API 使用指南](docs/api/agent.md) | manifest/status/actions、执行流程、幂等与鉴权 |
 | [架构与技术栈](docs/architecture/README.md) | 整体架构、前端 UI 与响应式壳层、技术栈和项目结构 |
-| [开发文档](docs/development/README.md) | 主要技术点、样式与测试治理、常用检查命令 |
+| [开发文档](docs/development/README.md) | 主要技术点、样式治理与常用检查命令 |
 | [维护说明](docs/development/maintaining.md) | 分支管理、发布流程、兼容性标识与文档归属 |
 
 ## 贡献

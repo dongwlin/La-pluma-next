@@ -16,7 +16,7 @@ const image = process.env.PLAYWRIGHT_IMAGE || `mcr.microsoft.com/playwright:v${v
 function parseConfigArg(args) {
   const index = args.indexOf('--config')
   if (index === -1) {
-    return { configArg: 'apps/web/tests/screenshots/playwright.config.ts', args }
+    return { configArg: 'apps/web/scripts/browser/screenshots/playwright.config.ts', args }
   }
   const configArg = args[index + 1]
   if (!configArg) {

@@ -115,7 +115,7 @@ OperatorTraining（app-page > app-stack-section > TrainingWorkspace）
 | `model/materials.ts` | `getQueueMaterials`、`selectMissingMaterials`、`summarizeTargetMaterials` | 龙门币追加在普通材料之后并作为缺口计数；空队列返回固定标题与说明；进度保持服务端原值 |
 | `model/planDisplay.ts` | `getOpenStagePlan`、`selectTodayStages`、`getOpenStageCount`、`summarizeTodayPlan`、`getPlanFocusName` | `openStages` 优先（包括空数组），否则按 `isOpen !== false` 过滤；理智回查完整 `stages` 的 `sanityPerRun`；焦点顺序为计划焦点 → 计划首位 → 队列当前 → 未设置 |
 
-`getOpenStagePlan` 由 `planCommands.ts` 迁到展示模型，供页面渲染与应用提交共用；`planCommands` 仍负责应用编排并从这里导入，行为不变。这些模块不访问 React、Query、命令所有者或网络，可用纯 Node 测试覆盖。
+`getOpenStagePlan` 由 `planCommands.ts` 迁到展示模型，供页面渲染与应用提交共用；`planCommands` 仍负责应用编排并从这里导入，行为不变。这些模块不访问 React、Query、命令所有者或网络，保持为纯函数。
 
 计划中的 `isOpen` 与 `summary.todayOpenResourceStages`/`todayClosedResourceStages` 由服务端按连接 profile 的客户端服务区游戏日（时区 + 每日 04:00 日界）判定，与总览、执行跳过同源；`summary.gameDate`/`summary.clientType` 标明本次判定的游戏日与客户端类型。资源收集全开放活动期间（MAA 活动表 `StageActivityV2.json` 的 `resourceCollection` 窗口），服务端把该服务区的所有资源本按开放处理；计划生成未显式传入客户端类型时读取连接 profile，队列变更与 `POST /training/sync` 的自动同步因此不会退回连接默认时区。
 
@@ -417,27 +417,15 @@ applyTrainingPlan({ plan: getOpenStagePlan(plan), settings: 所有者当前 sett
 
 ## 回归与关联
 
-### 回归测试
+### 关键不变量
 
-以下路径相对于 `apps/web/src/`：模型与 hooks 回归在 `features/training`；跨域联动回归在 `features/resource-invalidation/**`；总览与自动化的页面级联动当前没有自动测试，按关键不变量在浏览器中核对。入口命令见[验证命令](#验证命令)。
-
-关键不变量：
+以下行为改动时在浏览器与真实链路中核对。
 
 - 队列命令串行且执行时读取最新快照：重复添加合并、排序不合并，写成功与刷新成功分开（`uncertain` fallback），写前取消在途读取，目标干员消失时拒绝排序；撤销在最新快照已含该干员时短路为 `ignored`，写失败后工作区重读权威快照。
 - 设置所有者串行提交并裁决旧响应：每次只提交变更字段的 patch，只有最新编辑能改变页面值，最新失败回滚到 `persisted`，首次 hydrate 只采用一次；设置快照未就绪时不写入默认隐藏字段。
 - 计划有效期：`{ queueRevision, settingsRevision, gameDate, clientType }` 任一变化即作废旧计划（单侧缺失的 context 交给服务端兜底），队列命令开始即作废；应用前等待 automation 配置排空并在 pending 时拒绝；部分成功（schedule 注册失败、应用后重读失败）保留计划并提示，warning 不被无关 `invalidate()` 清除。
 - UI 契约：四个面板保留 `role="region"`/`aria-labelledby` 与既有标题 `id`，队列标题可接收焦点并在移除/排序/撤销后回归；空队列文案保留而不提供独立按钮，添加入口是队列卡右上角的 `aria-label="添加干员"` 图标按钮；选择器 toolbar 保留 `role="toolbar"`、roving `tabIndex` 与方向键/Home/End；`data-training-operator-name` 与 `data-training-stage-row` 集成锚点不变；材料表保留 `aria-label="材料筹备明细"`、`scope="col"` 表头与可换行材料名。
 - 失效发布：写成功才发布，本页忽略自己的 `detail.source` 发布；显式应用发布 automation/调度/总览三类作用域，synced 队列写入只发布 `automation-config`。
-
-### 验证命令
-
-在仓库根目录执行：
-
-```sh
-pnpm --filter la-pluma-next-client exec vitest run src/features/training src/features/resource-invalidation
-```
-
-完整验证与视觉回归入口见[开发指南](../../development/README.md)。
 
 ### 关联契约
 

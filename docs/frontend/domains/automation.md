@@ -163,7 +163,7 @@ AutomationTasks（app-page > app-stack-section > AutomationWorkspace）
 `pointermove`/`pointerup`/`pointercancel` 挂到 `document`，排序不再依赖
 capture 是否仍属于手柄；`lostpointercapture` 不再取消排序。capture 仍会
 尽力建立，用于指针离开手柄时的浏览器语义。该行为当前没有自动测试，改动时
-按上述指针生命周期在浏览器中核对。性能复测采用[性能采样工具](../../../apps/web/tests/performance/README.md)中的相同场景与完成条件。
+按上述指针生命周期在浏览器中核对。性能复测采用[性能采样工具](../../../apps/web/scripts/browser/performance/README.md)中的相同场景与完成条件。
 
 ### 4. 定时编辑
 
@@ -238,7 +238,7 @@ capture 是否仍属于手柄；`lostpointercapture` 不再取消排序。captur
 - 任务配置编辑器已从 `AutomationWorkspace` 拆出；工作区仍持有配置订阅、
   选中项、连接测试、删除撤销、排序、加载门控与布局编排，编辑组件只接收
   显式 props。流程、定时与摘要在各自面板中，表单结构或参数规则未改变。
-- 指针排序的性能比较必须先验证保存完成条件；旧版取消结果不可直接与成功保存耗时比较。采样方法见[性能采样工具](../../../apps/web/tests/performance/README.md)。
+- 指针排序的性能比较必须先验证保存完成条件；旧版取消结果不可直接与成功保存耗时比较。采样方法见[性能采样工具](../../../apps/web/scripts/browser/performance/README.md)。
 
 ## 纯模型与排序
 
@@ -476,26 +476,14 @@ Infrast 任务在 `mode=10000` 时仍以 `filename`/`plan_index` 两个 Core 字
 
 ## 回归与关联
 
-### 回归测试
+### 关键不变量
 
-以下路径相对于 `apps/web/src/`：模型回归在 `features/automation`；页面级执行、配置与拖拽接线当前没有自动测试，按关键不变量在浏览器中核对。入口命令见[验证命令](#验证命令)。
-
-关键不变量：
+以下行为改动时在浏览器与真实链路中核对。
 
 - 执行提交幂等：一次启动只发出一次 `run_daily_flow`，停止按本页 runId；自定义换班缺文件与非法掉落目标阻止提交并选中任务。
 - 拖拽排序：10px 激活阈值、长度与成员多重集合不变量、无效移动返回原引用、关闭游戏置底；浏览器释放 pointer capture 后拖拽仍提交，Escape/`pointercancel` 取消。
 - 配置通道：schedule 完整单元提交、半失败重试、跨 remount 串行、迟到加载与 Activity 恢复不重读已 hydrate 的草稿。
 - 定时纯模型：12:00 起候选整点、6 行上限、重复拒绝、24/60 循环与旧 `times` 往返兼容。
-
-### 验证命令
-
-以下命令均在仓库根目录执行。
-
-```sh
-pnpm --filter la-pluma-next-client exec vitest run src/features/automation
-```
-
-完整验证与视觉回归入口见[开发指南](../../development/README.md)。
 
 ### 关联契约
 

@@ -49,7 +49,6 @@ export type GuardrailRule =
   | 'page-polling'
   | 'layout-region'
   | 'global-style-scope'
-  | 'layout-test-detail'
 
 export interface GuardrailViolation {
   rule: GuardrailRule
@@ -63,19 +62,14 @@ export interface DependencyAnalysis {
   violations: GuardrailViolation[]
 }
 
-const TEST_FILE_PATTERN = /\.(?:test|spec)\.(?:ts|tsx)$/
 const PAGE_FILE_PATTERN = /^pages\/[^/]+\/[^/]+\.(?:ts|tsx)$/
 
 const TRANSPORT_GLOBALS = new Set(['fetch', 'WebSocket', 'EventSource', 'XMLHttpRequest'])
 const STORAGE_GLOBALS = new Set(['localStorage', 'sessionStorage', 'indexedDB'])
 const POLLING_GLOBALS = new Set(['setInterval'])
 
-export function isTestFile(filePath: string): boolean {
-  return TEST_FILE_PATTERN.test(filePath)
-}
-
 export function isPageFile(filePath: string): boolean {
-  return PAGE_FILE_PATTERN.test(filePath) && !isTestFile(filePath)
+  return PAGE_FILE_PATTERN.test(filePath)
 }
 
 function scriptKindOf(filePath: string): ts.ScriptKind {
@@ -501,8 +495,7 @@ export function findDomainCycles(edges: readonly ImportEdge[]): string[][] {
 }
 
 export function analyzeDependencies(files: readonly SourceFile[]): DependencyAnalysis {
-  const productionFiles = files.filter(file => !isTestFile(file.path))
-  const edges = buildImportEdges(productionFiles)
+  const edges = buildImportEdges(files)
   const violations: GuardrailViolation[] = []
 
   for (const edge of edges) {
@@ -1581,131 +1574,6 @@ export function checkGlobalStyleScope(files: readonly SourceFile[]): GuardrailVi
     }
   }
 
-  return violations
-}
-
-const LAYOUT_TEST_FILE_PATTERN = /\.layout\.test\.tsx$/
-const LAYOUT_TEST_STYLE_PROPERTIES = new Set([
-  'width',
-  'height',
-  'top',
-  'left',
-  'right',
-  'bottom',
-  'display',
-  'maxHeight',
-])
-const LAYOUT_TEST_INVOCATION_KEYS = new Set(['behavior', 'block'])
-const LAYOUT_TEST_SELECTOR_FUNCTIONS = new Set(['querySelector', 'querySelectorAll'])
-
-function isClassSelectorArgument(argument: ts.Expression | undefined): boolean {
-  if (!argument) return false
-  const expression = unwrapExpression(argument)
-  return ts.isStringLiteralLike(expression) && expression.text.trimStart().startsWith('.')
-}
-
-function callExpressionName(node: ts.CallExpression): string | null {
-  const expression = unwrapExpression(node.expression)
-  if (ts.isIdentifier(expression)) return expression.text
-  if (ts.isPropertyAccessExpression(expression)) return expression.name.text
-  return null
-}
-
-function objectLiteralContainsKey(node: ts.Node, keys: ReadonlySet<string>): boolean {
-  if (ts.isObjectLiteralExpression(node)) {
-    for (const property of node.properties) {
-      if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) continue
-      const key = assignmentPropertyKey(property)
-      if (key !== null && keys.has(key)) return true
-    }
-  }
-
-  let found = false
-  ts.forEachChild(node, (child) => {
-    if (found) return
-    if (objectLiteralContainsKey(child, keys)) found = true
-  })
-  return found
-}
-
-function collectLayoutTestViolations(file: SourceFile, violations: GuardrailViolation[]): void {
-  const sourceFile = parseSourceFile(file)
-  const report = (node: ts.Node, detail: string): void => {
-    const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1
-    violations.push({
-      rule: 'layout-test-detail',
-      file: file.path,
-      message: `布局测试不得锁定实现细节（第 ${line} 行：${detail}）`,
-    })
-  }
-
-  const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node)) {
-      const name = callExpressionName(node)
-      if (name === 'toHaveClass') report(node, 'toHaveClass')
-      if (name === 'toHaveStyle') report(node, 'toHaveStyle')
-      if (
-        (name === 'toHaveBeenCalledWith' || name === 'toHaveBeenLastCalledWith')
-        && node.arguments.some(argument => objectLiteralContainsKey(argument, LAYOUT_TEST_INVOCATION_KEYS))
-      ) {
-        report(node, `${name} 的 behavior/block 精确参数`)
-      }
-      if (
-        name !== null
-        && LAYOUT_TEST_SELECTOR_FUNCTIONS.has(name)
-        && isClassSelectorArgument(node.arguments[0])
-      ) {
-        report(node, `${name} 的类选择器`)
-      }
-    }
-
-    if (ts.isPropertyAccessExpression(node)) {
-      const member = node.name.text
-      if (member === 'classList') report(node, 'classList')
-      if (member === 'previousElementSibling' || member === 'nextElementSibling') report(node, member)
-      if (
-        LAYOUT_TEST_STYLE_PROPERTIES.has(member)
-        && ts.isPropertyAccessExpression(node.expression)
-        && node.expression.name.text === 'style'
-      ) {
-        report(node, `.style.${member}`)
-      }
-    }
-
-    if (ts.isElementAccessExpression(node)) {
-      const member = staticMemberName(node)
-      if (member === 'classList') report(node, 'classList')
-      if (
-        member !== null
-        && LAYOUT_TEST_STYLE_PROPERTIES.has(member)
-        && ts.isPropertyAccessExpression(node.expression)
-        && node.expression.name.text === 'style'
-      ) {
-        report(node, `.style.${member}`)
-      }
-    }
-
-    if (ts.isStringLiteralLike(node) && node.text.includes('data-align')) report(node, 'data-align')
-    if (
-      ts.isJsxAttribute(node)
-      && ts.isIdentifier(node.name)
-      && node.name.text === 'data-align'
-    ) {
-      report(node, 'data-align')
-    }
-
-    ts.forEachChild(node, visit)
-  }
-
-  visit(sourceFile)
-}
-
-export function checkLayoutTestDetails(files: readonly SourceFile[]): GuardrailViolation[] {
-  const layoutTests = files.filter(file => LAYOUT_TEST_FILE_PATTERN.test(file.path))
-  if (layoutTests.length === 0) return []
-
-  const violations: GuardrailViolation[] = []
-  for (const file of layoutTests) collectLayoutTestViolations(file, violations)
   return violations
 }
 

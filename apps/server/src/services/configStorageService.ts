@@ -80,34 +80,6 @@ function errorMessage(error: unknown): string {
 const defaultUserConfigsDir = resolveAppPaths().userConfigsDir;
 
 /**
- * 文件存储端口：用户配置存储所需的全部 IO 能力，可整体注入替换。
- * 其中 `updateJsonFile` 必须把读取、更新、写回作为同一排队单元执行
- * （fileHelper 按解析路径排队变更），不能只串行最后一次写入，
- * 否则并发读改写会互相覆盖；`writeJsonFile` 为原子整份替换。
- */
-export interface ConfigStorageIo {
-  ensureDir(dirPath: string): Promise<void>;
-  readJsonFile(filePath: string, defaultValue?: unknown): Promise<unknown>;
-  writeJsonFile(filePath: string, data: unknown, pretty?: boolean): Promise<void>;
-  updateJsonFile<T>(
-    filePath: string,
-    updateFn: (data: unknown) => T | Promise<T>,
-    defaultValue?: unknown
-  ): Promise<T>;
-  deleteJsonFile(filePath: string): Promise<boolean>;
-  listDir(dirPath: string): Promise<string[]>;
-}
-
-const defaultConfigIo: ConfigStorageIo = {
-  ensureDir,
-  readJsonFile,
-  writeJsonFile,
-  updateJsonFile,
-  deleteJsonFile,
-  listDir: dirPath => readdir(dirPath)
-};
-
-/**
  * 用户配置存储端口：HTTP 适配层依赖的最小读写能力，可整体注入替换。
  * `saveUserConfig` 的 `data` 参数即 HTTP 请求体边界：unknown 在存储域内
  * 经真实载荷校验收窄为 UserConfigPayload 后才落盘。
@@ -124,14 +96,11 @@ export interface UserConfigStore extends UserConfigStorage {
     configType: string,
     updateFn: (current: unknown) => T | Promise<T>
   ): Promise<ConfigStorageResult<T>>;
-  setConfigDirForTests(dir: string | null): void;
 }
 
 /**
- * 创建独立的用户配置存储实例。路径与文件 IO 均可注入：
- * - `configDir`：配置存储目录，缺省使用运行配置入口的 userConfigsDir；
- * - `io`：文件存储端口，缺省使用 fileHelper 与目录列表实现。
- * 每个实例持有自己的目录与端口，实例之间不共享可变状态或目录。
+ * 创建独立的用户配置存储实例，目录由运行配置入口解析。
+ * 每个实例持有自己的目录，实例之间不共享可变状态或目录。
  *
  * 读写策略：
  * - `saveUserConfig` 是整份保存：完整替换该配置文件，不与已有内容合并，
@@ -142,14 +111,8 @@ export interface UserConfigStore extends UserConfigStorage {
  * - 跨多次调用的“先 load 再 save”不构成原子读改写，多写者对同一配置的
  *   部分更新必须走 `updateUserConfig`。
  */
-export function createUserConfigStorage({
-  configDir = defaultUserConfigsDir,
-  io = defaultConfigIo
-}: {
-  configDir?: string;
-  io?: ConfigStorageIo;
-} = {}): UserConfigStore {
-  let activeConfigDir = resolve(configDir);
+export function createUserConfigStorage(): UserConfigStore {
+  const activeConfigDir = resolve(defaultUserConfigsDir);
 
   function getConfigPath(configType: string) {
     const normalizedType = validateConfigType(configType);
@@ -163,9 +126,9 @@ export function createUserConfigStorage({
   async function saveUserConfig(configType: string, data: unknown): Promise<ConfigStorageResult<null>> {
     try {
       const payload = validateConfigPayload(data);
-      await io.ensureDir(activeConfigDir);
+      await ensureDir(activeConfigDir);
       const configPath = getConfigPath(configType);
-      await io.writeJsonFile(configPath, payload);
+      await writeJsonFile(configPath, payload);
       return successResponse(null, '配置保存成功');
     } catch (error) {
       logger.error('保存配置失败', { configType, error: errorMessage(error) });
@@ -176,7 +139,7 @@ export function createUserConfigStorage({
   async function loadUserConfig(configType: string): Promise<ConfigStorageResult<unknown>> {
     try {
       const configPath = getConfigPath(configType);
-      const data = await io.readJsonFile(configPath, null);
+      const data = await readJsonFile(configPath, null);
       return successResponse(data);
     } catch (error) {
       logger.error('读取配置失败', { configType, error: errorMessage(error) });
@@ -190,7 +153,7 @@ export function createUserConfigStorage({
   ): Promise<ConfigStorageResult<T>> {
     try {
       const configPath = getConfigPath(configType);
-      const updated = await io.updateJsonFile(configPath, updateFn, null);
+      const updated = await updateJsonFile(configPath, updateFn, null);
       return successResponse(updated);
     } catch (error) {
       logger.error('更新配置失败', { configType, error: errorMessage(error) });
@@ -200,8 +163,8 @@ export function createUserConfigStorage({
 
   async function getAllUserConfigs(): Promise<ConfigStorageResult<Record<string, unknown>>> {
     try {
-      await io.ensureDir(activeConfigDir);
-      const files = await io.listDir(activeConfigDir);
+      await ensureDir(activeConfigDir);
+      const files = await readdir(activeConfigDir);
       const configs: Record<string, unknown> = {};
 
       for (const file of files) {
@@ -225,7 +188,7 @@ export function createUserConfigStorage({
   async function deleteUserConfig(configType: string): Promise<ConfigStorageResult<null>> {
     try {
       const configPath = getConfigPath(configType);
-      const deleted = await io.deleteJsonFile(configPath);
+      const deleted = await deleteJsonFile(configPath);
 
       if (!deleted) {
         return successResponse(null, '配置不存在');
@@ -244,20 +207,11 @@ export function createUserConfigStorage({
     loadUserConfig,
     updateUserConfig,
     getAllUserConfigs,
-    deleteUserConfig,
-    setConfigDirForTests(dir) {
-      activeConfigDir = resolve(dir || defaultUserConfigsDir);
-    }
+    deleteUserConfig
   };
 }
 
 const defaultStorage = createUserConfigStorage();
-
-// 仅测试使用：把默认存储实例重定向到临时目录；生产代码不得调用。
-// 通过工厂创建的实例不受影响，仍使用各自的目录与端口。
-export function setConfigStorageDirForTests(dir: string | null): void {
-  defaultStorage.setConfigDirForTests(dir);
-}
 
 export const saveUserConfig = defaultStorage.saveUserConfig;
 export const loadUserConfig = defaultStorage.loadUserConfig;

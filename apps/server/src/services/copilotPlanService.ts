@@ -15,10 +15,7 @@ import { recordDrops } from './dropRecordService.ts';
 import { createOutboundHttpClient } from './outboundRequestService.ts';
 import { createCopilotProgressStore } from './copilotProgressStore.ts';
 import { readManagedCopilotFile } from './copilotFileService.ts';
-import {
-  resolveEffectiveResourceFilePath,
-  resetEffectiveResourceDirsCache
-} from './resourceUpdateService.ts';
+import { resolveEffectiveResourceFilePath } from './resourceUpdateService.ts';
 import { updateJsonFile, writeJsonFile } from '../utils/fileHelper.ts';
 import { createLogger } from '../utils/logger.ts';
 
@@ -107,16 +104,6 @@ async function loadInstalledTasks(tasksPath: string): Promise<unknown> {
   const tasks: unknown = JSON.parse(await readFile(tasksPath, 'utf8'));
   installedTasksCache.set(tasksPath, { modifiedAt, tasks });
   return tasks;
-}
-
-/** 清理进程内资源缓存、委托状态日志的一次性标记与测试注入的观察间隔、路径平台，供测试用例之间隔离；生产运行不调用。 */
-export function resetCopilotPlanCachesForTests(): void {
-  resetEffectiveResourceDirsCache();
-  stageCatalogCache.clear();
-  installedTasksCache.clear();
-  fileLoadPollMsOverride = null;
-  pathPlatformOverride = null;
-  copilotNativeDelegationSettingLogged = false;
 }
 
 export type CopilotRaidMode = 'normal' | 'raid';
@@ -821,13 +808,6 @@ export function extractLoadedCopilotFiles(logText: unknown = ''): string[] {
     .filter((file): file is string => typeof file === 'string' && file.length > 0);
 }
 
-let pathPlatformOverride: NodeJS.Platform | null = null;
-
-/** 测试注入：按指定平台规范化计划文件路径；生产代码不调用。 */
-export function setCopilotPlanPathPlatformForTests(platform: NodeJS.Platform | null): void {
-  pathPlatformOverride = platform;
-}
-
 /**
  * 计划文件路径的比较形式：分隔符统一为 `/`，Windows 上大小写不敏感。
  *
@@ -836,7 +816,7 @@ export function setCopilotPlanPathPlatformForTests(platform: NodeJS.Platform | n
  */
 function normalizeCopilotPlanPath(file: string): string {
   const unified = file.replace(/\\/g, '/');
-  return (pathPlatformOverride ?? process.platform) === 'win32' ? unified.toLowerCase() : unified;
+  return process.platform === 'win32' ? unified.toLowerCase() : unified;
 }
 
 function findCopilotExecutionItemIndex(
@@ -853,13 +833,6 @@ function findCopilotExecutionItemIndex(
 
 /** 作业组执行中逐项观察的日志轮询间隔；MAA 回调落盘有延迟，过短只会空读。 */
 const COPILOT_FILE_LOAD_POLL_MS = 2000;
-
-let fileLoadPollMsOverride: number | null = null;
-
-/** 测试注入：缩短计划文件加载观察的轮询间隔；生产代码不调用。 */
-export function setCopilotFileLoadPollIntervalForTests(ms: number): void {
-  fileLoadPollMsOverride = ms;
-}
 
 /**
  * 观察作业组执行期间 MAA 逐份加载的计划文件，推进逐项生命周期。
@@ -935,7 +908,7 @@ function observeCopilotFileLoads({
 
   const timer = setInterval(() => {
     void poll().catch(() => {});
-  }, fileLoadPollMsOverride ?? COPILOT_FILE_LOAD_POLL_MS);
+  }, COPILOT_FILE_LOAD_POLL_MS);
   return () => {
     observing = false;
     clearInterval(timer);

@@ -22,7 +22,7 @@ import { parsePositiveInteger } from '../config/runtimeConfig.ts';
  *   登记了受管任务名的维护 execFile 子进程（Core 安装/更新）都写入同一状态。
  * - 命令是否属于设备变更、是否需要先取得租约由 maaExecutionService 决定；
  *   本模块只提供 spawn/execFile 端口、状态更新、停止信号和输出诊断。
- * - spawn、execFile、停止信号与强制终止计时器都可经端口注入，测试可用假
+ * - spawn、execFile、停止信号与强制终止计时器都可经端口注入，可用假
  *   子进程验证状态与停止升级，不需要真实 MAA CLI 或进程组。
  *
  * 结构化日志服务名保持 `MaaService`：既有日志关联约定按该名称读取执行日志，
@@ -529,7 +529,7 @@ export function setTaskStatus(
   addLog('INFO', `任务状态更新: ${JSON.stringify({ isRunning, taskName, taskType, hasProcess: !!process })}`);
 }
 
-/** 测试端口的计时器句柄不含 Node 内部字段；clearTimeout 对未知句柄是空操作。 */
+/** 端口计时器句柄不含 Node 内部字段；clearTimeout 对未知句柄是空操作。 */
 function clearStopTimer(timer: MaaStopTimer): void {
   clearTimeout(timer as NodeJS.Timeout);
 }
@@ -810,7 +810,7 @@ function createCommandOutcome({
 
 /**
  * 执行 MAA CLI 命令（支持后台异步执行）。
- * ports 可覆盖 cliPath/spawn/execFile，测试用假子进程验证状态与输出处理。
+ * ports 可覆盖 cliPath/spawn/execFile，用假子进程验证状态与输出处理。
  */
 export function execMaaCommandUnlocked(
   command: string,
@@ -1184,7 +1184,7 @@ function execMaaCommandWithEnv(
  * 终止当前正在运行的任务。
  * `forceKillDelayMs` 控制 SIGTERM 后升级 SIGKILL 的等待时间；关闭流程会在预算内
  * 传入更短的值，避免退出后留下仍在运行的 detach 子进程。缺省保持 3000ms。
- * ports 可覆盖平台、进程组/子进程信号与计时器，用于确定性测试停止升级。
+ * ports 可覆盖平台、进程组/子进程信号与计时器，用于确定性地验证停止升级。
  */
 export function stopCurrentTask(options: MaaStopOptions = {}, ports: MaaStopPorts = {}): MaaStopResult {
   const stopPorts: Required<MaaStopPorts> = { ...defaultStopPorts, ...ports };

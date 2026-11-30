@@ -15,7 +15,7 @@ import { waitWithAbort } from '../utils/abort.ts';
 
 const logger = createLogger('RuntimeInitialization');
 
-/** 恢复结果的最小形状：真实服务返回带 message 的对象，测试注入只关心成功位。 */
+/** 恢复结果的最小形状：真实服务返回带 message 的对象，注入实现只关心成功位。 */
 export interface RuntimeSetupOutcome {
   success?: unknown;
   message?: unknown;
@@ -61,7 +61,7 @@ export interface RuntimeInitializationLogger {
 
 /**
  * 依赖端口按本模块实际读取的能力声明，不复制各领域完整服务类型；
- * 组装入口注入真实实现，测试只替换相关端口。
+ * 组装入口注入真实实现，可替换相关端口。
  */
 export interface RuntimeInitializationPorts {
   loadConfig(configType: string): Promise<RuntimeConfigLoadOutcome>;

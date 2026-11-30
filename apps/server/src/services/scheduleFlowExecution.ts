@@ -83,7 +83,7 @@ export interface ScheduleStageOpenState {
 
 /**
  * 流程执行端口：设备命令、日志检查点、通知与存储适配集中在组装处接线。
- * 端口签名只描述执行器实际读取的字段；测试可传入假端口验证步骤结果，
+ * 端口签名只描述执行器实际读取的字段；可传入假端口验证步骤结果，
  * 不需要 MAA CLI、ADB 或真实数据目录。
  */
 export interface ScheduleExecutionPorts {

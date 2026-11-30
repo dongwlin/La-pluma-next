@@ -87,12 +87,12 @@ La-pluma-next/
 
 ## 依赖与职责护栏
 
-`app → pages → features → shared` 的单向依赖、feature 公开面、`task-execution` 不反向依赖页面域、页面裸副作用、壳层稳定锚点、全局样式作用域与布局测试细节由 `apps/web/scripts/check-guardrails.ts` 自动检查，并作为客户端 `verify` 的第一步运行：
+`app → pages → features → shared` 的单向依赖、feature 公开面、`task-execution` 不反向依赖页面域、页面裸副作用、壳层稳定锚点与全局样式作用域由 `apps/web/scripts/check-guardrails.ts` 自动检查，并作为客户端 `verify` 的第一步运行：
 
 ```bash
 pnpm --filter la-pluma-next-client guardrails
 ```
 
-规则、允许方向与已知限制见[依赖与职责护栏](../development/guardrails.md)。oxlint 继续负责编辑器内的深路径与分层即时报错，CLI 额外覆盖相对路径绕过、真实域环、页面职责与布局/样式/测试护栏。
+规则、允许方向与已知限制见[依赖与职责护栏](../development/guardrails.md)。oxlint 继续负责编辑器内的深路径与分层即时报错，CLI 额外覆盖相对路径绕过、真实域环、页面职责与布局/样式护栏。
 
 开发流程与常用检查见 [开发文档](../development/README.md)。

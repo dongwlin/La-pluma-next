@@ -4,7 +4,7 @@
 
 本文说明 La Pluma Next 当前的执行身份、唯一状态来源与生命周期边界，以及必须保留的兼容语义。它面向执行链路、Agent 集成和前端控制器的维护者；不涉及页面视觉。
 
-契约的权威实现是服务端 Run 记录（`apps/server/src/services/agentRunService.ts`）、运行快照（`apps/server/src/services/runSnapshotService.ts`）、执行租约（`apps/server/src/services/executionCoordinatorService.ts`）、作业集会话（`apps/server/src/services/copilotSetRunService.ts`）、任务进程投影（`apps/server/src/services/maaProcessService.ts`）、战斗结束后停止的等待意图（`apps/server/src/services/roguelikeStopIntentService.ts`）和流程进度投影（`apps/server/src/services/scheduleFlowExecution.ts`，经 `schedulerService.ts` 的公开入口读取）。文档与代码冲突时，以代码和契约测试为准，并修正本文。
+契约的权威实现是服务端 Run 记录（`apps/server/src/services/agentRunService.ts`）、运行快照（`apps/server/src/services/runSnapshotService.ts`）、执行租约（`apps/server/src/services/executionCoordinatorService.ts`）、作业集会话（`apps/server/src/services/copilotSetRunService.ts`）、任务进程投影（`apps/server/src/services/maaProcessService.ts`）、战斗结束后停止的等待意图（`apps/server/src/services/roguelikeStopIntentService.ts`）和流程进度投影（`apps/server/src/services/scheduleFlowExecution.ts`，经 `schedulerService.ts` 的公开入口读取）。文档与代码冲突时，以代码为准，并修正本文。
 
 ## 1. 执行身份
 
@@ -357,20 +357,3 @@ Web UI 的「作业队列」不是作业集：用户队列以显式条目提交�
 Run 存储当前使用 `version: 1`，只接受该版本并严格校验记录；不支持任意旧版本的自动迁移。后续升级格式必须能读取旧文件，或提供明确迁移路径，并保留 `runId`、终态与幂等记录的一致性。服务端回退前必须确认目标版本能读取当前文件格式；不支持的格式应保持 fail-closed，不得删除 Run 文件来绕过准入关闭。
 
 回退前端前应确认正在执行的 Run、持久化身份与外部设备占用，并检查目标版本对 `waiting`、幂等键和按身份停止的支持。不得清空服务端记录或因为旧页面没有新字段就重提执行。终态记录的保留限制由[持久化与运行数据](../server/persistence.md#run-存储与幂等记录)维护，服务重启中断语义见 5.5。
-
-## 8. 契约测试清单
-
-### 当前契约测试
-
-- **入口命令**：`pnpm --filter la-pluma-next-server test`（仓库根 `pnpm test` 会连同客户端一起运行）。测试只发现 `apps/server/src` 各级 `__tests__` 目录下的 `*.test.ts`，逐文件、逐进程串行执行；本清单覆盖的契约测试分布在 `apps/server/src/services/__tests__/`、`apps/server/src/routes/__tests__/` 与 `apps/server/src/__tests__/`。
-- **Run 状态机**：生命周期转换与终态幂等、`waiting` 等待/恢复/停止、accepted 取消、pre-start 门禁在 spawn 前生效并放弃启动；幂等键按 `operationId` 分区、同键不同输入拒绝、跨重启重放不重新执行；current 排序与设备所有权对齐（滞留 `stopping` 不压过新 `running`）。
-- **持久化与恢复**：重启后活动 run（含 `waiting`）转 `interrupted` 并带 `recovery`；终态保留淘汰与写回；JSON 语法损坏不可重试、磁盘错误可重试、坏版本 fail-closed；cron 日常流程终态写回磁盘。
-- **快照与占用**：`occupancy` 的 idle/pending/run/external/unknown 与租约 free/held/stale/unknown；`lastRun` 与当前身份分离；只有 current 带进度，日常流程只投影自己持有的 `schedule.runId`。
-- **HTTP 契约**：目标停止矩阵与“旧 run 不误停新运行”；同步/后台 202 与幂等重放响应头、错误码映射；manifest/OpenAPI 同源且与实际挂载 router 图一致，恰好四个执行动作声明 `producesRun`，公开 operation 按发布 schema 校验请求与真实响应；HTTP 排空（在途响应完整结束、keep-alive 回收、超时强制断开并非零退出）与信令网关关闭失败仍排空 HTTP。
-- **停止时序**：`mode` 校验与非法值 400；非肉鸽、非战斗中、无法判定时回退立即停止；战斗中只记录 `pendingStop` 与 `progress.stopIntent` 而不下发设备停止；增量出现 `RoguelikeCombatEnd` 或到达 600 秒上限后下发并清除 `stopIntent`；增量文本为空、不可读或没有结束标记时不提前结束等待（`truncated` 尾部文本仍参与肯定发现）；`StageInfoError` 不改变战斗状态；run 先进入终态时释放 watcher 且不补发停止；`mode=now` 取消 pending 并立即停止。
-- **租约与执行**：租约互斥、死进程锁回收、unknown/空锁拒绝获取、锁文件完整内容原子发布；执行失败释放租约。
-- **维护更新 Run**：Core/CLI/资源更新返回 `runId` 与可查询终态；`waitForCompletion=false` 在取得执行权、产生受管子进程前返回 202；`running` 的更新 run 作为 `occupancy.state=run` 出现，按 `runId` 停止终止受管更新子进程并释放租约；失败归一化为 `AGENT_MAA_UPDATE_*_FAILED` 写入 `failed` 终态，详情保留各操作的领域字段（core 为 `version`/`failedStep`/`coreUpdated`，CLI 为 `channel`/`source`，资源为 `failedStep`）；资源热更新并发时后到请求立即得到 409 `AGENT_MAA_RESOURCE_UPDATE_IN_PROGRESS`（含当前更新 `activeRunId`/`activeRunState` 与本次被拒绝的 `runId`），首个更新结束后可重新开始且不启动第二次更新；相同幂等键重放原 run，不重复执行更新。
-- **作业集与流程**：continuous/manual 的等待、继续与停止语义，占用 409 可重试且不消耗条目，逐项结果归属 `runId`；计划构建与逐项状态分类；可中止的步间等待，完成副作用在租约释放且 Run 结算后消费；cron 产生单个带终态结果的 `run_daily_flow`，占用时 fail-closed；触发源重复配置替换、销毁失败上报、draining 后拒绝注册并丢弃排队回调。
-- **关闭与后台触发源**：draining 后 Run 准入与设备租约 503 且不可绕过；执行器实际结果优先，预算耗尽记为 `interrupted`；子进程 SIGTERM 与预算内升级 SIGKILL；重复信号复用同一次关闭；Telegram 停止后不执行迟到命令；外部预览资源不被停止，网关关闭断开观看连接并清空票据；启动逆序回收、初始化取消与统一关闭截止时间。
-
-客户端控制器、各领域接线与全局投影的契约见[执行客户端](execution-client.md#7-回归清单)。本节只维护服务端身份、状态机、持久化与执行入口的契约测试。

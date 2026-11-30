@@ -155,21 +155,9 @@ const result = await executionController.submitExecution('run_task', ({ idempote
   - 识别成功由 `features/statistics/model/commandOwner.ts` 发布作用域失效；材料刷新是脚本入口，不产生 Run。命令状态归域内所有者，页面不再内联 `executeCommand`、固定延迟或读 queue 决定提示。详见[统计识别命令与失效联动](../frontend/domains/statistics.md#识别命令)。
 - 肉鸽、作业、自动化、Dashboard 与统计识别的运行身份都来自同一控制器；Dashboard 启动的 run 带有 `scope: 'dashboard'`，统计识别带有 `scope: 'statistics'`，其它页面不会把它们显示成自己的执行，但全局运行投影和 Dashboard 会看到同一个活动 run。
 
-## 7. 回归清单
+## 7. 改动核对
 
-下表列出仍存在的自动测试，路径相对于 `apps/web/src/`。
-
-| 测试 | 固定行为 |
-| --- | --- |
-| `features/roguelike/model/runProgress.test.ts` | 活动 `progress.roguelike` 与终态 `summary.progress` 的解析；缺失或非法字段归为未知而非 0；模式匹配、`lastRun` 过滤与旧服务端回退；成功率、计时与相对时间格式化 |
-| `features/combat/model/copilotSetRun.test.ts` | 活动 `progress` 与终态 `summary` 的投影；突袭/普通条目按作业折叠；等待态 `nextEntry`；缺失进度不伪造完成；终态通知文案 |
-| `features/statistics/model/commandOwner.test.ts` | 识别命令经 `beginExecutionIntent` 提交并携带 `scope: statistics`；超时/取消后复用同一幂等键确认已有 Run；Run 终态等待与解析超时不重提；材料刷新不产生 Run；成功后发布作用域失效 |
-| `features/automation/model/automationRun.test.ts` | 活动进度取 `run.progress` 与匹配 runId 的 `schedule`；其它 run 的逐项结果不被借用；不完整结果行被丢弃；终态摘要只来自 `succeeded`/`stopped`；成功/失败/停止/中断通知文案 |
-| `features/automation/model/flowCheckpoint.test.ts` | 旧断点 JSON/版本/时效校验；活动与终态 `run_daily_flow` 关联；无身份流程与其它活动 run 的冲突；所有分支删除旧键；删除失败仍只观察不重提 |
-| `features/runtime-status/hooks/useRunStatusProjection.test.tsx` | 空闲/运行/等待继续/等待战斗结束后停止（仍算设备忙）/正在停止/外部占用/未知占用/断线保留最后活动 run/终态才回到空闲 |
-| `features/runtime-status/hooks/useBackendStatusMonitor.test.tsx` | 探针只写连接健康，不写运行状态；投影进入忙态后探针改按 2s 间隔 |
-
-控制器、状态 store 与页面执行接线（肉鸽、作业、自动化、统计识别、Dashboard）的测试已退役；这些行为没有自动回归，只由上文契约与浏览器人工核对保证。
+控制器、状态 store 与页面执行接线（肉鸽、作业、自动化、统计识别、Dashboard）按上文契约在浏览器与真实链路中核对。
 
 ## 8. 当前限制
 

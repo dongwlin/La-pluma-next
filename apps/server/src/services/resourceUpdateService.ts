@@ -332,7 +332,7 @@ async function runMaaHotUpdate(options: ResourceUpdateRunOptions = {}): Promise<
 }
 
 /**
- * 创建资源服务实例；single-flight 状态保存在实例内，测试可创建隔离实例。
+ * 创建资源服务实例；single-flight 状态保存在实例内，调用方可创建隔离实例。
  * 进行中的更新只对持有者可见：并发调用直接得到冲突错误，不会复用首个请求的 Promise。
  */
 export function createResourceUpdateService(ports: ResourceUpdateServicePorts = {}): ResourceUpdateService {

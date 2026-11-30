@@ -14,8 +14,7 @@ import {
   readAdbProbe,
   readMaaVersionProbe,
   readOrientationProbe,
-  readWebrtcProbe,
-  resetStatusProbeCacheForTests
+  readWebrtcProbe
 } from './probeCache.ts';
 import type {
   AdbStatusFailure,
@@ -48,10 +47,6 @@ async function readStatusProbes(adbPath: string, address: string): Promise<Statu
     readOrientationProbe(adbPath, address)
   ]);
   return { version, adb, webrtc, orientation };
-}
-
-export function resetAgentStatusProbeCacheForTests(): void {
-  resetStatusProbeCacheForTests();
 }
 
 export type AgentStatusBody = Omit<AgentStatusPayload, 'api'>;

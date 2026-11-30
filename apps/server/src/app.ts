@@ -32,7 +32,7 @@ import { requestIdMiddleware } from './utils/requestContext.ts';
 
 /**
  * 进程内限流窗口：认证失败、票据签发与匿名诊断分别计数，均按来源地址隔离；
- * `windowMs` 与 `now` 由三者共用，测试可注入更小阈值与假时钟。
+ * `windowMs` 与 `now` 由三者共用。
  */
 export interface LoginRateLimitOptions {
   windowMs?: number;

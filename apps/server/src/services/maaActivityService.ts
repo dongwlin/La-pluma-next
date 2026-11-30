@@ -86,7 +86,7 @@ export interface MaaActivityTableState {
   checkedAt: number | null;
 }
 
-export interface MaaActivityRuntime {
+interface MaaActivityRuntime {
   now?: () => number;
   cache?: Map<string, CachedActivity>;
   negativeCache?: Map<string, CachedNegativeActivity>;
@@ -571,19 +571,6 @@ const defaultRuntime: Required<MaaActivityRuntime> = {
 };
 
 /**
- * 清理进程内活动缓存，供测试用例之间隔离；生产运行不调用。
- * 活动查询依赖进程级目录与短缓存，测试需要显式的重置边界。
- */
-export function resetMaaActivityCachesForTests(): void {
-  activityCache.clear();
-  negativeActivityCache.clear();
-  activityRequests.clear();
-  maaCacheDirRequest = null;
-  resourceCollectionCache.clear();
-  resourceCollectionRequests.clear();
-}
-
-/**
  * DTO 时间戳只接受安全整数：文件系统 mtime 是浮点毫秒，服务端缓存的时间戳
  * 也可能带小数；快照边界统一取整，避免跨端契约在客户端被判为非法载荷。
  */
@@ -710,10 +697,9 @@ function combineFailures(
  * 所有来源失败时，旧的成功缓存降级为 `stale`，没有旧数据才是 `unavailable`。
  */
 export async function getCurrentActivity(
-  clientType: string = DEFAULT_CLIENT_TYPE,
-  overrides: MaaActivityRuntime = {}
+  clientType: string = DEFAULT_CLIENT_TYPE
 ): Promise<MaaActivitySnapshot> {
-  const runtime = { ...defaultRuntime, ...overrides };
+  const runtime = defaultRuntime;
   const inflight = runtime.inflight;
   const pending = inflight.get(clientType);
   if (pending) return pending;

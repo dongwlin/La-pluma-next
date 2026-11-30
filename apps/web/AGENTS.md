@@ -57,7 +57,7 @@
 | 分包、Service Worker、启动壳、base path | 运行客户端构建并检查相应回归；构建已包含预缓存完整性校验，启动壳或首帧变化还需人工核对。 |
 | 性能优化 | 使用既有性能采样协议；比较双方保持构建、数据、设备和完成语义一致，不把 DOM mutation 或 CDP 指标当作 React render/commit 次数。 |
 
-- 改动后的快速回路用 `pnpm verify:fast`（guardrails、oxlint 与类型检查）；提交前仍运行 `pnpm verify` 覆盖样式检查与构建。
+- 改动后的快速回路用 `pnpm --filter la-pluma-next-client guardrails && pnpm --filter la-pluma-next-client lint && pnpm --filter la-pluma-next-client type-check`；提交前仍运行 `pnpm --filter la-pluma-next-client verify` 覆盖样式检查与构建。
 - README 截图使用匹配已安装 Playwright 版本的 Docker 镜像；截图不可跨环境复用。
 
 ## 延伸阅读
@@ -77,4 +77,4 @@
 | [兼容入口与移除规则](../../docs/frontend/compatibility.md) | 删除旧接口、存储键或恢复逻辑前。 |
 | [设计规范](../../DESIGN.md) | 修改视觉、交互、token、主题与样式层序前；此处是设计规则的单一来源。 |
 | [通用组件库](../../docs/frontend/components.md) | 选用或调整公共控件、更新组件 API 时。 |
-| [性能采样说明](tests/performance/README.md) | 性能优化或报告性能结论前，确认采样协议和指标限制。 |
+| [性能采样说明](scripts/browser/performance/README.md) | 性能优化或报告性能结论前，确认采样协议和指标限制。 |

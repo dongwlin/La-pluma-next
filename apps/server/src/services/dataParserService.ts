@@ -154,7 +154,7 @@ async function createContext(ports: DataParserPorts): Promise<DataParserContext>
     battleDataPath: ports.battleDataPath || await resolveEffectiveResourceFilePath('battle_data.json'),
     maaLogPath: ports.maaLogPath || getMaaLogPath(),
     // 仓库/干员识别缓存与养成数据共用 LA_PLUMA_TRAINING_DATA_DIR；
-    // 未显式注入时每次按当前配置解析，测试与重定向部署不会写回源码目录。
+    // 未显式注入时每次按当前配置解析，重定向部署不会写回源码目录。
     dataDir: ports.dataDir || resolveAppPaths().trainingDataDir,
     fetchItemTable: ports.fetchItemTable || fetchItemTableFromNetwork
   };
