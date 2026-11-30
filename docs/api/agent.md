@@ -194,7 +194,7 @@ curl -X POST http://localhost:3000/api/agent/config/resource-source \
 
 `Idempotency-Key` 是可选请求头，适用于启动游戏、理智作战、通用任务、今日流程、作业集、显式队列与 `/schedules/{scheduleId}/execute`。相同 key、相同输入重试返回原 `runId`，对象键顺序不影响比较，显式参数差异视为不同输入。幂等键按 `operationId` 分区；重放、键释放、持久化、重启 `interrupted` 与终态保留见[执行身份与生命周期](../architecture/execution.md#32-幂等与重试)。
 
-Run 存储以单个服务实例为边界；路径用 `LA_PLUMA_AGENT_RUN_STORE`，默认位置与单实例约束见[服务端运行时与持久化](../specs/domain/backend.md#run-存储与幂等记录)。
+Run 存储以单个服务实例为边界；路径用 `LA_PLUMA_AGENT_RUN_STORE`，默认位置与单实例约束见[服务端运行时与持久化](../architecture/backend-runtime.md#run-存储与幂等记录)。
 
 ## 通用任务
 

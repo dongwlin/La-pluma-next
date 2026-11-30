@@ -1,6 +1,6 @@
 # 服务端运行时与持久化
 
-本文件维护服务端 HTTP 装配顺序、探针与就绪、启动/关闭生命周期、执行准入，以及跨领域持久化不变量与 Run 存储契约；响应 envelope、错误码与请求 id 规则归 [Agent API](../../api/agent.md#响应错误与-run)，领域数据语义归各领域文档。
+本文件维护服务端 HTTP 装配顺序、探针与就绪、启动/关闭生命周期、执行准入，以及跨领域持久化不变量与 Run 存储契约；响应 envelope、错误码与请求 id 规则归 [Agent API](../api/agent.md#响应错误与-run)，领域数据语义归各领域文档。
 
 ## 请求装配顺序
 
@@ -9,7 +9,7 @@
 1. query parser 固定 `simple`；Express 5 的 `req.query` 是只读 getter。
 2. CORS `origin:'*'` 只声明可跨域读取，不承担鉴权，预检先于鉴权；`/game-assets` 不参与 CORS，声明 `Cross-Origin-Resource-Policy: same-origin`。
 3. 请求 id 中间件先于鉴权与请求体解析；格式、回显与错误日志规则见 Agent API。
-4. 信令票据入口在 JSON parser 之前；同源与令牌边界见[部署指南](../../guides/deployment.md#跨域与访问来源)与[设备预览](../device-preview.md#票据签发边界)，其余信令路径固定 JSON 404。
+4. 信令票据入口在 JSON parser 之前；同源与令牌边界见[部署指南](../guides/deployment.md#跨域与访问来源)与[设备预览](../specs/domain/device-preview.md#票据签发边界)，其余信令路径固定 JSON 404。
 5. `/health` 与 `/readiness` 探针。
 6. `/api` 内先鉴权再 JSON 解析；`/copilot-files` 使用独立解析上限，其余用默认 `express.json()`；匿名诊断限流、路由挂载、JSON 404 与统一错误出口都在这一层。
 7. 生产静态资源最后挂载；`/api`、探针、`/game-assets` 与信令路径先跳出，其余走 SPA fallback，挂载点随 `LA_PLUMA_BASE_PATH` 偏移。
@@ -54,7 +54,7 @@ draining：`close()` 第一次调用即进入 `draining`——拒绝注册新步
 
 关闭预算默认 10 秒，从第一次关闭请求或启动回滚开始统一计算；等待初始化退出与全部逆序释放共用同一截止时间。初始化等待超时记录 `<step>:start` 的 `timeout` 并继续；每个关闭步骤按剩余预算均分，预算耗尽仍调用释放端口并传已取消 signal 与零预算；单步失败只记录、不阻断后续。
 
-关闭顺序固定为：**后台触发源与轮询 → 执行收尾 → HTTP 传输 → 预览资源**。HTTP 传输先停止接受新连接并等待在途响应，响应结束后回收空闲 keep-alive，只有预算耗尽才强制断开并记 `timeout`；信令网关与传输作为同一资源释放。执行收尾见[执行身份与生命周期](../../architecture/execution.md#54-重启与关闭)，预览资源见[设备预览](../device-preview.md#关闭与排障)，后台触发源见[日常流程与定时触发](scheduling.md)。
+关闭顺序固定为：**后台触发源与轮询 → 执行收尾 → HTTP 传输 → 预览资源**。HTTP 传输先停止接受新连接并等待在途响应，响应结束后回收空闲 keep-alive，只有预算耗尽才强制断开并记 `timeout`；信令网关与传输作为同一资源释放。执行收尾见[执行身份与生命周期](execution.md#54-重启与关闭)，预览资源见[设备预览](../specs/domain/device-preview.md#关闭与排障)，后台触发源见[日常流程与定时触发](../specs/domain/scheduling.md)。
 
 启动回滚：步骤抛错时生命周期进入 `start-failed` 并置 draining，以 `start-rollback` 逆序释放已受理/已登记资源，再抛 `RUNTIME_LIFECYCLE_START_FAILED`；组装入口的 `start()` 捕获后调用 `runtime.close('start-failed')`（同时关闭准入）再重新抛出。回滚与后续关闭复用同一次释放及结果。
 

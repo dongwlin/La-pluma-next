@@ -15,9 +15,10 @@
 
 | 文档 | 内容 |
 | --- | --- |
-| [架构与技术栈](architecture/README.md) | 前后端边界、技术栈与代码边界 |
+| [架构与技术栈](architecture/README.md) | 前后端边界、技术栈、代码边界与后端运行时契约 |
 | [前端架构与所有权](architecture/frontend.md) | 分层、状态所有者、URL/Activity、兼容入口、主题与组件规则 |
 | [执行身份与生命周期](architecture/execution.md) | Run 身份、状态机、停止、入口覆盖、前端控制器与各域接线 |
+| [服务端运行时与持久化](architecture/backend-runtime.md) | HTTP 装配顺序、探针与就绪、启动/关闭、执行准入与持久化不变量 |
 | [后端外部集成](architecture/backend-integrations.md) | MAA CLI、资源目录、ADB、日志、回调、Telegram 与失败语义 |
 | [前端数据层](architecture/data.md) | 配置持久化、Query 缓存与键、只读请求、共享资源归属与失效 |
 
@@ -34,7 +35,6 @@
 | [日志](specs/domain/logs.md) | 页面交互、实时流、历史会话与清理 |
 | [设置](specs/domain/settings.md) | 配置编辑与保存、设备连接、系统资源、组件更新与自动更新 |
 | [设备预览](specs/domain/device-preview.md) | 共享画面会话、状态模型、预览设置与服务端信令运行时 |
-| [服务端运行时与持久化](specs/domain/backend.md) | HTTP 装配顺序、探针与就绪、启动/关闭、执行准入与持久化不变量 |
 | [日常流程与定时触发](specs/domain/scheduling.md) | 计划构建、步骤编排、cron 注册、通知与养成回写 |
 
 ## 工程规范

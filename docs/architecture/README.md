@@ -4,7 +4,7 @@ La Pluma Next 是一个面向《明日方舟》自动化的本地 Web 控制台�
 
 ## 前后端边界
 
-后端在 `/api` 下先认证再解析 JSON，主控制接口是 `/api/agent`（MAA 命令、任务状态、日志、截图、WebRTC、养成、调度、通知与数据接口）。另有 Web UI 专用的 `/api/copilot-files`（本地作业文件导入）、`/api/agent/config/user`（用户配置）和 `/api/operator-quotes`（干员台词）。新增功能优先接入 `/api/agent`；响应 envelope 与错误码见[Agent API](../api/agent.md)，服务端装配、启动与持久化见[服务端运行时与持久化](../specs/domain/backend.md)。
+后端在 `/api` 下先认证再解析 JSON，主控制接口是 `/api/agent`（MAA 命令、任务状态、日志、截图、WebRTC、养成、调度、通知与数据接口）。另有 Web UI 专用的 `/api/copilot-files`（本地作业文件导入）、`/api/agent/config/user`（用户配置）和 `/api/operator-quotes`（干员台词）。新增功能优先接入 `/api/agent`；响应 envelope 与错误码见[Agent API](../api/agent.md)，服务端装配、启动与持久化见[服务端运行时与持久化](backend-runtime.md)。
 
 执行不是 HTTP 请求或子进程：一次设备执行由服务端 Run 表示，状态只由 Run 终态决定，身份、状态机、停止与断线边界见[执行身份与生命周期](execution.md)。
 
@@ -16,7 +16,7 @@ La Pluma Next 是一个面向《明日方舟》自动化的本地 Web 控制台�
 
 - 前端生产源码按 `app → pages → features → shared` 组织；依赖方向、公开面、状态所有权与生命周期见[前端架构与所有权](frontend.md)，遮挡层与页面视觉规则以根 [DESIGN.md](../../DESIGN.md) 为唯一来源。
 - 前端配置、Query、只读请求与跨域失效的契约见[前端数据层](data.md)；领域特有的面板、命令与竞态见[文档索引](../README.md#领域与运行时契约)。
-- 后端请求流向为 `routes → controllers → services → utils`，`app.ts` 只做应用装配，`server.ts` 负责传输与启动；分层约束以实现与 `apps/server/scripts/guardrails.ts` 为准，启动、就绪与关闭见[服务端运行时与持久化](../specs/domain/backend.md)。
+- 后端请求流向为 `routes → controllers → services → utils`，`app.ts` 只做应用装配，`server.ts` 负责传输与启动；分层约束以实现与 `apps/server/scripts/guardrails.ts` 为准，启动、就绪与关闭见[服务端运行时与持久化](backend-runtime.md)。
 - 服务端与 MAA CLI、ADB、日志、回调及 Telegram 的边界与失败语义见[后端外部集成](backend-integrations.md)。
 - 领域类型归各 `features/<domain>/types/`，不集中到 `shared/types/`。
 

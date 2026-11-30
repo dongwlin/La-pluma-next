@@ -136,7 +136,7 @@
 
 ### 关闭与排障
 
-- 预览关闭步骤以 `webrtc-preview` 注册到运行时生命周期；整体关闭顺序见[服务端运行时与持久化](backend.md#启动就绪与关闭)。
+- 预览关闭步骤以 `webrtc-preview` 注册到运行时生命周期；整体关闭顺序见[服务端运行时与持久化](../../architecture/backend-runtime.md#启动就绪与关闭)。
 - HTTP 传输步骤拥有信令网关关闭：`signalingGateway.close()` 断开观看连接并清空票据后，再停止接受连接并排空在途响应。
 - 预览关闭置关闭标记并 abort 在途等待、取消 viewer 回收计时器、终止本实例的信令/TURN/Agent 部署/构建子进程，等待启动队列排空后兜底 SIGKILL，不留孤儿进程；不通过 ADB 清理设备端 Agent，也不触碰没有所有权记录的外部资源。
 - 日志在 `LA_PLUMA_WEBRTC_DIR` 下：`la-pluma-webrtc-server.log`、`la-pluma-webrtc-agent.log`、`la-pluma-webrtc-turn.log`。

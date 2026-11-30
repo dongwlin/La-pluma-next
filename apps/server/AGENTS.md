@@ -69,7 +69,7 @@
 ## 延伸阅读
 
 - [服务端脚本与依赖](package.json)：查阅可执行脚本和依赖时读取，以实际配置为准。
-- [服务端运行时与持久化](../../docs/specs/domain/backend.md)：调整请求装配顺序、启动/就绪/关闭、执行准入或持久化语义时读取。
+- [服务端运行时与持久化](../../docs/architecture/backend-runtime.md)：调整请求装配顺序、启动/就绪/关闭、执行准入或持久化语义时读取。
 - [日常流程与定时触发](../../docs/specs/domain/scheduling.md)：修改任务流计划、流程执行或定时注册时必读。
 - [后端外部集成](../../docs/architecture/backend-integrations.md)：调整 MAA 子进程、连接解析、ADB、日志、回调解析或通知渠道时读取。
 - [设备预览](../../docs/specs/domain/device-preview.md)：修改预览链路、信令网关或 WebRTC 运行时前必读。
