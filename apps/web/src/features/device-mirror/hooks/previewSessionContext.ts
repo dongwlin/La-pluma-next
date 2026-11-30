@@ -8,6 +8,8 @@ interface PreviewSessionContextValue {
   snapshot: ReturnType<typeof usePreviewSnapshotOwner>
   activeVideoRef: RefObject<HTMLVideoElement | null>
   infrastructure: ReturnType<typeof usePreviewInfrastructure>
+  previewPoster: string | null
+  capturePreviewPoster: (video: HTMLVideoElement) => void
 }
 
 export const PreviewSessionContext = createContext<PreviewSessionContextValue | null>(null)

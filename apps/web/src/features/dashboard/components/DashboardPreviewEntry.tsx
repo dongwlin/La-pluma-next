@@ -10,7 +10,7 @@ import { DashboardPreviewCard, DashboardPreviewFrame } from './DashboardPreviewS
 import { PreviewModeSegmented } from '@/features/device-mirror'
 
 const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
-  const { videoRef, fallbackSnapshot, isConnecting, status, retry, available = true } = useDashboardPreview()
+  const { videoRef, poster, fallbackSnapshot, isConnecting, status, retry, available = true } = useDashboardPreview()
   const retainedSnapshot = useRetainedSnapshot(fallbackSnapshot, Boolean(fallbackSnapshot))
   const liveVisible = status.phase === 'live-connected'
   const hasFrame = status.hasFrame
@@ -66,6 +66,14 @@ const DashboardPreviewEntry = memo(function DashboardPreviewEntry() {
           aria-hidden="true"
           className={cn('relative h-full w-full bg-black object-contain transition-opacity duration-200', liveVisible ? 'opacity-100' : 'opacity-0')}
         />
+        {poster && liveVisible && (
+          <img
+            src={poster}
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain"
+          />
+        )}
         {retainedSnapshot.snapshot && (
           <img
             src={retainedSnapshot.snapshot}

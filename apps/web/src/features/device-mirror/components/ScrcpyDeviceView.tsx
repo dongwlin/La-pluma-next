@@ -330,6 +330,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
             onPointerCancel={(event) => finishPointer(event, true)}
             onLostPointerCapture={onLostPointerCapture}
           />
+          {webrtc.poster && <img src={webrtc.poster} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />}
           {snapshot.image && <img src={snapshot.image} alt="模拟器画面快照" className="pointer-events-none absolute inset-0 h-full w-full object-contain" />}
           {status.snapshotStale && (
             <Badge variant="secondary" className="absolute left-2 top-2 border-white/20 bg-black/70 text-white">
@@ -440,6 +441,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
             onPointerCancel={(event) => finishPointer(event, true)}
             onLostPointerCapture={onLostPointerCapture}
           />
+          {webrtc.poster && <img src={webrtc.poster} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />}
           {!webrtc.inputReady && (
             <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status">
               触控连接中，画面暂不可操作

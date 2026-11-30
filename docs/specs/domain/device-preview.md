@@ -17,7 +17,7 @@
 
 `PreviewSessionProvider` 位于页面 `Activity` 边界之外，是预览会话的唯一所有者：
 
-- `usePreviewSession` 只把共享 `MediaStream` 绑定到当前可见页面的 `<video>`；切页解除绑定，连接、截图与基础设施操作不重建。
+- `usePreviewSession` 只把共享 `MediaStream` 绑定到当前可见页面的 `<video>`；切页解除绑定并保留最后一帧作为新页面的占位，连接、截图与基础设施操作不重建。设备画面静止时上游不产生新帧，新绑定的视频元素要等到下一次帧输出才会绘制，占位避免这段时间显示黑屏。
 - `usePreviewSnapshot` 消费共享截图状态；`usePreviewInfrastructureView` 消费服务、Agent 与组件状态。
 - `useScrcpyWebRTC` 持有信令、`RTCPeerConnection`、输入通道与触控发送；触控映射、指针捕获与全屏 Dialog 由共享画面自身处理。
 - `usePreviewStore` 以 `preview-storage` version 3 持久化 `mode`、`quality`、`customFps`、`customMaxSize`、`customBitrateMbps`；v2 的 `fps`/`maxSize`/`bitrateMbps` 与 v1 的 `autoStart` 兼容读取，旧值迁入自定义字段；多标签页只在刷新后收敛。
@@ -25,8 +25,8 @@
 
 | 事件 | 行为 |
 | --- | --- |
-| Activity 隐藏（切页） | 只解除当前视频绑定；连接、截图与基础设施操作保持 |
-| Activity 恢复 | 复用同一流，不重启服务、不重连 |
+| Activity 隐藏（切页） | 解除当前视频绑定并截留最后一帧；连接、截图与基础设施操作保持 |
+| Activity 恢复 | 复用同一流，先显示截留帧，直到新视频元素渲染首帧；不重启服务、不重连 |
 | 文档隐藏（live 已开始信令/WebRTC，含建立中） | 进入 180s 缓冲；期间恢复继续用同一连接，超时才释放并在可见时重连 |
 | 文档隐藏（`startWebrtc` 尚未返回） | 立即中止启动，不保留半开连接 |
 | 文档隐藏（snapshot） | 立即暂停截图；恢复可见时立即重拍 |
@@ -146,4 +146,4 @@
 
 ## 验证边界
 
-状态优先级、错误/旧帧/重试、不可用模式、诊断采样、预览会话、模态窗焦点、布局 landmark 与 monitor 唯一性由模型与 hooks 持有，改动时在浏览器中核对。跨页复用同一流、沉浸层手势与 Escape、画质 toast，以及 1440/390 下触达目标、模式分段高度与横向溢出没有自动浏览器门禁。真实设备、实机画面、粗指针与软键盘行为未在仓库测试中验证。
+状态优先级、错误/旧帧/重试、不可用模式、诊断采样、预览会话、模态窗焦点、布局 landmark 与 monitor 唯一性由模型与 hooks 持有，改动时在浏览器中核对。跨页复用同一流与切页最后一帧占位、沉浸层手势与 Escape、画质 toast，以及 1440/390 下触达目标、模式分段高度与横向溢出没有自动浏览器门禁。真实设备、实机画面、粗指针与软键盘行为未在仓库测试中验证。

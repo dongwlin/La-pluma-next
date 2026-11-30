@@ -42,6 +42,7 @@ export function useDashboardPreview() {
 
   return {
     videoRef,
+    poster: preview.poster,
     fallbackSnapshot: snapshot.image,
     isConnecting: preview.isConnecting,
     status,
