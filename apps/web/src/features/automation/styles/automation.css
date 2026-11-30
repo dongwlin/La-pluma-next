@@ -724,10 +724,22 @@
   }
 
   .automation-schedule-timezone {
-    padding: 0 1rem 0.75rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0 1rem 0.5rem;
     color: var(--tertiary-foreground);
     font-size: 0.75rem;
     line-height: 1.45;
+  }
+
+  .automation-schedule-timezone > span {
+    min-width: 0;
+  }
+
+  .automation-schedule-add {
+    color: var(--muted-foreground);
   }
 
   .automation-notification-channel {

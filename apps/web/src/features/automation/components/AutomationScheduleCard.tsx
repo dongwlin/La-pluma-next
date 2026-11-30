@@ -112,8 +112,8 @@ export default function AutomationScheduleCard({
   onError,
 }: AutomationScheduleCardProps) {
   const shouldReduceMotion = useReducedMotion()
-  const enabledCount = entries.filter(entry => entry.enabled).length
   const pausedTimes = entries.map(entry => entry.time).join(' / ')
+  const atScheduleLimit = entries.length >= MAX_SCHEDULE_ENTRIES
 
   const handleEnabledChange = (nextEnabled: boolean) => {
     onChange({ enabled: nextEnabled })
@@ -156,9 +156,6 @@ export default function AutomationScheduleCard({
           <h3><span>定时执行</span></h3>
         </div>
         <div className="automation-side-card-heading-actions">
-          <Badge variant="secondary" className="tabular-nums" aria-label={`已设置 ${entries.length} 个执行时间`}>
-            {entries.length === 0 ? '0' : `${enabledCount}/${entries.length}`}
-          </Badge>
           <Switch
             checked={enabled}
             onCheckedChange={handleEnabledChange}
@@ -218,18 +215,6 @@ export default function AutomationScheduleCard({
               ))}
             </div>
           )}
-
-          <Button
-            type="button"
-            variant="secondary"
-            className="automation-schedule-add w-full justify-start gap-2"
-            onClick={addScheduleTime}
-            disabled={disabled || entries.length >= MAX_SCHEDULE_ENTRIES}
-          >
-            <Plus data-icon="inline-start" aria-hidden="true" />
-            <span>新增时间</span>
-            {entries.length >= MAX_SCHEDULE_ENTRIES && <small className="ml-auto text-xs text-tertiary-foreground">最多 {MAX_SCHEDULE_ENTRIES} 个</small>}
-          </Button>
         </motion.div>
       ) : (
         <div className="automation-schedule-paused">
@@ -240,7 +225,23 @@ export default function AutomationScheduleCard({
         </div>
       )}
 
-      <p className="automation-schedule-timezone">游戏服务区时区 · 每日 04:00 刷新游戏日</p>
+      <div className="automation-schedule-timezone">
+        <span>每日 04:00 刷新游戏日</span>
+        {enabled && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="automation-schedule-add"
+            onClick={addScheduleTime}
+            disabled={disabled || atScheduleLimit}
+            title={atScheduleLimit ? `最多 ${MAX_SCHEDULE_ENTRIES} 个执行时间` : '新增时间'}
+            aria-label={atScheduleLimit ? `最多 ${MAX_SCHEDULE_ENTRIES} 个执行时间` : '新增时间'}
+          >
+            <Plus size={20} aria-hidden="true" />
+          </Button>
+        )}
+      </div>
     </Card>
   )
 }
