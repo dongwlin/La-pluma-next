@@ -112,7 +112,7 @@ MAA CLI 可执行文件路径在模块导入时按 `MAA_CLI_PATH` 解析一次�
 
 因此下一份文件开始加载时，上一轮的全部完成检查已经通过。观察只是执行中的投影：组结束仍按命令退出码与最后加载的文件重新结算；读取窗口缺失或路径无法匹配时只会让更多条目留在未确认状态（失败记为 `failed`，停止记为 `stopped` 或 `pending`），不会把未确认条目算作成功。
 
-该前提随 MaaCore 版本变化。单元测试与假 CLI 只回放事件顺序，不能证明真实回调时序；合入相关改动或升级 MaaCore 后，应用真实设备执行并核对加载事件与最终完成事件的先后：
+该前提随 MaaCore 版本变化。回放或假 CLI 只模拟事件顺序，不能证明真实回调时序；合入相关改动或升级 MaaCore 后，应用真实设备执行并核对加载事件与最终完成事件的先后：
 
 | 场景 | 核对内容 |
 | --- | --- |
@@ -179,13 +179,6 @@ overlay 与命令行参数的优先级依据 maa-cli 仓库源码：预设命令
 - 文本按"作业 URI → 关键词 → 带参关键词 → `/命令`"顺序解析为命令领域输入（`apps/server/src/services/telegramBotService.ts:392-483`）。startup、fight、copilot、roguelike 命令先停止当前任务再执行新任务；`/run` 流程直接调用 `executeScheduleNow`，不创建 HTTP Run 包装（`apps/server/src/services/telegramBotService.ts:841-882,1358-1471`）。
 - 启动初始化读取持久化 `notification` 配置恢复通知服务，再以其中 `channels.telegram`（叠加当前 profile 的 ADB 路径与地址）启动 Bot；未启用时不启动轮询，生命周期接入失败则放弃本次启动（`apps/server/src/services/runtimeInitializationService.ts:181-196,250-274`）。
 
-## 测试用假 CLI 与临时目录
-
-- 子进程测试不启动真实 CLI：spawn/execFile/停止端口注入同形状的假子进程，覆盖 close/error、退出码、信号与 kill 升级（`apps/server/src/services/maaProcessService.ts:90-101`、`apps/server/src/services/__tests__/maaServicePorts.test.ts:44-55`）。
-- 需要真实进程行为的测试在临时目录写入可执行的假 CLI 脚本，并在模块导入前设置 `MAA_CLI_PATH` 等环境变量；导入时读取的环境变量必须在导入前设置（`apps/server/src/services/__tests__/maaConfigDirCache.test.ts:7-32`）。
-- MAA 缓存、profile 目录与任务缓存目录用 `mkdtemp` 隔离，用例结束后删除（`apps/server/src/services/__tests__/maaConfigDirCache.test.ts:9,43-45`、`apps/server/src/services/__tests__/maaTaskCacheService.test.ts:10`）。
-- 外部依赖整体可注入：活动查询的 runtime（`apps/server/src/services/maaActivityService.ts:94-108`）、日志检查点的 stat/open 端口（`apps/server/src/services/maaLogFileService.ts:72-82`）、通知服务的出站客户端（`apps/server/src/services/notificationService.ts:574-580`）与 Telegram Bot 的全部依赖（`apps/server/src/services/telegramBotService.ts:218-232`），测试不触碰真实网络、设备或 MAA CLI。
-- 测试入口、逐文件进程隔离与定向回归命令见[服务端架构与请求契约](README.md#测试入口)。
 
 ## 延伸阅读
 

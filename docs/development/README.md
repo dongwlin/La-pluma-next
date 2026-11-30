@@ -53,7 +53,7 @@ PORT=3100 LA_PLUMA_DEV_PORT=5273 pnpm dev
 pnpm --filter la-pluma-next-client stylelint           # 本地查看违规，与 CI 同一判定
 ```
 
-`pnpm verify` 包含样式检查。CI 将客户端检查、客户端构建与服务端检查拆成并行任务，`stylelint` 归客户端检查；服务端保留编译器版本断言和一次 `typecheck`，完整测试通过 `test` 运行一次（见 `.github/workflows/ci.yml`）。
+`pnpm verify` 包含样式检查。CI 将客户端检查、客户端构建与服务端检查拆成并行任务，`stylelint` 归客户端检查；服务端保留编译器版本断言和一次 `typecheck`（见 `.github/workflows/ci.yml`）。
 
 CI 在 PR/main 运行客户端检查、构建与服务端检查，PR 和发布还验证两种原生架构的容器启动。纯文档变更合入 main 时不再重复触发 CI。必选的 `verify` 状态是适用任务的汇总结果，详见[工作流说明](../../.github/workflows/README.md)。
 
@@ -118,5 +118,3 @@ pnpm verify
 # 样式检查可单独定位
 pnpm --filter la-pluma-next-client stylelint
 ```
-
-服务端测试默认最多 4 个并发进程，用 `LA_PLUMA_TEST_CONCURRENCY` 调整；并发只降低同时运行的进程数，不改变逐文件进程隔离。

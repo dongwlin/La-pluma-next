@@ -40,7 +40,7 @@ docs/
 
 | 文档 | 内容 |
 | --- | --- |
-| [服务端架构与请求契约](server/README.md) | 分层方向、请求管道、响应契约与测试入口 |
+| [服务端架构与请求契约](server/README.md) | 分层方向、请求管道、响应契约与验证命令 |
 | [运行时初始化、就绪与关闭](server/runtime-lifecycle.md) | 组装启动、就绪判定、执行准入与关闭流程 |
 | [持久化与运行数据](server/persistence.md) | 数据位置与默认值、写入原子性、损坏 fail-closed 与恢复语义 |
 | [日常流程与定时触发](server/scheduling.md) | 任务流计划、执行编排、cron 触发与通知/养成回写 |

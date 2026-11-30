@@ -95,16 +95,3 @@ cron 触发在执行前经 `beginAgentRun` 创建 `run_daily_flow` Run，`onBefo
 ## 重启恢复
 
 运行时初始化在读取持久配置前先把触发源注册表接入生命周期，保证恢复失败时关闭流程仍能停止之后注册的 cron（`apps/server/src/services/runtimeInitializationService.ts:140-172`）。恢复读取 `automation-tasks` 与 `auto-update` 配置：启用的默认定时任务按已保存的时间点与任务流重新注册，客户端类型取当前连接 profile，解析失败时按默认客户端时区恢复；自动更新同理。恢复只注册触发源、不执行流程，与被中断的 Run 没有续跑关系（`apps/server/src/services/runtimeInitializationService.ts:181-248`、`docs/architecture/execution-lifecycle.md:252`）。
-
-## 测试入口
-
-| 测试 | 固定的行为 |
-| --- | --- |
-| `apps/server/src/services/__tests__/scheduleFlowExecutionPorts.test.ts` | 流程步骤与端口边界、可中止的步间等待、完成副作用在租约释放后消费、副作用错误显式返回（[执行身份与生命周期契约](../architecture/execution-lifecycle.md#8-契约测试清单)） |
-| `apps/server/src/services/__tests__/schedulerRecovery.test.ts` | 异常复位、pre-start 门禁、cron 产生单个带终态结果的 `run_daily_flow`、副作用在 Run 结算后执行、占用 fail-closed（[执行身份与生命周期契约](../architecture/execution-lifecycle.md#8-契约测试清单)） |
-| `apps/server/src/services/__tests__/scheduleTriggerLifecycle.test.ts` | 重复配置替换不叠加、全部/部分注册失败、销毁失败上报、draining 拒绝注册并丢弃排队回调（[执行身份与生命周期契约](../architecture/execution-lifecycle.md#8-契约测试清单)） |
-| `apps/server/src/services/__tests__/schedulerPlan.test.ts` | 计划构建与校验经公开入口与执行共用同一份动态任务配置 |
-| `apps/server/src/services/__tests__/scheduleSmartTrainingService.test.ts` | 智能养成回写的计划生成、队列切换与关卡替换 |
-| `apps/server/src/services/__tests__/scheduleTaskProgress.test.ts` | 逐任务进度投影与停止优先的状态判定 |
-
-回归命令：`pnpm --filter la-pluma-next-server test`；定向验证单个文件可用 `node --test apps/server/src/services/__tests__/scheduleTriggerLifecycle.test.ts`，测试入口见[服务端架构与请求契约](README.md#测试入口)。
