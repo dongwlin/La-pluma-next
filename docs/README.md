@@ -34,7 +34,7 @@
 | [日志](specs/domain/logs.md) | 页面交互、实时流、历史会话与清理 |
 | [设置](specs/domain/settings.md) | 配置编辑与保存、设备连接、系统资源、组件更新与自动更新 |
 | [设备预览](specs/domain/device-preview.md) | 共享画面会话、状态模型、预览设置与服务端信令运行时 |
-| [服务端运行时与持久化](specs/domain/backend.md) | 分层、请求管道、响应 envelope、启动/就绪/关闭与运行数据 |
+| [服务端运行时与持久化](specs/domain/backend.md) | HTTP 装配顺序、探针与就绪、启动/关闭、执行准入与持久化不变量 |
 | [日常流程与定时触发](specs/domain/scheduling.md) | 计划构建、步骤编排、cron 注册、通知与养成回写 |
 
 ## 工程规范
