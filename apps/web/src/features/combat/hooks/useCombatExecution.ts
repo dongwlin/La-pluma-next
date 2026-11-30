@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getErrorMessage } from '@/shared/api'
 import {
   EXECUTION_NOTICE_ID,
-  notifyProgress,
   type Notify,
 } from '@/shared/notifications'
 import {
@@ -178,9 +177,6 @@ export function useCombatExecution({
   const lastOwnedRunIdRef = useRef<string | null>(null)
   const observedActiveRunRef = useRef<string | null>(null)
   const announcedRunRef = useRef<string | null>(null)
-  const itemMessageRef = useRef<string | null>(null)
-  const queueItemMessageRef = useRef<string | null>(null)
-  const waitingMessageRef = useRef<string | null>(null)
   const runLabelsRef = useRef(new Map<string, string>())
 
   // 新 run 身份出现或解除时，停止/继续/自动停止状态属于上一个 run，不能沿用到新一次执行。
@@ -195,7 +191,6 @@ export function useCombatExecution({
     continuingRef.current = false
     skippingRef.current = false
     autoStopRef.current = null
-    queueItemMessageRef.current = null
   }, [ownedRunId])
 
   const announceTerminal = useCallback((run: AgentRun) => {
@@ -233,27 +228,6 @@ export function useCombatExecution({
     announceTerminal(trackedRun)
   }, [activeRun, announceTerminal, ownedRunId, trackedRun])
 
-  useEffect(() => {
-    if (!setRun?.isActive || setRun.currentItemIndex === null) return
-    const key = `${setRun.runId}:${setRun.currentItemIndex}`
-    if (itemMessageRef.current === key) return
-    itemMessageRef.current = key
-    const entry = setRun.entries.find(item => item.status === 'running')
-    const stage = entry?.stage ? `: ${entry.stage}` : ''
-    notifyProgress(`正在执行作业 ${setRun.currentItemIndex + 1}/${Math.max(setRun.itemCount, 1)}${stage}`, EXECUTION_NOTICE_ID)
-  }, [notify, setRun])
-
-  useEffect(() => {
-    if (queueRun?.state !== 'running' || !queueRun.currentClientId) return
-    const key = `${queueRun.runId}:${queueRun.currentClientId}`
-    if (queueItemMessageRef.current === key) return
-    queueItemMessageRef.current = key
-    const entry = queueRun.taskResults.find(item => item.clientId === queueRun.currentClientId)
-    const stage = entry?.stage ? `: ${entry.stage}` : ''
-    const position = queueRun.currentItemIndex ?? 0
-    notifyProgress(`正在执行队列第 ${position + 1}/${Math.max(queueRun.totalCount, 1)} 项${stage}`, EXECUTION_NOTICE_ID)
-  }, [notify, queueRun])
-
   const stop = useCallback(async () => {
     if (stopRequestRef.current) return
     const trackedRunId = controller.getState().trackedRunId
@@ -262,7 +236,6 @@ export function useCombatExecution({
     observedActiveRunRef.current = trackedRunId
     stopRequestRef.current = true
     setStopRequestPending(true)
-    notifyProgress('正在终止自动战斗...', EXECUTION_NOTICE_ID)
 
     try {
       const result = await controller.stopTrackedRun()
@@ -318,27 +291,10 @@ export function useCombatExecution({
     void stop()
   }, [autoStoppingRunId, notify, setRun, stop, stopOnFailure])
 
-  // manual 等待态提示与“下一项”说明只描述服务端事实。
-  useEffect(() => {
-    if (!setRun?.isWaiting) {
-      waitingMessageRef.current = null
-      return
-    }
-    const settled = latestSettledEntry(setRun)
-    if (!settled) return
-    // 失败后停止策略会紧接着结束 run，不再提示“等待开始下一关”。
-    if (stopOnFailure && settled.status === 'failed') return
-    const key = `${setRun.runId}:${settled.key ?? settled.itemIndex}:${settled.status}`
-    if (waitingMessageRef.current === key) return
-    waitingMessageRef.current = key
-    notifyProgress(`${describeSettledEntry(settled, setRun)}，等待开始下一关`, EXECUTION_NOTICE_ID)
-  }, [notify, setRun, stopOnFailure])
-
   const submitTask = useCallback(async ({ command, args, taskName }: CombatTaskSubmission) => {
     if (isRunning || controller.getState().submission === 'pending') return false
 
     setTerminalResult(null)
-    notifyProgress(`正在执行: ${taskName}`, EXECUTION_NOTICE_ID)
     try {
       const result = await controller.submitExecution(
         'run_task',
@@ -386,7 +342,6 @@ export function useCombatExecution({
     }
 
     setTerminalResult(null)
-    notifyProgress(request.mode === 'manual' ? '正在执行作业集（手动逐关）' : '正在连续执行作业集', EXECUTION_NOTICE_ID)
     try {
       const result = await controller.submitExecution(
         'run_copilot_set',
@@ -430,7 +385,6 @@ export function useCombatExecution({
     }
 
     setTerminalResult(null)
-    notifyProgress(request.mode === 'manual' ? '正在执行作业队列（手动逐项）' : '正在连续执行作业队列', EXECUTION_NOTICE_ID)
     try {
       const result = await controller.submitExecution(
         'run_copilot_queue',
@@ -476,7 +430,6 @@ export function useCombatExecution({
     observedActiveRunRef.current = state.trackedRunId
     continuingRef.current = true
     setIsContinuing(true)
-    notifyProgress('正在执行下一关...', EXECUTION_NOTICE_ID)
 
     try {
       const result = await continueCopilotSet(state.trackedRunId, { waitForCompletion: false })
@@ -515,7 +468,6 @@ export function useCombatExecution({
     observedActiveRunRef.current = state.trackedRunId
     continuingRef.current = true
     setIsContinuing(true)
-    notifyProgress('正在执行下一项...', EXECUTION_NOTICE_ID)
 
     try {
       const result = await continueCopilotQueue(state.trackedRunId, false)
@@ -554,7 +506,6 @@ export function useCombatExecution({
     observedActiveRunRef.current = state.trackedRunId
     skippingRef.current = true
     setIsSkipping(true)
-    notifyProgress('正在跳过当前项...', EXECUTION_NOTICE_ID)
 
     try {
       const result = await skipCopilotQueueEntry(state.trackedRunId)

@@ -731,7 +731,7 @@ notifyProgress(message: string, id: string): string
 dismissNotice(id?: string): void
 ```
 
-同一流程复用固定 id，后续更新会替换原通知而不是堆叠。固定 id：`execution`（自动化、作业、肉鸽与 Dashboard 执行）、`statistics`（识别与材料）、`settings-update`（组件更新）、`settings-update-channel`（更新渠道保存）、`settings-auto-update`（自动更新保存）、`settings-config:connection` / `settings-config:instance` / `settings-config:resource-source`（设置草稿保存）、`settings-connection-test`（设置连接测试）、`combat-preview`（作业预览）、`combat-queue-preview`（搜索作业加入队列）、`combat-paradox-search`（悖论模拟搜索）、`dashboard-connection`（概览连接告警）、`roguelike-config-save`（肉鸽配置保存/恢复）、`automation-config-save`（自动化配置保存/恢复）、`automation-connection-test`（测试连接）、`automation-deleted-task`（删除任务撤销）、`automation-restore-blocked`（运行中拒绝恢复）、`automation-notification-load`（通知配置读取）、`automation-notification-test`（测试通知）、`automation-notification-save`（通知配置保存）。开始用 `notifyProgress(message, id)`；有终态文案时用同一 id 的 `notify(..., { id })` 替换；没有终态文案时才 `dismissNotice(id)` 收起进度。不传 `type` 时按文案推断；错误默认常驻到用户关闭，成功默认约 2.5 秒，警告与信息默认约 4 秒。`duration` 可显式覆盖，进度通知默认不自动消失。`description` 与 `action` 原样传给 sonner，只用于需要补充说明或内联动作的通知。应用最多同时显示 3 条通知；`AppToaster` 为每条通知提供关闭按钮（无障碍名称「关闭通知」）。
+同一流程复用固定 id，后续更新会替换原通知而不是堆叠。固定 id：`execution`（自动化、作业、肉鸽与 Dashboard 执行）、`statistics`（识别与材料）、`settings-update`（组件更新）、`settings-update-channel`（更新渠道保存）、`settings-auto-update`（自动更新保存）、`settings-config:connection` / `settings-config:instance` / `settings-config:resource-source`（设置草稿保存）、`settings-connection-test`（设置连接测试）、`combat-preview`（作业预览）、`combat-queue-preview`（搜索作业加入队列）、`combat-paradox-search`（悖论模拟搜索）、`dashboard-connection`（概览连接告警）、`roguelike-config-save`（肉鸽配置保存/恢复）、`automation-config-save`（自动化配置保存/恢复）、`automation-connection-test`（测试连接）、`automation-deleted-task`（删除任务撤销）、`automation-restore-blocked`（运行中拒绝恢复）、`automation-notification-load`（通知配置读取）、`automation-notification-test`（测试通知）、`automation-notification-save`（通知配置保存）。开始用 `notifyProgress(message, id)`；有终态文案时用同一 id 的 `notify(..., { id })` 替换；没有终态文案时才 `dismissNotice(id)` 收起进度。有页内持续进度 UI 的执行域（自动化流程、作业集/队列、肉鸽）不使用 `notifyProgress` 承载运行期进度；它只用于没有页内进度的命令型流程，并由命令所有者保证终态替换或关闭。不传 `type` 时按文案推断；错误默认常驻到用户关闭，成功默认约 2.5 秒，警告与信息默认约 4 秒。`duration` 可显式覆盖，进度通知默认不自动消失。`description` 与 `action` 原样传给 sonner，只用于需要补充说明或内联动作的通知。应用最多同时显示 3 条通知；`AppToaster` 为每条通知提供关闭按钮（无障碍名称「关闭通知」）。
 
 概览的连接告警使用常驻 toast：`offline` 时以固定 id `dashboard-connection` 发送 warning 与 `description`，不附带 action；`unavailable` 时发送 error、`description` 与「重试连接」action。连接恢复自动 `dismissNotice`；toast 由应用根渲染，不参与页面布局。
 
@@ -776,7 +776,7 @@ Hook 返回高亮容器 ref、当前高亮矩形、标签 ref 设置器与方向
 3. 表单使用 `@/shared/ui` 的 `Input`、`Select`、`Checkbox`、`Switch` 原语，并用所属 feature 的 field helper 组合标签与错误；多行文本使用 `@/shared/ui/textarea`。
 4. 没有内容时使用 `EmptyState`，不要重复手写空状态。
 5. 页面级分段导航使用 `SegmentedTabs` + `SegmentedTabNav` + `SegmentedTabPanel`；表单内单值分段使用 `SegmentedControl`。不要复制测量逻辑，也不要自建 tablist。
-6. 全局执行结果、错误与进度使用 `notify` / `notifyProgress`；局部状态使用既有 `status-*` 语义类并紧邻相关操作。
+6. 全局执行结果、错误与一次性提示使用 `notify`；只有没有页内持续进度的命令型流程才用 `notifyProgress`。局部状态使用既有 `status-*` 语义类并紧邻相关操作。
 7. 操作用 `@/shared/ui/button` 的 `Button`；无文字操作使用 `size="icon"` 档位并同时提供 `title` 与 `aria-label`。
 8. 如果出现新的颜色、圆角、间距需求，先按根目录 [设计规范](../../DESIGN.md) 判断是否应抽成 token 或语义类。
 

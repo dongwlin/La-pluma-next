@@ -89,7 +89,7 @@ const result = await executionController.submitExecution('run_task', ({ idempote
 | `unknown` | 观察断线（保留最后已知 `isRunning`），或 `occupancy.state=unknown` | `执行状态未知` | 按最后已知值 |
 | `idle` | 其余情况 | 无 | 否 |
 
-`statusStore` 只保留阶段、身份、标签和进度说明，不复制 `AgentRun`；相同投影重复写入会被忽略。用户可见的执行结果与临时消息通过 `shared/notifications` 的 `notify` / `notifyProgress` 进入 sonner 通知器，与运行投影和连接健康互不覆盖。连接监测器只在投影进入忙态时把探针间隔调到 2s，并且只写 `backendStatus`/`backendMessage`，不再从 `tasks/status.isRunning` 推断运行状态。
+`statusStore` 只保留阶段、身份、标签和进度说明，不复制 `AgentRun`；相同投影重复写入会被忽略。用户可见的执行结果与一次性提示通过 `shared/notifications` 的 `notify` 进入 sonner 通知器；运行期进度只进入页面投影，有页内进度 UI 的执行域不发 `notifyProgress`，通知与运行投影和连接健康互不覆盖。连接监测器只在投影进入忙态时把探针间隔调到 2s，并且只写 `backendStatus`/`backendMessage`，不再从 `tasks/status.isRunning` 推断运行状态。
 
 ## 3. 身份、幂等与旧响应
 

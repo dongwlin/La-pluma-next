@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { getErrorMessage } from '@/shared/api'
 import {
   EXECUTION_NOTICE_ID,
-  notifyProgress,
   type Notify,
 } from '@/shared/notifications'
 import {
@@ -24,11 +23,6 @@ export const ROGUELIKE_EXECUTION_SCOPE = 'roguelike'
 
 /** 停止请求成功但 run 长期没有离开 running 时，解锁按钮允许重试。 */
 export const ROGUELIKE_STOP_CONFIRM_TIMEOUT_MS = 15_000
-
-const STOP_REQUEST_MESSAGES: Record<StopMode, string> = {
-  now: '正在终止肉鸽任务...',
-  'after-combat': '正在请求战斗结束后停止...',
-}
 
 export interface RoguelikeExecutionRequest {
   command: string
@@ -199,7 +193,6 @@ export function useRoguelikeExecution({
     stopRequestRef.current = mode
     setPendingStopMode(mode)
     if (mode === 'now') setWaitAccepted(false)
-    notifyProgress(STOP_REQUEST_MESSAGES[mode], EXECUTION_NOTICE_ID)
 
     try {
       const result = await controller.stopTrackedRun({ mode })

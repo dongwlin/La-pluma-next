@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { getErrorMessage } from '@/shared/api'
 import {
   EXECUTION_NOTICE_ID,
-  notifyProgress,
   type NoticeType,
   type Notify,
 } from '@/shared/notifications'
@@ -137,7 +136,6 @@ export function useAutomationExecution({
   const lastOwnedRunIdRef = useRef<string | null>(null)
   const observedActiveRunRef = useRef<string | null>(null)
   const announcedRunRef = useRef<string | null>(null)
-  const stepMessageRef = useRef<string | null>(null)
   const checkpointHandledRef = useRef(false)
 
   // 新 run 身份出现或解除时，停止确认状态属于上一个 run，不能沿用到新一次执行。
@@ -202,18 +200,6 @@ export function useAutomationExecution({
   }, [controller, execution.snapshot, execution.trackedRunId, execution.trackedScope, notify, storage])
 
   useEffect(() => {
-    if (!activeRun) {
-      stepMessageRef.current = null
-      return
-    }
-    if (!progress?.currentTask) return
-    const key = `${activeRun.runId}:${progress.currentTaskId ?? progress.currentStep}:${progress.currentTask}`
-    if (stepMessageRef.current === key) return
-    stepMessageRef.current = key
-    notifyProgress(progress.message || `正在执行: ${progress.currentTask}`, EXECUTION_NOTICE_ID)
-  }, [activeRun, notify, progress])
-
-  useEffect(() => {
     if (!stopAcknowledged || !isRunning) return
     // 服务端已经进入 stopping 时继续等待终态；只有仍显示 running 或状态未知才解锁。
     if (trackedRun?.state === 'stopping') return
@@ -229,7 +215,6 @@ export function useAutomationExecution({
   const submitFlow = useCallback(async (flow: TaskFlowItem[]) => {
     if (isRunning || controller.getState().submission === 'pending') return false
 
-    notifyProgress('开始执行任务流程...', EXECUTION_NOTICE_ID)
     try {
       const result = await controller.submitExecution(
         AUTOMATION_FLOW_OPERATION_ID,
@@ -271,7 +256,6 @@ export function useAutomationExecution({
     observedActiveRunRef.current = trackedRunId
     stopRequestRef.current = true
     setStopRequestPending(true)
-    notifyProgress('正在终止任务流程...', EXECUTION_NOTICE_ID)
 
     try {
       const result = await controller.stopTrackedRun()
