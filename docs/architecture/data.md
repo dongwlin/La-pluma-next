@@ -168,7 +168,7 @@ statisticsKeys.query('drops', 7)   // ['statistics','drops',7]
 
 key 只放服务端资源身份：筛选/排序等影响响应的输入放 `params`，展开、选中、弹层、分页游标等纯 UI 状态不进入 key；`domain`/`resource` 必须唯一归属一个域，同名资源在两个域各建缓存属于两个真相。
 
-当前缓存身份与覆盖（未列出的沿用默认值）：
+当前主要缓存身份与覆盖（完整清单以各域 key 定义为准；未列出的沿用默认值）：
 
 | 资源 / query 定义 | 缓存身份 | 覆盖或说明 |
 | --- | --- | --- |
@@ -303,7 +303,7 @@ const result = await readApiData<DepotPayload>('/api/agent/data/depot', { signal
 - 失效端口不是 Query 总线：不保存资源、不自动重取，订阅者自行决定刷新范围。
 - 不在 Query 与页面状态中维护同一资源的双份可写真相：统计页由 Query 持有缓存；training 的队列/候选/计数由领域 Query 与串行命令持有，设置与计划由模块级所有者持有；Dashboard 五路资源各留领域 Query，`dashboardStore` 只是展示与持久化投影。
 
-`game-data` 公开面：`depotQueryOptions`、`operBoxQueryOptions`、`operatorCatalogQueryOptions`、`gameDataKeys`、`getDepotData`、`getOperBoxData`、`getAllOperators`、`getItemIconUrl`。
+`game-data` 核心公开面（完整导出以 `features/game-data/index.ts` 为准）：`depotQueryOptions`、`operBoxQueryOptions`、`operatorCatalogQueryOptions`、`operatorCatalogWithSourceQueryOptions`、`gameDataKeys`、`getDepotData`、`getOperBoxData`、`getAllOperators`、`getItemIconUrl`、`getOperatorAvatarUrl`、`useItemIconCacheVersion`、`invalidateItemIconCache`。
 
 依赖方向：`training`/`statistics` 经 `game-data` 读取共享资源；`statistics → training` 单向使用队列与材料命令，是“使用另一个领域的命令”，不是第二份共享资源；护栏以功能域依赖无环为准，不要求页面域零 import。
 

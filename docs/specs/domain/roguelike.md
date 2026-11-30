@@ -22,7 +22,7 @@
 - 配置门控：`loadState==='ready'` 且非 `isRunning || isSubmitting` 时可编辑。未就绪时外壳、进度面板与底部操作区仍渲染；模式 tab 与主题输入禁用，设置面板显示读取中 `Loading`（`role="status"`）或失败 `InlineAlert`（`role="alert"` + `loadError` + 重新加载），高级字段与核心干员不渲染，执行按钮禁用。已有活动 run 时停止入口不因门控丢失。
 - 配置同步失败只通过固定 id `roguelike-config-save` 的 error toast 展示，附“重新同步” action；`syncState==='saving'` 时忽略重复触发；错误清空时关闭同 id toast；只有手动 `retry()` 返回 true 才提示“肉鸽配置已同步”。
 - 运行或提交在途时模式 tab、主题、高级字段、开关与核心干员全部禁用，开始按钮禁用并以 `aria-busy` 显示“正在启动”；停止按钮始终可达。提交与停止不推送常驻进度 toast，固定 id `execution` 只用于停止受理/退化提示、错误与终态。
-- 停止分两种意图：运行中“终止”发 `mode:'now'`，“等待战斗结束”发 `mode:'after-combat'`；空闲仍是单个“开始”。`after-combat` 受理后 run 仍 `running`，等待态由 `progress.stopIntent` 或刚收到的 `pendingStop` 派生，右侧禁用并提示最多 10 分钟，左侧可点用于取消等待并立即停止；响应没有 `pendingStop` 表示退化为立即停止，提示“未在战斗中，已立即终止”。等待态不算停止确认，不触发 15s 超时。
+- 停止分两种意图：运行中“终止”发 `mode:'now'`，“等待战斗结束”发 `mode:'after-combat'`；空闲仍是单个“开始”。`after-combat` 受理后 run 仍 `running`，等待态由 `progress.stopIntent` 或刚收到的 `pendingStop` 派生，右侧禁用并提示最多 10 分钟，左侧可点用于取消等待并立即停止；响应没有 `pendingStop` 表示退化为立即停止，提示“未在战斗中，已立即终止”。停止请求成功但 15s 内看不到 `stopping`/终态时解锁按钮允许重试；等待态不算停止确认，不触发该超时。
 - 字段校验返回首个无效字段的 `{key,message}`；控件设置 `aria-invalid` 与指向 `<字段 id>-error` 的 `aria-errormessage`，控件外显示同一错误文本并聚焦该字段（主题聚焦 `roguelike-<taskId>-theme`，其余 `roguelike-<taskId>-<key>`）；编辑该字段立即清除错误。全局 toast 不重复字段错误。
 - 主题归一化：输入过程中的 `S`、`Sark` 等未知中间态不触发归一化；只有确认主题属于当前任务目录时才按新主题重置不支持的模式。执行前再做一次归一化，避免旧草稿把越界模式带进命令。
 - 焦点：点击开始后记录意图，run 进入活动态时聚焦“终止”；点击停止后 run 离开活动态时焦点回“开始”；等待战斗结束期间 run 仍活动，焦点不回到“开始”。

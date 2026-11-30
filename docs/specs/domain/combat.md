@@ -1,6 +1,6 @@
 # 作业
 
-本域维护作业页的模式与面板组合、作业搜索与预览、作业集视图、本地作业队列与执行接线。本节只记录本域的所有权与行为规则。
+本域维护作业页的模式与面板组合、作业搜索与预览、作业集视图、本地作业队列与执行接线。本文件只记录本域的所有权与行为规则。
 
 ## 页面与面板
 
@@ -61,7 +61,7 @@
 
 失败分类：`api`/`contract` 直接展示服务端或载荷消息；`transport` 或未知错误展示 `搜索失败: …`；取消不展示为失败。同一提交词再次搜索失败时 Query 保留上次成功结果，但弹窗显示错误与“重试”，不把旧结果当当前结果；切换提交词时新 key 无旧数据，列表清空并显示错误态；默认列表后台刷新失败也设置错误并保留旧缓存，失败不覆盖显式搜索结果；错误在取消、重置与成功读取后清空，搜索中优先显示占位。
 
-关卡筛选：客户端从 `/agent/copilot/stages` 读取目录（30 分钟 TTL，失败可重试），选中后以内部 `stageId` 请求搜索；Popover 非模态，外部点击或 Escape 关闭并归还焦点，Escape 先关 Popover 再关发现弹窗；选项对 `code`/`name`/`zone` 去重，首次渲染 50 条并在滚动近底时追加。冷缓存首次搜索可能缺少 `stageCode`/`stageLabel`，后续搜索补全；目录查不到时搜索结果仍成功返回。
+关卡筛选：客户端从 `/agent/copilot/stages` 读取目录（30 分钟 TTL，失败可重试），选中后以内部 `stageId` 请求搜索；Popover 非模态，外部点击或 Escape 关闭并归还焦点，Escape 先关 Popover 再关发现弹窗；选项对 `code`/`name`/`zone` 去重，首次渲染 50 条并在滚动近底时追加。冷缓存首次搜索可能缺少 `stageCode`/`stageLabel`，后续搜索补全；目录查不到时搜索结果仍成功返回。服务端保留 `level` 的 code/name 解析与 400 `AGENT_COPILOT_STAGE_AMBIGUOUS`（`details.candidates`）、404 `AGENT_COPILOT_STAGE_NOT_FOUND`、502 `AGENT_COPILOT_STAGE_CATALOG_UNAVAILABLE`。
 
 预览会话 `CopilotPreviewSession`：`load` 解析目标 → 取消上一次读取 → loading → 组合读取，只有仍当前的结论写状态；`refreshSet` 在 Run 终态后静默强制重读并只在仍是同一作业集时合并；`resetProgressView` 只把 `currentIndex` 归零；`clear` 取消并清空；`cancel` 取消并保留已显示内容；`start`/`stop` 对应 Activity，停止只取消本地等待，恢复不自动重放。每次读取递增 request id 并创建 `AbortController`，取消时对登记的精确 key 调用 `cancelQueries({exact:true})`。
 
@@ -99,7 +99,7 @@
 - JSON 导入：链接输入框内的导入按钮读取本地 JSON；从文件管理器复制 JSON 文件后粘贴走同一通道。两条路径都提交 `POST /api/copilot-files`，成功后清空旧预览，并把 `doc.title`、`opers`、`groups` 解析成队列条目；关卡优先使用上传响应的 `stage`/`stageId`，缺失时回退文件 `stage_name`；解析失败仍按文件名入队；非法 JSON 提示错误且不入队。预设编队判定与服务端一致（无 `opers`/`groups` 且 `stage_name` 匹配 `_s<数字>` 结尾）；队列 Run 提交 `source:'file'` 与服务端受管路径，受管路径不参与 PRTS 预览。
 - 执行模式：`app`/`cli` 都映射 `continuous`，`manual` 保留逐步等待。难度 `auto` 时服务端读取作业 `difficulty`；手动难度用用户选择。
 - 队列执行：只勾选当前预览作业集成员且 `setItemIndex` 严格递增时走作业集提交（`run_copilot_set`）；混合来源、重排后的成员或本地文件走 `run_copilot_queue`。客户端按队列顺序提交 `{clientId, source, copilotId|filename, mode}`，`mode` 来自全局突袭设置，预设编队提交 `normal`；`executionStrategy` 映射 `failurePolicy`（`stop` 首败停止，其他按 `continue`）。队列非空时头部“立即执行”执行已勾选队列并提示数量；无勾选时提示先勾选；运行、等待或提交在途不显示提示。
-- 停止/继续/跳过：队列停止复用 `stop()`；manual 等待时“开始下一项”调 `continueCopilotQueue`，“跳过此项”调 `skipCopilotQueueEntry`，都只针对当前 `runId`，不新建 Run。重试按原 Run 的失败步骤确定作业与模式，已成功模式不重试。
+- 停止/继续/跳过：队列停止复用 `stop()`；manual 等待时“开始下一项”调 `continueCopilotQueue`，“跳过此项”调 `skipCopilotQueueEntry`，都只针对当前 `runId`，不新建 Run。停止请求成功但 15s 内看不到 `stopping`/终态时解锁按钮允许重试；等待态不算停止确认，不触发该超时。重试按原 Run 的失败步骤确定作业与模式，已成功模式不重试。
 - 等待态跨 tab：manual 作业集或队列进入等待后，普通作业 tab 由卡片头部与队列面板提供继续/跳过；切到保全派驻或悖论模拟时由 `CombatExecutionStatusPanel` 提供同一动作，仍经工作区 handler 调 `continueSet`/`continueQueue`/`skipQueueEntry`，不新建 Run；异集合等待不显示“下一关”；页面级等待区不重复渲染“终止执行”。
 - 终态结果常驻：`useCombatExecution` 在宣告本页观察到的终态时生成 `terminalResult`，所有 tab 显示 `role="status"`、`aria-label="本次执行结果"`，不提供重新执行；运行中或等待中不显示旧结果，新提交开始清空。Toast 只保留终态、错误与停止受理等一次性提示。
 - 逐项结果：set-backed 执行读 `CopilotSetView.itemStatuses`；队列 Run 读 `CopilotQueueRunProjection.statuses` 并优先于作业集投影。同一 `clientId` 的普通与突袭步骤归到同一队列行；`summary.taskResults` 是逐项状态唯一来源，`summary.errors` 只补缺失的失败原因。

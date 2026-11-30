@@ -93,7 +93,7 @@ Core/CLI/资源更新作为 Run 执行：Core 与资源更新经 `execMaaCommand
 
 ### 作业集逐项进度
 
-作业集执行期间每 2 秒增量读 `asst.log`，把 `CopilotListTaskFileSuccess` 的 `file_name` 映射回条目并推进逐项生命周期：第 k 份计划文件加载时，此前未结算条目结算为 `success`，该文件所属条目置 `running`。现有流程按计划文件路径映射，原生委托按文件名中的 copilot id 映射；两条路径共用观察、结算与汇总。
+作业集执行期间每 2 秒增量读 `asst.log`，把 `CopilotListLoadTaskFileSuccess` 的 `file_name` 映射回条目并推进逐项生命周期：第 k 份计划文件加载时，此前未结算条目结算为 `success`，该文件所属条目置 `running`。现有流程按计划文件路径映射，原生委托按文件名中的 copilot id 映射；两条路径共用观察、结算与汇总。
 
 载荷按 JSON 解析，`details.file_name` 是 JSON 转义的路径（Windows 为 `C:\\...`），解码后比较；计划路径由 `path.join` 生成，分隔符、盘符与大小写可能不同，匹配前统一分隔符并在 Windows 忽略大小写。
 
@@ -120,13 +120,13 @@ Core/CLI/资源更新作为 Run 执行：Core 与资源更新经 `execMaaCommand
 
 overlay 优先级依 maa-cli 源码：预设按 `json`、`yaml`、`yml`、`toml` 取第一个存在的 overlay，再把用户布尔开关与默认值取或（`use_sanity_potion`、`add_trust`、`ignore_requirements`、`formation`），数字与字符串只在用户显式给出时覆盖；`maa run <task file>` 不读 overlay。委托资格读同一份生效 overlay：与用户选项冲突且 CLI 无法改回的值（关闭开关被设 true、用户为 0/空而 overlay 非 0/非空、未知参数）判 `overlay-conflict`；YAML 无法解析、overlay 不可读或损坏判 `overlay-unreadable`，两者都走现有动态执行路径。
 
-回退条件：原生失败后，仅在增量日志 `ok`、未出现 `CopilotListTaskFileSuccess` 且没有条目已结算成功时回退，避免重复消耗理智或重复结算；轮转恢复的回调可用于确认实际加载，但回退仍要求 `ok`。停止请求按停止结算。
+回退条件：原生失败后，仅在增量日志 `ok`、未出现 `CopilotListLoadTaskFileSuccess` 且没有条目已结算成功时回退，避免重复消耗理智或重复结算；轮转恢复的回调可用于确认实际加载，但回退仍要求 `ok`。停止请求按停止结算。
 
 原生命令把作业文件写在 maa-cli 共享缓存 `<cache>/copilot/<id>.json`，命中时不校验远端；现有流程每次重新获取。委托启动前删除本次条目的对应缓存文件（`invalidateCachedCopilotFiles`），保证原生路径与计划构建使用同一份内容；删除失败按原生失败处理并判断是否回退。
 
 结果写在 `CopilotEntriesOutcome.delegation` 并透传到作业集 `summary.delegation`：`outcome` 为 `native-succeeded`/`native-failed`/`native-stopped` 或 `fallback-succeeded`/`fallback-failed`/`fallback-stopped`；`attempted` 恒为 true，`fallback` 表示发生过回退，`nativeError` 仅回退时出现。判断走向以 `outcome` 为准，旧客户端可忽略这些字段。
 
-原生委托默认关闭：未设置、空值、`0`/`false`/`off`/`no`/`disabled` 或无法识别的取值都走现有流程；只有 `1`/`true`/`on`/`yes`/`enable`/`enabled`（大小写不敏感，忽略首尾空白）才交给原生命令。开关只决定是否尝试，等价条件、回退判据、缓存失效与 `delegation` 字段不随开关变化。进程内首次判定时输出一次 `CopilotPlan` INFO 日志，`data` 带环境变量名与原始取值。回滚只需删除变量、置空或改关闭值并重启，不需要回退代码或清理数据；出现关卡/突袭不符、条目重复执行、编队或助战未生效、未通关显示成功、手动模式出现原生委托时先回滚再排查。
+原生委托由 `LA_PLUMA_COPILOT_NATIVE_DELEGATION` 控制，默认关闭：未设置、空值、`0`/`false`/`off`/`no`/`disabled` 或无法识别的取值都走现有流程；只有 `1`/`true`/`on`/`yes`/`enable`/`enabled`（大小写不敏感，忽略首尾空白）才交给原生命令。开关只决定是否尝试，等价条件、回退判据、缓存失效与 `delegation` 字段不随开关变化。进程内首次判定时输出一次 `CopilotPlan` INFO 日志，`data` 带环境变量名与原始取值。回滚只需删除变量、置空或改关闭值并重启，不需要回退代码或清理数据。上线前需在真实 MAA Core 与设备上核对选段、跳过已完成、编队、进度与手动交接；灰度期间出现关卡/突袭不符、条目重复执行、编队或助战未生效、未通关显示成功、手动模式出现原生委托时先回滚再排查。
 
 ## 通知与 Telegram
 

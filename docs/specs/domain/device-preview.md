@@ -20,7 +20,8 @@
 - `usePreviewSession` 只把共享 `MediaStream` 绑定到当前可见页面的 `<video>`；切页解除绑定，连接、截图与基础设施操作不重建。
 - `usePreviewSnapshot` 消费共享截图状态；`usePreviewInfrastructureView` 消费服务、Agent 与组件状态。
 - `useScrcpyWebRTC` 持有信令、`RTCPeerConnection`、输入通道与触控发送；触控映射、指针捕获与全屏 Dialog 由共享画面自身处理。
-- `usePreviewStore` 以 `preview-storage` 持久化 `mode`、`quality`、`fps`、`maxSize`、`bitrateMbps`；多标签页只在刷新后收敛。
+- `usePreviewStore` 以 `preview-storage` version 3 持久化 `mode`、`quality`、`customFps`、`customMaxSize`、`customBitrateMbps`；v2 的 `fps`/`maxSize`/`bitrateMbps` 与 v1 的 `autoStart` 兼容读取，旧值迁入自定义字段；多标签页只在刷新后收敛。
+- 信令凭据：每次登录信令服务前先删除旧 `scrcpy_webrtc_auth_token`，成功后只保存本次返回的有效凭据；失败清理同样删除凭据，不复用旧 token。
 
 | 事件 | 行为 |
 | --- | --- |
@@ -129,12 +130,13 @@
 - `installWebrtc` 先按运行资源与版本标记决定动作：带 `build.sh` 的源码 checkout 永不下载发布包，资源齐备即跳过、缺失走构建；发布包安装要求二进制、assets 与 `agentd/run.sh` 齐备且版本标记等于固定版本才跳过。只要存在任一旧资源且未达标，一律按升级覆盖处理——资源不完整不等于全新安装。
 - 发布包下载或读取 zip 并按固定 SHA-256 校验（本地 `LA_PLUMA_WEBRTC_ARCHIVE` 同样校验），解压产物先经布局校验（平台二进制、静态资源入口与 `agentd/run.sh` 必须真实存在），通过后才停止受管预览资源并落位；落位只复制 `bin`、`assets`、`agentd`，保留既有 checkout 与持久数据，临时目录总是清理，缺 `unzip` 给出明确错误。
 - 源码 checkout 构建非零退出抛 `WEBRTC_BUILD_FAILED` 并附输出尾部 4000 字符；构建后仍缺资源抛 `WEBRTC_BUILD_OUTPUT_MISSING`；构建分支不写版本标记。
-- 升级：下载、校验与布局校验通过后先停止本实例受管预览资源，再事务性切换目录：既有运行时目录 rename 到运行目录内 `.la-pluma-upgrade-backup/`（同文件系统，原子），新布局就位并把既有 `agentd/run.sh` 回填为 `run.sh.before-upgrade-<旧版本|unknown>`，最后清理备份；`la-pluma-webrtc-server/` 等运行数据不在切换范围。成功后写版本标记 `la-pluma-runtime.json`。失败发生在替换前则既有安装原样保留；切换中途失败回滚为升级前布局，版本标记只在成功后写入。
+- 升级：下载、校验与布局校验通过后先停止本实例受管预览资源，再事务性切换目录：既有运行时目录 rename 到运行目录内 `.la-pluma-upgrade-backup/`（同文件系统，原子），新布局就位并把既有 `agentd/run.sh` 回填为 `run.sh.before-upgrade-<旧版本|unknown>`，最后清理备份；`la-pluma-webrtc-server/` 等运行数据不在切换范围。成功后写版本标记 `la-pluma-runtime.json`，状态快照的 `runtimeVersion` 报告当前标记版本。失败发生在替换前则既有安装原样保留；切换中途失败回滚为升级前布局，版本标记只在成功后写入。
+- 回退旧版本需恢复 `agentd/run.sh` 备份并重装旧发布包；设备端 Agent 的内置到期问题按上游官方方案处理。
 - 设备端 Agent 不随安装自动重部署，viewer 恢复也不是升级后的恢复入口：升级释放受管资源会清空空闲停止记录并停止受管信令服务，viewer 票据签发失败，恢复预览的唯一入口是显式 `startWebrtc`。回退旧版本需恢复 `agentd/run.sh` 备份并重装旧发布包。
 
 ### 关闭与排障
 
-- 预览关闭步骤以 `webrtc-preview` 注册到运行时生命周期；关闭顺序为后台触发源与轮询 → 执行收尾 → HTTP 传输 → 预览资源。
+- 预览关闭步骤以 `webrtc-preview` 注册到运行时生命周期；整体关闭顺序见[服务端运行时与持久化](backend.md#启动就绪与关闭)。
 - HTTP 传输步骤拥有信令网关关闭：`signalingGateway.close()` 断开观看连接并清空票据后，再停止接受连接并排空在途响应。
 - 预览关闭置关闭标记并 abort 在途等待、取消 viewer 回收计时器、终止本实例的信令/TURN/Agent 部署/构建子进程，等待启动队列排空后兜底 SIGKILL，不留孤儿进程；不通过 ADB 清理设备端 Agent，也不触碰没有所有权记录的外部资源。
 - 日志在 `LA_PLUMA_WEBRTC_DIR` 下：`la-pluma-webrtc-server.log`、`la-pluma-webrtc-agent.log`、`la-pluma-webrtc-turn.log`。

@@ -87,7 +87,7 @@ waiting ──stop──> stopped
 | `succeeded` | 终态成功 | 已释放 | 无 |
 | `failed` | 终态失败，`error` 必填 | 已释放 | 无 |
 | `stopped` | 终态已停止；`result.canceled=true` 表示从未开始的取消 | 已释放 | 无 |
-| `interrupted` | 服务重启或关闭截止时间内未确认结果 | 未知 | 无 |
+| `interrupted` | 服务重启或关闭截止时间内未确认结果（`error.code=AGENT_RUN_INTERRUPTED`） | 未知 | 无 |
 
 约束：
 
@@ -131,7 +131,7 @@ waiting ──stop──> stopped
 
 延后受理时：
 
-- 响应 200，`stopRequested=true`、`deviceStopRequested=false`、`pendingStop={mode,requestedAt,deadline,combat}`；`deadline` 为受理时刻加 600 秒。
+- 响应 200，`stopRequested=true`、`deviceStopRequested=false`、`pendingStop={mode,requestedAt,deadline,combat}`；`requestedAt`/`deadline` 为 ISO 8601 字符串，`deadline` 为受理时刻加 600 秒，`combat=null` 表示无法判定。
 - run 保持 `running`，不发设备停止命令；`progress.stopIntent` 与 `pendingStop` 相同，`message` 为 `等待战斗结束后终止`。
 - 重复请求返回同一 `pendingStop` 与 `alreadyPending=true`，不建立第二个 watcher。
 - 战斗判定只采信本次 run 开始后的日志行：最后一个标记决定状态，`StageInfo` 表示战斗中，只有 `RoguelikeCombatEnd` 清除状态，`StageInfoError` 不改变判定；无事件、读取失败或 `startedAt` 缺失按无法判定处理并立即停止。
@@ -206,7 +206,7 @@ waiting ──stop──> stopped
 - `manual` 条目失败记录在 `summary`，集合继续等待；全部尝试完毕 Run 为 `succeeded`，整体成败由 `failedCount` 判断；集合级错误才使 Run 为 `failed`。
 - 两种模式都支持幂等键（作用于 `run_copilot_set`）；continue 不创建新 run，也不使用独立键；重复 continue 返回 409 `AGENT_COPILOT_SET_NOT_WAITING`。
 - 计划获取失败返回 502 `AGENT_COPILOT_SET_UNAVAILABLE`（执行前拒绝）；无效 `mode`/`selectedIndexes`/`options` 返回 400；未知 `raid` 回退 `normal`。
-- 集合会话在进程内；重启后活动集合 run 转 `interrupted`，等待中的集合不自动续跑，页面必须重新提交。浏览器刷新、页面隐藏或断线只影响观察。
+- 集合会话在进程内；重启后活动集合 run 转 `interrupted`，等待中的集合不自动续跑，continue 返回 409 `AGENT_COPILOT_SET_SESSION_LOST`，页面必须重新提交。浏览器刷新、页面隐藏或断线只影响观察。
 
 ### 4.3 显式作业队列
 
@@ -279,7 +279,7 @@ Web UI「作业队列」以显式条目提交，创建 `operationId=run_copilot_
 | 日常流程（Agent） | `actions/run-daily-flow` | `run_daily_flow` | 流程全程 | schedule 投影 |
 | 日常流程（Web UI / Dashboard / cron） | `schedules/*/execute`、调度器 | `run_daily_flow` | 流程全程 | schedule 投影 + `schedule.runId` |
 | 作业集（continuous/manual） | `copilot-sets/{id}/execute`、`continue-copilot-set` | `run_copilot_set` | 全程 / 单项 | run 进度 + `summary` |
-| 显式作业队列（continuous/manual） | `copilot-queues/execute`、`continue/skip-copilot-queue-entry` | `run_copilot_queue` | 全程 / 单项 | run 进度 + `summary` |
+| 显式作业队列（continuous/manual） | `copilot-queues/execute`、`actions/continue-copilot-queue`、`actions/skip-copilot-queue-entry` | `run_copilot_queue` | 全程 / 单项 | run 进度 + `summary` |
 | 逐项 `run-task` | `actions/run-task` | 每项是，集合整体否 | 每项命令期间 | 每项 run |
 | 旧断点迁移 | `maa-task-flow-execution` | 否，只关联已有 run | 不获取 | 所关联 run |
 | 仓库/干员识别 | `actions/run-task`（`Depot`/`OperBox`） | 是 | 命令期间 | run 进度 |
@@ -358,4 +358,4 @@ API 导出：`getRunSnapshot(signal?)`、`getRun(runId, signal?)`、`stopRun(run
 
 各域通过控制器提交并订阅同一份快照，`scope` 区分发起方：`automation`（按 `trackedOperationId==='run_daily_flow'` 认领今日流程）、`combat`、`dashboard`、`statistics`、`roguelike`；设置更新通过 `adoptSubmission` 采纳 `runId`。页面级按钮状态、进度投影与焦点规则归各领域文档；控制器只保证提交、观察、按身份停止与身份持久化。
 
-各页面层面的面板组合、表单与视觉契约见[领域契约索引](../README.md#领域契约)；兼容入口与移除条件见[前端兼容入口与移除规则](frontend.md#兼容入口与移除规则)。
+各页面层面的面板组合、表单与视觉契约见[领域与运行时契约](../README.md#领域与运行时契约)；兼容入口与移除条件见[前端兼容入口与移除规则](frontend.md#兼容入口与移除规则)。

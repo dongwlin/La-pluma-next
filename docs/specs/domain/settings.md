@@ -31,7 +31,7 @@
 | `resource` | `settings/resource-source` Query | `ResourceSourceOwner` | 自动保存；MAA 运行中只读 |
 | `instance` | `settings/maa-instance-options` Query | `InstanceOptionsOwner` | 自动保存 |
 
-三个草稿共用一个 `ConfigDraftOwner` 实现，但各自持有 draft、persisted、revision、dirty、syncState、error、loaded、lastSavedAt。connection/instance 读写同一 MAA profile 的不同 section，resource 读写 `cli.toml` 的 `[resource]`；保存按 section 合并，两个表单不会互相覆盖。兼容存储键 `laPlumaConfigSection` 与 window 事件 `la-pluma-config-section` 只由 `model/configSection.ts` 拥有，页面不再据此决定渲染内容。
+三个草稿共用一个 `ConfigDraftOwner` 实现，但各自持有 draft、persisted、revision、dirty、syncState、error、loaded、lastSavedAt。connection/instance 读写同一 MAA profile 的不同 section，resource 读写 `cli.toml` 的 `[resource]`；保存按 section 合并，两个表单不会互相覆盖。兼容键 `laPlumaConfigSection` 与 window 事件 `la-pluma-config-section` 仍写入：目录点击写兼容键并滚动到目标区块，外部事件校验 `detail` 后跳转并写键，非法值忽略；页面不再据此决定渲染内容。
 
 ### 读取与草稿
 
@@ -78,7 +78,7 @@
 
 - `discovery.phase` 为 `idle`/`running`/`succeeded`/`failed`/`cancelled`，只控制“查找设备”禁用态与弹窗 loading；`discovery.devices` 把 `devices` 与 `candidates` 按响应顺序拼接，查找中保留上一次列表；`searched` 只在实际完成后为 true，取消不算完成。
 - `test.phase` 同上；`test.address`/`success`/`message` 是最近一次目标与结果；`test.draftRevision` 记录发起时草稿版本，`test.superseded` 表示测试期间草稿已推进，结果仍通过 toast 展示但不代表当前表单目标。
-- 两条链各自只有一次在途请求，重复发起同一类操作会 abort 旧请求，旧响应不写状态并返回 `cancelled`；一个操作的进行或失败不改写另一个的 loading。
+- 两条链各自只有一次在途请求，重复发起同一类操作会 abort 旧请求，旧响应不写状态并返回 `cancelled`；一个操作的进行或失败不改写另一个的 loading。查找开始会清空连接测试的最近结果：已结束的测试回 `idle`，在途测试保持 `running` 且不被取消。
 - 取消不展示为失败；`AbortError` 不写入 message/error。
 - 设备行只接受非空 `address`；未知 `state`/`source` 回退 `unknown`/`adb`，坏条目跳过。内层 `success=false` 是领域失败，归一后的设备仍展示；HTTP/API 信封失败清空设备；传输失败使用 `查找设备失败: …`。连接未建立但请求完成仍是已完成结果（`phase=succeeded`、`test.success=false`），以 error toast 反馈。
 - 查找反馈只在弹窗内；弹窗关闭取消在途查找。连接测试结果只走 `settings-connection-test` toast，面板用 ref 记住已提示结果，Activity 恢复不重复提示。
@@ -134,7 +134,7 @@ Activity 隐藏或页面卸载会 abort 两条设备链的本地等待，但不�
 
 更新 MaaCore 时比较已保存渠道与已装版本推断的渠道（`resolveCoreChannel`，区分 stable/beta/alpha）：不同则把目标渠道传给 update-core，服务端走 `install <channel> --force` 并回写；相同则不传版本，走 `maa update`。成功载荷的 `steps` 由实测状态派生，`channelPersisted` 标记渠道是否写入 `cli.toml`；为 false 时更新仍算成功，但文案必须说明未持久化，不得声称已切换。
 
-成功后：资源变化推进 `laPlumaItemIconVersion` 并按[失效端口](../../architecture/data.md#4-共享资源归属与失效端口)发布 `catalog`、`materials`、`training-plan`、`dashboard-snapshot`（`cause:'resource-update'`）；CLI 更新只失效 `settings/version`，不推进 epoch、不发布资源作用域。完成提示在 Run 终态时立即发出，版本重取与失效随后执行，按钮先恢复可点。失败与取消不发布失效。
+成功后：资源变化推进 `laPlumaItemIconVersion`，并按[失效端口](../../architecture/data.md#4-共享资源归属与失效端口)发布已确认的资源作用域（`cause:'resource-update'`）；CLI 更新只失效 `settings/version`，不推进 epoch、不发布资源作用域。完成提示在 Run 终态时立即发出，版本重取与失效随后执行，按钮先恢复可点。失败与取消不发布失效。
 
 ### 自动更新
 
@@ -151,7 +151,7 @@ Activity 隐藏或页面卸载会 abort 两条设备链的本地等待，但不�
 
 自动保存：时间输入停止 600ms 提交；开关/复选立即冲刷；失焦、Activity 隐藏、卸载与 `pagehide` 立即冲刷。首次 load 完成前不排程；本地回退 dirty（`revision=0`）不算用户编辑；`enabled && time` 不满足 `HH:MM`（`00:00–23:59`）时前置拦截、不发请求、只发固定 id 的 error toast；失败不循环重试，下一次编辑或“重试保存”再提交。
 
-完整提交：`saveUserConfig('auto-update', config)` → `setupAutoUpdate(config)`；两段都成功且 revision 未变才写本地 fallback、清除 touched、推进 revision、`dirty=false`，成功不发 toast；保存期间出现新编辑返回 `superseded`，保留新草稿；配置已保存而调度失败返回 `failed`，提示 `自动更新设置应用失败: …`，配置不回滚，只发带“重试保存”的 error toast。owner 是模块级对象，Activity 隐藏或页面重挂载不中断已提交保存。
+完整提交：`saveUserConfig('auto-update', config)` → `setupAutoUpdate(config)`；第二段要求 `result.success` 且（配置禁用或响应 `data.success !== false`）才视为成功。两段都成功且 revision 未变才写本地 fallback、清除 touched、推进 revision、`dirty=false`，成功不发 toast；保存期间出现新编辑返回 `superseded`，保留新草稿；配置已保存而调度失败返回 `failed`，提示 `自动更新设置应用失败: …`，配置不回滚，只发带“重试保存”的 error toast。owner 是模块级对象，Activity 隐藏或页面重挂载不中断已提交保存。
 
 ## 回归与关联
 

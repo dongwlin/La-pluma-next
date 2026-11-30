@@ -46,7 +46,7 @@
 | [文档与 AGENTS 编写规则](docs/specs/dev/documentation.md) | 新增或改写文档、判断内容保留与删除、编写或更新根/子目录 AGENTS.md 前 |
 | [项目 README](README.md) | 首次安装、启动或准备真实设备联调 |
 | [文档索引](docs/README.md) | 按任务定位领域契约、配置、部署与 API 文档 |
-| [整体架构](docs/architecture/README.md) | 确认技术栈、目录结构与跨前后端边界 |
+| [整体架构](docs/architecture/README.md) | 确认技术栈、代码边界与跨前后端边界 |
 | [开发指南](docs/development/README.md) | 查询多 worktree、样式治理、文件类型与截图生成 |
 | [维护说明](docs/development/maintaining.md) | 分支、发布流程、镜像与兼容性标识 |
 | [部署指南](docs/guides/deployment.md) | 修改 Docker、HTTPS/PWA、反向代理或子路径部署 |

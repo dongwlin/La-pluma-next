@@ -28,7 +28,11 @@ PORT=3100 LA_PLUMA_DEV_PORT=5273 pnpm dev
 
 ### 全局样式冻结
 
-`apps/web/src/styles/index.css`、`layout.css` 与 `chrome.css` 已完成分层，不再接受页面级选择器：页面样式由各功能域自持，写在 `features/<domain>/styles/<domain>.css` 并由该域 `index.ts` 导入，统一收进 `@layer page`；新样式按组件目录或功能域目录新增。完整规则见 [DESIGN.md](../../DESIGN.md) 的“层序与 token 单源”“配置即规范”两节。
+`apps/web/src/styles/index.css`、`layout.css` 与 `chrome.css` 已完成分层，不再接受页面级选择器：页面样式由各功能域自持，写在 `features/<domain>/styles/<domain>.css` 并由该域 `index.ts` 导入，统一收进 `@layer page`；新样式按组件目录或功能域目录新增。完整规则见 [DESIGN.md](../../DESIGN.md) 的“层序与 token 单源”“档位即规范”两节。
+
+浏览器下限：Tailwind v4 依赖原生 cascade layers、`color-mix()`、OKLCH 与 `@property`，前端最低支持 **Safari 16.4+ / Chrome 111+ / Firefox 128+**；低于该下限不保证样式正确。
+
+PWA 预缓存：新增 JS chunk 时必须同步 `createWorkboxConfig` 的 `globPatterns`，否则构建的 `check-precache` 会失败。
 
 视口断点与方向以 [DESIGN.md](../../DESIGN.md#breakpoints) 的 Breakpoints 表为准：CSS 使用 `width < Npx` / `width >= Npx` 区间语法，JS 媒体查询用 `apps/web/src/shared/lib/breakpoints.ts` 的 `BREAKPOINTS` 生成，不新增未登记阈值。
 
@@ -63,4 +67,4 @@ pnpm screenshots:readme
 
 ## 检查入口
 
-根 `AGENTS.md` 维护常用命令与 `pnpm verify` 的组成；测试边界、验证归属与修 Bug 留痕要求见[测试规范](../specs/dev/testing.md)，分层与页面职责护栏见[依赖与职责护栏](../specs/dev/guardrails.md)。`guardrails`、`check`、`typecheck`、`build` 与 `stylelint` 的脚本名以各包 `package.json` 为准。
+常用命令以根 `package.json` 与各包 `package.json` 的 scripts 为准；测试边界、验证归属与修 Bug 留痕要求见[测试规范](../specs/dev/testing.md)，分层与页面职责护栏见[依赖与职责护栏](../specs/dev/guardrails.md)。

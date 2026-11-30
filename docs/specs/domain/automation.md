@@ -1,6 +1,6 @@
 # 自动化
 
-本域拥有自动化页的流程编辑、排序、定时、执行摘要、通知卡与自定义基建排班编辑；本页只保留局部交互状态，不建第二份配置、保存队列或运行状态机。
+本域拥有自动化页的流程编辑、排序、定时、执行摘要、通知卡与自定义基建排班编辑；本域只保留局部交互状态，不建第二份配置、保存队列或运行状态机。
 
 ## 页面、流程与执行摘要
 
@@ -19,7 +19,7 @@
 - 配置写入单通道：流程、定时与任务编辑都调用工作区 `updateConfig`，不创建草稿副本。
 - 读取完成前只读：`loadState` 为 `idle`/`loading` 显示固定高度占位，`failed` 显示错误与“重新加载”（`reload({force:true})`）；只有 `ready` 进入编辑。保存失败不回退为只读，草稿仍可编辑，并以固定 id 的 error toast 提供“重新同步”。
 - 提交期间锁定：`isSubmitting || isRunning` 时排序、增删、启用、撤销、任务选择、参数编辑与挑选器全部禁用；定时卡与通知卡是独立保存单元，不受流程锁影响。
-- 执行只读：页脚与摘要只消费 `isRunning`/`isStopping`/`isSubmitting`/`taskResults`/`currentStep`/终态摘要。运行期不推进度 toast；固定 id `execution` 只用于提交失败、终止失败与终态提示。运行或提交期间删除按钮淡出并保留占位；点击开始后焦点移交“终止”，接管已有 run 时不抢焦点。
+- 执行只读：页脚与摘要只消费 `isRunning`/`isStopping`/`isSubmitting`/`taskResults`/`currentStep`/终态摘要。运行期不推进度 toast；固定 id `execution` 只用于提交失败、终止失败与终态提示。运行或提交期间删除按钮淡出并保留占位；点击开始后焦点移交“终止”，接管已有 run 时不抢焦点。停止请求成功但 15s 内看不到 `stopping`/终态时解锁按钮允许重试；等待战斗结束态不算停止确认，不触发该超时。
 - 归属按操作标识判定：本页发起或概览快捷入口发起的同一 `run_daily_flow` 都能看到进度并停止；cron/Telegram 发起的流程不成为本页执行。
 - 摘要不推断完成：步间延迟时 run 仍活动，只有服务端终态摘要或 `schedule.lastResult` 投影进入“最近执行”。
 
@@ -110,7 +110,7 @@ Activity 隐藏清理排序的 document 监听并丢弃预览，保留摘要展�
 | 分组 | 置顶 → 智能养成 → 普通 → 空白；异常双标记只归置顶 |
 | 养成干员 | `findTrainingOperators` 取最后一个带干员信息的智能关卡 |
 | 置顶 | 字符串行升级为 `{stage, times:'', pinned:true}`；对象行切换 `pinned`；智能关卡与缺失索引返回原引用 |
-| 改名/次数 | 字符串行升级为对象；缺失索引返回原引用；次数从 `Number(times)||0` 起算，最低 0，智能关卡不参与 |
+| 改名/次数 | 字符串行升级为对象；缺失索引返回原引用；次数以 `times` 数值或 0 起算，最低 0，智能关卡不参与 |
 | 删除 | 删空后保留一个空白行 |
 | 智能养成移除 | 保留置顶与普通关卡（空白行丢弃），无剩余时回退空白行 |
 | 智能养成插入 | 置顶之后、普通之前插入生成项，再经 `orderStagesForEditing` 统一顺序；沿用计划的 `stage`/`totalTimes`，写 `smart:true` 与本次干员名列表 |
@@ -123,18 +123,7 @@ Activity 隐藏清理排序的 document 监听并丢弃预览，保留摘要展�
 
 ### 自定义基建排班编辑
 
-Infrast 任务在 `mode=10000` 时以 `filename`/`plan_index` 选择 Core 换班方案；编辑器不把排班表写进任务参数，而是通过 `/agent/infrast-schedules` 读写 `<maa config>/infrast/` 下的 JSON，路径规则与 maa-cli 解析 `filename` 一致。协议以 MAA 基建排班协议与 Core 的 `parse_and_set_custom_config`/`check_room_shift_intent` 为准。
-
-| 层级 | 规则 |
-| --- | --- |
-| 设施键缺失 | 该设施未配置，MAA 走默认换班算法 |
-| 设施键为 `[]` | 整个设施保持原样，不换人也不换产物；会客室线索、训练室继续训练等设施级操作照常 |
-| 房间无选人意图 | 通用 `operators`/`candidates` 为空（训练室还要求 `operatorsA`/`operatorsB` 为空）且未启用 `autofill` 时保持干员不动，不回落默认算法 |
-| 产物与排序 | 房间无选人意图时仍处理 `product`/`sort`（Core 在空意图判定前先处理产物）；只有 `skip` 和整设施 `[]` 跳过这些字段；编辑器显示“保持干员” |
-| `skip:true` | 跳过该房间的换人、换产物与排序；无人机与设施级操作照常 |
-| 训练室 | 只认 `operatorsA`（协助者候选）与 `operatorsB`（训练位候选）作为选人意图；通用 `operators`/`candidates` 仍会被 Core 解析并计入换人意图，但训练室选人不用它们 |
-| 回收站 | 写法同制造站，`product` 无效 |
-| 未知设施/扩展字段 | Core 跳过未知设施；编辑器原样保留未知设施键、未知房间字段与 `Fiammetta`/`drones`/`groups`/`period` 等未建模字段 |
+Infrast 任务在 `mode=10000` 时以 `filename`/`plan_index` 选择 Core 换班方案；编辑器不把排班表写进任务参数，而是通过 `/agent/infrast-schedules` 读写 `<maa config>/infrast/` 下的 JSON，路径规则与 maa-cli 解析 `filename` 一致。设施缺失、`[]`、保持干员、`product`/`sort`、`skip`、训练室 A/B、回收站与未知字段的 Core 语义由[日常流程与定时触发](scheduling.md#自定义基建排班)维护；编辑器只负责把房间状态映射为“更换干员/保持干员/跳过”三态，并原样保留未建模字段。
 
 编辑与保存：
 

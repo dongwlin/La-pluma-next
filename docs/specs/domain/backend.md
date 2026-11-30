@@ -89,7 +89,7 @@ utils / config → services → controllers → routes → app.ts / server.ts
 
 两类失败不阻止启动：`agent-run-store` 恢复失败只记录错误，纳入 Run 的执行接口保持关闭（503），就绪保持不可就绪；`runtime-initialization` 抛错被记录并标记初始化失败，HTTP 继续提供，就绪在一次完整初始化成功前保持不可就绪。
 
-就绪判定：`/health` 只表示进程在应答；`/readiness` 要求三项同时满足——`lifecycle` 为 `running`、`initialization` 为 `completed`、`runStore` 在要求时 `ready`。Run 存储 `ready` 等于已启用且无持久化错误，启动恢复失败与运行期写入失败都会让它不可就绪。设备离线不会让 `/readiness` 失败，也不应触发容器重启；编排应用 `/readiness` 摘流量，而不是重启容器。
+就绪判定：`/health` 只表示进程在应答；`/readiness` 要求三项同时满足——`lifecycle` 为 `running`、`initialization` 为 `completed`、`runStore` 在要求时 `ready`。不可就绪原因码：生命周期为 `lifecycle_starting`/`draining`/`lifecycle_closed`/`lifecycle_start_failed`/`runtime_not_attached`，初始化为 `initialization_pending`/`initialization_in_progress`/`initialization_failed`，Run 存储为 `run_store_unavailable`；未要求 Run 存储时为 `not_required`。Run 存储 `ready` 等于已启用且无持久化错误，启动恢复失败与运行期写入失败都会让它不可就绪。设备离线不会让 `/readiness` 失败，也不应触发容器重启；编排应用 `/readiness` 摘流量，而不是重启容器。
 
 执行准入闸门：每次组装安装新闸门，关闭请求一到先关闭准入，早于第一个关闭步骤。此后纳入 Run 的入口在 `beginAgentRun` 拒绝（先于幂等重放与存储检查），返回 503 `AGENT_EXECUTION_SHUTTING_DOWN`；直接申请设备租约的入口在 `acquireMaaExecutionLease` 拒绝，返回 503 `MAA_EXECUTION_SHUTTING_DOWN`。两种拒绝都可重试，`details.reason` 携带关闭原因；携带相同幂等键的重放同样被拒绝，调用方应改为查询已有 run。闸门只描述本进程，不跨实例协调、不停止资源。读取类接口不经过闸门。维护命令在租约内使用独立长超时（`LA_PLUMA_MAA_MAINTENANCE_TIMEOUT_MS`，默认 15 分钟、上限 1 小时），`version` 等短查询维持默认时限；更新子进程以受管任务名登记，没有 Run 身份也会被关闭流程停止并等待退出。
 
@@ -103,7 +103,7 @@ draining：`close()` 第一次调用即进入 `draining`——拒绝注册新步
 - HTTP 传输关闭先停止接受新连接并等待在途响应；响应结束后回收转空闲的 keep-alive 连接；只有预算耗尽才强制断开并记 `timeout`。信令网关与传输作为同一资源释放，网关关闭失败仍执行 HTTP 排空。
 - 预览关闭：置关闭标记、abort 在途等待、取消 viewer 回收计时器、终止本实例的信令/TURN/Agent 部署/构建子进程，等待启动队列排空后兜底 SIGKILL；不通过 ADB 清理设备端 Agent，也不触碰无所有权记录的外部资源。
 
-后台触发源：运行时初始化在读取任何持久配置前先挂接调度停止端口，即使没有配置或恢复失败也能停止之后经 API 注册的 cron/自动更新；随后清理确认过期且持有进程已不存活的动态任务残留目录（失败只警告），再并行读取通知、自动化任务与自动更新配置并逐项恢复，各领域独立记录成功位与失败原因。恢复只注册触发源，不执行流程。定时计划仅在持久配置启用时恢复；同一 `scheduleId` 的重复配置替换旧任务：新 job 全部启动成功后才销毁旧 job，全部失败保留上一份，部分失败通过 `times` 报告缺失时间点。用手动触发经 `executeScheduledTaskFromCron` 创建 `run_daily_flow`，与 HTTP 入口共用租约与准入。关闭步骤 `scheduled-triggers` 调用 `stopAll('runtime-close')`，销毁失败使本步骤失败但不阻断其它领域。
+后台触发源：运行时初始化在读取任何持久配置前先挂接调度停止端口，即使没有配置或恢复失败也能停止之后经 API 注册的 cron/自动更新；随后清理确认过期且持有进程已不存活的动态任务残留目录（失败只警告），再并行读取通知、自动化任务与自动更新配置并逐项恢复，各领域独立记录成功位与失败原因。恢复只注册触发源，不执行流程。定时计划仅在持久配置启用时恢复；同一 `scheduleId` 的重复配置原子替换：任一时间点启动成功即切换到新注册并销毁旧注册；全部启动失败时保留上一份有效注册；部分成功时替换照常生效，缺失时间点通过返回的 `times` 报告，旧 job 销毁失败时返回 `success:false` 与逐时间点错误。用手动触发经 `executeScheduledTaskFromCron` 创建 `run_daily_flow`，与 HTTP 入口共用租约与准入。关闭步骤 `scheduled-triggers` 调用 `stopAll('runtime-close')`，销毁失败使本步骤失败但不阻断其它领域。
 
 Telegram：只有渠道启用且配置了 `botToken` 与 `chatId` 时，先注册 `telegram-bot` 关闭步骤再启动轮询；挂接失败则本次不启动，避免出现关闭流程无法回收的后台长轮询。关闭中止在途 `getUpdates`、轮询间隔与命令内等待，停止后不再派发迟到命令；重复初始化或改配置只保留一个轮询会话。
 
@@ -146,7 +146,7 @@ Telegram：只有渠道启用且配置了 `botToken` 与 `chatId` 时，先注�
 ### Run 存储与幂等记录
 
 - 磁盘快照为单文件 `{version, savedAt, runs[]}`，版本固定 `1`。状态变更只置脏标记，由微任务排队原子写盘；控制器、调度入口与关闭收尾在关键点显式 flush。
-- 启动恢复逐字段校验身份、状态、时间戳与序号；重复 `runId`/`sequence`/幂等键、版本不符或缺终态时间戳都抛不可重试的 `AGENT_RUN_STORE_INVALID`。恢复时所有活动 run 转 `interrupted`（`reason=server_restart`），不自动续跑；随后按保留策略清理终态。
+- 启动恢复逐字段校验身份、状态、时间戳与序号；重复 `runId`/`sequence`/幂等键、版本不符或缺终态时间戳都抛不可重试的 `AGENT_RUN_STORE_INVALID`。恢复时所有活动 run 转 `interrupted`（`error.code=AGENT_RUN_INTERRUPTED`、`reason=server_restart`），不自动续跑；随后按保留策略清理终态。
 - 损坏 fail-closed：语法损坏、形状或版本不符使初始化失败，纳入 Run 的执行接口与 `/readiness` 保持不可用，不删除或重建文件绕过。
 - 运行期写入失败记录持久化错误并使后续准入 flush 失败，返回可重试的 `AGENT_RUN_PERSISTENCE_FAILED` 或不可重试的 `AGENT_RUN_STORE_INVALID`。
 - 终态保留 24 小时或 500 条先到先淘汰；淘汰后按 `runId` 查询 404，同幂等键请求创建新 run。幂等键按 `operationId` 分区持久化：同键同输入跨重启重放原 run，同键不同输入 409。
@@ -167,10 +167,10 @@ Telegram：只有渠道启用且配置了 `botToken` 与 `chatId` 时，先注�
 - 掉落按天一文件，业务日期取 `TZ`（缺省 `Asia/Shanghai`）；单次记录经 `updateJsonFile` 排队读改写并增量累加当日汇总。写入遇不可解析文件按失败，不覆盖或清空历史；读取历史单日损坏只跳过并告警。
 - 旧记录缺 `source`/`mode` 补 `fight`/`normal`；历史查询天数夹取 1–365。作业集/队列记录（`source:'copilot'`）只在解析出关卡理智时带 `sanity`，解析不到省略而非写 0。后加字段 `recordKey`（同日幂等键）、`sanityBefore`、`maxSanity` 均可选，旧记录缺失或类型不符按缺省处理，不判损坏。
 - 统计材料表同时接受旧数组与 `{materials, recipes, stageSchedule}` 对象：对象按物品 id 取值，条目缺 `iconId` 时回退物品 id 作为图标键，统计条目另带独立 `id`；旧数组无 `id` 时客户端回退图标键。无法解析时返回空映射并按路径只告警一次。
-- copilot 与 activity 进度都是“单文件多键”共享状态，原子替换与完整读改写由 fileHelper 承担；读取值显式为 `unknown`，由领域服务收窄；损坏抛可识别错误，不静默清零。
+- copilot 进度是单文件多键的读写共享状态，原子替换与完整读改写由 fileHelper 承担；activity 进度只读历史数据，供 `/api/agent/activity` 的 completion 展示。读取值显式为 `unknown`，由领域服务收窄；损坏抛可识别错误，不静默清零。
 - 本地导入文件写入 `copilot-imports/`，展示名只存在于响应；上传副本在队列执行前由服务端重新读取并写入队列计划目录，不供 maa-cli 直接读取。目录无自动清理；迁移前记录的旧绝对路径条目应移除后重新导入。
 - 干员台词：自定义文件缺失视为未自定义，读取返回内置兜底；首次写入把兜底连同变更落盘。文件存在但解析失败或顶层不是数组视为损坏，读写报错，绝不用兜底覆盖。
-- MAA 日志目录由 `maa dir log` 解析并缓存，失败 30 秒内复用同一错误；只允许目录内 `.log` 文件（realpath 后按目录边界判定，拒绝目录外符号链接），从尾部按块读取，单次最多 2 MB、行数上限 5000。增量检查点只在内存；日志轮转与读取状态见[日志文件边界与检查点](integrations.md#日志文件边界与检查点)。手动清理按修改时间从新到旧累加，超过保留上限（1–1024 MB）删除较旧 `.log`。
+- MAA 日志与调试截图只读；目录解析、文件边界、读取上限、内存检查点与手动清理规则见[日志文件边界与检查点](integrations.md#日志文件边界与检查点)。
 
 ### 单实例与备份
 

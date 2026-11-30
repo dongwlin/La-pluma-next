@@ -176,9 +176,9 @@ curl -X POST http://localhost:3000/api/agent/config/resource-source \
   -d '{"autoUpdate":false,"warnOnUpdateFailure":true,"source":"git","git":{"backend":"git"},"mirrorchyan":{"checkInterval":600}}'
 ```
 
-`GET /update-channels` 返回 `{core, cli}`；`POST update-channel` 成功后同形。`cli.toml` 缺失时返回缺省值，损坏或不可读时带 `degraded:true` 并记录错误。`GET /version` 的 `updateChannels` 同形，其 `resource` 在部分候选目录失败但仍有可用信息时也带 `degraded:true`；全部候选不可读时资源版本回退 `unknown`。
+`GET /api/agent/update-channels` 返回 `{core, cli}`；`POST /api/agent/actions/update-channel` 成功后同形。`cli.toml` 缺失时返回缺省值，损坏或不可读时带 `degraded:true` 并记录错误。`GET /version` 的 `updateChannels` 同形，其 `resource` 在部分候选目录失败但仍有可用信息时也带 `degraded:true`；全部候选不可读时资源版本回退 `unknown`。
 
-`GET/POST /config/resource-source` 读写 `[resource]`。响应的 `git.url` 固定为 `https://github.com/MaaAssistantArknights/MaaResource.git`；请求的 `git` 只接受必填 `backend` 与可选 `branch`。省略 `git.branch` 保留已有分支，提交 `null` 或空白清除。提交 `url`、`useSshAgent`、`sshKey` 或 `passphrase` 返回 400 `AGENT_RESOURCE_SOURCE_INVALID`，`details.field` 指向字段，响应省略传入值。MirrorChyan 的 `cdkKind` 只回显形态（`none`/`plain`/`env`/`command`/`prompt`）；省略或留空 `cdk` 保留已保存凭据，`clearCdk:true` 清除。执行租约被占用时保存返回 409 `MAA_EXECUTION_BUSY`。这四个配置端点的契约以本节为准。
+`GET/POST /api/agent/config/resource-source` 读写 `[resource]`。响应的 `git.url` 固定为 `https://github.com/MaaAssistantArknights/MaaResource.git`；请求的 `git` 只接受必填 `backend` 与可选 `branch`。省略 `git.branch` 保留已有分支，提交 `null` 或空白清除。提交 `url`、`useSshAgent`、`sshKey` 或 `passphrase` 返回 400 `AGENT_RESOURCE_SOURCE_INVALID`，`details.field` 指向字段，响应省略传入值。MirrorChyan 的 `cdkKind` 只回显形态（`none`/`plain`/`env`/`command`/`prompt`）；省略或留空 `cdk` 保留已保存凭据，`clearCdk:true` 清除。执行租约被占用时保存返回 409 `MAA_EXECUTION_BUSY`。这四个配置端点的契约以本节为准。
 
 更新相关参数错误码：`AGENT_MAA_UPDATE_CORE_CHANNEL_INVALID`（400，`details.version`，仅显式传入且非 `stable`/`beta`/`alpha`）来自 `update-core`；`AGENT_MAA_UPDATE_CLI_CHANNEL_INVALID`（400，`details.channel`）与 `AGENT_MAA_UPDATE_CLI_UNSUPPORTED`（409，`retryable:false`，`details.channel`/`source`；`dryRun` 不拦截）来自 `update-cli`；`AGENT_UPDATE_CHANNEL_SCOPE_INVALID`（400）、`AGENT_UPDATE_CHANNEL_INVALID`（400）与 `AGENT_RESOURCE_SOURCE_INVALID`（400，`retryable:false`）来自渠道与资源源写入。
 
@@ -289,7 +289,11 @@ curl -X POST http://localhost:3000/api/agent/actions/run-task \
 
 `/training/*` 管理培养目标的材料筹备与刷关计划，不在游戏内执行精英化、技能升级或专精；游戏内培养用 `OperProgress`。
 
-添加目标与生成预览不会首次应用任务流程。先 `POST /api/agent/training/plan`（`mode` 为 `current` 或 `all`），再把返回计划原样放入 `POST /api/agent/actions/apply-training-plan` 的 `plan` 字段。计划响应的 `summary` 携带判定所用 `gameDate`、`clientType`、`todayOpenResourceStages` 与 `todayClosedResourceStages`；应用时必须原样保留 `queueRevision`、`openStages` 与 `summary`。计划不落盘，服务端不保存版本，也没有持久化迁移。应用时先校验 `queueRevision`，队列已变化或缺少版本返回 409；再按当前 profile 的客户端类型、当前游戏日与实时关卡开放状态重算打算应用的关卡。游戏日不一致、客户端类型不一致或任一关卡当前关闭时返回 409 `AGENT_TRAINING_PLAN_STALE`，`error.details` 为 `{reason:'game_day'|'client_type'|'stage_closed', gameDate, planGameDate, clientType, planClientType, closedStages}`，客户端需重新预览。旧计划缺 `summary` 时按 `openStages`/`stages` 重算，全部仍开放则允许应用；`openStages` 存在（含空数组）即为权威。上下文校验失败发生在任何 automation 配置、队列或定时写入之前，不创建 Run，也不影响已有 Run/cron。应用成功后服务端按更新后的 automation 配置重新注册已存在的默认定时任务；响应可选 `scheduleSync` 为 `{attempted, success, message, missingTimes?}`，`attempted:true, success:false` 表示配置与队列已应用但定时注册失败（含部分时间点失败），客户端应保留计划并给出重试入口。普通队列同步（`/training/sync` 或队列写入自动同步）不会创建或重注册定时任务。
+添加目标与生成预览不会首次应用任务流程：
+
+- **生成**：先 `POST /api/agent/training/plan`（`mode` 为 `current` 或 `all`）。计划响应的 `summary` 携带判定所用 `gameDate`、`clientType`、`todayOpenResourceStages` 与 `todayClosedResourceStages`；计划不落盘，服务端不保存版本，也没有持久化迁移。
+- **应用**：把返回计划原样放入 `POST /api/agent/actions/apply-training-plan` 的 `plan`，必须保留 `queueRevision`、`openStages` 与 `summary`。先校验 `queueRevision`，队列已变化或缺少版本返回 409；再按当前 profile 的客户端类型、当前游戏日与实时关卡开放状态重算打算应用的关卡。游戏日不一致、客户端类型不一致或任一关卡当前关闭时返回 409 `AGENT_TRAINING_PLAN_STALE`，`error.details` 为 `{reason:'game_day'|'client_type'|'stage_closed', gameDate, planGameDate, clientType, planClientType, closedStages}`，客户端需重新预览。旧计划缺 `summary` 时按 `openStages`/`stages` 重算，全部仍开放则允许应用；`openStages` 存在（含空数组）即为权威。上下文校验失败发生在任何 automation 配置、队列或定时写入之前，不创建 Run，也不影响已有 Run/cron。
+- **部分成功**：应用成功后服务端按更新后的 automation 配置重新注册已存在的默认定时任务；响应可选 `scheduleSync` 为 `{attempted, success, message, missingTimes?}`。`attempted:true, success:false` 表示配置与队列已应用但定时注册失败（含部分时间点失败），客户端应保留计划并给出重试入口。普通队列同步（`/training/sync` 或队列写入自动同步）不会创建或重注册定时任务。
 
 养成端点共用本地资源错误映射：依赖本地 MAA 游戏资源（`item_table.json` 或 `item_index.json`）的操作在资源缺失或损坏时返回 503，错误码 `LOCAL_RESOURCE_MISSING` 或 `LOCAL_RESOURCE_INVALID`；message 提示先获取游戏资源或检查 MAA 资源目录，`error.details.resourcePath`（字段不符时另有 `details.field`）指出文件。可选材料快照、掉落数据等可降级数据缺失时继续使用已有快照或经验估算，不阻断计划生成。
 
