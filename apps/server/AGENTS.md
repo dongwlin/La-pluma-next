@@ -12,7 +12,7 @@
 | `src/controllers/` | 请求解析、校验与响应封装（含成功/失败 envelope 装配）：各领域 `*Controller.ts` 按域承接对应 router 的 req/res 适配并自行写响应，`/status` 探测合并与短缓存在此层；请求/响应 DTO（`readDto.ts` 读取域共享助手与掉落/游戏数据载荷、`statusDto.ts` /status 响应载荷与 Run 查询请求、`logDto.ts` 日志请求收窄与清理输入、`executionDto.ts`、`maintenanceDto.ts`、`previewDto.ts`、`notificationDto.ts`、`trainingDto.ts`、`operatorQuotesDto.ts`）与共享适配（`deviceStatus.ts`、`requestConnection.ts`、`configStorageError.ts`）也归此层 |
 | `src/services/` | MAA/ADB 子进程、Run、调度、作业集、养成、通知及领域解析 |
 | `src/config/`、`src/utils/` | 连接默认值、跨平台路径与响应、文件、日志工具 |
-| `scripts/` | 语法检查、类型检查、类型与依赖护栏、测试/覆盖率入口与游戏数据获取脚本 |
+| `scripts/` | 语法检查、类型检查、类型与依赖护栏、测试入口与游戏数据获取脚本 |
 
 - 路由与控制器沿用 `asyncHandler`、`sendSuccess`、`sendError` 与结构化 `agentError`；保留现有错误码、HTTP 状态和兼容响应字段。
 - 向 Agent 公开能力时更新 `src/routes/agentContract.ts`；manifest 与 OpenAPI 从同一能力清单生成，不分别维护副本。Web UI 专用入口不必全部加入 manifest。
@@ -43,15 +43,12 @@
 | 后端语法检查 | `pnpm --filter la-pluma-next-server check` |
 | 后端类型检查 | `pnpm --filter la-pluma-next-server typecheck` |
 | 类型与依赖护栏 | `pnpm --filter la-pluma-next-server guardrails` |
-| 后端回归 | `pnpm --filter la-pluma-next-server test` |
-| 定向回归示例 | `node --test apps/server/src/services/__tests__/maaCallbackService.test.ts` |
-| 覆盖率检查 | `pnpm --filter la-pluma-next-server test:coverage` |
+| 回归 | `pnpm --filter la-pluma-next-server test` |
 
-`build` 仅执行语法检查（`node --check` 逐个解析 `.ts`，同时拒绝不可擦除语法，不依赖 TypeScript 编译器，只装生产依赖时也能运行）；类型检查由 `typecheck` 独立承担，覆盖全部 TS 文件（`tsconfig.json` 的 `include`/`exclude` 为静态范围声明）；`guardrails` 承担类型与依赖职责检查，只约束正确性不变量，不引入格式或风格规则。`verify` 依次运行 `guardrails`、`check`、`typecheck`、`test`。常规测试入口逐文件、逐进程运行，默认最多 4 个进程并发，可用 `LA_PLUMA_TEST_CONCURRENCY` 调整；每个文件仍在独立进程中执行，不要改成共享进程并行，以免模块单例和环境变量相互污染。`test:coverage` 与 `test` 使用同一批测试文件和同样的逐文件进程隔离，统计范围固定为 `**/*.ts` 排除 `**/__tests__/**`，阈值是只升不降的渐进下限；Node 只统计被测试加载过的文件，覆盖率不能替代行为测试。
+`build` 仅执行语法检查（`node --check` 逐个解析 `.ts`，同时拒绝不可擦除语法，不依赖 TypeScript 编译器，只装生产依赖时也能运行）；类型检查由 `typecheck` 独立承担，覆盖全部 TS 文件（`tsconfig.json` 的 `include`/`exclude` 为静态范围声明）；`guardrails` 承担类型与依赖职责检查，只约束正确性不变量，不引入格式或风格规则。`verify` 依次运行 `guardrails`、`check`、`typecheck`、`test`。
 
-- 测试使用 `node:test`，断言默认 `node:assert/strict`（存量个别文件仍在用 `node:assert`，新测试不沿用）；放在相关模块的 `__tests__/*.test.ts`；新增文件须符合测试入口的发现规则，TS 测试同样只使用可擦除语法。
-- 执行、持久化或子进程测试沿用临时目录、假 CLI 和依赖注入；隔离 Run 存储、执行锁、养成数据等路径，清理单例并恢复环境变量。模块导入时读取的环境变量须在导入前设置。
-- 修改行为或修复 Bug 时补对应的契约/回归场景，尤其是停止竞态、后台失败、存储失败、重启恢复及部分同步失败；修改后运行定向回归及后端语法检查、完整回归。
+- 需要复现执行、持久化或子进程行为时，沿用现有的依赖注入、临时目录与假 CLI；隔离 Run 存储、执行锁、养成数据等路径，清理单例并恢复环境变量，模块导入时读取的环境变量须在导入前设置。
+- 修改行为或修复 Bug 时，重点核对停止竞态、后台失败、存储失败、重启恢复与部分同步失败；修改后运行后端语法检查与回归。
 - 数据获取脚本访问外部数据源并重写数据文件，不能作为普通验证步骤运行。
 
 ## 类型与依赖护栏
@@ -75,7 +72,7 @@
 ## 延伸阅读
 
 - [服务端脚本与依赖](package.json)：查阅可执行脚本和依赖时读取，以实际配置为准。
-- [服务端架构与请求契约](../../docs/server/README.md)：调整分层方向、请求管道、响应契约或测试入口时读取。
+- [服务端架构与请求契约](../../docs/server/README.md)：调整分层方向、请求管道或响应契约时读取。
 - [运行时初始化、就绪与关闭](../../docs/server/runtime-lifecycle.md)：修改启动组装、就绪判定、执行准入或关闭流程时必读。
 - [持久化与运行数据](../../docs/server/persistence.md)：新增持久化数据、调整写入或恢复语义前必读。
 - [日常流程与定时触发](../../docs/server/scheduling.md)：修改任务流计划、流程执行或定时注册时必读。

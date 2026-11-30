@@ -16,7 +16,7 @@
 - 跨域显式从 `@/features/<domain>` 导入，禁止深路径与跨域相对路径；域内使用相对 import。领域协作须保持无环，`task-execution` 只能依赖自身与 `shared`。
 - `src/shared/ui/` 中 shadcn CLI 生成文件随上游原样保留，不适用仓库零注释政策；有意修改必须是明确的语义决策并记录。
 - 不把页面逻辑原样搬入 hook 来绕过职责护栏。结构调整后审查实际所有权。
-- 新应用代码、脚本和测试使用 TypeScript；组件沿用 PascalCase，hooks 使用 `use` 前缀，测试与实现就近放置。纯类型依赖用 `import type` 或内联 `type`。
+- 新应用代码与脚本使用 TypeScript；组件沿用 PascalCase，hooks 使用 `use` 前缀。纯类型依赖用 `import type` 或内联 `type`。
 - Node 脚本由 Node 24 直接执行，只用可擦除 TypeScript 语法，不用 `enum`、`namespace` 或构造器参数属性。保留工具配置及原样复制的公共脚本已有的 JS 例外。
 
 ## 状态、资源与生命周期
@@ -34,7 +34,7 @@
 ## UI、样式与 PWA
 
 - 通用控件从 `@/shared/ui` 复用；新增或调整公共组件时同步公开导出和组件 API 文档，不在页面复制已有控件。高度受限的表单、选择器与发现弹窗使用 shared `DialogFrame` / `DialogBody` / `DialogFrameFooter`，不复制标题栏、关闭按钮与滚动体壳层；无高度上限的简单弹窗仍可直接组合生成原语。
-- 页面根统一使用 `PageShell`；壳层、样式与测试通过 `data-region` / `data-page-*` 定位，不恢复 legacy 页面类或属性。页面不自建标题或页头。
+- 页面根统一使用 `PageShell`；壳层与样式通过 `data-region` / `data-page-*` 定位，不恢复 legacy 页面类或属性。页面不自建标题或页头。
 - 页面设备画面布局统一使用 `@/features/device-mirror` 的 `DeviceMonitorLayout`（`standard`/`workbench`/`mode`）：页面只提供具名区域，不新建页面级设备网格或自行渲染 `DeviceMonitorPanel`。
 - 共享设备画面样式归 `features/device-mirror`：使用 `device-monitor-*` / `device-preview-*` 命名（不新增玻璃材质类），不在页面样式或组件中使用 `automation-*` / `roguelike-*` monitor 类，也不以 `data-page-kind` 作为设备画面样式开关。
 - 避免不必要的辅助标签与说明。让布局本身发挥解释作用。
@@ -51,15 +51,13 @@
 
 | 影响范围 | 验证要求 |
 | --- | --- |
-| 纯逻辑、领域状态与请求 | 就近补 `*.test.ts` / `*.test.tsx`；组件和 hooks 按现有测试使用 jsdom、React `act` 和必要的假定时器。 |
-| 竞态、保存、取消、保活或恢复 | 覆盖迟到结果、失败保旧、隐藏/恢复及真正 remount；跨页协作在浏览器中人工核对。 |
+| 纯逻辑、领域状态与请求 | 无自动化门禁，由类型检查与交付说明中的复现记录支撑。 |
+| 竞态、保存、取消、保活或恢复 | 在浏览器中复现迟到结果、失败保旧、隐藏/恢复与跨页协作。 |
 | CSS、组件外观、布局或弹层 | 运行 `pnpm --filter la-pluma-next-client stylelint`，并在浏览器中人工核对受影响页面与主题。 |
 | 分包、Service Worker、启动壳、base path | 运行客户端构建并检查相应回归；构建已包含预缓存完整性校验，启动壳或首帧变化还需人工核对。 |
 | 性能优化 | 使用既有性能采样协议；比较双方保持构建、数据、设备和完成语义一致，不把 DOM mutation 或 CDP 指标当作 React render/commit 次数。 |
 
-- 改动后的快速回路用 `pnpm verify:fast`（guardrails、oxlint、类型检查与相对 `origin/main` 的改动测试，包含已提交改动）；提交前仍运行 `pnpm verify` 覆盖样式检查与构建。Vitest 默认最多 4 个 worker，可用 `LA_PLUMA_TEST_WORKERS` 覆盖。
-- 浏览器用例使用 `*.pw.ts`，与 Vitest 单元测试分开。
-- 测试断言可访问性、可见状态、回调/请求参数、store 与导航结果；不要锁 CSS 类名、包裹层或子元素顺序。`html.dark` 是主题契约例外，视觉效果靠浏览器人工核对。
+- 改动后的快速回路用 `pnpm verify:fast`（guardrails、oxlint 与类型检查）；提交前仍运行 `pnpm verify` 覆盖样式检查与构建。
 - README 截图使用匹配已安装 Playwright 版本的 Docker 镜像；截图不可跨环境复用。
 
 ## 延伸阅读
@@ -70,7 +68,7 @@
 | --- | --- |
 | [前端架构与所有权](../../docs/frontend/README.md) | 新增领域、路由或调整状态归属时；也作为各领域详细契约的导航。 |
 | [依赖与职责护栏](../../docs/development/guardrails.md) | import 或页面职责检查失败，以及调整分层边界与页面职责时。 |
-| [开发指南](../../docs/development/README.md) | 查询测试治理（含已知缺陷的 `it.fails` 约定）、样式治理与文件类型规则时。 |
+| [开发指南](../../docs/development/README.md) | 查询样式治理与文件类型规则时。 |
 | [共享资源归属与失效端口](../../docs/architecture/resource-ownership.md) | 新增共享资源、写后刷新或跨页一致性修改前，核对发布与接收范围。 |
 | [Query 缓存与键规范](../../docs/architecture/query-cache.md) | 新增或调整资源 key、缓存策略、Provider 与重试时。 |
 | [资源请求错误与取消契约](../../docs/architecture/resource-requests.md) | 修改只读端点、载荷校验、signal 或错误展示时。 |
