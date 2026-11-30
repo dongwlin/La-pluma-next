@@ -40,7 +40,7 @@
 
 | 入口 | 用途与阅读时机 |
 | --- | --- |
-| [测试规范](docs/specs/dev/testing.md) | 写临时测试、修复 Bug 的留痕要求或判断验证手段前 |
+| [测试规范](docs/specs/dev/testing.md) | 写临时测试、维护浏览器截图/性能产物生成工具、修复 Bug 的留痕要求或判断验证手段前 |
 | [代码注释规范](docs/specs/dev/code-comments.md) | 写或评审任何代码注释前；默认零注释，例外与禁止项以原文为准 |
 | [Git 规范](docs/specs/dev/git.md) | 拟定 commit message 或创建分支前；提交信息用英文 Conventional Commits |
 | [文档编写规则](docs/specs/dev/documentation.md) | 新增或改写仓库文档、判断内容保留与删除 |
