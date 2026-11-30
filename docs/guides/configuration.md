@@ -34,7 +34,7 @@
 | `[instance_options]` 未知字段 | 保留 | 不展示，保存时不覆盖 |
 | `[static_options].cpu_ocr` / `gpu_ocr` | 否 | 不进表单 |
 | profile `[resource]`（`global_resource` 等） | 否 | 属于资源加载覆盖，不是资源来源 |
-| `cli.toml [resource].auto_update` / `warn_on_update_failure` / `[resource.source]` | 是 | Git 固定官方 HTTPS 仓库，MirrorChyan 独立配置；更新前检查见[资源与 MAA 集成](../specs/domain/integrations.md#maa-cli-子进程与实时日志) |
+| `cli.toml [resource].auto_update` / `warn_on_update_failure` / `[resource.source]` | 是 | Git 固定官方 HTTPS 仓库，MirrorChyan 独立配置；更新前检查见[资源与 MAA 集成](../architecture/backend-integrations.md#maa-cli-子进程与实时日志) |
 | `cli.toml [core]` / `[cli]` 更新渠道 | 是 | 组件更新卡片维护 |
 | `cli.toml [hot_update]` | 否 | 任务缓存热更新，属另一功能 |
 | `cli.toml github_proxy` | 否 | 不进表单 |
@@ -55,7 +55,7 @@
 
 理智作战、基建、公招等本地任务使用已安装资源与已有热更新缓存。每次执行创建独立临时缓存，任务退出后清理，避免 maa-cli 启动时的热更新请求因网络故障阻断日常流程；原缓存与连接配置不变。
 
-“同步资源”通过 `maa hot-update` 执行。“配置 → 资源”可选 Git 或 MirrorChyan，并设置自动更新与失败告警。Git 使用官方 HTTPS 仓库，表单提供后端选择；MirrorChyan 表单提供 CDK 与检查间隔，CDK 留空会保留已保存值。配置核验见[资源与 MAA 集成](../specs/domain/integrations.md#maa-cli-子进程与实时日志)。
+“同步资源”通过 `maa hot-update` 执行。“配置 → 资源”可选 Git 或 MirrorChyan，并设置自动更新与失败告警。Git 使用官方 HTTPS 仓库，表单提供后端选择；MirrorChyan 表单提供 CDK 与检查间隔，CDK 留空会保留已保存值。配置核验见[资源与 MAA 集成](../architecture/backend-integrations.md#maa-cli-子进程与实时日志)。
 
 远程作业下载与活动查询使用原缓存及联网流程。若在 maa-cli 中显式禁用热更新缓存（`hot_update.check_interval = 0`）或启用资源自动更新（`resource.auto_update = true`），任务仍遵循这些联网设置。
 

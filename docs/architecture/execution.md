@@ -200,7 +200,7 @@ waiting ──stop──> stopped
 - 旧 `app` 模式的“失败继续/失败停止”属于页面编排，映射后沿用 `cli`：一个 MAA 命令失败即结束集合，Run 为 `failed`，未开始项保持 `pending`；不得重新引入页面逐项提交循环。
 - `summary.taskResults` 的 `status` 为 `pending`/`running`/`success`/`failed`/`skipped`/`stopped`；`skipped` 是计划中未选中且此前未完成、本次不执行的条目。`progress.currentStep`/`totalSteps` 按本次队列 1 基编号，跳过项不参与。
 - `summary` 用三个独立字段：`plannedEntries`（计划全部条目）、`queuedEntries`（本次执行队列）、`totalEntries`（恒等于 `taskResults.length`）。成功比例按 `queuedEntries` 计算，不得用 `totalEntries` 作分母。
-- `summary.delegation` 只在尝试过原生 `maa copilot` 时出现，`outcome` 区分 `native-*` 与 `fallback-*`；字段与回退判据见[服务端集成](../specs/domain/integrations.md#原生-copilot-委托)。
+- `summary.delegation` 只在尝试过原生 `maa copilot` 时出现，`outcome` 区分 `native-*` 与 `fallback-*`；字段与回退判据见[后端外部集成](backend-integrations.md#原生-copilot-委托)。
 - MAA 命令失败时 Run 为 `failed`，保留旧错误码 `COPILOT_PLAN_FAILED`（422）与 `details.summary`；停止时 `stopped`，已完成项 `success`，未开始项 `pending`；组间检查停止意图。
 - `manual` 等待返回 200，`data.waitingForNext=true`、`data.nextEntry`，`run.state=waiting`，`progress.phase=waiting_for_next`；等待不持有租约。继续必须带 `runId`；租约被占用返回可重试 409 `MAA_EXECUTION_BUSY`，不消耗下一项；停止后 continue 返回 `alreadyTerminal`。
 - `manual` 条目失败记录在 `summary`，集合继续等待；全部尝试完毕 Run 为 `succeeded`，整体成败由 `failedCount` 判断；集合级错误才使 Run 为 `failed`。

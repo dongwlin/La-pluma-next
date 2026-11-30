@@ -18,6 +18,7 @@
 | [架构与技术栈](architecture/README.md) | 前后端边界、技术栈与代码边界 |
 | [前端架构与所有权](architecture/frontend.md) | 分层、状态所有者、URL/Activity、兼容入口、主题与组件规则 |
 | [执行身份与生命周期](architecture/execution.md) | Run 身份、状态机、停止、入口覆盖、前端控制器与各域接线 |
+| [后端外部集成](architecture/backend-integrations.md) | MAA CLI、资源目录、ADB、日志、回调、Telegram 与失败语义 |
 | [前端数据层](architecture/data.md) | 配置持久化、Query 缓存与键、只读请求、共享资源归属与失效 |
 
 ## 领域与运行时契约
@@ -35,7 +36,6 @@
 | [设备预览](specs/domain/device-preview.md) | 共享画面会话、状态模型、预览设置与服务端信令运行时 |
 | [服务端运行时与持久化](specs/domain/backend.md) | 分层、请求管道、响应 envelope、启动/就绪/关闭与运行数据 |
 | [日常流程与定时触发](specs/domain/scheduling.md) | 计划构建、步骤编排、cron 注册、通知与养成回写 |
-| [外部集成](specs/domain/integrations.md) | MAA CLI、资源目录、动态任务、ADB、日志、回调与 Telegram |
 
 ## 工程规范
 
