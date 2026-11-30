@@ -6,7 +6,8 @@
   <p><em>一个基于 MAA CLI 的 WebUI</em></p>
   
   [![CI](https://github.com/dongwlin/La-pluma-next/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dongwlin/La-pluma-next/actions/workflows/ci.yml)
-  [![GHCR](https://img.shields.io/badge/GHCR-la--pluma--next-2496ED?logo=github)](https://github.com/dongwlin/La-pluma-next/pkgs/container/la-pluma-next)
+  [![GHCR](https://ghcr-badge.egpl.dev/dongwlin/la-pluma-next/latest_tag?label=ghcr&color=%232496ED)](https://github.com/dongwlin/La-pluma-next/pkgs/container/la-pluma-next)
+  [![License](https://img.shields.io/github/license/dongwlin/La-pluma-next)](https://github.com/dongwlin/La-pluma-next/blob/main/LICENSE)
 </div>
 
 ## 界面预览
