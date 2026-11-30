@@ -45,7 +45,6 @@
 | [代码注释规范](specs/dev/code-comments.md) | 默认零注释、允许的例外与禁止项 |
 | [Git 规范](specs/dev/git.md) | commit message 与分支命名 |
 | [文档与 AGENTS 编写规则](specs/dev/documentation.md) | 单一事实来源、删除/保留、过程档案、AGENTS 引用方向 |
-| [依赖与职责护栏](specs/dev/guardrails.md) | 分层、公开面、页面职责、壳层锚点、样式作用域与已知限制 |
 
 ## 开发与维护
 

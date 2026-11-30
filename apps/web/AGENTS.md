@@ -67,7 +67,6 @@
 | 入口 | 用途与阅读时机 |
 | --- | --- |
 | [前端架构与所有权](../../docs/architecture/frontend.md) | 新增领域、路由、调整状态归属、兼容入口或主题契约时；也作为领域文档的导航。 |
-| [依赖与职责护栏](../../docs/specs/dev/guardrails.md) | import 或页面职责检查失败，以及调整分层边界与页面职责时。 |
 | [开发指南](../../docs/development/README.md) | 查询样式治理与文件类型规则时。 |
 | [前端数据层](../../docs/architecture/data.md) | 新增共享资源、配置适配器、Query key、只读请求、写后刷新或跨页一致性修改前，核对所有权、发布与接收范围。 |
 | [执行身份与生命周期](../../docs/architecture/execution.md) | 修改执行提交、观察、停止、身份恢复或全局运行展示前。 |

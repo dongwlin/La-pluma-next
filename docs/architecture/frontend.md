@@ -15,7 +15,7 @@
 
 页面域为 [总览](../specs/domain/dashboard.md)、[自动化](../specs/domain/automation.md)、[作业](../specs/domain/combat.md)、[肉鸽](../specs/domain/roguelike.md)、[养成](../specs/domain/training.md)、[统计与识别](../specs/domain/statistics.md)、[日志](../specs/domain/logs.md)、[设置](../specs/domain/settings.md)，各域的面板、模型、命令与回归入口集中在对应文档。跨页能力是非页面微域：`task-execution`、`user-config`、`game-data`、`resource-invalidation`、`runtime-status`、[device-mirror](../specs/domain/device-preview.md)、`operator-quotes`；非页面域仍有明确业务边界，不能成为任意端点的集合。
 
-允许领域之间按公开面单向协作，例如 `statistics → training` 使用队列与材料命令、`runtime-status → task-execution` 消费运行投影；不要求领域之间零 import。`task-execution` 是特殊下层，只能依赖自身与 `shared`。规则与自动检查见[依赖与职责护栏](../specs/dev/guardrails.md)。
+允许领域之间按公开面单向协作，例如 `statistics → training` 使用队列与材料命令、`runtime-status → task-execution` 消费运行投影；不要求领域之间零 import。`task-execution` 是特殊下层，只能依赖自身与 `shared`。分层与页面职责约束以实现 `apps/web/scripts/guardrails.ts` 为准。
 
 ## 状态的唯一所有者
 

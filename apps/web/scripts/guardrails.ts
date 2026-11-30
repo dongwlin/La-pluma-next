@@ -1,8 +1,7 @@
 /**
  * 依赖与职责护栏的分析核心。
  *
- * 规则边界见 docs/specs/dev/guardrails.md。测试文件不参与运行时依赖分析，
- * 因为测试可以为了隔离而接触内部实现，不会进入生产包。
+ * 测试文件不参与运行时依赖分析，因为测试可以为了隔离而接触内部实现，不会进入生产包。
  */
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'

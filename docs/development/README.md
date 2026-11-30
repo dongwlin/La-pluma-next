@@ -67,4 +67,4 @@ pnpm screenshots:readme
 
 ## 检查入口
 
-常用命令以根 `package.json` 与各包 `package.json` 的 scripts 为准；测试边界、验证归属与修 Bug 留痕要求见[测试规范](../specs/dev/testing.md)，分层与页面职责护栏见[依赖与职责护栏](../specs/dev/guardrails.md)。
+常用命令以根 `package.json` 与各包 `package.json` 的 scripts 为准；测试边界、验证归属与修 Bug 留痕要求见[测试规范](../specs/dev/testing.md)。
