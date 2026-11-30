@@ -18,10 +18,6 @@
 
 ## 快速开始
 
-支持 Docker 与源码运行两种方式：Docker 适合直接部署，源码运行适合开发调试。
-
-### 方式 1: Docker 部署（推荐）
-
 使用 GHCR 预构建镜像，开箱即用。
 
 ```bash
@@ -41,24 +37,6 @@ docker run -d \
 `LA_PLUMA_TOKEN` 是网络访问的必配项，用于保护 `/api/*` 与 WebRTC 票据入口；请替换为足够长的随机值。上面的端口映射只监听本机回环地址；需要手机或局域网访问时，确认 token 已配置并配合防火墙后再改为 `-p 3055:3000`。
 
 浏览器打开 [http://localhost:3055](http://localhost:3055)。环境变量、HTTPS/PWA、子路径、Docker Compose 与本地构建见 [部署指南](docs/guides/deployment.md)。
-
-### 方式 2: 源码运行
-
-先在本地准备好：
-
-- **Node.js** 24+
-- **pnpm** 12+
-- **MAA CLI** 已安装（安装方法见 [MAA CLI 安装文档](https://docs.maa.plus/zh-cn/manual/cli/install.html)）
-- 已执行 `maa install` 安装 MaaCore 及资源
-
-```bash
-git clone https://github.com/dongwlin/La-pluma-next.git
-cd La-pluma-next
-pnpm install
-pnpm dev
-```
-
-`pnpm dev` 同时启动前端 [http://localhost:5173](http://localhost:5173) 与后端 [http://localhost:3000](http://localhost:3000)。
 
 ## 文档
 

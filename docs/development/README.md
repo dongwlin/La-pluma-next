@@ -4,6 +4,24 @@
 
 项目使用 React + TypeScript + Node.js 技术栈，代码结构围绕“前端页面、Agent API、后端服务”展开。
 
+## 源码运行
+
+先在本地准备好：
+
+- **Node.js** 24+
+- **pnpm** 12+
+- **MAA CLI** 已安装（安装方法见 [MAA CLI 安装文档](https://docs.maa.plus/zh-cn/manual/cli/install.html)）
+- 已执行 `maa install` 安装 MaaCore 及资源
+
+```bash
+git clone https://github.com/dongwlin/La-pluma-next.git
+cd La-pluma-next
+pnpm install
+pnpm dev
+```
+
+`pnpm dev` 同时启动前端 [http://localhost:5173](http://localhost:5173) 与后端 [http://localhost:3000](http://localhost:3000)。端口配置与多 worktree 并行开发见下文「多 worktree 开发」。
+
 ## 主要技术点
 
 - **前端**: React Hooks 与原生语义组件实现页面壳层和响应式 chrome，Tailwind CSS v4（`@tailwindcss/vite`）/语义 token 负责业务布局，Framer Motion 负责物理动效，Zustand 管理跨页面状态
