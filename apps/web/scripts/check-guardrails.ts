@@ -7,6 +7,7 @@ import {
   checkGlobalStyleScope,
   checkLayoutRegions,
   checkPageGuardrails,
+  collectDomainNames,
   readSourceTree,
   readStyleTree,
   type GuardrailRule,
@@ -44,12 +45,13 @@ function printRuleSummary(violations: readonly GuardrailViolation[]): void {
 
 const sourceFiles = await readSourceTree(srcRoot)
 const styleFiles = await readStyleTree(srcRoot)
+const domainNames = collectDomainNames(sourceFiles)
 const dependencyAnalysis = analyzeDependencies(sourceFiles)
 const violations = [
   ...dependencyAnalysis.violations,
   ...checkPageGuardrails(sourceFiles),
   ...checkLayoutRegions(sourceFiles),
-  ...checkGlobalStyleScope(styleFiles),
+  ...checkGlobalStyleScope(styleFiles, domainNames),
 ]
 
 const featureDomains = new Set(
