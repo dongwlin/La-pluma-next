@@ -44,8 +44,8 @@ export interface AutomationScheduleDraft {
   entries: ScheduleTimeEntry[]
 }
 
-/** task flow 的持久化形状：不含 `icon`/`paramFields` 等界面派生字段。 */
-export type AutomationTaskFlowItem = Omit<TaskFlowItem, 'icon' | 'paramFields'>
+/** task flow 的持久化形状：不含 `paramFields` 等界面派生字段。 */
+export type AutomationTaskFlowItem = Omit<TaskFlowItem, 'paramFields'>
 
 export interface AutomationConfigDraft {
   taskFlow: AutomationTaskFlowItem[]
@@ -236,7 +236,7 @@ export function synchronizeConnectionParams<T extends Record<string, unknown>>(t
 }
 
 function stripTaskFlowUiFields(task: TaskFlowItem | AutomationTaskFlowItem): AutomationTaskFlowItem {
-  const { icon: _icon, paramFields: _paramFields, ...rest } = task as TaskFlowItem
+  const { paramFields: _paramFields, ...rest } = task as TaskFlowItem
   return rest
 }
 
@@ -258,7 +258,6 @@ function normalizeTaskFlowItem(item: Record<string, unknown>): AutomationTaskFlo
     : id.split('-')[0] || ''
   const definition = findAutomationTaskDefaults(commandId)
   const {
-    icon: _icon,
     paramFields: _paramFields,
     defaultParams,
     ...rest

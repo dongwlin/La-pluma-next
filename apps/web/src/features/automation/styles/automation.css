@@ -536,7 +536,7 @@
   .automation-task-picker-option {
     display: grid;
     min-width: 0;
-    grid-template-columns: 1.75rem minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
     gap: 0.5rem;
     border-radius: var(--radius-md);
@@ -550,22 +550,6 @@
   .automation-task-picker-option:hover {
     background: var(--primary-soft);
     color: var(--primary);
-  }
-
-  .automation-task-picker-option > span {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.75rem;
-    height: 1.75rem;
-    border-radius: var(--radius-lg);
-    background: var(--primary-soft);
-    color: var(--primary);
-  }
-
-  .automation-task-picker-option > span svg {
-    width: 0.875rem;
-    height: 0.875rem;
   }
 
   .automation-task-picker-option strong {

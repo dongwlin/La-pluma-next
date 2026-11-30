@@ -1,19 +1,5 @@
-import Icons from '@/shared/components/Icons'
-import { GraduationCap, Palette } from 'lucide-react'
 import { AUTOMATION_TASK_DEFAULTS } from '../model/automationTaskDefaults'
 import type { AutomationAvailableTask, TaskCommandId, TaskParamField } from '../types'
-
-const TASK_ICONS: Record<TaskCommandId, AutomationAvailableTask['icon']> = {
-  startup: <Icons.Play />,
-  fight: <Icons.Sword />,
-  infrast: <Icons.Building />,
-  recruit: <Icons.Users />,
-  mall: <Icons.Cash />,
-  award: <Icons.Gift />,
-  operprogress: <GraduationCap size={16} />,
-  switchtheme: <Palette size={16} />,
-  closedown: <Icons.Stop />,
-}
 
 const TASK_PARAM_FIELDS: Record<TaskCommandId, TaskParamField[]> = {
   startup: [
@@ -125,6 +111,5 @@ const TASK_PARAM_FIELDS: Record<TaskCommandId, TaskParamField[]> = {
 
 export const AVAILABLE_TASKS: AutomationAvailableTask[] = AUTOMATION_TASK_DEFAULTS.map(task => ({
   ...task,
-  icon: TASK_ICONS[task.id],
   paramFields: TASK_PARAM_FIELDS[task.id],
 }))

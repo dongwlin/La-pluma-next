@@ -1,5 +1,3 @@
-import type { ReactNode } from 'react'
-
 export type TaskCommandId = 'startup' | 'fight' | 'infrast' | 'recruit' | 'mall' | 'award' | 'operprogress' | 'switchtheme' | 'closedown'
 
 export type TaskParamFieldType =
@@ -138,7 +136,6 @@ export interface TaskFlowWireItem {
 export interface AutomationAvailableTask {
   id: TaskCommandId
   name: string
-  icon: ReactNode
   description: string
   defaultParams: TaskParams
   paramFields: TaskParamField[]
@@ -147,7 +144,6 @@ export interface AutomationAvailableTask {
 
 export interface TaskFlowItem {
   name: string
-  icon: ReactNode
   description: string
   defaultParams: TaskParams
   paramFields: TaskParamField[]

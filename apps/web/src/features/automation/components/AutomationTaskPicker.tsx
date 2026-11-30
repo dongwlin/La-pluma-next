@@ -58,7 +58,6 @@ export default function AutomationTaskPicker({
               onClick={() => selectTask(task)}
               className="automation-task-picker-option grid cursor-pointer gap-2 px-2 py-1.5 text-left"
             >
-              <span>{task.icon}</span>
               <strong>{task.name}</strong>
               {addedCount > 0 && <small>{addedCount}</small>}
               <Plus size={14} strokeWidth={2} />

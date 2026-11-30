@@ -106,7 +106,6 @@ export default function AutomationWorkspace() {
       const originalTask = AVAILABLE_TASKS.find(task => task.id === item.commandId || task.id === commandId)
       return {
         ...item,
-        icon: originalTask?.icon,
         paramFields: originalTask?.paramFields ?? [],
       }
     })

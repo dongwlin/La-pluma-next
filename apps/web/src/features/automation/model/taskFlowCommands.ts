@@ -21,8 +21,7 @@ import {
 /**
  * 流程条目：草稿态没有界面字段，展示态可以带上；两种形状都能传入模型。
  */
-export type TaskFlowEntry = Omit<TaskFlowItem, 'icon' | 'paramFields'> & {
-  icon?: TaskFlowItem['icon']
+export type TaskFlowEntry = Omit<TaskFlowItem, 'paramFields'> & {
   paramFields?: TaskFlowItem['paramFields']
 }
 
@@ -57,7 +56,7 @@ export function addTaskToFlow(
   now: number = Date.now(),
 ): AddTaskFlowResult {
   // 界面字段不进入草稿或 wire；其余字段（含 defaultParams）保持迁移前的持久化形状。
-  const { icon: _icon, paramFields: _paramFields, ...definitionFields } = definition
+  const { paramFields: _paramFields, ...definitionFields } = definition
   const task: TaskFlowEntry = {
     ...definitionFields,
     id: `${definition.id}-${now}`,
