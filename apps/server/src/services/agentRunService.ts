@@ -63,7 +63,7 @@ export interface AgentRunRecovery {
 }
 
 /**
- * 对外的 Run DTO。字段可变是因为每次读取都返回深拷贝，调用方（包括既有测试）
+ * 对外的 Run DTO。字段可变是因为每次读取都返回深拷贝，调用方
  * 可以像操作普通对象一样修改返回值，不会影响存储。
  */
 export interface AgentRunDto {
@@ -930,20 +930,6 @@ export async function initializeAgentRunStore(
   };
 }
 
-export async function shutdownAgentRunStoreForTests(
-  { clearMemory = true }: { clearMemory?: boolean } = {}
-): Promise<void> {
-  let flushError: unknown = null;
-  try {
-    if (persistence.enabled) await flushAgentRunStore();
-  } catch (error) {
-    flushError = error;
-  } finally {
-    resetAgentRunState({ clearMemory });
-  }
-  if (flushError) throw flushError;
-}
-
 export function beginAgentRun({
   operationId,
   idempotencyKey = null,
@@ -1275,27 +1261,4 @@ export function getLatestTerminalAgentRun(): AgentRunDto | null {
   return toAgentRunDto(record?.run);
 }
 
-function resetAgentRunState({ clearMemory = true }: { clearMemory?: boolean } = {}): void {
-  persistenceGeneration += 1;
-  persistence = {
-    enabled: false,
-    required: false,
-    filePath: DEFAULT_AGENT_RUN_STORE_PATH,
-    readStore: readJsonFile,
-    writeStore: writeJsonFile,
-    runtimeLogger: logger
-  };
-  persistenceDirty = false;
-  persistenceError = null;
-  persistenceStartQueued = false;
-  if (clearMemory) {
-    runs.clear();
-    idempotencyIndex.clear();
-    sequence = 0;
-    terminalSequence = 0;
-  }
-}
 
-export function resetAgentRunsForTests(): void {
-  resetAgentRunState();
-}

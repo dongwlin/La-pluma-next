@@ -19,7 +19,6 @@ const MAX_PROBE_CACHE_ENTRIES = 64;
 export interface ProbeCache<T> {
   /** TTL 内返回缓存值；同键在途读取直接共享，不重复执行 load。 */
   read(key: string, load: () => Promise<T>): Promise<T>;
-  reset(): void;
 }
 
 interface ProbeCacheOptions {
@@ -59,10 +58,6 @@ export function createProbeCache<T>({
         });
       pending.set(key, request);
       return request;
-    },
-    reset() {
-      entries.clear();
-      pending.clear();
     }
   };
 }
@@ -103,11 +98,4 @@ export function readOrientationProbe(
   return orientationProbes.read(statusProbeKey(adbPath, address), () => getAndroidDisplayState(adbPath, address).catch(
     (error): OrientationStatusFailure => ({ error: readErrorMessage(error), adbPath, address })
   ));
-}
-
-export function resetStatusProbeCacheForTests(): void {
-  versionProbes.reset();
-  adbProbes.reset();
-  webrtcProbes.reset();
-  orientationProbes.reset();
 }

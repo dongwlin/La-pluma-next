@@ -550,7 +550,7 @@ export interface NotificationService {
   testChannel(channelName: string, configOverride?: unknown): Promise<NotificationChannelTestResult>;
 }
 
-/** 服务依赖：出站发送端口可注入，测试不需要改写全局 fetch。 */
+/** 服务依赖：出站发送端口可注入，无需改写全局 fetch。 */
 export interface NotificationServiceDependencies {
   outboundHttp?: OutboundHttpClient;
   /** 初始持久配置，走与 setConfig 相同的解析边界。 */
@@ -689,7 +689,7 @@ class NotificationManager {
 
 /**
  * 创建独立通知服务实例：配置、渠道注册表与出站端口均由实例持有；
- * 缺省实例绑定全局 fetch，测试注入出站端口即可验证发送契约。
+ * 缺省实例绑定全局 fetch，注入出站端口即可替换发送实现。
  */
 export function createNotificationService(
   dependencies: NotificationServiceDependencies = {}

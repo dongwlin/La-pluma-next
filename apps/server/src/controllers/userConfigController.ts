@@ -24,8 +24,7 @@ export interface UserConfigControllerDependencies {
   storage?: UserConfigStorage;
 }
 
-// 缺省存储适配：绑定 configStorageService 默认实例的既有导出，
-// 保留 setConfigStorageDirForTests 对默认目录的测试重定向行为。
+// 缺省存储适配：绑定 configStorageService 默认实例的既有导出。
 const defaultUserConfigStorage: UserConfigStorage = {
   loadUserConfig,
   saveUserConfig,

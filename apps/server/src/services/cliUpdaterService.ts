@@ -30,7 +30,7 @@ export interface CliUpdaterResult {
   stderr: string;
 }
 
-/** CLI 更新执行端口：Run 生命周期与子进程端口可注入，测试不启动真实包管理器。 */
+/** CLI 更新执行端口：Run 生命周期与子进程端口可注入。 */
 export interface CliUpdaterRunOptions {
   lifecycle?: MaaProcessLifecycle;
   ports?: Pick<MaaProcessPorts, 'spawn' | 'execFile' | 'execFileTimeoutMs'>;

@@ -221,7 +221,7 @@ export interface CopilotSetRuntime {
  */
 const sessions = new Map<string, CopilotSetSession>();
 
-const defaultRuntime: CopilotSetRuntime = {
+const runtime: CopilotSetRuntime = {
   buildCopilotPlan,
   executeCopilotEntries,
   getAgentRun,
@@ -231,17 +231,6 @@ const defaultRuntime: CopilotSetRuntime = {
   startAgentRunForExecution,
   stopAgentRun
 };
-let runtime: CopilotSetRuntime = defaultRuntime;
-
-export function configureCopilotSetRuntimeForTests(overrides: Partial<CopilotSetRuntime> = {}): void {
-  runtime = { ...defaultRuntime, ...overrides };
-}
-
-export function resetCopilotSetRunStateForTests(): void {
-  sessions.clear();
-  runtime = defaultRuntime;
-}
-
 export function hasCopilotSetSession(runId: string): boolean {
   return sessions.has(runId);
 }

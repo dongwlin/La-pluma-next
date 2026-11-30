@@ -415,7 +415,7 @@ const defaultFetch: FetchLike = (url, init) => globalThis.fetch(url, {
 
 /**
  * 创建独立出站客户端：fetch 与时限/重试缺省值可注入，实例间不共享可变状态；
- * 领域服务通过工厂持有自己的实例，便于测试注入与按领域覆盖超时。
+ * 领域服务通过工厂持有自己的实例，便于注入与按领域覆盖超时。
  */
 export function createOutboundHttpClient(config: OutboundHttpConfig = {}): OutboundHttpClient {
   const fetchImpl = config.fetch ?? defaultFetch;

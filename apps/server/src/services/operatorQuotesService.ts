@@ -48,7 +48,7 @@ export interface OperatorQuotesService {
 }
 
 // 数据目录按模块位置锚定，与 cwd 无关；`LA_PLUMA_OPERATOR_QUOTES_STORE`
-// 可重定向存储位置（测试隔离与部署需要），默认路径保持 apps/server/data/operatorQuotes.json。
+// 可重定向存储位置（部署需要），默认路径保持 apps/server/data/operatorQuotes.json。
 const dataDir = fileURLToPath(new URL('../../data/', import.meta.url))
 
 export function createOperatorQuotesStore({ quotesPath }: { quotesPath: string }): OperatorQuotesStore {
@@ -66,7 +66,7 @@ export function createOperatorQuotesStore({ quotesPath }: { quotesPath: string }
   }
 }
 
-// 默认存储在导入时绑定路径；测试进程通过环境变量在导入前注入临时目录。
+// 默认存储在导入时绑定路径；可通过环境变量在导入前重定向。
 const defaultStore = createOperatorQuotesStore({
   quotesPath: process.env.LA_PLUMA_OPERATOR_QUOTES_STORE || join(dataDir, 'operatorQuotes.json')
 })

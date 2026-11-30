@@ -449,7 +449,7 @@ async function runMaterialFetchScript(config: MaterialFetchScriptConfig): Promis
   logger.info('执行材料数据抓取脚本', { name, script });
 
   try {
-    // promisify 在调用时包装，便于测试中通过 mock 替换 execFile
+    // promisify 在调用时包装，便于替换 execFile
     const { stdout } = await promisify(execFile)(process.execPath, [scriptPath], {
       cwd: path.join(__dirname, '..', '..'),
       timeout: FETCH_SCRIPT_TIMEOUT_MS,

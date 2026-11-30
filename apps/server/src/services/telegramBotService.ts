@@ -446,7 +446,7 @@ export function resolveTelegramCommandRequest(input: TelegramCommandInput): Tele
  * 创建 Telegram Bot 服务实例。
  *
  * 依赖全部可注入：出站端口、命令执行、状态读取、定时流程与配置读取都通过
- * overrides 替换，测试使用假依赖时不触碰真实网络、设备或 MAA CLI。
+ * overrides 替换，注入依赖时不触碰真实网络、设备或 MAA CLI。
  */
 export function createTelegramBotService(overrides: TelegramBotServiceOverrides = {}): TelegramBotService {
   const dependencies: TelegramBotDependencies = {

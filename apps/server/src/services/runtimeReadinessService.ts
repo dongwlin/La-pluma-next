@@ -6,7 +6,7 @@
 
 import type { RuntimeLifecycleState } from './runtimeLifecycleService.ts';
 
-/** `unattached` 表示应用未接入运行时生命周期（独立挂载应用或测试装配）。 */
+/** `unattached` 表示应用未接入运行时生命周期（独立挂载应用）。 */
 export type ReadinessLifecycleState = RuntimeLifecycleState | 'unattached';
 
 export type ReadinessInitializationState = 'pending' | 'running' | 'completed' | 'failed';

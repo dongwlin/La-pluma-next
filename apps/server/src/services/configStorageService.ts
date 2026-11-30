@@ -124,7 +124,6 @@ export interface UserConfigStore extends UserConfigStorage {
     configType: string,
     updateFn: (current: unknown) => T | Promise<T>
   ): Promise<ConfigStorageResult<T>>;
-  setConfigDirForTests(dir: string | null): void;
 }
 
 /**
@@ -149,7 +148,7 @@ export function createUserConfigStorage({
   configDir?: string;
   io?: ConfigStorageIo;
 } = {}): UserConfigStore {
-  let activeConfigDir = resolve(configDir);
+  const activeConfigDir = resolve(configDir);
 
   function getConfigPath(configType: string) {
     const normalizedType = validateConfigType(configType);
@@ -244,20 +243,11 @@ export function createUserConfigStorage({
     loadUserConfig,
     updateUserConfig,
     getAllUserConfigs,
-    deleteUserConfig,
-    setConfigDirForTests(dir) {
-      activeConfigDir = resolve(dir || defaultUserConfigsDir);
-    }
+    deleteUserConfig
   };
 }
 
 const defaultStorage = createUserConfigStorage();
-
-// 仅测试使用：把默认存储实例重定向到临时目录；生产代码不得调用。
-// 通过工厂创建的实例不受影响，仍使用各自的目录与端口。
-export function setConfigStorageDirForTests(dir: string | null): void {
-  defaultStorage.setConfigDirForTests(dir);
-}
 
 export const saveUserConfig = defaultStorage.saveUserConfig;
 export const loadUserConfig = defaultStorage.loadUserConfig;

@@ -32,7 +32,6 @@ export interface CopilotStageCatalog {
   snapshot(): readonly CopilotStageCatalogEntry[];
   load(): Promise<readonly CopilotStageCatalogEntry[]>;
   resolve(input: unknown): Promise<CopilotStageMatch>;
-  clear(): void;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -164,16 +163,8 @@ export function createCopilotStageCatalog(ports: CopilotStageCatalogPorts = {}):
         return { status: 'matched', stage: { stageId, code: '', name: '', category: '', zone: '' } };
       }
       return matchCopilotStage(await load(), input);
-    },
-    clear: () => {
-      cached = null;
-      inflight = null;
     }
   };
 }
 
 export const copilotStageCatalog = createCopilotStageCatalog();
-
-export function resetCopilotStageCatalogForTests(): void {
-  copilotStageCatalog.clear();
-}

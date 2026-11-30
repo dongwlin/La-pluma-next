@@ -65,7 +65,7 @@ export interface StartLaPlumaServerOptions {
   port?: number;
   signalingGateway?: WebrtcSignalingGateway;
   initializeRunStore?: (context: RuntimeLifecycleStartContext) => Promise<AgentRunStoreRestoreSummary>;
-  /** 运行时恢复端口；真实实现接收生命周期端口，测试可只返回 Promise。 */
+  /** 运行时恢复端口；真实实现接收生命周期端口。 */
   initializeRuntime?: (overrides: RuntimeInitializationOverrides) => unknown;
   /** 启动清理端口；默认回收上次进程遗留且确认过期的动态任务目录。 */
   cleanupDynamicTaskDirectories?: () => Promise<MaaDynamicTaskCleanupSummary>;
@@ -102,7 +102,7 @@ export interface ShutdownOutcome {
   steps?: readonly ShutdownStepOutcome[];
 }
 
-/** 关闭处理器只要求运行时提供 close；测试可注入更小的关闭端口。 */
+/** 关闭处理器只要求运行时提供 close；可注入更小的关闭端口。 */
 export interface ShutdownRuntime {
   close(reason?: string): Promise<ShutdownOutcome>;
 }
@@ -383,7 +383,7 @@ export async function startLaPlumaServer(options: StartLaPlumaServerOptions = {}
  *
  * 重复信号不会启动第二次关闭：同一个关闭 Promise 被复用，后来的信号只记录日志，
  * 不会在收尾中途强行退出；部分步骤失败时其余收尾已由生命周期继续执行，最终以
- * 非零退出码明确报告。`exit`/`logger`/`signals` 可注入以便测试。
+ * 非零退出码明确报告。`exit`/`logger`/`signals` 可注入。
  */
 export function installShutdownHandlers(runtime: ShutdownRuntime, {
   logger = console,

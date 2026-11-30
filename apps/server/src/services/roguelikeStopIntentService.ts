@@ -76,7 +76,7 @@ const defaultScheduler: RoguelikeStopIntentScheduler = {
   }
 };
 
-const defaultRuntime: RoguelikeStopIntentRuntime = {
+const runtime: RoguelikeStopIntentRuntime = {
   scheduler: defaultScheduler,
   maxWaitMs: ROGUELIKE_STOP_INTENT_MAX_WAIT_MS,
   pollIntervalMs: POLL_INTERVAL_MS,
@@ -91,7 +91,7 @@ const defaultRuntime: RoguelikeStopIntentRuntime = {
   requestRunStop: runId => requestAgentRunStop(runId)
 };
 
-let runtime: RoguelikeStopIntentRuntime = defaultRuntime;
+
 const intents = new Map<string, StopIntentRegistration>();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -334,13 +334,4 @@ export async function beginRoguelikeStopIntent(runId: string): Promise<Roguelike
   return { status: 'deferred', intent: registration.intent };
 }
 
-export function configureRoguelikeStopIntentRuntimeForTests(
-  overrides: Partial<RoguelikeStopIntentRuntime> = {}
-): void {
-  runtime = { ...defaultRuntime, ...overrides };
-}
 
-export function resetRoguelikeStopIntentForTests(): void {
-  releaseAllRoguelikeStopIntents();
-  runtime = defaultRuntime;
-}

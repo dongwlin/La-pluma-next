@@ -24,8 +24,7 @@ import {
   STATUS_PROBE_CACHE_TTL,
   createProbeCache,
   readAdbProbe,
-  readMaaVersionProbe,
-  resetStatusProbeCacheForTests
+  readMaaVersionProbe
 } from './probeCache.ts';
 import { readErrorMessage } from './readDto.ts';
 import type { ReadRequest } from './readDto.ts';
@@ -179,9 +178,4 @@ export async function readDiagnostics(req: ReadRequest, res: ApiResponseWriter):
     execution
   };
   return sendSuccess(res, req, buildDiagnosticsReport(probes, new Date().toISOString()));
-}
-
-export function resetAgentDiagnosticsProbeCachesForTests(): void {
-  resetStatusProbeCacheForTests();
-  resourceProbes.reset();
 }

@@ -10,9 +10,6 @@
  *   有意的延迟加载断环手段，不在本检查范围，见 docs）；
  * - 未归层文件：新增顶层模块或目录必须先归入既有层，避免无声绕过依赖检查。
  *
- * 测试与 fixture（`__tests__/` 下）不进入分层与依赖环分析，但仍检查类型逃生舱：
- * 测试可以为了构造状态而接触内部实现，不能因此放宽生产代码的类型边界。
- *
  * 存量例外只允许登记在 `guardrails-baseline.json`：按规则与文件记录数量、理由和
  * 移除条件。新文件或超出登记数量的违规直接失败；违规数下降后应同步下调基线。
  */
@@ -112,11 +109,6 @@ const ALLOWED_IMPORT_TARGETS: Record<Layer, readonly Layer[]> = {
 };
 
 const SUPPRESSION_DIRECTIVE_PATTERN = /@ts-(?:ignore|nocheck|expect-error)\b/;
-
-/** 测试与 fixture 目录不参与分层与依赖环分析。 */
-export function isTestFile(filePath: string): boolean {
-  return /(?:^|\/)__tests__\//.test(filePath);
-}
 
 const ENTRY_MODULES: ReadonlySet<string> = new Set(['src/app.ts', 'src/server.ts']);
 
@@ -303,9 +295,8 @@ export function analyzeSources(files: readonly SourceFile[]): GuardrailViolation
     collectTypeEscapes(file, parsed, violations);
   }
 
-  const productionFiles = files.filter(file => !isTestFile(file.path));
   const edges: ImportEdge[] = [];
-  for (const file of productionFiles) {
+  for (const file of files) {
     const parsed = parsedFiles.get(file.path);
     if (!parsed) continue;
 

@@ -19,7 +19,7 @@ export interface RuntimeLifecycleLogger {
 }
 
 export interface RuntimeLifecycleStep {
-  /** 唯一名称：用于日志、重复注册拒绝和测试断言 */
+  /** 唯一名称：用于日志与重复注册拒绝 */
   name: string;
   /** 启动步骤；缺省表示资源在注册前已由组装入口启动 */
   start?: (context: RuntimeLifecycleStartContext) => unknown | Promise<unknown>;

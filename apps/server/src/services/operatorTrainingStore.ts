@@ -365,11 +365,6 @@ interface LocalJsonCacheEntry {
 
 const localJsonCache = new Map<string, LocalJsonCacheEntry>();
 
-/** 仅供测试隔离；生产进程按文件 mtime/size 自然失效，不主动清缓存。 */
-export function resetLocalResourceCacheForTests(): void {
-  localJsonCache.clear();
-}
-
 async function readLocalResourceJson(resourcePath: string): Promise<unknown> {
   let signature: string;
   try {

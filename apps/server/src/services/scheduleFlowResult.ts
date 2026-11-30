@@ -49,7 +49,7 @@ export interface FightReportOutputLike {
   stderr?: unknown;
 }
 
-/** `parseTaskSummary` 只使用 debug 级别；测试可传空实现。 */
+/** `parseTaskSummary` 只使用 debug 级别；可传空实现。 */
 export interface FlowSummaryLogger {
   debug?(message: string, data?: unknown): unknown;
 }

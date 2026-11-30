@@ -52,7 +52,7 @@ const READ_CHUNK_BYTES = 256 * 1024;
 const TICK_CHUNK_LIMIT = 4;
 const FINALIZE_CHUNK_LIMIT = 16;
 
-const defaultRuntime: RoguelikeProgressTrackerRuntime = {
+const runtime: RoguelikeProgressTrackerRuntime = {
   now: () => Date.now(),
   schedule(callback, delayMs) {
     const timer = setTimeout(callback, delayMs);
@@ -70,7 +70,6 @@ const defaultRuntime: RoguelikeProgressTrackerRuntime = {
   parseEvents: (text, taskchain) => parseMaaCallbackEvents(text, taskchain)
 };
 
-let runtime = defaultRuntime;
 const trackers = new Map<string, ProgressTrackerRegistration>();
 
 function resolveTaskchain(command: RoguelikeCommand): string {
@@ -243,15 +242,4 @@ export function releaseAllRoguelikeProgressTrackers(): void {
 
 export function getRoguelikeProgress(runId: string): RoguelikeProgressSnapshot | null {
   return trackers.get(runId)?.snapshot ?? null;
-}
-
-export function configureRoguelikeProgressTrackerRuntimeForTests(
-  overrides: Partial<RoguelikeProgressTrackerRuntime> = {}
-): void {
-  runtime = { ...defaultRuntime, ...overrides };
-}
-
-export function resetRoguelikeProgressTrackerForTests(): void {
-  releaseAllRoguelikeProgressTrackers();
-  runtime = defaultRuntime;
 }

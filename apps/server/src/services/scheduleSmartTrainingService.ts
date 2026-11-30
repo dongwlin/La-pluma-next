@@ -127,7 +127,7 @@ export async function updateSmartTrainingStages(
   {
     loadConfig = loadUserConfig,
     saveConfig = saveUserConfig,
-    // 客户端类型读取可注入，测试不需要真实连接 profile。
+    // 客户端类型读取可注入，不需要真实连接 profile。
     resolveClientType = resolvePlanClientType,
     generateTrainingPlan = async (mode: string, options: SmartTrainingPlanOptions = {}) => {
       const clientType = options.clientType ?? await resolveClientType();
