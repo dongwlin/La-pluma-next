@@ -59,21 +59,19 @@ export default function AutomationTaskFlowPanel({
         className="automation-sequence-panel automation-sequence-surface gap-0 p-0!"
       >
         <div className="automation-flow-header">
-          <div className="min-w-0">
+          <div className="flex min-w-0 items-center gap-2">
             <h3>
               <span>任务流程</span>
             </h3>
-          </div>
-          <div className="flex flex-none items-center gap-2">
             <Badge variant="secondary" className="tabular-nums">
               {enabledCount}/{tasks.length}
             </Badge>
-            <AutomationTaskPicker
-              flow={tasks}
-              disabled={editingLocked}
-              onAddTask={onAddTask}
-            />
           </div>
+          <AutomationTaskPicker
+            flow={tasks}
+            disabled={editingLocked}
+            onAddTask={onAddTask}
+          />
           <span className="sr-only" aria-live="polite">{sorting.announcement}</span>
         </div>
 
