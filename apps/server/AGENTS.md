@@ -69,11 +69,9 @@
 ## 延伸阅读
 
 - [服务端脚本与依赖](package.json)：查阅可执行脚本和依赖时读取，以实际配置为准。
-- [服务端架构与请求契约](../../docs/server/README.md)：调整分层方向、请求管道或响应契约时读取。
-- [运行时初始化、就绪与关闭](../../docs/server/runtime-lifecycle.md)：修改启动组装、就绪判定、执行准入或关闭流程时必读。
-- [持久化与运行数据](../../docs/server/persistence.md)：新增持久化数据、调整写入或恢复语义前必读。
-- [日常流程与定时触发](../../docs/server/scheduling.md)：修改任务流计划、流程执行或定时注册时必读。
-- [MAA、ADB 与通知渠道](../../docs/server/integrations.md)：调整 MAA 子进程、连接解析、回调解析或通知渠道时读取。
-- [设备预览与信令运行时](../../docs/server/preview-webrtc.md)：修改预览链路、信令网关或 WebRTC 运行时前必读。
-- [执行身份与生命周期契约](../../docs/architecture/execution-lifecycle.md)：修改执行身份、租约、停止、幂等、持久化或快照时必读。
+- [服务端运行时与持久化](../../docs/architecture/backend-runtime.md)：调整请求装配顺序、启动/就绪/关闭、执行准入或持久化语义时读取。
+- [日常流程与定时触发](../../docs/specs/domain/scheduling.md)：修改任务流计划、流程执行或定时注册时必读。
+- [后端外部集成](../../docs/architecture/backend-integrations.md)：调整 MAA 子进程、连接解析、ADB、日志、回调解析或通知渠道时读取。
+- [设备预览](../../docs/specs/domain/device-preview.md)：修改预览链路、信令网关或 WebRTC 运行时前必读。
+- [执行身份与生命周期](../../docs/architecture/execution.md)：修改执行身份、租约、停止、幂等、持久化或快照时必读。
 - [Agent API 使用指南](../../docs/api/agent.md)：新增或修改公开接口、响应、连接参数及养成同步行为时读取。

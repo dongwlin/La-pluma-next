@@ -271,7 +271,7 @@ La Pluma Next 是一个高密度的本地自动化控制台，不是营销页面
 - 卡片内边距 `16px`；卡片内部紧密间距 `14px`（`gap-3.5`）；区块间距 `18px`（`gap-4.5`）；页面外层 `20px`，移动端 `14px`。不要用大量 `space-y-6`、`gap-6`、`p-6` 手写版式基准。
 - 常规信息卡片使用 `repeat(2, minmax(0, 1fr))`；主次栏建议保持约 `1.1–1.75 : 0.9–1`，工具/筛选窄栏最小约 `16rem`。每一列都要有 `minmax(0, ...)` 或 `min-w-0`，避免长文本横向溢出。
 - 阅读型长文本在自己的内容区单独限制行宽；不要把整页内容压成一条窄栏，也不要在内容容器内重复收窄整页宽度。
-- 页内目录用于长表单页（当前为设置页）：`xl` 及以上在右侧使用 sticky 目录，小于 `xl` 隐藏；目录不设可见标题、图标、描述或胶囊底，当前项使用 2px 主色左引导线与 foreground 文字，其余为 muted。高亮由滚动位置驱动，跳转复用 `--layout-content-sticky-top` 偏移。带页内目录的页面允许在内容区使用局部宽度上限，确保表单行与目录不被拉满；普通工作台页仍不嵌套同用途的 `max-w-*`。页面专属的宽度与间距数值归设置页域文档（`docs/frontend/domains/settings.md`）。
+- 页内目录用于长表单页（当前为设置页）：`xl` 及以上在右侧使用 sticky 目录，小于 `xl` 隐藏；目录不设可见标题、图标、描述或胶囊底，当前项使用 2px 主色左引导线与 foreground 文字，其余为 muted。高亮由滚动位置驱动，跳转复用 `--layout-content-sticky-top` 偏移。带页内目录的页面允许在内容区使用局部宽度上限，确保表单行与目录不被拉满；普通工作台页仍不嵌套同用途的 `max-w-*`。页面专属的宽度与间距数值归设置页域文档（`docs/specs/domain/settings.md`）。
 
 ### Responsive Shell
 
@@ -338,7 +338,7 @@ La Pluma Next 是一个高密度的本地自动化控制台，不是营销页面
 ### Named Rules
 **The Flat-By-Default Rule.** 普通卡片、列表和页面区块在静止状态保持平整。阴影只用于表达层级、可点击性或状态，不要给静态内容卡片加投影闪动或位移。
 
-**The Liquid Glass Theme.** 液态玻璃是后续独立主题包的能力，不属于默认基线。shell chrome 与召唤层（Dialog/Sheet、主题菜单、PWA 提示等）的玻璃材质只能由该主题包提供，默认基线只使用语义表面、发丝线与实色阴影。分段控件不消费 `--glass-*`，共享 `SegmentedControl` 使用 `control-surface` 容器与品牌动作色选中态。设备画面默认扁平，由 device-mirror 域持有 surface 与控件样式，不随页面 kind 或样式加载顺序变化，也不消费主题玻璃。普通卡片始终不透明，避免整页都是玻璃导致可读性下降。主题包契约与降级要求见 [主题系统文档](docs/frontend/themes.md)。
+**The Liquid Glass Theme.** 液态玻璃是后续独立主题包的能力，不属于默认基线。shell chrome 与召唤层（Dialog/Sheet、主题菜单、PWA 提示等）的玻璃材质只能由该主题包提供，默认基线只使用语义表面、发丝线与实色阴影。分段控件不消费 `--glass-*`，共享 `SegmentedControl` 使用 `control-surface` 容器与品牌动作色选中态。设备画面默认扁平，由 device-mirror 域持有 surface 与控件样式，不随页面 kind 或样式加载顺序变化，也不消费主题玻璃。普通卡片始终不透明，避免整页都是玻璃导致可读性下降。主题包契约与降级要求见 [主题系统文档](docs/architecture/frontend.md#主题)。
 
 **The Single Beam Rule.** `status-border-beam` 仅用于启动、连接或执行中的局部状态反馈，并通过 `is-active` 控制；完成、空闲和静态卡片不得常驻光效，也不要叠加第二条可见边框。
 

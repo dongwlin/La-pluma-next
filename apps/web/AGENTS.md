@@ -33,13 +33,13 @@
 
 ## UI、样式与 PWA
 
-- 通用控件从 `@/shared/ui` 复用；新增或调整公共组件时同步公开导出和组件 API 文档，不在页面复制已有控件。高度受限的表单、选择器与发现弹窗使用 shared `DialogFrame` / `DialogBody` / `DialogFrameFooter`，不复制标题栏、关闭按钮与滚动体壳层；无高度上限的简单弹窗仍可直接组合生成原语。
+- 通用控件从 `@/shared/ui` 复用；新增或调整公共组件时同步公开导出、`src/shared/components/README.md` 与类型定义，不在页面复制已有控件。高度受限的表单、选择器与发现弹窗使用 shared `DialogFrame` / `DialogBody` / `DialogFrameFooter`，不复制标题栏、关闭按钮与滚动体壳层；无高度上限的简单弹窗仍可直接组合生成原语。
 - 页面根统一使用 `PageShell`；壳层与样式通过 `data-region` / `data-page-*` 定位，不恢复 legacy 页面类或属性。页面不自建标题或页头。
 - 页面设备画面布局统一使用 `@/features/device-mirror` 的 `DeviceMonitorLayout`（`standard`/`workbench`/`mode`）：页面只提供具名区域，不新建页面级设备网格或自行渲染 `DeviceMonitorPanel`。
 - 共享设备画面样式归 `features/device-mirror`：使用 `device-monitor-*` / `device-preview-*` 命名（不新增玻璃材质类），不在页面样式或组件中使用 `automation-*` / `roguelike-*` monitor 类，也不以 `data-page-kind` 作为设备画面样式开关。
 - 避免不必要的辅助标签与说明。让布局本身发挥解释作用。
 - 全局语义 token 与层序归 `src/styles/`；`index.css`、`layout.css`、`chrome.css` 不接收页面选择器。领域样式置于 `features/<domain>/styles/`，由域入口导入并收进 `@layer page`。
-- 默认基线保持实色：不在 `styles/`、领域 CSS 或组件内联样式中使用 `backdrop-filter`、`--glass-*` 或玻璃材质类（弹层遮罩 scrim 的模糊除外）；这类材质只允许出现在未来的独立主题包中，并满足可整体卸载契约（见 `docs/frontend/themes.md`）。
+- 默认基线保持实色：不在 `styles/`、领域 CSS 或组件内联样式中使用 `backdrop-filter`、`--glass-*` 或玻璃材质类（弹层遮罩 scrim 的模糊除外）；这类材质只允许出现在未来的独立主题包中，并满足可整体卸载契约（见 `docs/architecture/frontend.md#主题`）。
 - 保持 `theme, base, components, page, utilities` 层序，使用现有语义 token 和 Tailwind v4 canonical 类名；动态状态使用完整类名映射，不拼接 Tailwind 类名。
 - 层序 token 只从 `--layout-z-*` 取；不在组件中新增裸 z-index 层（局部 0/1/2 等仍可）。
 - Dialog、Sheet、筛选菜单等 Base UI 弹层走 `document.body` portal，不受应用根作用域包裹；PWA 安装/更新提示是 `#app-root.la-pluma-app` 内的固定表面，不是 portal，样式按应用根作用域核对。样式改动同时核对弹层、深浅主题和响应式断点。
@@ -66,15 +66,10 @@
 
 | 入口 | 用途与阅读时机 |
 | --- | --- |
-| [前端架构与所有权](../../docs/frontend/README.md) | 新增领域、路由或调整状态归属时；也作为各领域详细契约的导航。 |
-| [依赖与职责护栏](../../docs/development/guardrails.md) | import 或页面职责检查失败，以及调整分层边界与页面职责时。 |
+| [前端架构与所有权](../../docs/architecture/frontend.md) | 新增领域、路由、调整状态归属、兼容入口或主题契约时；也作为领域文档的导航。 |
 | [开发指南](../../docs/development/README.md) | 查询样式治理与文件类型规则时。 |
-| [共享资源归属与失效端口](../../docs/architecture/resource-ownership.md) | 新增共享资源、写后刷新或跨页一致性修改前，核对发布与接收范围。 |
-| [Query 缓存与键规范](../../docs/architecture/query-cache.md) | 新增或调整资源 key、缓存策略、Provider 与重试时。 |
-| [资源请求错误与取消契约](../../docs/architecture/resource-requests.md) | 修改只读端点、载荷校验、signal 或错误展示时。 |
-| [执行客户端与控制器](../../docs/architecture/execution-client.md) | 修改执行提交、观察、停止、身份恢复或全局运行展示前。 |
-| [配置持久化协调器](../../docs/architecture/config-persistence.md) | 修改配置适配器、完整提交、pending 或跨域写入屏障前。 |
-| [兼容入口与移除规则](../../docs/frontend/compatibility.md) | 删除旧接口、存储键或恢复逻辑前。 |
+| [前端数据层](../../docs/architecture/data.md) | 新增共享资源、配置适配器、Query key、只读请求、写后刷新或跨页一致性修改前，核对所有权、发布与接收范围。 |
+| [执行身份与生命周期](../../docs/architecture/execution.md) | 修改执行提交、观察、停止、身份恢复或全局运行展示前。 |
 | [设计规范](../../DESIGN.md) | 修改视觉、交互、token、主题与样式层序前；此处是设计规则的单一来源。 |
-| [通用组件库](../../docs/frontend/components.md) | 选用或调整公共控件、更新组件 API 时。 |
+| [通用组件](src/shared/components/README.md) | 选用或调整公共控件时读取目录约定，组件 API 以源码与类型为准。 |
 | [性能采样说明](scripts/browser/performance/README.md) | 性能优化或报告性能结论前，确认采样协议和指标限制。 |

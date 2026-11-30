@@ -1,8 +1,7 @@
 /**
  * 依赖与职责护栏的分析核心。
  *
- * 规则边界见 docs/development/guardrails.md。测试文件不参与运行时依赖分析，
- * 因为测试可以为了隔离而接触内部实现，不会进入生产包。
+ * 测试文件不参与运行时依赖分析，因为测试可以为了隔离而接触内部实现，不会进入生产包。
  */
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
@@ -1471,10 +1470,26 @@ const GLOBAL_STYLE_FILES = [
   'styles/chrome.css',
 ] as const
 
-const GLOBAL_STYLE_FORBIDDEN_SELECTORS: readonly RegExp[] = [
-  /\[data-page-kind\b/,
-  /\.(?:automation|combat|roguelike|training|statistics|logs|dashboard|settings|config)-/,
-]
+export function collectDomainNames(files: readonly SourceFile[]): string[] {
+  const domains = new Set<string>()
+  for (const file of files) {
+    const [layer, domain] = file.path.split('/')
+    if (!domain) continue
+    if (layer === 'features' || layer === 'pages') domains.add(domain)
+  }
+  return [...domains].sort()
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function globalStyleForbiddenSelectors(domains: readonly string[]): readonly RegExp[] {
+  const patterns: RegExp[] = [/\[data-page-kind\b/]
+  if (domains.length === 0) return patterns
+  patterns.push(new RegExp(`\\.(?:${domains.map(escapeRegExp).join('|')})-`))
+  return patterns
+}
 
 interface CssSelectorPrelude {
   selector: string
@@ -1543,8 +1558,12 @@ function compactSelector(selector: string): string {
   return compact.length > 120 ? `${compact.slice(0, 117)}...` : compact
 }
 
-export function checkGlobalStyleScope(files: readonly SourceFile[]): GuardrailViolation[] {
+export function checkGlobalStyleScope(
+  files: readonly SourceFile[],
+  domains: readonly string[],
+): GuardrailViolation[] {
   const filesByPath = new Map(files.map(file => [file.path, file]))
+  const forbiddenSelectors = globalStyleForbiddenSelectors(domains)
   const violations: GuardrailViolation[] = []
 
   for (const filePath of GLOBAL_STYLE_FILES) {
@@ -1560,7 +1579,7 @@ export function checkGlobalStyleScope(files: readonly SourceFile[]): GuardrailVi
 
     const css = stripCssComments(file.source)
     for (const prelude of collectCssSelectorPreludes(css)) {
-      for (const pattern of GLOBAL_STYLE_FORBIDDEN_SELECTORS) {
+      for (const pattern of forbiddenSelectors) {
         const match = pattern.exec(prelude.selector)
         if (!match) continue
         const line = lineNumberAt(css, prelude.index)

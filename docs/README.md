@@ -1,76 +1,56 @@
 # 文档索引
 
-> [← 返回项目 README](../README.md)
-
-根 README 负责安装与快速开始；这里按使用任务组织长期文档。新增或修改约定时，先查[文档归属与单一事实来源](development/maintaining.md#文档归属与单一事实来源)，更新其归属文档，其他位置通过链接引用。
-
-```text
-docs/
-├── guides/          # 使用、配置与部署
-├── architecture/    # 系统概览与跨域契约
-├── api/             # Agent 接口使用
-├── server/          # 服务端架构与运行时
-├── frontend/        # 前端架构、兼容与组件 API
-│   └── domains/     # 页面领域与跨页共享域各维护一份文档
-└── development/     # 开发、检查与维护
-```
+本文件按阅读任务列出仓库的长期文档。
 
 ## 使用与部署
 
 | 文档 | 内容 |
 | --- | --- |
-| [功能概览](guides/features.md) | 总览、自动化、作业、肉鸽、数据养成与通知 |
-| [配置与跨平台支持](guides/configuration.md) | 运行平台、ADB、Telegram 通知与 Bot |
-| [部署指南](guides/deployment.md) | Docker、环境变量、HTTPS/PWA、子路径与 Compose |
-| [Agent API](api/agent.md) | 能力发现、执行流程、幂等与鉴权 |
+| [功能概览](guides/features.md) | 总览、日常流程、定时、作业与肉鸽、数据与养成、通知 |
+| [配置与跨平台支持](guides/configuration.md) | MAA 目录、设置页能力范围、ADB、资源更新与 Telegram |
+| [部署指南](guides/deployment.md) | Docker、环境变量、HTTPS/PWA、子路径、跨域与 Compose |
+| [Agent API](api/agent.md) | manifest、状态、诊断、执行入口、作业队列、维护与养成端点 |
 
-## 架构与通用契约
-
-| 文档 | 内容 |
-| --- | --- |
-| [架构与技术栈](architecture/README.md) | 前后端边界、技术栈与项目目录 |
-| [执行身份与生命周期](architecture/execution-lifecycle.md) | 服务端 Run、状态机、停止、占用与持久化 |
-| [前端执行客户端](architecture/execution-client.md) | 控制器公开面、身份观察、停止与领域接线 |
-| [配置持久化协调器](architecture/config-persistence.md) | 配置 key/wire、草稿、pending 与完整提交 |
-| [资源请求错误与取消](architecture/resource-requests.md) | 请求信封、载荷校验、失败分类与取消 |
-| [Query 缓存与键规范](architecture/query-cache.md) | 唯一客户端、key 清单、默认策略与覆盖值 |
-| [共享资源归属与失效端口](architecture/resource-ownership.md) | 共享资源、跨域失效作用域及发布/接收映射 |
-
-## 服务端与运行时
+## 架构与契约
 
 | 文档 | 内容 |
 | --- | --- |
-| [服务端架构与请求契约](server/README.md) | 分层方向、请求管道、响应契约与验证命令 |
-| [运行时初始化、就绪与关闭](server/runtime-lifecycle.md) | 组装启动、就绪判定、执行准入与关闭流程 |
-| [持久化与运行数据](server/persistence.md) | 数据位置与默认值、写入原子性、损坏 fail-closed 与恢复语义 |
-| [日常流程与定时触发](server/scheduling.md) | 任务流计划、执行编排、cron 触发与通知/养成回写 |
-| [MAA、ADB 与通知渠道](server/integrations.md) | MAA 子进程与日志、连接解析、回调解析与 Telegram 通知/Bot |
-| [设备预览与信令运行时](server/preview-webrtc.md) | 同源信令网关代理、viewer 租约与上游端口边界 |
+| [架构与技术栈](architecture/README.md) | 前后端边界、技术栈、代码边界与后端运行时契约 |
+| [前端架构与所有权](architecture/frontend.md) | 分层、状态所有者、URL/Activity、兼容入口、主题与组件规则 |
+| [执行身份与生命周期](architecture/execution.md) | Run 身份、状态机、停止、入口覆盖、前端控制器与各域接线 |
+| [服务端运行时与持久化](architecture/backend-runtime.md) | HTTP 装配顺序、探针与就绪、启动/关闭、执行准入与持久化不变量 |
+| [后端外部集成](architecture/backend-integrations.md) | MAA CLI、资源目录、ADB、日志、回调、Telegram 与失败语义 |
+| [前端数据层](architecture/data.md) | 配置持久化、Query 缓存与键、只读请求、共享资源归属与失效 |
 
-## 前端与领域
+## 领域与运行时契约
 
-先读[前端架构与所有权](frontend/README.md)，了解分层、状态所有者、URL 与 Activity。旧入口消费者及移除规则见[兼容约束](frontend/compatibility.md)，组件 API 见[通用组件库](frontend/components.md)，主题注册与新增主题契约见[主题系统](frontend/themes.md)。界面规范统一维护在根 [DESIGN.md](../DESIGN.md)。
-
-领域内的面板、模型、命令和回归入口合并在同一文档：
-
-| 领域 | 内容 |
+| 文档 | 内容 |
 | --- | --- |
-| [总览](frontend/domains/dashboard.md) | 区域订阅、完整快照与设备采样 |
-| [自动化](frontend/domains/automation.md) | 流程/定时/摘要面板、纯模型、排序与任务编辑 |
-| [作业](frontend/domains/combat.md) | 页面面板、搜索、预览、选段与命令模型 |
-| [肉鸽](frontend/domains/roguelike.md) | 页面组合、配置表单与命令模型 |
-| [统计与识别](frontend/domains/statistics.md) | 统计面板、筛选、识别命令与解析 |
-| [养成](frontend/domains/training.md) | 队列、候选/计数、设置提交与计划有效期 |
-| [日志](frontend/domains/logs.md) | 页面交互、实时流、历史会话与清理 |
-| [设置](frontend/domains/settings.md) | 配置编辑、设备命令、系统资源与组件更新 |
-| [设备画面与预览](frontend/domains/device-mirror.md) | 共享设备画面的入口、状态模型、生命周期、预览设置模态窗与扁平表面 |
+| [总览](specs/domain/dashboard.md) | 区域订阅、完整快照、设备采样与刷新调度 |
+| [自动化](specs/domain/automation.md) | 流程编辑、排序、定时、执行摘要、通知与基建排班编辑 |
+| [作业](specs/domain/combat.md) | 面板组合、搜索与预览、作业集视图、本地作业队列与执行接线 |
+| [肉鸽](specs/domain/roguelike.md) | 模式与字段、命令构造、CLI 与动态任务、执行进度 |
+| [统计与识别](specs/domain/statistics.md) | 四类资源读取、筛选与掉落周期、识别与材料命令 |
+| [养成](specs/domain/training.md) | 队列命令、设置版本、计划有效期与编排 |
+| [日志](specs/domain/logs.md) | 页面交互、实时流、历史会话与清理 |
+| [设置](specs/domain/settings.md) | 配置编辑与保存、设备连接、系统资源、组件更新与自动更新 |
+| [设备预览](specs/domain/device-preview.md) | 共享画面会话、状态模型、预览设置与服务端信令运行时 |
+| [日常流程与定时触发](specs/domain/scheduling.md) | 计划构建、步骤编排、cron 注册、通知与养成回写 |
+
+## 工程规范
+
+| 文档 | 内容 |
+| --- | --- |
+| [测试规范](specs/dev/testing.md) | 临时测试边界、验证归属、修 Bug 留痕与判定 |
+| [代码注释规范](specs/dev/code-comments.md) | 默认零注释、允许的例外与禁止项 |
+| [Git 规范](specs/dev/git.md) | commit message 与分支命名 |
+| [文档与 AGENTS 编写规则](specs/dev/documentation.md) | 单一事实来源、删除/保留、过程档案、AGENTS 引用方向 |
 
 ## 开发与维护
 
 | 文档 | 内容 |
 | --- | --- |
-| [开发指南](development/README.md) | 源码运行、样式治理、文件类型与常用检查 |
-| [依赖与职责护栏](development/guardrails.md) | 分层、公开面、页面职责、布局/样式/测试护栏与限制 |
-| [维护说明](development/maintaining.md) | 分支、发布、运行时依赖与文档归属 |
+| [开发指南](development/README.md) | 多 worktree、样式治理、文件类型与检查入口 |
+| [维护说明](development/maintaining.md) | 分支、发布、镜像、兼容标识、外部依赖与回滚 |
 
 性能采样的方法与指标限制随工具维护在 [apps/web/scripts/browser/performance/README.md](../apps/web/scripts/browser/performance/README.md)。任务过程和一次性证据不加入现行文档索引。

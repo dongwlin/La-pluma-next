@@ -1,0 +1,91 @@
+# 日常流程与定时触发
+
+本文件维护日常任务流的计划构建、步骤执行、结果聚合、cron 注册与完成副作用。
+
+## 模块分工
+
+- `scheduleFlowPlan.ts`：纯计划构建，校验任务流并把条目构建为 MAA 命令或动态任务配置；不读设备连接、用户配置或通知状态。
+- `scheduleFlowExecution.ts`：流程执行器，按步骤下发命令并持有停止信号与执行状态；设备命令、通知、掉落记录与养成回写全部经端口注入。
+- `scheduleFlowResult.ts`：纯结果聚合，从命令输出解析任务总结与掉落汇报结论，生成完成消息与汇总。
+- `scheduleTaskProgress.ts`：把每个任务的步骤结论投影为轮询快照条目。
+- `scheduleTriggerService.ts`：cron 注册表，注册/替换/停止 cron 与自动更新作业；回调只调用注入的执行入口。
+- `scheduleSmartTrainingService.ts`：流程结束后的智能养成关卡回写。
+- `scheduleExecutionPorts.ts`：把 MAA/ADB、日志检查点、通知与存储接线到执行端口。
+- `schedulerService.ts`：组装入口，创建进程内唯一执行器与触发注册表，保留公开入口与 Run 结算。
+
+## 任务流模型与命令构建
+
+任务流来自持久配置 `automation-tasks` 或 HTTP 请求体，入口保持 `unknown`，先经 `validateScheduledTaskFlow` 收窄为对象数组；`id`/`name`/`params` 是执行期契约字段，缺失沿用既有运行期失败。字段级校验复用 `gameTaskConfigService.ts`：Fight 的 `series`（-1~10）与临期药天数、Recruit 的许可保留/多选 Tag 策略/`force_refresh`、Infrast 的设施与换班模式、Award 的领取开关（含签到）、StartUp 的启动开关/账号/客户端类型；另校验启用且 `mode=10000` 的自定义基建排班文件与 fight 掉落目标格式。
+
+`buildScheduledTaskCommand` 分两类：
+
+- 带 `taskType` 的 MaaCore 动态任务生成 `run` + 序列化 `taskConfig`；Recruit 把 `skip_robot` 归一为 `preserve_tags:['支援机械']`、招募时间转数字，`force_refresh` 与 `level3_recruitment_permit_reserve` 原样保留；StartUp 把 `clientType`/`accountName` 映射为 `client_type`/`account_name`；`mode=10000` 的基建缺文件路径直接抛错，`plan_index` 缺省 0。
+- 预定义命令取 `commandId` 或 `id` 首段：`startup`/`closedown` 携带客户端类型与连接地址（启动时含账号切换），`start_game_enabled=false` 时 startup 改走动态 StartUp，只连接运行中的游戏；`fight` 把多关卡折叠为 `stage1:times1,stage2:times2`，追加理智药、`--medicine-expire-days`、源石、连战倍率（负数统一用 `=` 连接）、掉落目标与企鹅物流/一图流汇报开关，旧 `expiringMedicine` 仍回退为 `--expiring-medicine`。
+
+`buildScheduledTaskFlowPlan` 把启用条目映射为纯数据步骤（`index`/`command`/`args`/`taskConfig`/`preActions`），执行器与确认接口共用；连接默认值由调用方解析，`getScheduledTaskFlowPlan` 仅在流程启用 `startup`/`closedown` 时解析连接。Agent `run-daily-flow` 的 dry run 返回的 `plan` 即该计划。
+
+### 自定义基建排班
+
+Infrast 在 `mode=10000` 时读取 `filename` 指向的 Core 排班 JSON，`plan_index` 选方案序号。服务端通过 `/api/agent/infrast-schedules` 读写该文件，只在保存时校验并原子写入，读取返回原始 JSON、不补默认值。文件根为 `maa dir config` 下的 `infrast/`，与 maa-cli 对相对 `filename` 的解析一致；绝对路径只允许落在该目录内，`..`、非 `.json` 与符号链接逃逸均拒绝。
+
+字段语义以 MAA 基建排班协议与 Core `parse_and_set_custom_config` 为准：设施键缺失走默认换班，`[]` 表示整设施保持原样，房间无选人意图时只保持干员不动（`product`/`sort` 仍按配置处理），`skip:true` 跳过该房间；训练室用 `operatorsA`/`operatorsB`，回收站写法同制造站。校验只覆盖已知字段类型与设施/房间结构：`period` 只校验两个字符串形状，`drones.index` 接受 1–5 的整数或数字字符串，产物名只做字符串校验；未知设施键与扩展字段保存时原样保留。执行仍按 `filename`/`plan_index` 下发，`plan_index` 缺省 0。
+
+## 步骤编排
+
+执行器在进程内只创建一个实例，异步流程只有一个执行所有者，构造时逐个校验端口。`execute` 把整个流程包在 `withExecutionLease` 内，全程持有设备租约。
+
+只遍历启用的任务：
+
+- `award`：未启用任何领取项记跳过；开启图片通知时领取后截图。
+- `startup`：先做连接检查，命令执行后最多重试 2 次，并以前台包名加截图双重确认游戏未闪退；关闭启动开关时经动态 StartUp 执行并沿用任务客户端类型。
+- `recruit`/`infrast`/`mall`：条件不满足记跳过；命令前打日志检查点，之后只读检查点以来的新增日志解析结论，旧任务日志不进入当前结果。
+- `fight`：多关卡依次执行，每关先按客户端游戏日检查开放状态，理智耗尽后跳过剩余关卡；活动代号在下发前替换，次数是累计作战局数上限，与连战倍率同时下发。
+
+步骤结论是 `success`/`failed`/`skipped`；执行被终止时进度记 `stopped`，不把取消伪装成失败。步间等待全部经 `waitForDelay`，可被停止信号中断；`stop()` 置停止标志、中止 abort controller 并取消当前延迟。流程异常退出时在 `finally` 复位执行状态，避免残留 `isRunning`。
+
+## 进度与结果
+
+`ScheduleExecutionStatus` 是轮询投影：`isRunning`、`scheduleId`、`runId`、`currentStep`/`totalSteps`、`currentTask`、`message`、`lastResult` 与逐任务 `taskResults`。逐任务条目以 `taskId` 为身份，同名任务不互相覆盖；状态 `pending`/`running`/`success`/`failed`/`skipped`/`stopped`，完成判定停止优先于失败。日常流程 Run 只有持有自己的 `schedule.runId` 时才投影步骤，未获得执行权时显示等待。
+
+结果聚合：
+
+- 每步产出一条 `ScheduleStepAction`：领取、公招、基建、信用收支、作战来自各自结果服务，启动/关闭/关闭前仓库与干员识别由流程直接构造。
+- `parseTaskSummary` 从 stdout 解析关卡、次数、掉落、理智药/源石及公招/基建总结。
+- `getFightReportResults` 按任务开关解析企鹅物流与一图流汇报结论，存在未识别掉落时判汇报失败。
+- `parseFightStatistics` 把 fight 结构化回调折算为实际消耗与掉落；增量日志截断（`logComplete:false`）时只采信任务内累计的 `stats` 与 `times_finished`，逐批累加的理智与每局增量掉落不再入账，无法确认的理智字段保持缺失；截断时用完整 stdout 摘要修正局数与掉落。
+- `buildFlowExecutionOutcome` 的完成消息优先级固定：停止 > 掉落汇报失败 > 任务失败 > 正常完成。
+
+## cron 注册
+
+注册表按 `scheduleId` 保存 cron 与自动更新作业，默认执行入口是 `executeScheduledTaskFromCron`。时间点归一化为去重 `HH:MM` 并生成 `分 时 * *` 表达式；日常流程按客户端服务区时区注册，自动更新固定 `Asia/Shanghai`。日常流程每个时间点回调携带 `scheduleId-序号` 触发标识，自动更新用不带序号的 `scheduleId`。
+
+- 注册时快照任务流程与配置，之后的请求体变动不影响已登记触发。
+- 重复配置同一 `scheduleId` 原子替换：任一时间点注册成功即切换到新注册并销毁旧注册；全部失败时保留上一份有效注册并返回失败。
+- 部分失败：个别时间点注册失败时替换照常生效、返回成功，缺失时间点由 `times` 暴露；旧 job 销毁失败时新注册已生效，但返回 `success:false` 并附逐时间点错误。
+- 已排队回调在触发时检查注册身份与 draining，重配、停止或关闭后直接丢弃；`run()` 同步调用执行入口，避免 draining 从 Run 创建与执行之间插入。
+- `stopSchedule` 对未注册目标幂等；`stopAll` 只在首次调用生成摘要，销毁后拒绝新注册。`attachScheduleTriggersToLifecycle` 先挂 draining 判断再注册关闭步骤，同一 lifecycle 重复接入返回 `duplicate`，挂第二个注册表直接抛错。
+- 自动更新显式禁用或缺时间点即停止并移除，无效输入不清空既有注册；作业在 MAA 执行租约内更新核心与 CLI；核心更新自带资源同步，不追加旧资源脚本。
+
+## 设备租约与 Run
+
+cron 触发在执行前经 `beginAgentRun` 创建 `run_daily_flow`，`onBeforeStart` 在取得租约后、第一步之前经 `startAgentRunForExecution` 复核身份；流程结束后按实际结果结算终态，不由触发时机推断。HTTP 入口由控制器创建 Run 并把 `runId` 传入 `executeScheduleNow`；不经 Run 包装的调用方（如 Telegram）`runId` 为 `null`，以 `external` 占用出现在快照。租约被占用时流程返回 `busy:true` 与 `owner`，供 HTTP 映射 409。
+
+## 完成通知、掉落与养成回写
+
+执行期间每关优先按结构化回调（`StageDrops`/`FightTimes`）写掉落记录；增量日志截断时统计只采信任务内累计回调证据，并按完整 stdout 摘要修正局数与掉落，仍无法确认的理智字段保持缺失；结构化观测缺失时回退 stdout 任务总结（理智按 `times*20` 估算）；两者都无有效掉落信息时记录 `warn` 而不静默跳过。开启图片通知时领取奖励后截图。
+
+流程持有租约期间只把完成载荷挂到结果对象；`dispatchCompletion` 对每个结果只消费一次，在租约释放且 Run 结算落盘之后运行，先刷新智能养成关卡再发送完成通知。副作用错误显式返回、只记日志，不改写已结算终态。cron 路径在 Run 结算后同步执行副作用；HTTP 手动路径放到 `setImmediate` 并先落盘 Run，避免通知占用租约或早于终态落库。
+
+智能养成回写：
+
+1. 读取 `automation-tasks`，定位第一个带智能关卡的 fight 任务；没有则跳过。
+2. 读取 `training-queue`：队列为空时移除全部智能关卡并保存。
+3. 按连接 profile 的客户端类型重新生成 `current` 刷取计划；连接解析失败按默认客户端生成，不阻断回写。
+4. 计划为空时按设置自动切换到下一个干员（移出已完成项并重新生成），未开启自动切换或队列只剩一项则移除智能关卡。
+5. 今天没有开放关卡时移除智能关卡；否则用开放的智能关卡替换，保留 `pinned` 与普通关卡。
+
+回写只重新生成自己的计划，不消费客户端待应用的计划；客户端 apply 因游戏日/客户端类型/关卡关闭被拒绝时，不影响已注册 cron 与已有 Run。重建时计划 `openStages` 存在（含空数组）即为权威，只有缺失时才回退到 `stages` 中未标记关闭的条目。写回条目为 `{stage, times, smart:true, trainingOperators}`。
+
+## 重启恢复
+
+运行时初始化在读取持久配置前先把触发源注册表接入生命周期，保证恢复失败时关闭流程仍能停止之后注册的 cron。恢复读取 `automation-tasks` 与 `auto-update`：启用的默认定时任务按已保存时间点与任务流重新注册，客户端类型取当前连接 profile，解析失败按默认客户端时区恢复；自动更新同理。恢复只注册触发源、不执行流程，与被中断的 Run 无续跑关系。
