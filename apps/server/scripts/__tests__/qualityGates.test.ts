@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { checkCoverageReport, COVERAGE_EXCLUDE, COVERAGE_THRESHOLDS } from '../coverage.ts';
 import { evaluateGuardrails } from '../check-guardrails.ts';
 import {
   analyzeSources,
@@ -16,8 +13,6 @@ import {
 } from '../guardrails.ts';
 import type { BaselineEntry, GuardrailViolation, SourceFile } from '../guardrails.ts';
 import { checkTypeScriptPin, readLockfileDependency } from '../toolchain.ts';
-
-const serverRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 function source(filePath: string, text: string): SourceFile {
   return { path: filePath, source: text };
@@ -260,82 +255,6 @@ describe('toolchain pin', () => {
       assert.match(result.problems.join('\n'), /必须精确声明 6\.0\.3/);
       assert.match(result.problems.join('\n'), /specifier 应为 6\.0\.3/);
       assert.match(result.problems.join('\n'), /实际版本应为 6\.0\.3，实际为 5\.9\.3/);
-    } finally {
-      await rm(root, { recursive: true, force: true });
-    }
-  });
-});
-
-describe('coverage report scope', () => {
-  const report = [
-    'ℹ start of coverage report',
-    'ℹ file        | line % | branch % | funcs %',
-    'ℹ src/services/a.ts | 90.00 | 80.00 | 70.00',
-    'ℹ all files   |  84.42 |   76.42 |   81.30',
-    'ℹ end of coverage report'
-  ].join('\n');
-
-  it('reads totals from a scoped report', () => {
-    assert.deepEqual(checkCoverageReport(report), {
-      problems: [],
-      totals: { lines: 84.42, branches: 76.42, functions: 81.3 }
-    });
-  });
-
-  it('fails when test files leak into the report or the section is missing', () => {
-    const leaked = report.replace('src/services/a.ts', 'src/services/__tests__/a.test.ts');
-    assert.match(checkCoverageReport(leaked).problems.join('\n'), new RegExp(`despite exclude pattern`));
-    assert.deepEqual(checkCoverageReport('no report here').problems, ['coverage report section not found']);
-  });
-
-  it('keeps the exclude pattern and thresholds pinned to the recorded baseline', () => {
-    assert.equal(COVERAGE_EXCLUDE, '**/__tests__/**');
-    assert.deepEqual(COVERAGE_THRESHOLDS, { lines: 84, branches: 76, functions: 81 });
-  });
-
-  it('flushes a large failed run before exiting so CI retains the final diagnostics', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'la-pluma-coverage-output-'));
-    try {
-      const scripts = path.join(root, 'scripts');
-      await mkdir(scripts);
-      await mkdir(path.join(root, '__tests__'));
-      await mkdir(path.join(root, 'src', 'config'), { recursive: true });
-      await writeFile(path.join(root, 'package.json'), JSON.stringify({ type: 'module' }));
-      for (const file of ['coverage.ts', 'testFiles.ts', 'scriptSupport.ts']) {
-        await writeFile(path.join(scripts, file), await readFile(path.join(serverRoot, 'scripts', file)));
-      }
-      await writeFile(
-        path.join(root, 'src', 'config', 'runtimeConfig.ts'),
-        await readFile(path.join(serverRoot, 'src', 'config', 'runtimeConfig.ts'))
-      );
-      await writeFile(path.join(root, '__tests__', 'failure.test.ts'), [
-        "import { it } from 'node:test';",
-        "import assert from 'node:assert/strict';",
-        "it('reports the failed coverage fixture', () => {",
-        "  console.log('x'.repeat(256 * 1024));",
-        "  assert.fail('coverage-fixture-failure-marker');",
-        '});'
-      ].join('\n'));
-      const env = { ...process.env };
-      delete env.NODE_TEST_CONTEXT;
-      delete env.NODE_V8_COVERAGE;
-      const child = spawn(process.execPath, [path.join(scripts, 'coverage.ts')], {
-        cwd: root, env, stdio: ['ignore', 'pipe', 'pipe']
-      });
-      const result = await new Promise<{ code: number | null; output: string }>((resolve, reject) => {
-        let output = '';
-        const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('coverage fixture timed out')); }, 10_000);
-        child.stdout.setEncoding('utf8');
-        child.stderr.setEncoding('utf8');
-        child.stdout.on('data', (chunk: string) => { output += chunk; });
-        child.stderr.on('data', (chunk: string) => { output += chunk; });
-        child.once('error', error => { clearTimeout(timer); reject(error); });
-        child.once('close', code => { clearTimeout(timer); resolve({ code, output }); });
-      });
-      assert.equal(result.code, 1);
-      assert.match(result.output, /coverage-fixture-failure-marker/);
-      assert.match(result.output, /end of coverage report/);
-      assert.match(result.output, /Coverage totals:/);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

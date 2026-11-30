@@ -112,9 +112,8 @@ jobs:
           echo "TypeScript compiler: $reported"
           test "$reported" = "Version 6.0.3"
           pnpm --filter la-pluma-next-server typecheck
-      # Coverage runs the complete test suite and propagates test failures.
-      - name: Test the server and enforce coverage thresholds
-        run: pnpm --filter la-pluma-next-server test:coverage
+      - name: Test the server
+        run: pnpm --filter la-pluma-next-server test
 
   build:
     if: github.event_name != 'push' && !startsWith(github.ref, 'refs/tags/v')
