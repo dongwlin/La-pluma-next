@@ -298,10 +298,6 @@ async function resolveMaaProfilesDir(): Promise<string | null> {
 }
 
 async function copyDefaultProfileToml(profileId: string): Promise<void> {
-  const profilesDir = await resolveMaaProfilesDir();
-  if (!profilesDir) return;
-  const defaultPath = join(profilesDir, 'default.toml');
-  if (!(await pathExists(defaultPath))) return;
   const source = await getProfile('default');
   await saveProfile(profileId, {
     connection: source.connection,
