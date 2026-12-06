@@ -17,7 +17,7 @@
 
 执行配置文档固定为 `data/user-configs/execution-profiles.json`（`version: 2`），由 `executionProfileService` 独占读写：`profiles[]` 持有 `{id,name,taskFlow}`，`plans[]` 持有 `{id,name,profileIds,failurePolicy,switchGameBetweenProfiles,schedule,timezoneProfileId}`，顶层 `activeProfileId` 指向当前配置。`id` 是服务端生成的 UUID v4，创建后不可变；`name` 是展示名，忽略大小写全库唯一。文档带单调递增 `revision`，保存与切换都要求调用方携带 `expectedRevision`，不一致返回 409。
 
-`GET /api/agent/execution-profiles` 返回完整文档；`PUT` 保存文档并分别返回文档保存结果与每个计划的定时注册结果，注册失败不回滚文档；`POST /api/agent/execution-profiles/active` 只改 `activeProfileId`；`POST /api/agent/execution-profiles/plans/:planId/execute` 按计划快照顺序执行各配置的任务流，终态由 Run 结算。计划 `id` 同时是 `scheduleId`，cron 注册与手动执行都保留同一身份。
+`GET /api/agent/execution-profiles` 返回完整文档；`PUT` 保存文档并分别返回文档保存结果与每个计划的定时注册结果，注册失败不回滚文档，已移除计划的 cron 同步停止；`POST /api/agent/execution-profiles/active` 只改 `activeProfileId`；`POST /api/agent/execution-profiles/plans/:planId/execute` 按计划快照顺序执行各配置的任务流，终态由 Run 结算。计划 `id` 同时是 `scheduleId`，cron 注册与手动执行都保留同一身份。
 
 `profile.id` 同时是 maa-cli profile 文件名（`$MAA_CONFIG_DIR/profiles/<uuid>.toml`）、账户数据目录（`data/profiles/<uuid>/`）与执行参数。`execMaaCommand` 只对 `run`、`startup`、`closedown`、`fight`、`copilot`、`ssscopilot`、`paradoxcopilot`、`roguelike`、`reclamation` 追加 `--profile <uuid>`，其余诊断/维护命令不受影响。
 

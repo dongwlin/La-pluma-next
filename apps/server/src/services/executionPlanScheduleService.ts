@@ -1,5 +1,5 @@
 import { resolveConnection } from './connectionService.ts';
-import { setupSchedule, stopSchedule } from './schedulerService.ts';
+import { getScheduleStatus, setupSchedule, stopSchedule } from './schedulerService.ts';
 import type { ExecutionPlan, ExecutionProfilesDocument } from './executionProfileService.ts';
 
 export interface PlanScheduleRegistration {
@@ -72,6 +72,11 @@ export async function registerExecutionPlanSchedules(
   const plans: PlanScheduleRegistration[] = [];
   for (const plan of document.plans) {
     plans.push(await registerPlan(plan, document));
+  }
+  const activePlanIds = new Set(document.plans.map(plan => plan.id));
+  for (const registration of getScheduleStatus()) {
+    if (registration.scheduleId === 'default' || activePlanIds.has(registration.scheduleId)) continue;
+    stopSchedule(registration.scheduleId);
   }
   return {
     success: plans.every(entry => entry.registered || entry.message === '计划定时未启用'),
