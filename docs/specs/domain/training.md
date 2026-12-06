@@ -57,6 +57,8 @@
 
 养成队列按执行配置隔离，文件为 `data/profiles/<uuid>/training-queue.json`；`/api/agent/training/*` 接受可选 `profileId`（query 或 body），缺省使用 `activeProfileId`。队列读取、入队、移除、排序、设置与计划生成都使用同一 `profileId`；候选列表与仓库快照也按该配置读取。`revision` 仍只由队列成员与精英目标计算，不包含设置。
 
+计划应用回写 `profiles[profileId].taskFlow`（而非旧 `automation-tasks.json`），随后只重新注册引用该配置且已在注册表中的计划 cron；未注册的计划不因应用而创建。定时注册失败仍按部分成功上报，队列与流程已落盘不回滚。
+
 ## 队列命令
 
 | 命令 | 端点 | 写后刷新 | 刷新失败 fallback |

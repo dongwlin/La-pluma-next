@@ -11,7 +11,7 @@ import { readJsonFile, writeJsonFile, updateJsonFile } from '../utils/fileHelper
 import { createLogger } from '../utils/logger.ts';
 import { resolveAppPaths } from '../config/runtimeConfig.ts';
 import { getProfileDataPaths } from './profileDataPathService.ts';
-import { resolveActiveProfileId } from './executionProfileService.ts';
+import { getExecutionProfile, resolveActiveProfileId, updateProfileTaskFlow } from './executionProfileService.ts';
 import { resolveEffectiveResourceFilePath } from './resourceUpdateService.ts';
 import {
   DEFAULT_TRAINING_SETTINGS,
@@ -718,10 +718,15 @@ export function parseCombatTasksConfig(value: unknown): CombatTasksConfig {
  * 读取自动化任务配置；缺失或损坏时使用调用方给出的默认结构。
  */
 export async function readCombatTasksConfig(
-  defaultValue: unknown = { taskFlow: [] }
+  defaultValue: unknown = { taskFlow: [] },
+  profileId?: string
 ): Promise<CombatTasksConfig> {
-  const data = await readJsonFile(COMBAT_TASKS_PATH, defaultValue);
-  return parseCombatTasksConfig(data);
+  if (!profileId) {
+    const data = await readJsonFile(COMBAT_TASKS_PATH, defaultValue);
+    return parseCombatTasksConfig(data);
+  }
+  const profile = await getExecutionProfile(profileId);
+  return parseCombatTasksConfig({ ...(isRecord(defaultValue) ? defaultValue : {}), taskFlow: profile.taskFlow });
 }
 
 /**
@@ -730,9 +735,20 @@ export async function readCombatTasksConfig(
  */
 export async function updateCombatTasksConfig(
   updateFn: (config: unknown) => CombatTasksConfig | Promise<CombatTasksConfig>,
-  defaultValue: unknown
+  defaultValue: unknown,
+  profileId?: string
 ): Promise<CombatTasksConfig> {
-  return updateJsonFile(COMBAT_TASKS_PATH, updateFn, defaultValue);
+  if (!profileId) {
+    return updateJsonFile(COMBAT_TASKS_PATH, updateFn, defaultValue);
+  }
+  let result: CombatTasksConfig | null = null;
+  await updateProfileTaskFlow(profileId, async currentTaskFlow => {
+    const base = isRecord(defaultValue) ? defaultValue : {};
+    result = await updateFn({ ...base, taskFlow: currentTaskFlow });
+    return result.taskFlow;
+  });
+  if (!result) throw new Error('自动化任务配置格式无效');
+  return result;
 }
 
 function errorMessage(error: unknown): string {

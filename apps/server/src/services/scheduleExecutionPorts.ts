@@ -56,7 +56,7 @@ export function createScheduleExecutionPorts(
       const { parseOperBoxData } = await import('./dataParserService.ts');
       return parseOperBoxData({ profileId });
     },
-    refreshSmartTrainingStages: (scheduleId) => updateSmartTrainingStages(scheduleId),
+    refreshSmartTrainingStages: (scheduleId, profileId) => updateSmartTrainingStages(scheduleId, profileId),
     withExecutionLease: withMaaExecutionLease,
     ...overrides
   };

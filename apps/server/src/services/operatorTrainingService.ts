@@ -315,7 +315,7 @@ async function getTrainingQueue(profileId?: string): Promise<TrainingQueueSnapsh
     revision: getQueueRevision(queueData),
     gameDate: context.gameDate,
     clientType: context.clientType,
-    flowSync: await getQueueFlowSync(queueData)
+    flowSync: await getQueueFlowSync(queueData, profileId)
   };
 }
 

@@ -1,0 +1,84 @@
+import { resolveConnection } from './connectionService.ts';
+import { setupSchedule, stopSchedule } from './schedulerService.ts';
+import type { ExecutionPlan, ExecutionProfilesDocument } from './executionProfileService.ts';
+
+export interface PlanScheduleRegistration {
+  planId: string;
+  profileId: string | null;
+  registered: boolean;
+  message: string;
+  times: string[];
+}
+
+export interface PlanScheduleRegistrationSummary {
+  success: boolean;
+  plans: PlanScheduleRegistration[];
+}
+
+function isPlanScheduled(plan: ExecutionPlan): boolean {
+  return plan.schedule.enabled && plan.schedule.times.length > 0;
+}
+
+async function registerPlan(
+  plan: ExecutionPlan,
+  document: ExecutionProfilesDocument
+): Promise<PlanScheduleRegistration> {
+  const timezoneProfileId = plan.timezoneProfileId ?? plan.profileIds[0] ?? null;
+  const profile = timezoneProfileId
+    ? document.profiles.find(entry => entry.id === timezoneProfileId)
+    : undefined;
+
+  if (!isPlanScheduled(plan)) {
+    stopSchedule(plan.id);
+    return {
+      planId: plan.id,
+      profileId: timezoneProfileId,
+      registered: false,
+      message: '计划定时未启用',
+      times: []
+    };
+  }
+
+  if (!profile) {
+    return {
+      planId: plan.id,
+      profileId: timezoneProfileId,
+      registered: false,
+      message: '计划引用的配置不存在',
+      times: []
+    };
+  }
+
+  let clientType: string | undefined;
+  try {
+    clientType = (await resolveConnection(profile.id)).clientType;
+  } catch {
+    clientType = undefined;
+  }
+
+  const result = setupSchedule(plan.id, plan.schedule.times, profile.taskFlow, clientType, profile.id);
+  return {
+    planId: plan.id,
+    profileId: profile.id,
+    registered: result.success,
+    message: result.message,
+    times: result.times ?? []
+  };
+}
+
+export async function registerExecutionPlanSchedules(
+  document: ExecutionProfilesDocument
+): Promise<PlanScheduleRegistrationSummary> {
+  const plans: PlanScheduleRegistration[] = [];
+  for (const plan of document.plans) {
+    plans.push(await registerPlan(plan, document));
+  }
+  return {
+    success: plans.every(entry => entry.registered || entry.message === '计划定时未启用'),
+    plans
+  };
+}
+
+export function stopExecutionPlanSchedule(planId: string): void {
+  stopSchedule(planId);
+}

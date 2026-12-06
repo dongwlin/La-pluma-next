@@ -11,23 +11,14 @@ import {
   saveExecutionProfilesDocument,
   setActiveProfile
 } from '../services/executionProfileService.ts';
-import type { ExecutionPlan, ExecutionProfilesDocument } from '../services/executionProfileService.ts';
-import { resolveConnection } from '../services/connectionService.ts';
-import { setupSchedule, stopSchedule } from '../services/schedulerService.ts';
+import { registerExecutionPlanSchedules } from '../services/executionPlanScheduleService.ts';
+import type { PlanScheduleRegistrationSummary } from '../services/executionPlanScheduleService.ts';
 import { executeScheduleNow } from '../services/schedulerService.ts';
 import { beginAgentRun, completeAgentRun, failAgentRun, startAgentRunForExecution, stopAgentRun } from '../services/agentRunService.ts';
 import type { ScheduleFlowExecutionResult } from '../services/scheduleFlowExecution.ts';
 
 export interface ExecutionProfilesRequest extends ReadRequest {
   params?: Record<string, string | undefined>;
-}
-
-interface PlanRegistrationResult {
-  planId: string;
-  profileId: string | null;
-  registered: boolean;
-  message: string;
-  times: string[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -55,55 +46,6 @@ function readExpectedRevision(body: Record<string, unknown>): number {
   return value;
 }
 
-async function registerPlan(
-  plan: ExecutionPlan,
-  document: ExecutionProfilesDocument
-): Promise<PlanRegistrationResult> {
-  if (!plan.schedule.enabled || plan.schedule.times.length === 0) {
-    stopSchedule(plan.id);
-    return {
-      planId: plan.id,
-      profileId: plan.profileIds[0] ?? null,
-      registered: false,
-      message: '计划定时未启用',
-      times: []
-    };
-  }
-  const profileId = plan.timezoneProfileId ?? plan.profileIds[0];
-  const profile = document.profiles.find(entry => entry.id === profileId);
-  if (!profile) {
-    return {
-      planId: plan.id,
-      profileId,
-      registered: false,
-      message: '计划引用的配置不存在',
-      times: []
-    };
-  }
-  let clientType: string | undefined;
-  try {
-    clientType = (await resolveConnection(profileId)).clientType;
-  } catch {
-    clientType = undefined;
-  }
-  const result = setupSchedule(plan.id, plan.schedule.times, profile.taskFlow, clientType, profileId);
-  return {
-    planId: plan.id,
-    profileId,
-    registered: result.success,
-    message: result.message,
-    times: result.times ?? []
-  };
-}
-
-async function registerPlans(document: ExecutionProfilesDocument): Promise<PlanRegistrationResult[]> {
-  const results: PlanRegistrationResult[] = [];
-  for (const plan of document.plans) {
-    results.push(await registerPlan(plan, document));
-  }
-  return results;
-}
-
 export async function readExecutionProfiles(req: ExecutionProfilesRequest, res: ApiResponseWriter): Promise<void> {
   try {
     return sendSuccess(res, req, await loadExecutionProfiles(), '已获取执行配置');
@@ -120,15 +62,11 @@ export async function saveExecutionProfiles(req: ExecutionProfilesRequest, res: 
       document: body.document,
       expectedRevision
     });
-    const planRegistration = await registerPlans(document);
-    const registrationSuccess = planRegistration.every(entry => entry.registered || entry.message === '计划定时未启用');
+    const planRegistration: PlanScheduleRegistrationSummary = await registerExecutionPlanSchedules(document);
     return sendSuccess(res, req, {
       document,
-      planRegistration: {
-        success: registrationSuccess,
-        plans: planRegistration
-      }
-    }, registrationSuccess ? '执行配置已保存' : '执行配置已保存，部分计划定时注册失败');
+      planRegistration
+    }, planRegistration.success ? '执行配置已保存' : '执行配置已保存，部分计划定时注册失败');
   } catch (error) {
     throw normalizeError(error);
   }
@@ -153,14 +91,8 @@ export async function createExecutionProfileAction(req: ExecutionProfilesRequest
       { name: body.name, taskFlow: body.taskFlow },
       expectedRevision
     );
-    const planRegistration = await registerPlans(document);
-    return sendSuccess(res, req, {
-      document,
-      planRegistration: {
-        success: planRegistration.every(entry => entry.registered || entry.message === '计划定时未启用'),
-        plans: planRegistration
-      }
-    }, '执行配置已创建');
+    const planRegistration: PlanScheduleRegistrationSummary = await registerExecutionPlanSchedules(document);
+    return sendSuccess(res, req, { document, planRegistration }, '执行配置已创建');
   } catch (error) {
     throw normalizeError(error);
   }
@@ -175,14 +107,9 @@ export async function deleteExecutionProfileAction(req: ExecutionProfilesRequest
       deleteData: body.deleteData === true,
       confirmDeleteData: body.confirmDeleteData === true
     }, expectedRevision);
-    const planRegistration = await registerPlans(document);
-    return sendSuccess(res, req, {
-      document,
-      planRegistration: {
-        success: planRegistration.every(entry => entry.registered || entry.message === '计划定时未启用'),
-        plans: planRegistration
-      }
-    }, body.deleteData === true ? '执行配置及其数据已删除' : '执行配置已删除，数据与 TOML 保留');
+    const planRegistration: PlanScheduleRegistrationSummary = await registerExecutionPlanSchedules(document);
+    return sendSuccess(res, req, { document, planRegistration },
+      body.deleteData === true ? '执行配置及其数据已删除' : '执行配置已删除，数据与 TOML 保留');
   } catch (error) {
     throw normalizeError(error);
   }

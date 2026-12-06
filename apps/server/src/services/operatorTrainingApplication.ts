@@ -31,6 +31,7 @@ import type {
 } from './operatorTrainingStore.ts';
 import { generateTrainingPlan, resolveTrainingPlanApplyContext } from './operatorTrainingPlan.ts';
 import { resolveConnection } from './connectionService.ts';
+import { loadExecutionProfiles, resolveActiveProfileId } from './executionProfileService.ts';
 
 const logger = createLogger('OperatorTraining');
 
@@ -68,6 +69,7 @@ export interface ApplyPlanOptions {
   target?: FlowTarget;
   refreshSchedule?: ((config: CombatTasksConfig) => Promise<ScheduleSyncResult>) | null;
   clientType?: string;
+  profileId?: string;
   now?: Date;
 }
 
@@ -113,9 +115,10 @@ interface AppliedFightTask {
 
 async function getFlowTarget(
   queueData: TrainingQueueData,
-  config: CombatTasksConfig | null = null
+  config: CombatTasksConfig | null = null,
+  profileId?: string
 ): Promise<FlowTarget> {
-  config ??= await readCombatTasksConfig();
+  config ??= await readCombatTasksConfig(undefined, profileId ?? await resolveActiveProfileId());
   const tasks = config.taskFlow;
   const binding = queueData.trainingFlow;
   const boundTask = binding?.taskId
@@ -149,9 +152,9 @@ function flowSyncStatus(queueData: TrainingQueueData, target: FlowSyncTarget): F
   };
 }
 
-export async function getQueueFlowSync(queueData: TrainingQueueData): Promise<FlowSyncState> {
+export async function getQueueFlowSync(queueData: TrainingQueueData, profileId?: string): Promise<FlowSyncState> {
   try {
-    const target = await getFlowTarget(queueData);
+    const target = await getFlowTarget(queueData, null, profileId);
     if (target.applied && !target.task) {
       return { ...flowSyncStatus(queueData, target), status: 'failed', error: '已应用的作战任务已被移除，请重新应用计划' };
     }
@@ -171,23 +174,24 @@ export async function getQueueFlowSync(queueData: TrainingQueueData): Promise<Fl
 
 /** Synchronize only a flow the user has already applied training to. */
 export async function syncTrainingFlow(queueData: TrainingQueueData | null = null, profileId?: string): Promise<TrainingFlowSyncResult> {
-  queueData ??= await loadTrainingQueue(profileId);
+  const targetProfileId = profileId ?? await resolveActiveProfileId();
+  queueData ??= await loadTrainingQueue(targetProfileId);
   const queueRevision = getQueueRevision(queueData);
   try {
-    const target = await getFlowTarget(queueData);
+    const target = await getFlowTarget(queueData, null, targetProfileId);
     if (!target.applied) {
       if (queueData.flowSyncError) {
         delete queueData.flowSyncError;
-        await saveTrainingQueue(queueData, profileId);
+        await saveTrainingQueue(queueData, targetProfileId);
       }
       return { queueUpdated: false, queueRevision, flowSync: flowSyncStatus(queueData, target) };
     }
     if (!target.task) throw new Error('已应用的作战任务已被移除，请重新应用计划');
     const mode: TrainingFlowMode = queueData.trainingFlow?.mode || 'current';
     const plan: unknown = queueData.queue.length > 0
-      ? await generateTrainingPlan(mode)
+      ? await generateTrainingPlan(mode, { profileId: targetProfileId })
       : { operators: [], stages: [], queueRevision, mode };
-    const result = await applyPlanToTasks(plan, {}, { target, queueData, automatic: true });
+    const result = await applyPlanToTasks(plan, {}, { target, queueData, automatic: true, profileId: targetProfileId });
     return { ...result, queueUpdated: false, queueRevision };
   } catch (error) {
     logger.error('队列已保存，但任务流程同步失败', { error: errorMessage(error) });
@@ -195,10 +199,10 @@ export async function syncTrainingFlow(queueData: TrainingQueueData | null = nul
     if (queueData.trainingFlow) queueData.trainingFlow.status = 'failed';
     // The queue mutation is already committed. Failure to persist the diagnostic
     // must not turn a recoverable flow failure into an apparent queue failure.
-    await saveTrainingQueue(queueData, profileId).catch(saveError => {
+    await saveTrainingQueue(queueData, targetProfileId).catch(saveError => {
       logger.error('保存流程同步状态失败', { error: errorMessage(saveError) });
     });
-    return { queueUpdated: false, queueRevision, flowSync: await getQueueFlowSync(queueData) };
+    return { queueUpdated: false, queueRevision, flowSync: await getQueueFlowSync(queueData, targetProfileId) };
   }
 }
 
@@ -207,8 +211,9 @@ export async function finishQueueMutation<T extends object = Record<string, neve
   extra: T = {} as T,
   profileId?: string
 ): Promise<QueueMutationResult & T> {
-  await saveTrainingQueue(queueData, profileId);
-  const result = await syncTrainingFlow(queueData, profileId);
+  const targetProfileId = profileId ?? await resolveActiveProfileId();
+  await saveTrainingQueue(queueData, targetProfileId);
+  const result = await syncTrainingFlow(queueData, targetProfileId);
   return { ...extra, ...result, queueUpdated: true } as QueueMutationResult & T;
 }
 
@@ -239,38 +244,74 @@ export function summarizeScheduleSync(result: unknown, requestedTimes: unknown[]
 }
 
 /**
- * 已注册的默认定时任务持有 setup 时的 taskFlow 快照，训练流程改写 automation-tasks 后
- * 必须重新注册，否则继续按旧关卡运行，但不会顺带创建未注册的定时任务。重新注册沿用当前
- * profile 的客户端类型，连接解析失败按默认客户端；动态 import 避免静态环。
+ * 已注册的计划 cron 持有 setup 时的 taskFlow 快照；训练流程改写配置后必须重新注册，
+ * 否则继续按旧关卡运行。只刷新引用该配置且已在注册表中的计划，不顺带创建未注册的计划。
+ * 动态 import 避免静态环。
  */
-async function refreshRegisteredSchedule(config: CombatTasksConfig): Promise<ScheduleSyncResult> {
+async function refreshRegisteredSchedules(
+  config: CombatTasksConfig,
+  profileId?: string
+): Promise<ScheduleSyncResult> {
   const { getScheduleStatus, setupSchedule, stopSchedule } = await import('./schedulerService.ts');
-  const registered = getScheduleStatus().some(entry => entry.scheduleId === 'default');
-  if (!registered) return { attempted: false, success: true, message: null };
+  const document = await loadExecutionProfiles();
+  const targetProfileId = profileId ?? document.activeProfileId;
+  const targetProfile = document.profiles.find(profile => profile.id === targetProfileId);
+  if (!targetProfile) return { attempted: false, success: true, message: null };
 
-  const schedule = config.schedule;
-  const times: unknown[] = Array.isArray(schedule?.times) ? schedule.times : [];
-  if (schedule?.enabled && times.length > 0) {
+  const taskFlow = Array.isArray(config?.taskFlow) ? config.taskFlow : [];
+  const registeredPlans = document.plans.filter(plan =>
+    plan.profileIds.includes(targetProfile.id) || plan.timezoneProfileId === targetProfile.id
+  );
+  if (registeredPlans.length === 0) {
+    const legacyRegistered = getScheduleStatus().some(entry => entry.scheduleId === 'default');
+    if (!legacyRegistered) return { attempted: false, success: true, message: null };
+    const times: unknown[] = Array.isArray(config.schedule?.times) ? config.schedule.times : [];
+    if (config.schedule?.enabled && times.length > 0) {
+      let clientType: string | undefined;
+      try {
+        clientType = (await resolveConnection(targetProfile.id)).clientType;
+      } catch (error) {
+        logger.warn('读取连接配置失败，定时任务按默认客户端时区重新注册', {
+          error: error instanceof Error ? error.message : String(error)
+        });
+      }
+      const result = setupSchedule('default', times, taskFlow, clientType, targetProfile.id);
+      return summarizeScheduleSync(result, times);
+    }
+    const result = stopSchedule('default');
+    return { attempted: true, success: Boolean(result?.success), message: result?.message || null };
+  }
+
+  const registeredIds = new Set(getScheduleStatus().map(entry => entry.scheduleId));
+  const failures: string[] = [];
+  let attempted = false;
+  for (const plan of registeredPlans) {
+    if (!registeredIds.has(plan.id)) continue;
+    attempted = true;
+    const times = plan.schedule.times;
+    if (!plan.schedule.enabled || times.length === 0) {
+      stopSchedule(plan.id);
+      continue;
+    }
     let clientType: string | undefined;
     try {
-      clientType = (await resolveConnection()).clientType;
+      clientType = (await resolveConnection(plan.timezoneProfileId ?? targetProfile.id)).clientType;
     } catch (error) {
-      logger.warn('读取连接配置失败，定时任务按默认客户端时区重新注册', {
+      logger.warn('读取连接配置失败，计划定时按默认客户端时区重新注册', {
+        planId: plan.id,
         error: error instanceof Error ? error.message : String(error)
       });
     }
-    const result = setupSchedule(
-      'default',
-      times,
-      Array.isArray(config?.taskFlow) ? config.taskFlow : [],
-      clientType
+    const summary = summarizeScheduleSync(
+      setupSchedule(plan.id, times, taskFlow, clientType, targetProfile.id),
+      times
     );
-    return summarizeScheduleSync(result, times);
+    if (!summary.success) failures.push(summary.message || plan.id);
   }
-
-  // 配置已不需要定时执行，但进程内仍有注册：同步停止，避免继续按旧流程运行。
-  const result = stopSchedule('default');
-  return { attempted: true, success: Boolean(result?.success), message: result?.message || null };
+  if (!attempted) return { attempted: false, success: true, message: null };
+  return failures.length === 0
+    ? { attempted: true, success: true, message: null }
+    : { attempted: true, success: false, message: failures.join('; ') };
 }
 
 function readPlanOperatorNames(planRecord: Record<string, unknown>): string[] {
@@ -282,9 +323,9 @@ function readPlanOperatorNames(planRecord: Record<string, unknown>): string[] {
   return names;
 }
 
-async function resolveApplyClientType(): Promise<string | undefined> {
+async function resolveApplyClientType(profileId?: string): Promise<string | undefined> {
   try {
-    return (await resolveConnection()).clientType;
+    return (await resolveConnection(profileId)).clientType;
   } catch (error) {
     logger.warn('读取连接配置失败，养成计划按默认客户端校验', { error: errorMessage(error) });
     return undefined;
@@ -296,7 +337,8 @@ export async function applyPlanToTasks(
   settings: unknown = {},
   options: ApplyPlanOptions = {}
 ): Promise<ApplyPlanResult> {
-  const queueData = options.queueData ?? await loadTrainingQueue();
+  const profileId = options.profileId ?? await resolveActiveProfileId();
+  const queueData = options.queueData ?? await loadTrainingQueue(profileId);
   const planRecord = isRecord(plan) ? plan : null;
   const planRevision = planRecord?.queueRevision;
   if (typeof planRevision !== 'string' || !planRevision || planRevision !== getQueueRevision(queueData)) {
@@ -304,7 +346,7 @@ export async function applyPlanToTasks(
   }
 
   const applyContext = await resolveTrainingPlanApplyContext(planRecord, {
-    clientType: options.clientType ?? await resolveApplyClientType(),
+    clientType: options.clientType ?? await resolveApplyClientType(profileId),
     now: options.now
   });
   const staleReason = applyContext.gameDateMismatch
@@ -359,7 +401,7 @@ export async function applyPlanToTasks(
           ? config.taskFlow.find(task => task.id === targetTask.id && task.commandId === 'fight')
           : config.taskFlow[target.taskIndex];
       } else {
-        fightTask = (await getFlowTarget(queueData, config)).task;
+        fightTask = (await getFlowTarget(queueData, config, profileId)).task;
       }
       if (options.automatic && (!fightTask || fightTask.commandId !== 'fight')) {
         throw new Error('已应用的作战任务已被移除，请重新应用计划');
@@ -447,7 +489,7 @@ export async function applyPlanToTasks(
         flowName: config.name || config.flowName || '自动任务'
       };
       return config;
-    }, { taskFlow: [], schedule: { enabled: false, times: [] } });
+    }, { taskFlow: [], schedule: { enabled: false, times: [] } }, profileId);
 
     const { config, fightTask, smartStages, newStages, flowName } = appliedResult;
     const taskName = fightTask.name || '理智作战';
@@ -462,12 +504,12 @@ export async function applyPlanToTasks(
     queueData.settings = effectiveSettings;
     queueData.trainingFlow = trainingFlow;
     delete queueData.flowSyncError;
-    await saveTrainingQueue(queueData);
+    await saveTrainingQueue(queueData, profileId);
 
     // 配置与队列都已落盘；定时注册失败不回滚已生效的写入，而是作为部分失败上报，
     // 让客户端保留计划并重试。自动队列同步只改写智能关卡，不在此重注册定时任务。
     const refreshSchedule = options.refreshSchedule
-      ?? (options.automatic ? null : refreshRegisteredSchedule);
+      ?? (options.automatic ? null : (config: CombatTasksConfig) => refreshRegisteredSchedules(config, profileId));
     let scheduleSync: ScheduleSyncResult = { attempted: false, success: true, message: null };
     if (refreshSchedule) {
       try {

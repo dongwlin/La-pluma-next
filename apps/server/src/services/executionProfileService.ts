@@ -589,6 +589,45 @@ export async function deleteExecutionProfile(
   });
 }
 
+export async function readProfileTaskFlow(profileId: unknown): Promise<unknown[]> {
+  const profile = await getExecutionProfile(profileId);
+  return structuredClone(profile.taskFlow);
+}
+
+/**
+ * 读改写单个配置的任务流；文档锁覆盖读取、更新与写入，并发更新不会相互覆盖，
+ * 写入成功后 revision 递增。
+ */
+export async function updateProfileTaskFlow(
+  profileId: unknown,
+  updateFn: (taskFlow: unknown[]) => unknown[] | Promise<unknown[]>
+): Promise<ExecutionProfilesDocument> {
+  const normalized = requireProfileUuid(profileId, 'profileId');
+  return withDocumentLock(async () => {
+    const current = await loadDocumentLocked();
+    const profile = current.profiles.find(entry => entry.id === normalized);
+    if (!profile) {
+      throw agentError('AGENT_EXECUTION_PROFILE_NOT_FOUND', '执行配置不存在', {
+        statusCode: 404,
+        details: { profileId: normalized },
+        retryable: false
+      });
+    }
+    const taskFlow = await updateFn(structuredClone(profile.taskFlow));
+    if (!Array.isArray(taskFlow)) throw invalidDocument('taskFlow 必须是数组');
+    const profiles = current.profiles.map(entry =>
+      entry.id === normalized ? { ...entry, taskFlow } : entry
+    );
+    const next: ExecutionProfilesDocument = {
+      ...current,
+      profiles,
+      revision: current.revision + 1
+    };
+    await persistDocument(next);
+    return next;
+  });
+}
+
 export async function listMaaProfileImportCandidates(): Promise<ImportCandidate[]> {
   const profilesDir = await resolveMaaProfilesDir();
   if (!profilesDir) return [];
