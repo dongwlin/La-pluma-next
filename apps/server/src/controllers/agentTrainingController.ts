@@ -88,6 +88,7 @@ export async function applyPlan(req: TrainingRequest, res: ApiResponseWriter): P
   const { clientType } = await resolveRequestConnection(req, { allowOverrides: true });
   const payload: ApplyPlanResult = await operatorTrainingService.applyPlanToTasks(plan, settings, {
     clientType,
+    profileId: readProfileId(req),
     now
   });
   return sendSuccess(res, req, payload, '养成计划已应用到任务流程');

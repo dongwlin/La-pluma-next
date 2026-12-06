@@ -199,7 +199,7 @@ curl -X POST http://localhost:3000/api/agent/config/resource-source \
 
 删除数据必须同时传 `deleteData:true` 与 `confirmDeleteData:true`，否则 400 `AGENT_EXECUTION_PROFILE_DELETE_CONFIRM_REQUIRED`；UUID 不复用。计划 `id` 即 `scheduleId`；`schedule.enabled` 的计划由服务端注册 cron，注册失败只在 `planRegistration` 中报告，不回滚已保存文档。
 
-账户级数据接口接受可选 `profileId`（query 或 body），缺省使用 `activeProfileId`；识别、读取与解析使用同一 `profileId`。账户数据位于 `data/profiles/<uuid>/`，游戏级数据仍为全局。旧 `automation-tasks.json`、`profiles/default.toml` 与旧账户数据在首次读取配置时迁移，旧文件保留、目标存在不覆盖、文档最后写入，可重复重试。
+账户级数据接口（`/data/depot`、`/data/operbox`、`/drops/*`、`/training/*`）与识别动作（`/actions/depot-recognition`、`/actions/operbox-recognition`）接受可选 `profileId`（query 或 body），缺省使用 `activeProfileId`；识别、读取与解析使用同一 `profileId`。账户数据位于 `data/profiles/<uuid>/`，游戏级数据仍为全局。旧 `automation-tasks.json`、`profiles/default.toml` 与旧账户数据在首次读取配置时迁移，旧文件保留、目标存在不覆盖、文档最后写入，可重复重试。
 
 ## 响应、错误与 Run
 
