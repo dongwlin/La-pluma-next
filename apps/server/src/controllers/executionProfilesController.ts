@@ -171,13 +171,14 @@ export async function executeExecutionPlan(req: ExecutionProfilesRequest, res: A
     });
     const runId = reservation.run.runId;
     const results: Array<{ profileId: string; profileName: string; result: ScheduleFlowExecutionResult }> = [];
+    const profileNames = new Map(snapshot.profiles.map(profile => [profile.id, profile.name]));
     try {
       for (const [index, profile] of snapshot.profiles.entries()) {
         const result = await executeScheduleNow(
           snapshot.plan.id,
           profile.taskFlow,
           index === 0 ? { onBeforeStart: () => startAgentRunForExecution(runId) } : {},
-          { runId, profileId: profile.id }
+          { runId, profileId: profile.id, profileName: profileNames.get(profile.id) }
         );
         results.push({ profileId: profile.id, profileName: profile.name, result });
         if (!result.success && snapshot.plan.failurePolicy === 'stop') break;

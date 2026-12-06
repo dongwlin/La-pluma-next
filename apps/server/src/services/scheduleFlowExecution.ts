@@ -139,6 +139,7 @@ export interface ScheduleFlowExecutionOptions {
   /** Run 身份来自调用方；非字符串或空串按未关联处理。 */
   runId?: unknown;
   profileId?: string;
+  profileName?: string;
 }
 
 export interface ScheduleExecutionStatus {
@@ -176,6 +177,7 @@ export interface ScheduleFlowCompletedResult {
 export interface ScheduleFlowCompletion extends TaskCompletionInfo {
   scheduleId: string;
   profileId?: string;
+  profileName?: string;
 }
 
 /** 完成副作用结果：错误显式返回，调用方记录后不得伪装成执行失败。 */
@@ -318,6 +320,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
   let activeTaskProgress: ScheduleTaskProgress | null = null;
   const completionByResult = new WeakMap<object, ScheduleFlowCompletion>();
   let activeProfileId: string | undefined;
+  let activeProfileName: string | undefined;
 
   const executeCommandForProfile = (
     command: string,
@@ -1500,6 +1503,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
     completionByResult.set(completed, {
       scheduleId,
       ...(activeProfileId ? { profileId: activeProfileId } : {}),
+      ...(activeProfileName ? { profileName: activeProfileName } : {}),
       taskName: `定时任务 ${scheduleId}`,
       totalTasks: enabledTasks.length,
       successTasks: successCount,
@@ -1559,6 +1563,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
     const executionToken = Symbol(scheduleId);
     const runId = typeof options.runId === 'string' && options.runId.trim() ? options.runId : null;
     activeProfileId = typeof options.profileId === 'string' && options.profileId ? options.profileId : undefined;
+    activeProfileName = typeof options.profileName === 'string' && options.profileName ? options.profileName : undefined;
     let unexpectedError: unknown = null;
     try {
       return await withExecutionLease({
@@ -1590,6 +1595,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       if (ownsActiveExecution) {
         activeTaskProgress?.finish({ stopped: executionStatus.shouldStop });
         activeProfileId = undefined;
+        activeProfileName = undefined;
       }
       if (ownsActiveExecution && executionStatus.isRunning) {
         const wasStopped = executionStatus.shouldStop;

@@ -82,6 +82,7 @@ export interface MaaRealtimeLogEntry {
   message: string;
   runId?: string;
   operationId?: string;
+  profileId?: string;
 }
 
 export interface MaaChildOutputStream {
@@ -418,6 +419,7 @@ function appendRealtimeLog(level: MaaLogLevel, message: string): MaaRealtimeLogE
   };
   if (context.runId) entry.runId = context.runId;
   if (context.operationId) entry.operationId = context.operationId;
+  if (context.profileId) entry.profileId = context.profileId;
   taskStatus.logs.push(entry);
   trimRealtimeLogs();
   return entry;

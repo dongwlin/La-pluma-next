@@ -4,6 +4,8 @@ export interface LogContext {
   requestId?: string;
   runId?: string;
   operationId?: string;
+  profileId?: string;
+  profileName?: string;
 }
 
 const requestStorage = new AsyncLocalStorage<LogContext>();

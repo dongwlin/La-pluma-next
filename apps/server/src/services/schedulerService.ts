@@ -1,4 +1,5 @@
 import { resolveConnection } from './connectionService.ts';
+import { getExecutionProfile } from './executionProfileService.ts';
 import { withExecutionLogContext } from '../utils/logContext.ts';
 import { createLogger } from '../utils/logger.ts';
 import {
@@ -203,9 +204,10 @@ export async function executeScheduledTaskFromCron(
       operationId: 'run_daily_flow',
       ...(profileId ? { profileId } : {})
     }, async () => {
+      const profileName = await resolveProfileName(profileId);
       const result = await executor.execute(taskFlow, scheduleId, {
         onBeforeStart: () => startAgentRunForExecution(runId)
-      }, { runId, profileId });
+      }, { runId, profileId, profileName });
       const totalSteps = Array.isArray(taskFlow) ? taskFlow.filter(task => task?.enabled).length : 0;
       settleDailyFlowRun(runId, { ...result, scheduleId, totalSteps });
       await flushDailyFlowRunStore('定时流程终态持久化失败', runId);
@@ -261,6 +263,15 @@ export function getScheduleStatus(): ScheduleRegistrationStatus[] {
   return scheduleTriggerRuntime.getStatus();
 }
 
+async function resolveProfileName(profileId?: string): Promise<string | undefined> {
+  if (!profileId) return undefined;
+  try {
+    return (await getExecutionProfile(profileId)).name;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function executeScheduleNow(
   scheduleId: string,
   taskFlow: unknown,
@@ -268,9 +279,10 @@ export async function executeScheduleNow(
   options: ScheduleFlowExecutionOptions = {},
   context: ScheduledFlowExecutionContext = {}
 ): Promise<ScheduleFlowExecutionResult> {
-  logger.info('手动触发执行', { scheduleId, runId: options.runId || null });
+  logger.info('手动触发执行', { scheduleId, runId: options.runId || null, profileId: options.profileId || null });
   const executor = context.executor || scheduleFlowExecutor;
-  const result = await executor.execute(taskFlow, scheduleId, lifecycle, options);
+  const profileName = options.profileName ?? await resolveProfileName(options.profileId);
+  const result = await executor.execute(taskFlow, scheduleId, lifecycle, { ...options, profileName });
   const runId = typeof options.runId === 'string' && options.runId ? options.runId : null;
   // 调用方（HTTP Run 结算或后台 onSettled）在 execute 返回后的微任务里写终态；
   // 把副作用放到下一轮事件循环，并先 flush Run 存储，避免通知/养成占用租约或
