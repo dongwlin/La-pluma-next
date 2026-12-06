@@ -12,6 +12,7 @@ import { acquireMaaExecutionLease } from './executionCoordinatorService.ts';
 import type { MaaExecutionLeaseRequest } from './executionCoordinatorService.ts';
 import { addLog, execMaaCommandUnlocked } from './maaProcessService.ts';
 import { isValidProfileId } from './profileDataPathService.ts';
+import { loadExecutionProfiles } from './executionProfileService.ts';
 import type {
   MaaBackgroundStart,
   MaaCommandError,
@@ -207,6 +208,21 @@ const PROFILE_SCOPED_COMMANDS: ReadonlySet<string> = new Set([
  * 账户级命令必须显式绑定 maa-cli profile；未指定时沿用 maa-cli 的默认 profile。
  * 同一命令已带 `--profile`/`-p` 时不重复追加。
  */
+async function resolveCommandProfileId(
+  command: string,
+  profileId?: string | null
+): Promise<string | undefined> {
+  if (!PROFILE_SCOPED_COMMANDS.has(command)) return undefined;
+  if (profileId) return profileId;
+  try {
+    const document = await loadExecutionProfiles();
+    return document.activeProfileId || undefined;
+  } catch (error) {
+    logger.warn('读取执行配置失败，MAA 命令按默认 profile 执行', { error: errorMessageOf(error) });
+    return undefined;
+  }
+}
+
 export function appendMaaProfileArgument(
   command: string,
   args: readonly string[],
@@ -309,7 +325,11 @@ export async function execMaaCommand(
   ports: MaaProcessPorts = {},
   profileId?: string
 ): Promise<MaaCommandOutput | MaaBackgroundStart> {
-  const commandArgs = appendMaaProfileArgument(command, args, profileId);
+  const commandArgs = appendMaaProfileArgument(
+    command,
+    args,
+    await resolveCommandProfileId(command, profileId)
+  );
   const commandArgsError = validateRoguelikeCommandArgs(command, args);
   if (commandArgsError) {
     throw agentError('AGENT_VALIDATION_TASK_ARGS_INVALID', commandArgsError, { statusCode: 400, retryable: false });
@@ -661,7 +681,11 @@ export async function execDynamicTask(
     }
     if (userResource) runArgs.push('--user-resource');
     runArgs.push('--batch');
-    const runProfileArgs = appendMaaProfileArgument('run', runArgs, runtime.profileId);
+    const runProfileArgs = appendMaaProfileArgument(
+      'run',
+      runArgs,
+      runtime.profileId ?? await resolveCommandProfileId('run')
+    );
     if (taskName && !waitForCompletion) {
       const { onSettled: lifecycleOnSettled, ...processLifecycle } = lifecycle;
       const result = await executeCommand(

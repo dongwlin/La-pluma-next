@@ -50,6 +50,14 @@ export function resolveMaintenanceConnection(request: MaintenanceRequest): Promi
   return resolveRequestConnection(request, { allowOverrides: true });
 }
 
+/** 可选 `profileId`：query 与 body 按既有顺序合并，空白按未提供处理。 */
+export function readMaintenanceProfileId(request: MaintenanceRequest): string | undefined {
+  const query = isRecord(request.query) ? request.query : {};
+  const body = isRecord(request.body) ? request.body : {};
+  const profileId = { ...query, ...body }.profileId;
+  return typeof profileId === 'string' && profileId.trim() ? profileId.trim() : undefined;
+}
+
 /**
  * profile 保存体：Express 5 未解析或缺失请求体按旧实现的 `|| {}` 归一为空对象；
  * 返回 unknown 是因为顶层形状与 connection/instance_options 的合并与字段校验

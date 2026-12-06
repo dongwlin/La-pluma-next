@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { copyFile, readdir, rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { agentError } from '../utils/apiHelper.ts';
 import { ensureDir, readJsonFile, writeJsonFile } from '../utils/fileHelper.ts';
@@ -665,16 +665,13 @@ export async function importMaaProfile(
     });
   }
   const sourcePath = join(profilesDir, `${normalizedName}.toml`);
-  const content = await readFile(sourcePath, 'utf-8').catch(error => {
-    if (isMissingError(error)) {
-      throw agentError('AGENT_EXECUTION_PROFILE_IMPORT_NOT_FOUND', 'MAA profile 不存在', {
-        statusCode: 404,
-        details: { profileName: normalizedName },
-        retryable: false
-      });
-    }
-    throw error;
-  });
+  if (!(await pathExists(sourcePath))) {
+    throw agentError('AGENT_EXECUTION_PROFILE_IMPORT_NOT_FOUND', 'MAA profile 不存在', {
+      statusCode: 404,
+      details: { profileName: normalizedName },
+      retryable: false
+    });
+  }
   const name = normalizeName(displayName ?? normalizedName, 'name');
 
   return withDocumentLock(async () => {
@@ -686,9 +683,6 @@ export async function importMaaProfile(
     const profileId = randomUUID();
     await ensureDir(profilesDir);
     await copyFileExclusive(sourcePath, join(profilesDir, `${profileId}.toml`));
-    if (content.length === 0) {
-      await rm(join(profilesDir, `${profileId}.toml`), { force: true });
-    }
     await ensureDir(getProfileDataDir(profileId));
     const profiles = [...current.profiles, { id: profileId, name, taskFlow: [] }];
     const next: ExecutionProfilesDocument = {

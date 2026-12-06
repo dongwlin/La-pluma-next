@@ -66,6 +66,7 @@ import {
   parseCopilotPlanQuery,
   parseCopilotSearchQuery,
   parseDryRunBody,
+  readMaintenanceProfileId,
   parseGithubReleaseList,
   parseMaaProfileBody,
   parseParadoxSearchQuery,
@@ -203,7 +204,7 @@ export async function runDepotRecognition(req: MaintenanceRequest, res: ApiRespo
   if (parseDryRunBody(req.body).dryRun) {
     return sendDryRun(res, req, plan);
   }
-  return sendRecognitionResult(res, req, await parseDepotData(), '仓库');
+  return sendRecognitionResult(res, req, await parseDepotData({ profileId: readMaintenanceProfileId(req) }), '仓库');
 }
 
 export async function runOperboxRecognition(req: MaintenanceRequest, res: ApiResponseWriter): Promise<void> {
@@ -214,7 +215,7 @@ export async function runOperboxRecognition(req: MaintenanceRequest, res: ApiRes
   if (parseDryRunBody(req.body).dryRun) {
     return sendDryRun(res, req, plan);
   }
-  return sendRecognitionResult(res, req, await parseOperBoxData(), '干员');
+  return sendRecognitionResult(res, req, await parseOperBoxData({ profileId: readMaintenanceProfileId(req) }), '干员');
 }
 
 export async function readCoreChangelog(req: MaintenanceRequest, res: ApiResponseWriter): Promise<void> {
@@ -439,7 +440,7 @@ export async function registerSchedule(req: MaintenanceRequest, res: ApiResponse
   const { scheduleId, times, taskFlow } = parseScheduleSetupBody(req.body);
   // 执行时间按连接 profile 的客户端服务区时区触发；请求体与响应形状不变。
   const { clientType } = await resolveMaintenanceConnection(req);
-  const result = setupSchedule(scheduleId, times, taskFlow, clientType);
+  const result = setupSchedule(scheduleId, times, taskFlow, clientType, readMaintenanceProfileId(req));
   if (!result.success) {
     return sendError(res, req, agentError('AGENT_SCHEDULE_SETUP_FAILED', result.message, { statusCode: 400 }));
   }
