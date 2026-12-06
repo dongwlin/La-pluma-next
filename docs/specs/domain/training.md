@@ -53,6 +53,10 @@
 
 计划中的 `isOpen` 与 `summary.todayOpenResourceStages`/`todayClosedResourceStages` 由服务端按连接 profile 的游戏日（时区 + 每日 04:00 日界）判定，与总览、执行跳过同源；`summary.gameDate`/`clientType` 标明判定所用上下文。资源收集全开放期间服务端把该服务区所有资源本按开放处理；计划生成未显式传客户端类型时读取连接 profile，队列变更与 `POST /training/sync` 的自动同步不会退回连接默认时区。
 
+## 队列存储与 profile 作用域
+
+养成队列按执行配置隔离，文件为 `data/profiles/<uuid>/training-queue.json`；`/api/agent/training/*` 接受可选 `profileId`（query 或 body），缺省使用 `activeProfileId`。队列读取、入队、移除、排序、设置与计划生成都使用同一 `profileId`；候选列表与仓库快照也按该配置读取。`revision` 仍只由队列成员与精英目标计算，不包含设置。
+
 ## 队列命令
 
 | 命令 | 端点 | 写后刷新 | 刷新失败 fallback |

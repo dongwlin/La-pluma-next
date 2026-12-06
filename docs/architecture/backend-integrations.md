@@ -18,11 +18,12 @@
 ## 执行租约与动态任务
 
 - `maaExecutionService` 维护固定的设备变更命令集合，`requiresMaaExecutionLease` 据此决定是否先取租约。取得租约后先跑 `onBeforeStart` 再 spawn；后台执行的租约在子进程实际退出后释放，“已启动”响应不等于完成。非设备变更命令不申请租约；租约的占用、回收与快照语义见[执行身份与生命周期](execution.md#52-外部占用)。
-- 动态任务在 MAA 配置目录 `tasks/` 下为每次执行创建独立临时目录，内含 `task.toml` 与记录 PID/开始时间的 `owner.json`；顶层 `client_type` 依次取运行时显式覆盖、任务 `params.client_type` 与连接 profile。
+- 动态任务在 MAA 配置目录 `tasks/` 下为每次执行创建独立临时目录，内含 `task.toml` 与记录 PID/开始时间的 `owner.json`；顶层 `client_type` 依次取运行时显式覆盖、任务 `params.client_type` 与连接 profile。执行配置存在时，`run` 与设备动作命令追加 `--profile <uuid>`；未指定配置时沿用 maa-cli 的 default profile。
 - 动态任务目录与租约在失败和完成时都清理；启动时只删除“持有 PID 不存活且 `owner.json` 超过 24 小时”的固定前缀目录，缺失或损坏的归属标记保留。`MAA_EXECUTION_BUSY` 与 `stopped` 原样抛出，其余错误重建字段后抛出。
 
 ## profile 与连接
 
+- 执行配置的 `profile.id` 是 UUID v4，同时是 maa-cli profile 名、`data/profiles/<uuid>/` 数据目录与 Run 元数据。创建配置时把 `profiles/default.toml` 的 `connection` 与 `instance_options` 复制到 `profiles/<uuid>.toml`；非 UUID 的既有 maa profile 只能经导入接口显式导入，不自动全量迁移。
 - MAA 配置目录由 `maa dir config` 解析并按进程缓存，失败在冷却期内复用同一错误；profile 名必须匹配 `[A-Za-z0-9][A-Za-z0-9_-]{0,63}`，配置路径 `resolve` 后校验未越出 `profiles/`。
 - 读取 profile 返回 `{connection, instance_options}`：`connection` 并入 `[behavior].auto_reconnect`，旧版误写在 `[connection]` 的值只在 `[behavior]` 缺失时兼容；`preset`/`touch_mode` 归一为 maa-cli 规范名。文件缺失或读取失败返回环境默认连接与空实例选项。
 - 保存走文本文件读改写排队与原子替换；同一 profile 串行，解析或写入失败不写回。`connection` 与 `instance_options` 各自合并，未知字段原样保留；非法 `preset`/`touch_mode` 返回 400 且不落盘。

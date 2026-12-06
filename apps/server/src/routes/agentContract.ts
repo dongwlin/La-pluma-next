@@ -77,7 +77,7 @@ export interface AgentOperationExecution {
 /** 清单中的一条能力定义；`advertised` 决定是否进入 manifest。 */
 export interface AgentOperationDefinition {
   id: string;
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE';
   path: string;
   description: string;
   tags: string[];
@@ -769,6 +769,129 @@ export const AGENT_OPERATIONS: readonly RegisteredAgentOperation[] = Object.free
         clientType: { type: 'string', ...runtimeDefault('clientType') }
       }
     }
+  }),
+  operation({
+    id: 'get_execution_profiles',
+    method: 'GET',
+    path: '/api/agent/execution-profiles',
+    description: 'Return the execution profile document: profiles, plans, activeProfileId, and revision.',
+    tags: ['Profiles']
+  }),
+  operation({
+    id: 'save_execution_profiles',
+    method: 'PUT',
+    path: '/api/agent/execution-profiles',
+    description: 'Replace the execution profile document with optimistic revision checking. Reports document save result and plan schedule registration separately.',
+    tags: ['Profiles'],
+    safety: lowRiskWrite(['update_execution_profiles']),
+    body_schema: {
+      type: 'object',
+      required: ['expectedRevision', 'document'],
+      properties: {
+        expectedRevision: { type: 'integer', minimum: 0 },
+        document: { type: 'object', description: 'Version 2 execution profile document without the revision field.' }
+      }
+    }
+  }),
+  operation({
+    id: 'set_active_execution_profile',
+    method: 'POST',
+    path: '/api/agent/execution-profiles/active',
+    description: 'Switch only activeProfileId while preserving the rest of the document.',
+    tags: ['Profiles'],
+    safety: lowRiskWrite(['switch_execution_profile']),
+    body_schema: {
+      type: 'object',
+      required: ['expectedRevision', 'profileId'],
+      properties: {
+        expectedRevision: { type: 'integer', minimum: 0 },
+        profileId: profileIdProperty
+      }
+    }
+  }),
+  operation({
+    id: 'create_execution_profile',
+    method: 'POST',
+    path: '/api/agent/execution-profiles/profiles',
+    description: 'Create an execution profile with a server-generated UUID and copy profiles/default.toml connection settings to profiles/<uuid>.toml.',
+    tags: ['Profiles'],
+    safety: lowRiskWrite(['create_execution_profile']),
+    body_schema: {
+      type: 'object',
+      required: ['expectedRevision', 'name'],
+      properties: {
+        expectedRevision: { type: 'integer', minimum: 0 },
+        name: { type: 'string', minLength: 1, maxLength: 64 },
+        taskFlow: { type: 'array', items: { type: 'object' } }
+      }
+    }
+  }),
+  operation({
+    id: 'delete_execution_profile',
+    method: 'DELETE',
+    path: '/api/agent/execution-profiles/profiles/{profileId}',
+    description: 'Remove an execution profile from the document by default; deleting its TOML and account data requires deleteData with confirmDeleteData=true.',
+    tags: ['Profiles'],
+    safety: consequential(['delete_execution_profile']),
+    path_schema: {
+      type: 'object',
+      required: ['profileId'],
+      properties: { profileId: profileIdProperty }
+    },
+    body_schema: {
+      type: 'object',
+      required: ['expectedRevision'],
+      properties: {
+        expectedRevision: { type: 'integer', minimum: 0 },
+        deleteData: { type: 'boolean', default: false },
+        confirmDeleteData: { type: 'boolean', default: false }
+      }
+    }
+  }),
+  operation({
+    id: 'list_execution_profile_import_candidates',
+    method: 'GET',
+    path: '/api/agent/execution-profiles/import-candidates',
+    description: 'List existing non-UUID maa-cli profiles that can be imported explicitly; no bulk import is performed automatically.',
+    tags: ['Profiles']
+  }),
+  operation({
+    id: 'import_execution_profile',
+    method: 'POST',
+    path: '/api/agent/execution-profiles/import',
+    description: 'Import one existing maa-cli profile as a new UUID execution profile.',
+    tags: ['Profiles'],
+    safety: lowRiskWrite(['import_execution_profile']),
+    body_schema: {
+      type: 'object',
+      required: ['expectedRevision', 'profileName'],
+      properties: {
+        expectedRevision: { type: 'integer', minimum: 0 },
+        profileName: { type: 'string', minLength: 1, maxLength: 64 },
+        name: { type: 'string', minLength: 1, maxLength: 64 }
+      }
+    }
+  }),
+  operation({
+    id: 'execute_execution_plan',
+    method: 'POST',
+    path: '/api/agent/execution-profiles/plans/{planId}/execute',
+    description: 'Execute an execution plan sequentially with profile-scoped task flows. Completion is decided by the Run terminal state.',
+    tags: ['Profiles', 'Execution'],
+    safety: consequential(['run_execution_plan']),
+    execution: execution({
+      mode: 'sync',
+      waitForCompletion: true,
+      pollAction: 'get_current_run',
+      stopAction: 'stop_task',
+      conflictsWith: ['maa-execution'],
+      producesRun: true
+    }),
+    path_schema: {
+      type: 'object',
+      required: ['planId'],
+      properties: { planId: profileIdProperty }
+    }
   })
 ]);
 
@@ -1022,7 +1145,8 @@ export function buildOpenApiSpec(defaults: AgentRuntimeDefaults = {}): OpenApiDo
       { name: 'Activity' },
       { name: 'Execution' },
       { name: 'Logs' },
-      { name: 'Preview' }
+      { name: 'Preview' },
+      { name: 'Profiles' }
     ],
     paths,
     components: {

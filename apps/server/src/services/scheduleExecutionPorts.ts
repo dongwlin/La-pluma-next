@@ -21,13 +21,14 @@ export function createScheduleExecutionPorts(
   overrides: Partial<ScheduleExecutionPorts> = {}
 ): ScheduleExecutionPorts {
   return {
-    executeCommand: execMaaCommand,
-    executeDynamicTask: (taskId, taskConfig, taskName, taskType, waitForCompletion, clientType) =>
-      execDynamicTask(taskId, taskConfig, taskName, taskType, waitForCompletion, false, { clientType }),
+    executeCommand: (command, args, taskName, taskType, waitForCompletion, profileId) =>
+      execMaaCommand(command, args, taskName, taskType, waitForCompletion, false, undefined, undefined, profileId),
+    executeDynamicTask: (taskId, taskConfig, taskName, taskType, waitForCompletion, clientType, profileId) =>
+      execDynamicTask(taskId, taskConfig, taskName, taskType, waitForCompletion, false, { clientType, profileId }),
     createLogCheckpoint: createMaaLogCheckpoint,
     readLogSince: readMaaLogIncrement,
-    resolveConnection: async () => {
-      const connection = await resolveConnection();
+    resolveConnection: async (profileId) => {
+      const connection = await resolveConnection(profileId);
       return {
         adbPath: String(connection.adbPath),
         address: String(connection.address),
@@ -45,17 +46,17 @@ export function createScheduleExecutionPorts(
     }),
     shouldCaptureNotificationScreenshot,
     sendCompletionNotification: sendTaskCompletionNotification,
-    recordDrops,
+    recordDrops: (input, profileId) => recordDrops(input, { profileId }),
     // 仓库解析按需加载，保持既有的惰性导入与运行数据写入时机。
-    parseDepotData: async () => {
+    parseDepotData: async (profileId) => {
       const { parseDepotData } = await import('./dataParserService.ts');
-      return parseDepotData();
+      return parseDepotData({ profileId });
     },
-    parseOperBoxData: async () => {
+    parseOperBoxData: async (profileId) => {
       const { parseOperBoxData } = await import('./dataParserService.ts');
-      return parseOperBoxData();
+      return parseOperBoxData({ profileId });
     },
-    refreshSmartTrainingStages: updateSmartTrainingStages,
+    refreshSmartTrainingStages: (scheduleId) => updateSmartTrainingStages(scheduleId),
     withExecutionLease: withMaaExecutionLease,
     ...overrides
   };

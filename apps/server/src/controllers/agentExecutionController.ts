@@ -2,6 +2,7 @@ import { execMaaCommand, execDynamicTask, execDynamicTasks } from '../services/m
 import { stopCurrentTask } from '../services/maaProcessService.ts';
 import { executeScheduleNow, getScheduledTaskFlowPlan, stopScheduleExecution } from '../services/schedulerService.ts';
 import { loadUserConfig } from '../services/configStorageService.ts';
+import { getExecutionProfile, resolveActiveProfileId } from '../services/executionProfileService.ts';
 import {
   createDailyFlowExecutionError,
   executePreflightAgentTask,
@@ -601,6 +602,7 @@ interface StartDailyFlowBackgroundOptions {
   taskFlow: unknown[];
   lifecycle: TrackedExecutionLifecycle;
   runId: string;
+  profileId?: string;
   legacyBusyCode: string | null;
   acceptedResult: unknown;
 }
@@ -615,6 +617,7 @@ function startDailyFlowBackground({
   taskFlow,
   lifecycle,
   runId,
+  profileId,
   legacyBusyCode,
   acceptedResult
 }: StartDailyFlowBackgroundOptions): Promise<unknown> {
@@ -642,7 +645,7 @@ function startDailyFlowBackground({
           lifecycle.onStarted?.();
           resolve(acceptedResult);
         }
-      }, { runId });
+      }, { runId, profileId });
     } catch (error) {
       reject(error);
       return;
@@ -668,6 +671,7 @@ function startDailyFlowBackground({
 interface TrackedDailyFlowOptions {
   scheduleId: string;
   taskFlow: unknown[];
+  profileId?: string;
   waitForCompletion?: boolean;
   metadata?: unknown;
   legacyBusyCode?: string | null;
@@ -683,6 +687,7 @@ function executeTrackedDailyFlow(
   {
     scheduleId,
     taskFlow,
+    profileId,
     waitForCompletion = true,
     metadata,
     legacyBusyCode = null,
@@ -701,7 +706,7 @@ function executeTrackedDailyFlow(
     metadata,
     execute: async (lifecycle, { runId }) => {
       if (waitForCompletion) {
-        const result = await executeScheduleNow(scheduleId, taskFlow, lifecycle, { runId });
+        const result = await executeScheduleNow(scheduleId, taskFlow, lifecycle, { runId, profileId });
         const failure = createDailyFlowExecutionError(result);
         if (failure) throw mapLegacyBusyError(failure, legacyBusyCode);
         return { ...result, scheduleId, totalSteps, ...extraResult };
@@ -712,6 +717,7 @@ function executeTrackedDailyFlow(
         taskFlow,
         lifecycle,
         runId,
+        profileId,
         legacyBusyCode,
         acceptedResult: {
           success: true,
@@ -1525,12 +1531,15 @@ function startFightBackground({
   });
 }
 
-async function loadAutomationTaskFlow(overrideTaskFlow: unknown = null): Promise<unknown[]> {
+async function loadAutomationTaskFlow(overrideTaskFlow: unknown = null, profileId?: string): Promise<unknown[]> {
   if (Array.isArray(overrideTaskFlow)) return overrideTaskFlow;
-  const saved = await loadUserConfig('automation-tasks');
-  if (!saved.success) return [];
-  const taskFlow = readField(saved.data, 'taskFlow');
-  return Array.isArray(taskFlow) ? taskFlow : [];
+  const profile = await getExecutionProfile(profileId ?? await resolveActiveProfileId());
+  return Array.isArray(profile.taskFlow) ? profile.taskFlow : [];
+}
+
+function readRequestProfileId(input: unknown): string | undefined {
+  const profileId = isRecord(input) ? input.profileId : undefined;
+  return typeof profileId === 'string' && profileId.trim() ? profileId.trim() : undefined;
 }
 
 function sendStopSuccess(
@@ -1813,14 +1822,17 @@ export async function executeSchedule(
     return sendError(res, req, agentError('AGENT_VALIDATION_TASK_FLOW_INVALID', '任务流程格式无效', { statusCode: 400 }));
   }
   const waitForCompletion = parseWaitForCompletion(requestBody.waitForCompletion);
+  const profileId = readRequestProfileId(requestBody);
   return executeTrackedDailyFlow(req, res, {
     scheduleId,
     taskFlow,
+    profileId,
     waitForCompletion,
     metadata: {
       taskName: `任务流程 ${scheduleId}`,
       taskType: 'schedule',
       scheduleId,
+      ...(profileId ? { profileId } : {}),
       trigger: 'schedule-api'
     },
     legacyBusyCode: 'AGENT_SCHEDULE_ALREADY_RUNNING',
@@ -1833,12 +1845,12 @@ export async function startGame(
   res: ExecutionResponseWriter
 ): Promise<unknown> {
   const waitForCompletion = parseWaitForCompletion(readField(req.body, 'waitForCompletion'));
-  const { clientType, address } = await resolveRequestConnection(req, { allowOverrides: true })
+  const { clientType, address, profileId } = await resolveRequestConnection(req, { allowOverrides: true })
   return executeTrackedAgentAction(req, res, {
     operationId: 'start_game',
-    input: { clientType, address, waitForCompletion },
+    input: { profileId, clientType, address, waitForCompletion },
     waitForCompletion,
-    metadata: { taskName: '启动游戏', taskType: 'agent' },
+    metadata: { taskName: '启动游戏', taskType: 'agent', profileId },
     execute: lifecycle => execMaaCommand(
       'startup',
       [clientType, '-a', address],
@@ -1846,7 +1858,9 @@ export async function startGame(
       'agent',
       waitForCompletion,
       false,
-      lifecycle
+      lifecycle,
+      undefined,
+      profileId
     ),
     successMessage: '游戏启动命令执行完成',
     acceptedMessage: '游戏启动命令已接受'
@@ -1863,8 +1877,9 @@ export async function runDailyFlow(
     taskFlow: overrideTaskFlow,
     waitForCompletion
   } = normalizeDailyFlowRequest(req.body || {});
-  const taskFlow = await loadAutomationTaskFlow(overrideTaskFlow);
-  const planResult = await getScheduledTaskFlowPlan(taskFlow);
+  const profileId = readRequestProfileId(req.body);
+  const taskFlow = await loadAutomationTaskFlow(overrideTaskFlow, profileId);
+  const planResult = await getScheduledTaskFlowPlan(taskFlow, profileId);
   if (!planResult.success) {
     const planError = createDailyFlowExecutionError(planResult);
     return sendError(res, req, planError ?? planResult);
@@ -1891,11 +1906,13 @@ export async function runDailyFlow(
   return executeTrackedDailyFlow(req, res, {
     scheduleId,
     taskFlow,
+    profileId,
     waitForCompletion,
     metadata: {
       taskName: `今日流程 ${scheduleId}`,
       taskType: 'schedule',
       scheduleId,
+      ...(profileId ? { profileId } : {}),
       trigger: 'agent-api'
     },
     successMessage: '今日流程执行完成',

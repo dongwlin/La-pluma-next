@@ -182,6 +182,25 @@ curl -X POST http://localhost:3000/api/agent/config/resource-source \
 
 更新相关参数错误码：`AGENT_MAA_UPDATE_CORE_CHANNEL_INVALID`（400，`details.version`，仅显式传入且非 `stable`/`beta`/`alpha`）来自 `update-core`；`AGENT_MAA_UPDATE_CLI_CHANNEL_INVALID`（400，`details.channel`）与 `AGENT_MAA_UPDATE_CLI_UNSUPPORTED`（409，`retryable:false`，`details.channel`/`source`；`dryRun` 不拦截）来自 `update-cli`；`AGENT_UPDATE_CHANNEL_SCOPE_INVALID`（400）、`AGENT_UPDATE_CHANNEL_INVALID`（400）与 `AGENT_RESOURCE_SOURCE_INVALID`（400，`retryable:false`）来自渠道与资源源写入。
 
+## 执行配置（多 profile）
+
+执行配置文档由服务端独占维护，默认文件 `data/user-configs/execution-profiles.json`（`version: 2`）。`profile.id` 与 `plan.id` 都是服务端生成的 UUID v4，创建后不可变；`profile.name` 忽略大小写全库唯一。文档顶层 `revision` 每次写入递增，写操作请求体必须携带 `expectedRevision`，不一致返回 409 `AGENT_EXECUTION_PROFILES_REVISION_CONFLICT`。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `GET` | `/api/agent/execution-profiles` | 返回完整文档 `{version,revision,activeProfileId,profiles,plans}` |
+| `PUT` | `/api/agent/execution-profiles` | `{expectedRevision,document}`；返回 `{document,planRegistration}`，文档保存与计划定时注册分别报告 |
+| `POST` | `/api/agent/execution-profiles/active` | `{expectedRevision,profileId}`；只改 `activeProfileId` |
+| `POST` | `/api/agent/execution-profiles/profiles` | `{expectedRevision,name,taskFlow?}`；创建 UUID 配置并复制 `default.toml` 的 connection/instance_options |
+| `DELETE` | `/api/agent/execution-profiles/profiles/{profileId}` | `{expectedRevision,deleteData?,confirmDeleteData?}`；默认保留 TOML 与数据 |
+| `GET` | `/api/agent/execution-profiles/import-candidates` | 列出非 UUID 的既有 maa profile |
+| `POST` | `/api/agent/execution-profiles/import` | `{expectedRevision,profileName,name?}`；显式导入一个既有 profile |
+| `POST` | `/api/agent/execution-profiles/plans/{planId}/execute` | 按计划快照顺序执行；终态由 Run 决定 |
+
+删除数据必须同时传 `deleteData:true` 与 `confirmDeleteData:true`，否则 400 `AGENT_EXECUTION_PROFILE_DELETE_CONFIRM_REQUIRED`；UUID 不复用。计划 `id` 即 `scheduleId`；`schedule.enabled` 的计划由服务端注册 cron，注册失败只在 `planRegistration` 中报告，不回滚已保存文档。
+
+账户级数据接口接受可选 `profileId`（query 或 body），缺省使用 `activeProfileId`；识别、读取与解析使用同一 `profileId`。账户数据位于 `data/profiles/<uuid>/`，游戏级数据仍为全局。旧 `automation-tasks.json`、`profiles/default.toml` 与旧账户数据在首次读取配置时迁移，旧文件保留、目标存在不覆盖、文档最后写入，可重复重试。
+
 ## 响应、错误与 Run
 
 所有标准响应含 `success`、`message`、`meta`；真实执行响应还含 `runId`、`run`、`pollUrl`、`stopUrl`，后台接受返回 202。`dryRun` 设 `meta.dryRun:true`；失败响应 `error` 含 `code`、`details`、`retryable`；执行器忙碌返回 409。`/api` 未匹配路径 404 `AGENT_ROUTE_NOT_FOUND`；JSON 解析失败 400 `AGENT_REQUEST_BODY_INVALID`，超限 413 `AGENT_REQUEST_BODY_TOO_LARGE`，字符集不支持 415 `AGENT_REQUEST_CHARSET_UNSUPPORTED`；路径参数解码失败 400 `AGENT_REQUEST_PATH_INVALID`；用户配置写接口（`POST /api/agent/config/user/{configType}` 与 `POST /api/agent/notifications/config`）请求体必须是 JSON 对象，否则 400 `AGENT_CONFIG_DATA_INVALID`。错误状态限制 400–599；业务错误保留公开 `code`/`message`/`details`/`retryable`，`retryable` 只来自错误本身；未知内部错误 500 `AGENT_INTERNAL_ERROR`，不泄露 message、details 或堆栈。错误响应与日志不回显查询串。

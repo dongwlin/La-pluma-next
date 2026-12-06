@@ -80,13 +80,20 @@ draining：`close()` 第一次调用即进入 `draining`——拒绝注册新步
 
 ### 用户配置存储
 
-- 类型白名单固定为 `activity-cache`、`auto-update`、`automation-tasks`、`combat-tasks`、`notification`、`roguelike-tasks`、`training-queue`，与磁盘 `apps/server/data/user-configs/<类型>.json` 一一对应；白名单外读写拒绝，`getAllUserConfigs` 也只收集白名单文件。
+- 类型白名单固定为 `activity-cache`、`auto-update`、`automation-tasks`、`combat-tasks`、`execution-profiles`、`notification`、`roguelike-tasks`、`training-queue`，与磁盘 `apps/server/data/user-configs/<类型>.json` 一一对应；白名单外读写拒绝，`getAllUserConfigs` 也只收集白名单文件。
 - 载荷只要求顶层 JSON 对象，不收窄字段。`saveUserConfig` 整份覆盖；`updateUserConfig` 是排队读改写；跨调用“先 load 再 save”不构成原子读改写。
 - 读取缺失返回 `null`，损坏返回错误 envelope、不返回部分内容；删除不存在也按已完成。
 
+### 执行配置与账户数据
+
+- 执行配置文档为 `data/user-configs/execution-profiles.json`（`version: 2`），保存走原子替换并按服务内队列串行；`revision` 只由服务端递增。
+- 账户级数据统一落在 `data/profiles/<uuid>/`：`depot.json`、`operbox.json`、`training-queue.json` 与 `drop-records/`。所有账户数据路径只能经 `profileDataPathService` 获取，禁止在调用方拼接 `dataDir + 文件名`。游戏级数据（`materials.json`、`operator-materials.json`、`material-formulas.json`、`penguin-drop-data.json`、`operatorQuotes.json`、`activity-cache`）保持全局。
+- 首次读取配置时执行旧数据迁移：`automation-tasks.json` 转为一个 UUID 配置与一个 UUID 计划，`profiles/default.toml` 复制为 `profiles/<uuid>.toml`，旧 `depot`/`operbox`/`training-queue`/`drop-records` 复制到配置目录。旧文件保留、目标存在不覆盖，全部复制完成后才写配置文档，因此失败可重试且重复执行幂等。
+- 删除配置默认只从文档移除，保留 TOML 与数据目录；显式删除数据必须同时传 `deleteData:true` 与 `confirmDeleteData:true`。UUID 不复用。
+
 ### 掉落与台词
 
-- 掉落按天一文件，默认 `apps/server/data/drop-records/<YYYY-MM-DD>.json`，业务日期取 `TZ`（缺省 `Asia/Shanghai`）；单次记录经 `updateJsonFile` 排队读改写并增量累加当日汇总。写入遇不可解析文件按失败，不覆盖或清空历史；读取历史单日损坏只跳过并告警。旧记录缺 `source`/`mode` 补 `fight`/`normal`，新增可选字段缺失按缺省处理。
+- 掉落按配置隔离，默认 `apps/server/data/profiles/<uuid>/drop-records/<YYYY-MM-DD>.json`，业务日期取 `TZ`（缺省 `Asia/Shanghai`）；单次记录经 `updateJsonFile` 排队读改写并增量累加当日汇总。写入遇不可解析文件按失败，不覆盖或清空历史；读取历史单日损坏只跳过并告警。旧记录缺 `source`/`mode` 补 `fight`/`normal`，新增可选字段缺失按缺省处理。
 - 干员台词：自定义文件缺失视为未自定义，读取返回内置兜底；首次写入把兜底连同变更落盘。文件存在但解析失败或顶层不是数组视为损坏，读写报错，绝不用兜底覆盖。
 
 ### 单实例与备份

@@ -136,7 +136,7 @@ export interface ScheduleTriggerRuntimeOptions {
   cronImpl?: CronImplLike;
   now?: () => number;
   runtimeLogger?: ScheduleTriggerLogger;
-  runScheduleFlow?: (taskFlow: ScheduledTask[] | null, scheduleId: string) => unknown;
+  runScheduleFlow?: (taskFlow: ScheduledTask[] | null, scheduleId: string, profileId?: string) => unknown;
   runAutoUpdate?: (config: AutoUpdateConfig) => unknown;
   isDraining?: () => unknown;
 }
@@ -146,7 +146,8 @@ export interface ScheduleTriggerRuntime {
     scheduleId: string,
     times: unknown,
     taskFlow: unknown,
-    clientType?: string
+    clientType?: string,
+    profileId?: string
   ): ScheduleSetupResult;
   setupAutoUpdate(config?: AutoUpdateConfig): AutoUpdateSetupResult;
   stopSchedule(scheduleId: string): ScheduleSetupResult;
@@ -162,6 +163,7 @@ interface ScheduleRegistration {
   kind: ScheduleRegistrationKind;
   times: string[];
   timeZone: string;
+  profileId?: string;
   taskFlow: ScheduledTask[] | null;
   config: AutoUpdateConfig | null;
   jobs: Array<{ time: string; job: CronTaskLike }>;
@@ -184,6 +186,7 @@ interface BuildRegistrationInput {
   kind: ScheduleRegistrationKind;
   times: string[];
   timeZone: string;
+  profileId?: string;
   taskFlow?: ScheduledTask[] | null;
   config?: AutoUpdateConfig | null;
   makeRun: (registration: ScheduleRegistration, time: string, triggerScheduleId: string) => unknown;
@@ -441,6 +444,7 @@ export function createScheduleTriggerRuntime({
     kind,
     times,
     timeZone,
+    profileId,
     taskFlow = null,
     config = null,
     makeRun
@@ -450,6 +454,7 @@ export function createScheduleTriggerRuntime({
       kind,
       times: [],
       timeZone,
+      ...(profileId ? { profileId } : {}),
       // 注册时快照配置，之后的请求体或配置对象变动不影响已登记的触发。
       taskFlow: Array.isArray(taskFlow) ? [...taskFlow] : null,
       config: config && typeof config === 'object' ? { ...config } : config,
@@ -525,7 +530,8 @@ export function createScheduleTriggerRuntime({
     scheduleId: string,
     times: unknown,
     taskFlow: unknown,
-    clientType: string = DEFAULT_CLIENT_TYPE
+    clientType: string = DEFAULT_CLIENT_TYPE,
+    profileId?: string
   ): ScheduleSetupResult {
     if (!Array.isArray(taskFlow)) {
       return { success: false, message: '任务流程格式无效' };
@@ -545,10 +551,11 @@ export function createScheduleTriggerRuntime({
       kind: 'schedule',
       times: normalizedTimes,
       timeZone,
+      ...(profileId ? { profileId } : {}),
       taskFlow: taskFlow as ScheduledTask[],
       makeRun: (current, time, triggerScheduleId) => {
         runtimeLogger.info('定时任务触发执行', { scheduleId: triggerScheduleId, time });
-        return runScheduleFlow!(current.taskFlow, triggerScheduleId);
+        return runScheduleFlow!(current.taskFlow, triggerScheduleId, current.profileId);
       }
     });
     const { installed, destroyErrors } = installRegistration({ registration, prepared, failures });

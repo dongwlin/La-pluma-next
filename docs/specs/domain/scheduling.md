@@ -13,9 +13,17 @@
 - `scheduleExecutionPorts.ts`：把 MAA/ADB、日志检查点、通知与存储接线到执行端口。
 - `schedulerService.ts`：组装入口，创建进程内唯一执行器与触发注册表，保留公开入口与 Run 结算。
 
+## 执行配置与计划
+
+执行配置文档固定为 `data/user-configs/execution-profiles.json`（`version: 2`），由 `executionProfileService` 独占读写：`profiles[]` 持有 `{id,name,taskFlow}`，`plans[]` 持有 `{id,name,profileIds,failurePolicy,switchGameBetweenProfiles,schedule,timezoneProfileId}`，顶层 `activeProfileId` 指向当前配置。`id` 是服务端生成的 UUID v4，创建后不可变；`name` 是展示名，忽略大小写全库唯一。文档带单调递增 `revision`，保存与切换都要求调用方携带 `expectedRevision`，不一致返回 409。
+
+`GET /api/agent/execution-profiles` 返回完整文档；`PUT` 保存文档并分别返回文档保存结果与每个计划的定时注册结果，注册失败不回滚文档；`POST /api/agent/execution-profiles/active` 只改 `activeProfileId`；`POST /api/agent/execution-profiles/plans/:planId/execute` 按计划快照顺序执行各配置的任务流，终态由 Run 结算。计划 `id` 同时是 `scheduleId`，cron 注册与手动执行都保留同一身份。
+
+`profile.id` 同时是 maa-cli profile 文件名（`$MAA_CONFIG_DIR/profiles/<uuid>.toml`）、账户数据目录（`data/profiles/<uuid>/`）与执行参数。`execMaaCommand` 只对 `run`、`startup`、`closedown`、`fight`、`copilot`、`ssscopilot`、`paradoxcopilot`、`roguelike`、`reclamation` 追加 `--profile <uuid>`，其余诊断/维护命令不受影响。
+
 ## 任务流模型与命令构建
 
-任务流来自持久配置 `automation-tasks` 或 HTTP 请求体，入口保持 `unknown`，先经 `validateScheduledTaskFlow` 收窄为对象数组；`id`/`name`/`params` 是执行期契约字段，缺失沿用既有运行期失败。字段级校验复用 `gameTaskConfigService.ts`：Fight 的 `series`（-1~10）与临期药天数、Recruit 的许可保留/多选 Tag 策略/`force_refresh`、Infrast 的设施与换班模式、Award 的领取开关（含签到）、StartUp 的启动开关/账号/客户端类型；另校验启用且 `mode=10000` 的自定义基建排班文件与 fight 掉落目标格式。
+任务流来自当前执行配置的 `taskFlow` 或 HTTP 请求体，入口保持 `unknown`，先经 `validateScheduledTaskFlow` 收窄为对象数组；`id`/`name`/`params` 是执行期契约字段，缺失沿用既有运行期失败。字段级校验复用 `gameTaskConfigService.ts`：Fight 的 `series`（-1~10）与临期药天数、Recruit 的许可保留/多选 Tag 策略/`force_refresh`、Infrast 的设施与换班模式、Award 的领取开关（含签到）、StartUp 的启动开关/账号/客户端类型；另校验启用且 `mode=10000` 的自定义基建排班文件与 fight 掉落目标格式。
 
 `buildScheduledTaskCommand` 分两类：
 
@@ -88,4 +96,4 @@ cron 触发在执行前经 `beginAgentRun` 创建 `run_daily_flow`，`onBeforeSt
 
 ## 重启恢复
 
-运行时初始化在读取持久配置前先把触发源注册表接入生命周期，保证恢复失败时关闭流程仍能停止之后注册的 cron。恢复读取 `automation-tasks` 与 `auto-update`：启用的默认定时任务按已保存时间点与任务流重新注册，客户端类型取当前连接 profile，解析失败按默认客户端时区恢复；自动更新同理。恢复只注册触发源、不执行流程，与被中断的 Run 无续跑关系。
+运行时初始化在读取持久配置前先把触发源注册表接入生命周期，保证恢复失败时关闭流程仍能停止之后注册的 cron。恢复先读执行配置文档：`schedule.enabled` 的计划按已保存时间点与 `timezoneProfileId`（缺省取计划首个配置）重新注册，客户端类型取该配置的连接；没有计划时回退到旧 `automation-tasks.schedule`。自动更新同理。恢复只注册触发源、不执行流程，与被中断的 Run 无续跑关系。

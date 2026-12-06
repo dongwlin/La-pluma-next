@@ -1,0 +1,664 @@
+import { randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
+import { copyFile, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { agentError } from '../utils/apiHelper.ts';
+import { ensureDir, readJsonFile, writeJsonFile } from '../utils/fileHelper.ts';
+import { resolveAppPaths } from '../config/runtimeConfig.ts';
+import { getMaaConfigDir, getProfile, saveProfile, validateMaaProfileName } from './maaConfigService.ts';
+import {
+  getProfileDataDir,
+  getProfileDataPaths,
+  isValidProfileId,
+  normalizeProfileId
+} from './profileDataPathService.ts';
+
+export const EXECUTION_PROFILES_CONFIG_TYPE = 'execution-profiles';
+export const EXECUTION_PROFILES_DOCUMENT_VERSION = 2;
+
+export type ExecutionPlanFailurePolicy = 'stop' | 'continue';
+
+export interface ExecutionProfile {
+  id: string;
+  name: string;
+  taskFlow: unknown[];
+}
+
+export interface ExecutionPlanSchedule {
+  enabled: boolean;
+  times: string[];
+}
+
+export interface ExecutionPlan {
+  id: string;
+  name: string;
+  profileIds: string[];
+  failurePolicy: ExecutionPlanFailurePolicy;
+  switchGameBetweenProfiles: boolean;
+  schedule: ExecutionPlanSchedule;
+  timezoneProfileId: string | null;
+}
+
+export interface ExecutionProfilesDocument {
+  version: typeof EXECUTION_PROFILES_DOCUMENT_VERSION;
+  revision: number;
+  activeProfileId: string;
+  profiles: ExecutionProfile[];
+  plans: ExecutionPlan[];
+}
+
+export interface ExecutionPlanSnapshot {
+  plan: ExecutionPlan;
+  profiles: ExecutionProfile[];
+}
+
+export interface ImportCandidate {
+  name: string;
+  path: string;
+}
+
+const LEGACY_PROFILE_NAME = '默认配置';
+const LEGACY_PLAN_NAME = '默认计划';
+const SCHEDULE_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const MAX_PROFILE_NAME_LENGTH = 64;
+
+let documentQueue: Promise<unknown> = Promise.resolve();
+
+function withDocumentLock<T>(operation: () => Promise<T>): Promise<T> {
+  const current = documentQueue.catch(() => undefined).then(operation);
+  documentQueue = current;
+  return current;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isMissingError(error: unknown): boolean {
+  return isRecord(error) && error.code === 'ENOENT';
+}
+
+function errorCode(error: unknown): unknown {
+  return isRecord(error) ? error.code : undefined;
+}
+
+function requireProfileUuid(value: unknown, field: string): string {
+  const normalized = normalizeProfileId(value);
+  if (!normalized) {
+    throw agentError('AGENT_VALIDATION_PROFILE_ID_INVALID', '执行配置 id 不合法', {
+      statusCode: 400,
+      details: { field, value },
+      retryable: false
+    });
+  }
+  return normalized;
+}
+
+function invalidDocument(message: string, details: Record<string, unknown> = {}): Error {
+  return agentError('AGENT_EXECUTION_PROFILES_INVALID', message, {
+    statusCode: 400,
+    details,
+    retryable: false
+  });
+}
+
+function revisionConflict(expected: number, actual: number): Error {
+  return agentError('AGENT_EXECUTION_PROFILES_REVISION_CONFLICT', '配置文档已被修改，请刷新后重试', {
+    statusCode: 409,
+    details: { expectedRevision: expected, revision: actual },
+    retryable: true
+  });
+}
+
+export function getExecutionProfilesPath(): string {
+  return join(resolveAppPaths().userConfigsDir, `${EXECUTION_PROFILES_CONFIG_TYPE}.json`);
+}
+
+function normalizeName(value: unknown, field: string): string {
+  if (typeof value !== 'string') {
+    throw invalidDocument(`${field} 必须是字符串`, { field });
+  }
+  const name = value.trim();
+  if (!name || name.length > MAX_PROFILE_NAME_LENGTH) {
+    throw invalidDocument(`${field} 长度必须在 1-${MAX_PROFILE_NAME_LENGTH} 之间`, { field });
+  }
+  return name;
+}
+
+function ensureNameUnique(profiles: readonly ExecutionProfile[], name: string, ignoreId?: string): void {
+  const lowered = name.toLowerCase();
+  const duplicate = profiles.find(profile => profile.id !== ignoreId && profile.name.toLowerCase() === lowered);
+  if (duplicate) {
+    throw agentError('AGENT_EXECUTION_PROFILE_NAME_CONFLICT', '配置名称已存在', {
+      statusCode: 409,
+      details: { name, existingProfileId: duplicate.id },
+      retryable: false
+    });
+  }
+}
+
+function normalizeScheduleTimes(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const times = value
+    .map(time => (typeof time === 'string' ? time.trim() : ''))
+    .filter(time => SCHEDULE_TIME_PATTERN.test(time));
+  return [...new Set(times)];
+}
+
+function normalizeTaskFlow(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function normalizeProfile(value: unknown, index: number): ExecutionProfile {
+  if (!isRecord(value)) throw invalidDocument('profile 必须是对象', { index });
+  const id = requireProfileUuid(value.id, `profiles[${index}].id`);
+  return {
+    id,
+    name: normalizeName(value.name, `profiles[${index}].name`),
+    taskFlow: normalizeTaskFlow(value.taskFlow)
+  };
+}
+
+function normalizePlan(value: unknown, index: number): ExecutionPlan {
+  if (!isRecord(value)) throw invalidDocument('plan 必须是对象', { index });
+  const id = requireProfileUuid(value.id, `profiles[${index}].id`);
+  const profileIds = Array.isArray(value.profileIds)
+    ? value.profileIds.map((entry, profileIndex) => requireProfileUuid(entry, `plans[${index}].profileIds[${profileIndex}]`))
+    : [];
+  const failurePolicy: ExecutionPlanFailurePolicy = value.failurePolicy === 'continue' ? 'continue' : 'stop';
+  const schedule = isRecord(value.schedule) ? value.schedule : {};
+  const timezone = typeof value.timezoneProfileId === 'string' && value.timezoneProfileId
+    ? requireProfileUuid(value.timezoneProfileId, `plans[${index}].timezoneProfileId`)
+    : null;
+  return {
+    id,
+    name: normalizeName(value.name, `plans[${index}].name`),
+    profileIds: [...new Set(profileIds)],
+    failurePolicy,
+    switchGameBetweenProfiles: value.switchGameBetweenProfiles === true,
+    schedule: {
+      enabled: schedule.enabled === true,
+      times: normalizeScheduleTimes(schedule.times)
+    },
+    timezoneProfileId: timezone
+  };
+}
+
+function normalizeRevision(value: unknown): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : 0;
+}
+
+export function normalizeExecutionProfilesDocument(value: unknown): ExecutionProfilesDocument {
+  if (!isRecord(value)) throw invalidDocument('配置文档必须是 JSON 对象');
+  const rawProfiles = value.profiles === undefined ? [] : value.profiles;
+  const rawPlans = value.plans === undefined ? [] : value.plans;
+  if (!Array.isArray(rawProfiles)) throw invalidDocument('profiles 必须是数组');
+  if (!Array.isArray(rawPlans)) throw invalidDocument('plans 必须是数组');
+
+  const profiles = rawProfiles.map(normalizeProfile);
+  const profileIds = new Set(profiles.map(profile => profile.id));
+  if (profileIds.size !== profiles.length) throw invalidDocument('profile id 不能重复');
+  const names = new Set<string>();
+  for (const profile of profiles) {
+    const lowered = profile.name.toLowerCase();
+    if (names.has(lowered)) throw invalidDocument('配置名称不能重复', { name: profile.name });
+    names.add(lowered);
+  }
+
+  const plans = rawPlans.map(normalizePlan);
+  const planIds = new Set(plans.map(plan => plan.id));
+  if (planIds.size !== plans.length) throw invalidDocument('plan id 不能重复');
+  for (const plan of plans) {
+    for (const profileId of plan.profileIds) {
+      if (!profileIds.has(profileId)) {
+        throw invalidDocument('计划引用了不存在的配置', { planId: plan.id, profileId });
+      }
+    }
+    if (plan.timezoneProfileId && !profileIds.has(plan.timezoneProfileId)) {
+      throw invalidDocument('计划时区配置不存在', { planId: plan.id, profileId: plan.timezoneProfileId });
+    }
+  }
+
+  const requestedActive = typeof value.activeProfileId === 'string' ? value.activeProfileId : '';
+  const activeProfileId = profileIds.has(requestedActive) ? requestedActive : profiles[0]?.id ?? '';
+
+  return {
+    version: EXECUTION_PROFILES_DOCUMENT_VERSION,
+    revision: normalizeRevision(value.revision),
+    activeProfileId,
+    profiles,
+    plans
+  };
+}
+
+async function readDocumentFile(): Promise<unknown | null> {
+  return readJsonFile(getExecutionProfilesPath(), null);
+}
+
+async function persistDocument(document: ExecutionProfilesDocument): Promise<void> {
+  const path = getExecutionProfilesPath();
+  await ensureDir(dirname(path));
+  await writeJsonFile(path, document);
+}
+
+async function pathExists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch (error) {
+    if (isMissingError(error)) return false;
+    throw error;
+  }
+}
+
+async function copyFileExclusive(source: string, target: string): Promise<boolean> {
+  try {
+    await ensureDir(dirname(target));
+    await copyFile(source, target, constants.COPYFILE_EXCL);
+    return true;
+  } catch (error) {
+    if (errorCode(error) === 'EEXIST') return false;
+    if (isMissingError(error)) return false;
+    throw error;
+  }
+}
+
+async function copyDirectoryExclusive(sourceDir: string, targetDir: string): Promise<void> {
+  let entries;
+  try {
+    entries = await readdir(sourceDir, { withFileTypes: true });
+  } catch (error) {
+    if (isMissingError(error)) return;
+    throw error;
+  }
+  await ensureDir(targetDir);
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    await copyFileExclusive(join(sourceDir, entry.name), join(targetDir, entry.name));
+  }
+}
+
+async function copyLegacyAccountData(profileId: string): Promise<void> {
+  const appPaths = resolveAppPaths();
+  const target = getProfileDataPaths(profileId);
+  await ensureDir(target.dataDir);
+  await copyFileExclusive(join(appPaths.trainingDataDir, 'depot.json'), target.depotPath);
+  await copyFileExclusive(join(appPaths.trainingDataDir, 'operbox.json'), target.operboxPath);
+  await copyFileExclusive(join(appPaths.userConfigsDir, 'training-queue.json'), target.trainingQueuePath);
+  await copyDirectoryExclusive(appPaths.dropRecordsDir, target.dropRecordsDir);
+}
+
+async function resolveMaaProfilesDir(): Promise<string | null> {
+  try {
+    const configDir = (await getMaaConfigDir()).trim();
+    return configDir ? join(configDir, 'profiles') : null;
+  } catch {
+    return null;
+  }
+}
+
+async function copyDefaultProfileToml(profileId: string): Promise<void> {
+  const profilesDir = await resolveMaaProfilesDir();
+  if (!profilesDir) return;
+  const defaultPath = join(profilesDir, 'default.toml');
+  if (!(await pathExists(defaultPath))) return;
+  const source = await getProfile('default');
+  await saveProfile(profileId, {
+    connection: source.connection,
+    instance_options: source.instance_options
+  });
+}
+
+interface LegacyAutomationConfig {
+  taskFlow: unknown[];
+  schedule: { enabled: boolean; times: string[] };
+}
+
+async function readLegacyAutomationConfig(): Promise<LegacyAutomationConfig> {
+  const raw = await readJsonFile(join(resolveAppPaths().userConfigsDir, 'automation-tasks.json'), null);
+  if (!isRecord(raw)) return { taskFlow: [], schedule: { enabled: false, times: [] } };
+  const schedule = isRecord(raw.schedule) ? raw.schedule : {};
+  return {
+    taskFlow: normalizeTaskFlow(raw.taskFlow),
+    schedule: {
+      enabled: schedule.enabled === true,
+      times: normalizeScheduleTimes(schedule.times)
+    }
+  };
+}
+
+async function hasLegacyAccountData(): Promise<boolean> {
+  const appPaths = resolveAppPaths();
+  return (await pathExists(join(appPaths.trainingDataDir, 'depot.json')))
+    || (await pathExists(join(appPaths.trainingDataDir, 'operbox.json')))
+    || (await pathExists(join(appPaths.userConfigsDir, 'training-queue.json')))
+    || (await pathExists(appPaths.dropRecordsDir));
+}
+
+async function migrateLegacyDocument(): Promise<ExecutionProfilesDocument> {
+  const profileId = randomUUID();
+  const planId = randomUUID();
+  const automation = await readLegacyAutomationConfig();
+
+  await copyDefaultProfileToml(profileId);
+  if (await hasLegacyAccountData()) await copyLegacyAccountData(profileId);
+
+  const profiles: ExecutionProfile[] = [{
+    id: profileId,
+    name: LEGACY_PROFILE_NAME,
+    taskFlow: automation.taskFlow
+  }];
+  const hasLegacyPlan = automation.taskFlow.length > 0 || automation.schedule.enabled || automation.schedule.times.length > 0;
+  const plans: ExecutionPlan[] = hasLegacyPlan
+    ? [{
+        id: planId,
+        name: LEGACY_PLAN_NAME,
+        profileIds: [profileId],
+        failurePolicy: 'stop',
+        switchGameBetweenProfiles: false,
+        schedule: automation.schedule,
+        timezoneProfileId: profileId
+      }]
+    : [];
+
+  return {
+    version: EXECUTION_PROFILES_DOCUMENT_VERSION,
+    revision: 1,
+    activeProfileId: profileId,
+    profiles,
+    plans
+  };
+}
+
+async function loadDocumentLocked(): Promise<ExecutionProfilesDocument> {
+  const raw = await readDocumentFile();
+  if (raw !== null) {
+    const document = normalizeExecutionProfilesDocument(raw);
+    if (JSON.stringify(document) !== JSON.stringify(raw)) await persistDocument(document);
+    return document;
+  }
+  const migrated = await migrateLegacyDocument();
+  await persistDocument(migrated);
+  return migrated;
+}
+
+export function loadExecutionProfiles(): Promise<ExecutionProfilesDocument> {
+  return withDocumentLock(loadDocumentLocked);
+}
+
+export async function resolveActiveProfileId(): Promise<string> {
+  const document = await loadExecutionProfiles();
+  if (!document.activeProfileId) {
+    throw agentError('AGENT_EXECUTION_PROFILE_MISSING', '尚未创建执行配置', {
+      statusCode: 409,
+      retryable: false
+    });
+  }
+  return document.activeProfileId;
+}
+
+export async function resolveProfileId(profileId?: unknown): Promise<string> {
+  const document = await loadExecutionProfiles();
+  const requested = typeof profileId === 'string' ? profileId.trim() : '';
+  if (!requested) return document.activeProfileId;
+  requireProfileUuid(requested, 'profileId');
+  if (!document.profiles.some(profile => profile.id === requested)) {
+    throw agentError('AGENT_EXECUTION_PROFILE_NOT_FOUND', '执行配置不存在', {
+      statusCode: 404,
+      details: { profileId: requested },
+      retryable: false
+    });
+  }
+  return requested;
+}
+
+export async function getExecutionProfile(profileId: unknown): Promise<ExecutionProfile> {
+  const normalized = requireProfileUuid(profileId, 'profileId');
+  const document = await loadExecutionProfiles();
+  const profile = document.profiles.find(entry => entry.id === normalized);
+  if (!profile) {
+    throw agentError('AGENT_EXECUTION_PROFILE_NOT_FOUND', '执行配置不存在', {
+      statusCode: 404,
+      details: { profileId: normalized },
+      retryable: false
+    });
+  }
+  return profile;
+}
+
+export async function getExecutionPlanSnapshot(planId: unknown): Promise<ExecutionPlanSnapshot> {
+  const normalized = requireProfileUuid(planId, 'planId');
+  const document = await loadExecutionProfiles();
+  const plan = document.plans.find(entry => entry.id === normalized);
+  if (!plan) {
+    throw agentError('AGENT_EXECUTION_PLAN_NOT_FOUND', '执行计划不存在', {
+      statusCode: 404,
+      details: { planId: normalized },
+      retryable: false
+    });
+  }
+  const profiles = plan.profileIds.map(profileId => {
+    const profile = document.profiles.find(entry => entry.id === profileId);
+    if (!profile) {
+      throw agentError('AGENT_EXECUTION_PROFILE_NOT_FOUND', '执行计划引用的配置不存在', {
+        statusCode: 409,
+        details: { planId: normalized, profileId },
+        retryable: false
+      });
+    }
+    return { ...profile, taskFlow: structuredClone(profile.taskFlow) };
+  });
+  return { plan: structuredClone(plan), profiles };
+}
+
+export interface SaveExecutionProfilesInput {
+  document: unknown;
+  expectedRevision: unknown;
+}
+
+export async function saveExecutionProfilesDocument(
+  input: SaveExecutionProfilesInput
+): Promise<ExecutionProfilesDocument> {
+  return withDocumentLock(async () => {
+    const current = await loadDocumentLocked();
+    const expectedRevision = input.expectedRevision;
+    if (typeof expectedRevision === 'number' && expectedRevision !== current.revision) {
+      throw revisionConflict(expectedRevision, current.revision);
+    }
+    const document = normalizeExecutionProfilesDocument(input.document);
+    const next: ExecutionProfilesDocument = {
+      ...document,
+      revision: current.revision + 1
+    };
+    await persistDocument(next);
+    return next;
+  });
+}
+
+export async function setActiveProfile(
+  profileId: unknown,
+  expectedRevision?: unknown
+): Promise<ExecutionProfilesDocument> {
+  return withDocumentLock(async () => {
+    const current = await loadDocumentLocked();
+    if (typeof expectedRevision === 'number' && expectedRevision !== current.revision) {
+      throw revisionConflict(expectedRevision, current.revision);
+    }
+    const normalized = requireProfileUuid(profileId, 'profileId');
+    if (!current.profiles.some(profile => profile.id === normalized)) {
+      throw agentError('AGENT_EXECUTION_PROFILE_NOT_FOUND', '执行配置不存在', {
+        statusCode: 404,
+        details: { profileId: normalized },
+        retryable: false
+      });
+    }
+    if (current.activeProfileId === normalized) return current;
+    const next = { ...current, activeProfileId: normalized, revision: current.revision + 1 };
+    await persistDocument(next);
+    return next;
+  });
+}
+
+export interface CreateExecutionProfileInput {
+  name: unknown;
+  taskFlow?: unknown;
+}
+
+export async function createExecutionProfile(
+  input: CreateExecutionProfileInput,
+  expectedRevision?: unknown
+): Promise<ExecutionProfilesDocument> {
+  return withDocumentLock(async () => {
+    const current = await loadDocumentLocked();
+    if (typeof expectedRevision === 'number' && expectedRevision !== current.revision) {
+      throw revisionConflict(expectedRevision, current.revision);
+    }
+    const name = normalizeName(input.name, 'name');
+    ensureNameUnique(current.profiles, name);
+    const profileId = randomUUID();
+    await copyDefaultProfileToml(profileId);
+    await ensureDir(getProfileDataDir(profileId));
+    const profiles = [...current.profiles, { id: profileId, name, taskFlow: normalizeTaskFlow(input.taskFlow) }];
+    const next: ExecutionProfilesDocument = {
+      ...current,
+      profiles,
+      activeProfileId: current.activeProfileId || profileId,
+      revision: current.revision + 1
+    };
+    await persistDocument(next);
+    return next;
+  });
+}
+
+export interface DeleteExecutionProfileOptions {
+  deleteData?: boolean;
+  confirmDeleteData?: boolean;
+}
+
+export async function deleteExecutionProfile(
+  profileId: unknown,
+  options: DeleteExecutionProfileOptions = {},
+  expectedRevision?: unknown
+): Promise<ExecutionProfilesDocument> {
+  const normalized = requireProfileUuid(profileId, 'profileId');
+  if (options.deleteData && options.confirmDeleteData !== true) {
+    throw agentError('AGENT_EXECUTION_PROFILE_DELETE_CONFIRM_REQUIRED', '删除配置数据需要二次确认', {
+      statusCode: 400,
+      details: { profileId: normalized },
+      retryable: false
+    });
+  }
+  return withDocumentLock(async () => {
+    const current = await loadDocumentLocked();
+    if (typeof expectedRevision === 'number' && expectedRevision !== current.revision) {
+      throw revisionConflict(expectedRevision, current.revision);
+    }
+    if (!current.profiles.some(profile => profile.id === normalized)) {
+      throw agentError('AGENT_EXECUTION_PROFILE_NOT_FOUND', '执行配置不存在', {
+        statusCode: 404,
+        details: { profileId: normalized },
+        retryable: false
+      });
+    }
+    const profiles = current.profiles.filter(profile => profile.id !== normalized);
+    const plans = current.plans
+      .filter(plan => !plan.profileIds.includes(normalized))
+      .map(plan => ({
+        ...plan,
+        timezoneProfileId: plan.timezoneProfileId === normalized ? null : plan.timezoneProfileId
+      }));
+    const activeProfileId = current.activeProfileId === normalized
+      ? profiles[0]?.id ?? ''
+      : current.activeProfileId;
+    const next: ExecutionProfilesDocument = {
+      ...current,
+      profiles,
+      plans,
+      activeProfileId,
+      revision: current.revision + 1
+    };
+    await persistDocument(next);
+    if (options.deleteData) {
+      const profilesDir = await resolveMaaProfilesDir();
+      if (profilesDir) {
+        await rm(join(profilesDir, `${normalized}.toml`), { force: true });
+      }
+      await rm(getProfileDataDir(normalized), { recursive: true, force: true });
+    }
+    return next;
+  });
+}
+
+export async function listMaaProfileImportCandidates(): Promise<ImportCandidate[]> {
+  const profilesDir = await resolveMaaProfilesDir();
+  if (!profilesDir) return [];
+  let entries;
+  try {
+    entries = await readdir(profilesDir, { withFileTypes: true });
+  } catch (error) {
+    if (isMissingError(error)) return [];
+    throw error;
+  }
+  return entries
+    .filter(entry => entry.isFile() && entry.name.endsWith('.toml'))
+    .map(entry => entry.name.slice(0, -'.toml'.length))
+    .filter(name => name !== 'default' && !isValidProfileId(name))
+    .map(name => ({ name, path: join(profilesDir, `${name}.toml`) }));
+}
+
+export async function importMaaProfile(
+  profileName: unknown,
+  displayName?: unknown,
+  expectedRevision?: unknown
+): Promise<ExecutionProfilesDocument> {
+  const normalizedName = validateMaaProfileName(profileName);
+  if (normalizedName === 'default') {
+    throw agentError('AGENT_EXECUTION_PROFILE_IMPORT_INVALID', '默认 profile 由迁移流程处理', {
+      statusCode: 400,
+      retryable: false
+    });
+  }
+  const profilesDir = await resolveMaaProfilesDir();
+  if (!profilesDir) {
+    throw agentError('AGENT_EXECUTION_PROFILE_IMPORT_UNAVAILABLE', '无法解析 MAA 配置目录', {
+      statusCode: 503,
+      retryable: true
+    });
+  }
+  const sourcePath = join(profilesDir, `${normalizedName}.toml`);
+  const content = await readFile(sourcePath, 'utf-8').catch(error => {
+    if (isMissingError(error)) {
+      throw agentError('AGENT_EXECUTION_PROFILE_IMPORT_NOT_FOUND', 'MAA profile 不存在', {
+        statusCode: 404,
+        details: { profileName: normalizedName },
+        retryable: false
+      });
+    }
+    throw error;
+  });
+  const name = normalizeName(displayName ?? normalizedName, 'name');
+
+  return withDocumentLock(async () => {
+    const current = await loadDocumentLocked();
+    if (typeof expectedRevision === 'number' && expectedRevision !== current.revision) {
+      throw revisionConflict(expectedRevision, current.revision);
+    }
+    ensureNameUnique(current.profiles, name);
+    const profileId = randomUUID();
+    await ensureDir(profilesDir);
+    await copyFileExclusive(sourcePath, join(profilesDir, `${profileId}.toml`));
+    if (content.length === 0) {
+      await rm(join(profilesDir, `${profileId}.toml`), { force: true });
+    }
+    await ensureDir(getProfileDataDir(profileId));
+    const profiles = [...current.profiles, { id: profileId, name, taskFlow: [] }];
+    const next: ExecutionProfilesDocument = {
+      ...current,
+      profiles,
+      activeProfileId: current.activeProfileId || profileId,
+      revision: current.revision + 1
+    };
+    await persistDocument(next);
+    return next;
+  });
+}

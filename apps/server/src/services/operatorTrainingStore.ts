@@ -10,6 +10,8 @@ import { readFile, stat } from 'node:fs/promises';
 import { readJsonFile, writeJsonFile, updateJsonFile } from '../utils/fileHelper.ts';
 import { createLogger } from '../utils/logger.ts';
 import { resolveAppPaths } from '../config/runtimeConfig.ts';
+import { getProfileDataPaths } from './profileDataPathService.ts';
+import { resolveActiveProfileId } from './executionProfileService.ts';
 import { resolveEffectiveResourceFilePath } from './resourceUpdateService.ts';
 import {
   DEFAULT_TRAINING_SETTINGS,
@@ -42,11 +44,20 @@ const logger = createLogger('OperatorTraining');
 // 配置文件路径：与抓取脚本共用运行配置入口，默认 apps/server/data，
 // 可由 LA_PLUMA_TRAINING_DATA_DIR 重定向。
 const DATA_DIRECTORY = resolveAppPaths().trainingDataDir;
-const TRAINING_QUEUE_PATH = path.join(DATA_DIRECTORY, 'user-configs/training-queue.json');
 const COMBAT_TASKS_PATH = path.join(DATA_DIRECTORY, 'user-configs/automation-tasks.json');
 const OPERATOR_MATERIALS_PATH = path.join(DATA_DIRECTORY, 'operator-materials.json');
-const OPERBOX_PATH = path.join(DATA_DIRECTORY, 'operbox.json');
-const DEPOT_PATH = path.join(DATA_DIRECTORY, 'depot.json');
+
+async function resolveTrainingQueuePath(profileId?: string): Promise<string> {
+  return getProfileDataPaths(profileId ?? await resolveActiveProfileId()).trainingQueuePath;
+}
+
+async function resolveOperBoxPath(profileId?: string): Promise<string> {
+  return getProfileDataPaths(profileId ?? await resolveActiveProfileId()).operboxPath;
+}
+
+async function resolveDepotPath(profileId?: string): Promise<string> {
+  return getProfileDataPaths(profileId ?? await resolveActiveProfileId()).depotPath;
+}
 
 export interface TrainingFlowBinding {
   taskId?: string;
@@ -211,21 +222,21 @@ export function getQueueRevision(queueData: TrainingQueueData): string {
   })))).digest('hex');
 }
 
-export async function loadTrainingQueue(): Promise<TrainingQueueData> {
+export async function loadTrainingQueue(profileId?: string): Promise<TrainingQueueData> {
   const defaultQueue: TrainingQueueData = {
     queue: [],
     settings: { ...DEFAULT_TRAINING_SETTINGS },
     lastUpdated: new Date().toISOString()
   };
 
-  const queueData = await readJsonFile(TRAINING_QUEUE_PATH, defaultQueue);
+  const queueData = await readJsonFile(await resolveTrainingQueuePath(profileId), defaultQueue);
   return parseTrainingQueue(queueData);
 }
 
-export async function saveTrainingQueue(queueData: TrainingQueueData): Promise<true> {
+export async function saveTrainingQueue(queueData: TrainingQueueData, profileId?: string): Promise<true> {
   try {
     queueData.lastUpdated = new Date().toISOString();
-    await writeJsonFile(TRAINING_QUEUE_PATH, queueData);
+    await writeJsonFile(await resolveTrainingQueuePath(profileId), queueData);
     return true;
   } catch (error) {
     logger.error('保存养成队列失败', { error: errorMessage(error) });
@@ -633,9 +644,9 @@ export function parseOperBox(value: unknown): OperBoxData {
 }
 
 /** 读取持有干员快照；文件缺失或损坏返回 null，由调用方区分为“尚未识别”。 */
-export async function loadOperBox(): Promise<OperBoxData | null> {
+export async function loadOperBox(profileId?: string): Promise<OperBoxData | null> {
   try {
-    const data = await readJsonFile(OPERBOX_PATH, null);
+    const data = await readJsonFile(await resolveOperBoxPath(profileId), null);
     if (data === null) return null;
     return parseOperBox(data);
   } catch (error) {
@@ -663,9 +674,9 @@ export function parseDepot(value: unknown): DepotSnapshot {
   };
 }
 
-export async function loadDepot(): Promise<DepotSnapshot> {
+export async function loadDepot(profileId?: string): Promise<DepotSnapshot> {
   try {
-    const data = await readJsonFile(DEPOT_PATH, { items: [], timestamp: null });
+    const data = await readJsonFile(await resolveDepotPath(profileId), { items: [], timestamp: null });
     return parseDepot(data);
   } catch (error) {
     logger.error('加载仓库数据失败', { error: errorMessage(error) });

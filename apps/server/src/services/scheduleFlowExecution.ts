@@ -92,7 +92,8 @@ export interface ScheduleExecutionPorts {
     args: readonly string[],
     taskName: string | null,
     taskType: string | null,
-    waitForCompletion: boolean
+    waitForCompletion: boolean,
+    profileId?: string
   ): Promise<ScheduleCommandOutput>;
   executeDynamicTask(
     taskId: string,
@@ -100,11 +101,12 @@ export interface ScheduleExecutionPorts {
     taskName: string | null,
     taskType: string | null,
     waitForCompletion: boolean,
-    clientType?: string
+    clientType?: string,
+    profileId?: string
   ): Promise<ScheduleCommandOutput>;
   createLogCheckpoint(): Promise<MaaLogCheckpoint | null>;
   readLogSince(checkpoint: MaaLogCheckpoint | null): Promise<MaaLogIncrement>;
-  resolveConnection(): Promise<ScheduleConnection>;
+  resolveConnection(profileId?: string): Promise<ScheduleConnection>;
   testConnection(adbPath: string, address: string): Promise<ScheduleAdbTestResult>;
   getGameClientState(adbPath: string, address: string, clientType: string): Promise<ScheduleGameClientState>;
   captureScreen(adbPath: string, address: string): Promise<ScheduleCapturedScreen>;
@@ -112,10 +114,10 @@ export interface ScheduleExecutionPorts {
   isStageOpenToday(stage: string, clientType: string): ScheduleStageOpenState | Promise<ScheduleStageOpenState>;
   shouldCaptureNotificationScreenshot(): boolean;
   sendCompletionNotification(info: TaskCompletionInfo): Promise<unknown>;
-  recordDrops(input: DropRecordInput): Promise<unknown>;
-  parseDepotData(): Promise<ScheduleDepotParseResult | null>;
-  parseOperBoxData(): Promise<ScheduleOperBoxParseResult | null>;
-  refreshSmartTrainingStages(scheduleId: string): Promise<unknown>;
+  recordDrops(input: DropRecordInput, profileId?: string): Promise<unknown>;
+  parseDepotData(profileId?: string): Promise<ScheduleDepotParseResult | null>;
+  parseOperBoxData(profileId?: string): Promise<ScheduleOperBoxParseResult | null>;
+  refreshSmartTrainingStages(scheduleId: string, profileId?: string): Promise<unknown>;
   withExecutionLease<T>(request: MaaExecutionLeaseRequest, run: () => Promise<T>): Promise<T>;
 }
 
@@ -136,6 +138,7 @@ export interface ScheduleFlowLifecycle {
 export interface ScheduleFlowExecutionOptions {
   /** Run 身份来自调用方；非字符串或空串按未关联处理。 */
   runId?: unknown;
+  profileId?: string;
 }
 
 export interface ScheduleExecutionStatus {
@@ -172,6 +175,7 @@ export interface ScheduleFlowCompletedResult {
 /** 完成通知载荷：只由调度入口在租约释放后消费，不进入 Run 或 HTTP 结果。 */
 export interface ScheduleFlowCompletion extends TaskCompletionInfo {
   scheduleId: string;
+  profileId?: string;
 }
 
 /** 完成副作用结果：错误显式返回，调用方记录后不得伪装成执行失败。 */
@@ -313,6 +317,24 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
   let activeExecutionToken: symbol | null = null;
   let activeTaskProgress: ScheduleTaskProgress | null = null;
   const completionByResult = new WeakMap<object, ScheduleFlowCompletion>();
+  let activeProfileId: string | undefined;
+
+  const executeCommandForProfile = (
+    command: string,
+    args: readonly string[],
+    taskName: string | null,
+    taskType: string | null,
+    waitForCompletion: boolean
+  ) => executeCommand(command, args, taskName, taskType, waitForCompletion, activeProfileId);
+
+  const executeDynamicTaskForProfile = (
+    taskId: string,
+    taskConfig: string,
+    taskName: string | null,
+    taskType: string | null,
+    waitForCompletion: boolean,
+    clientType?: string
+  ) => executeDynamicTask(taskId, taskConfig, taskName, taskType, waitForCompletion, clientType, activeProfileId);
 
   function waitForDelay(delayMs: number): Promise<boolean> {
     return new Promise((resolve) => {
@@ -405,7 +427,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
     }
 
     try {
-      await recordDrops(input);
+      await recordDrops(input, activeProfileId);
       logger.debug('掉落记录已保存', {
         scheduleId,
         stage: input.stage,
@@ -501,7 +523,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       results => updateStatus({ taskResults: results })
     );
     activeTaskProgress = taskProgress;
-    const sharedConnection = await resolveConnection();
+    const sharedConnection = await resolveConnection(activeProfileId);
     const adbConfig = {
       adbPath: sharedConnection.adbPath,
       address: sharedConnection.address
@@ -552,10 +574,10 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
 
           if (taskConfig) {
             const taskId = params;
-            result = await executeDynamicTask(taskId, taskConfig, task.name, null, true);
+            result = await executeDynamicTaskForProfile(taskId, taskConfig, task.name, null, true);
           } else {
             const args = params ? params.split(' ').filter(arg => arg) : [];
-            result = await executeCommand(command, args, task.name, null, true);
+            result = await executeCommandForProfile(command, args, task.name, null, true);
           }
 
           if (result?.stdout) {
@@ -637,11 +659,11 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           };
 
           try {
-            await executeDynamicTask('Depot_temp', JSON.stringify(depotTaskConfig), '仓库识别', 'depot', true);
+            await executeDynamicTaskForProfile('Depot_temp', JSON.stringify(depotTaskConfig), '仓库识别', 'depot', true);
             logger.success('仓库识别命令执行完成', { scheduleId });
 
             logger.debug('开始解析仓库数据', { scheduleId });
-            const parseResult = await parseDepotData();
+            const parseResult = await parseDepotData(activeProfileId);
             if (parseResult?.success) {
               const { itemCount } = parseResult.data;
               logger.success('仓库数据已保存', {
@@ -715,11 +737,11 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           };
 
           try {
-            await executeDynamicTask('OperBox_temp', JSON.stringify(operBoxTaskConfig), '干员识别', 'operbox', true);
+            await executeDynamicTaskForProfile('OperBox_temp', JSON.stringify(operBoxTaskConfig), '干员识别', 'operbox', true);
             logger.success('干员识别命令执行完成', { scheduleId });
 
             logger.debug('开始解析干员数据', { scheduleId });
-            const parseResult = await parseOperBoxData();
+            const parseResult = await parseOperBoxData(activeProfileId);
             if (parseResult?.success) {
               const { operCount } = parseResult.data;
               logger.success('干员数据已保存', {
@@ -805,10 +827,10 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
             const startupClientType = explicitClientTypeOf(task.params.clientType);
             if (taskConfig) {
-              await executeDynamicTask(params, taskConfig, task.name, null, true, startupClientType);
+              await executeDynamicTaskForProfile(params, taskConfig, task.name, null, true, startupClientType);
             } else {
               const args = params ? params.split(' ').filter(arg => arg) : [];
-              await executeCommand(command, args, task.name, null, true);
+              await executeCommandForProfile(command, args, task.name, null, true);
             }
 
             logger.info('启动游戏命令执行完成', { scheduleId });
@@ -881,10 +903,10 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           let result: ScheduleCommandOutput;
 
           if (taskConfig) {
-            result = await executeDynamicTask(params, taskConfig, task.name, null, true);
+            result = await executeDynamicTaskForProfile(params, taskConfig, task.name, null, true);
           } else {
             const args = params ? params.split(' ').filter(arg => arg) : [];
-            result = await executeCommand(command, args, task.name, null, true);
+            result = await executeCommandForProfile(command, args, task.name, null, true);
           }
 
           if (result?.stdout) {
@@ -943,10 +965,10 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           let result: ScheduleCommandOutput;
 
           if (taskConfig) {
-            result = await executeDynamicTask(params, taskConfig, task.name, null, true);
+            result = await executeDynamicTaskForProfile(params, taskConfig, task.name, null, true);
           } else {
             const args = params ? params.split(' ').filter(arg => arg) : [];
-            result = await executeCommand(command, args, task.name, null, true);
+            result = await executeCommandForProfile(command, args, task.name, null, true);
           }
 
           if (result?.stdout) {
@@ -1006,10 +1028,10 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           let result: ScheduleCommandOutput;
 
           if (taskConfig) {
-            result = await executeDynamicTask(params, taskConfig, task.name, null, true);
+            result = await executeDynamicTaskForProfile(params, taskConfig, task.name, null, true);
           } else {
             const args = params ? params.split(' ').filter(arg => arg) : [];
-            result = await executeCommand(command, args, task.name, null, true);
+            result = await executeCommandForProfile(command, args, task.name, null, true);
           }
 
           if (result?.stdout) {
@@ -1056,7 +1078,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
         let action: GameTaskExecutionAction;
         try {
           const { params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
-          const result = await executeDynamicTask(params, taskConfig || '', task.name, null, true);
+          const result = await executeDynamicTaskForProfile(params, taskConfig || '', task.name, null, true);
           if (executionStatus.shouldStop) break;
           action = result.actions?.[0]
             || parseGameTaskExecutionAction(task.name, task.taskType, '', readOperProgressPlans(task.params));
@@ -1095,7 +1117,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
         if (taskConfig) {
           const taskId = params;
           // 定时任务需要等待命令完成才能获取输出
-          const result = await executeDynamicTask(taskId, taskConfig, task.name, null, true);
+          const result = await executeDynamicTaskForProfile(taskId, taskConfig, task.name, null, true);
 
           if (result.stdout) {
             const summary = parseTaskSummary(task.name, result.stdout, logger);
@@ -1185,7 +1207,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
 
                 try {
                   const logCheckpoint = await createLogCheckpoint();
-                  const result = await executeCommand(command, currentArgs, `${task.name} (${stage})`, null, true);
+                  const result = await executeCommandForProfile(command, currentArgs, `${task.name} (${stage})`, null, true);
                   if (executionStatus.shouldStop || abortController.signal.aborted) break;
                   const reportSummary = getFightReportResults(task, stage, result);
                   reportResults.push(...reportSummary.reportResults);
@@ -1323,7 +1345,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           }
 
           const fightLogCheckpoint = command === 'fight' ? await createLogCheckpoint() : null;
-          const result = await executeCommand(command, args, task.name, null, true);
+          const result = await executeCommandForProfile(command, args, task.name, null, true);
           if (command === 'closedown') {
             actionResults.push({
               task: task.name,
@@ -1477,6 +1499,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
     // 由调度入口在设备释放、Run 结算并落盘之后调用 dispatchCompletion。
     completionByResult.set(completed, {
       scheduleId,
+      ...(activeProfileId ? { profileId: activeProfileId } : {}),
       taskName: `定时任务 ${scheduleId}`,
       totalTasks: enabledTasks.length,
       successTasks: successCount,
@@ -1504,7 +1527,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
 
     const errors: string[] = [];
     try {
-      await refreshSmartTrainingStages(completion.scheduleId);
+      await refreshSmartTrainingStages(completion.scheduleId, completion.profileId);
     } catch (error) {
       const message = errorMessageOf(error);
       errors.push(`动态更新智能养成关卡失败: ${message}`);
@@ -1535,6 +1558,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
   ): Promise<ScheduleFlowExecutionResult> {
     const executionToken = Symbol(scheduleId);
     const runId = typeof options.runId === 'string' && options.runId.trim() ? options.runId : null;
+    activeProfileId = typeof options.profileId === 'string' && options.profileId ? options.profileId : undefined;
     let unexpectedError: unknown = null;
     try {
       return await withExecutionLease({
@@ -1565,6 +1589,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       const ownsActiveExecution = activeExecutionToken === executionToken;
       if (ownsActiveExecution) {
         activeTaskProgress?.finish({ stopped: executionStatus.shouldStop });
+        activeProfileId = undefined;
       }
       if (ownsActiveExecution && executionStatus.isRunning) {
         const wasStopped = executionStatus.shouldStop;

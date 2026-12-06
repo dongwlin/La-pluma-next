@@ -11,6 +11,7 @@ import { createLogger } from '../utils/logger.ts';
 import { acquireMaaExecutionLease } from './executionCoordinatorService.ts';
 import type { MaaExecutionLeaseRequest } from './executionCoordinatorService.ts';
 import { addLog, execMaaCommandUnlocked } from './maaProcessService.ts';
+import { isValidProfileId } from './profileDataPathService.ts';
 import type {
   MaaBackgroundStart,
   MaaCommandError,
@@ -117,6 +118,8 @@ export interface MaaDynamicTaskRuntime {
   resolveClientType?: () => Promise<string>;
   /** 覆盖连接 profile 的客户端类型；空白值按未提供处理，startup 动态任务沿用任务自身的客户端选择。 */
   clientType?: string;
+  /** maa-cli profile id；run 动态任务会追加 `--profile` 参数。 */
+  profileId?: string;
   lifecycle?: MaaProcessLifecycle;
   createLogCheckpoint?: () => Promise<MaaLogCheckpoint | null>;
   readLogSince?: (checkpoint: MaaLogCheckpoint | null) => Promise<string>;
@@ -188,6 +191,39 @@ function commandErrorFields(error: unknown, message: string): MaaCommandError {
   return result;
 }
 
+const PROFILE_SCOPED_COMMANDS: ReadonlySet<string> = new Set([
+  'run',
+  'startup',
+  'closedown',
+  'fight',
+  'copilot',
+  'ssscopilot',
+  'paradoxcopilot',
+  'roguelike',
+  'reclamation'
+]);
+
+/**
+ * 账户级命令必须显式绑定 maa-cli profile；未指定时沿用 maa-cli 的默认 profile。
+ * 同一命令已带 `--profile`/`-p` 时不重复追加。
+ */
+export function appendMaaProfileArgument(
+  command: string,
+  args: readonly string[],
+  profileId?: string | null
+): readonly string[] {
+  if (!profileId || !PROFILE_SCOPED_COMMANDS.has(command)) return args;
+  if (!isValidProfileId(profileId)) {
+    throw agentError('AGENT_VALIDATION_PROFILE_ID_INVALID', '执行配置 id 不合法', {
+      statusCode: 400,
+      details: { profileId },
+      retryable: false
+    });
+  }
+  if (args.includes('--profile') || args.includes('-p')) return args;
+  return [...args, '--profile', profileId];
+}
+
 export function requiresMaaExecutionLease(command: string): boolean {
   return DEVICE_MUTATING_COMMANDS.has(command);
 }
@@ -205,7 +241,8 @@ export function execMaaCommand(
   waitForCompletion?: boolean,
   silent?: boolean,
   lifecycle?: MaaProcessLifecycle,
-  ports?: MaaProcessPorts
+  ports?: MaaProcessPorts,
+  profileId?: string
 ): Promise<MaaCommandOutput>;
 export function execMaaCommand(
   command: string,
@@ -215,7 +252,8 @@ export function execMaaCommand(
   waitForCompletion: true,
   silent?: boolean,
   lifecycle?: MaaProcessLifecycle,
-  ports?: MaaProcessPorts
+  ports?: MaaProcessPorts,
+  profileId?: string
 ): Promise<MaaCommandOutput>;
 export function execMaaCommand(
   command: string,
@@ -225,7 +263,8 @@ export function execMaaCommand(
   waitForCompletion: false,
   silent?: boolean,
   lifecycle?: MaaProcessLifecycle,
-  ports?: MaaProcessPorts
+  ports?: MaaProcessPorts,
+  profileId?: string
 ): Promise<MaaBackgroundStart>;
 export function execMaaCommand(
   command: string,
@@ -235,7 +274,8 @@ export function execMaaCommand(
   waitForCompletion: true,
   silent?: boolean,
   lifecycle?: MaaProcessLifecycle,
-  ports?: MaaProcessPorts
+  ports?: MaaProcessPorts,
+  profileId?: string
 ): Promise<MaaCommandOutput>;
 export function execMaaCommand(
   command: string,
@@ -247,6 +287,17 @@ export function execMaaCommand(
   lifecycle?: MaaProcessLifecycle,
   ports?: MaaProcessPorts
 ): Promise<MaaCommandOutput | MaaBackgroundStart>;
+export function execMaaCommand(
+  command: string,
+  args: readonly string[] | undefined,
+  taskName: string | null | undefined,
+  taskType: string | null | undefined,
+  waitForCompletion: boolean,
+  silent?: boolean,
+  lifecycle?: MaaProcessLifecycle,
+  ports?: MaaProcessPorts,
+  profileId?: string
+): Promise<MaaCommandOutput | MaaBackgroundStart>;
 export async function execMaaCommand(
   command: string,
   args: readonly string[] = [],
@@ -255,14 +306,16 @@ export async function execMaaCommand(
   waitForCompletion = false,
   silent = false,
   lifecycle: MaaProcessLifecycle = {},
-  ports: MaaProcessPorts = {}
+  ports: MaaProcessPorts = {},
+  profileId?: string
 ): Promise<MaaCommandOutput | MaaBackgroundStart> {
+  const commandArgs = appendMaaProfileArgument(command, args, profileId);
   const commandArgsError = validateRoguelikeCommandArgs(command, args);
   if (commandArgsError) {
     throw agentError('AGENT_VALIDATION_TASK_ARGS_INVALID', commandArgsError, { statusCode: 400, retryable: false });
   }
   if (!requiresMaaExecutionLease(command)) {
-    return execMaaCommandUnlocked(command, args, taskName, taskType, waitForCompletion, silent, null, lifecycle, ports);
+    return execMaaCommandUnlocked(command, commandArgs, taskName, taskType, waitForCompletion, silent, null, lifecycle, ports);
   }
 
   const lease = await acquireMaaExecutionLease({
@@ -276,7 +329,7 @@ export async function execMaaCommand(
       const { onSettled: lifecycleOnSettled, ...processLifecycle } = lifecycle;
       const result = await execMaaCommandUnlocked(
         command,
-        args,
+        commandArgs,
         taskName,
         taskType,
         waitForCompletion,
@@ -299,7 +352,7 @@ export async function execMaaCommand(
       releaseOnReturn = false;
       return result;
     }
-    return await execMaaCommandUnlocked(command, args, taskName, taskType, waitForCompletion, silent, null, lifecycle, ports);
+    return await execMaaCommandUnlocked(command, commandArgs, taskName, taskType, waitForCompletion, silent, null, lifecycle, ports);
   } finally {
     if (releaseOnReturn) await lease.release();
   }
@@ -608,11 +661,12 @@ export async function execDynamicTask(
     }
     if (userResource) runArgs.push('--user-resource');
     runArgs.push('--batch');
+    const runProfileArgs = appendMaaProfileArgument('run', runArgs, runtime.profileId);
     if (taskName && !waitForCompletion) {
       const { onSettled: lifecycleOnSettled, ...processLifecycle } = lifecycle;
       const result = await executeCommand(
         'run',
-        runArgs,
+        runProfileArgs,
         taskName,
         taskType,
         false,
@@ -654,7 +708,7 @@ export async function execDynamicTask(
       return result;
     }
 
-    const result = await executeCommand('run', runArgs, taskName, taskType, waitForCompletion, false, null, lifecycle);
+    const result = await executeCommand('run', runProfileArgs, taskName, taskType, waitForCompletion, false, null, lifecycle);
     const action = await gameTaskAction();
     if (action?.status === 'failed') throw gameTaskFailure(action);
     return action ? { ...result, actions: [action] } : result;

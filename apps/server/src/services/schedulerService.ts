@@ -78,7 +78,7 @@ function errorFieldOf(error: unknown, key: string): unknown {
   return error && typeof error === 'object' ? (error as Record<string, unknown>)[key] : undefined;
 }
 
-export async function getScheduledTaskFlowPlan(taskFlow: unknown): Promise<ScheduledTaskFlowPlanResult> {
+export async function getScheduledTaskFlowPlan(taskFlow: unknown, profileId?: string): Promise<ScheduledTaskFlowPlanResult> {
   const validation = validateScheduledTaskFlow(taskFlow);
   if (!validation.success) return validation;
 
@@ -89,7 +89,7 @@ export async function getScheduledTaskFlowPlan(taskFlow: unknown): Promise<Sched
     const commandId = entry.commandId || String(entry.id || '').split('-')[0];
     return commandId === 'startup' || commandId === 'closedown';
   });
-  const connection = needsConnection ? await resolveConnection() : {};
+  const connection = needsConnection ? await resolveConnection(profileId) : {};
   return buildScheduledTaskFlowPlan(taskFlow, connection);
 }
 
@@ -163,6 +163,7 @@ async function dispatchCompletionEffects(
 export async function executeScheduledTaskFromCron(
   taskFlow: unknown,
   scheduleId: string,
+  profileId?: string,
   context: ScheduledFlowExecutionContext = {}
 ): Promise<ScheduleFlowExecutionResult> {
   const executor = context.executor || scheduleFlowExecutor;
@@ -175,6 +176,7 @@ export async function executeScheduledTaskFromCron(
         taskName: `定时流程 ${scheduleId}`,
         taskType: 'schedule',
         scheduleId,
+        ...(profileId ? { profileId } : {}),
         trigger: 'cron'
       }
     });
@@ -196,10 +198,14 @@ export async function executeScheduledTaskFromCron(
   try {
     // 定时触发同样拥有 Run 身份：执行、终态结算与落盘日志都记录同一个
     // runId/operationId，关联生命周期跟随流程本身而不是触发时机。
-    return await withExecutionLogContext({ runId, operationId: 'run_daily_flow' }, async () => {
+    return await withExecutionLogContext({
+      runId,
+      operationId: 'run_daily_flow',
+      ...(profileId ? { profileId } : {})
+    }, async () => {
       const result = await executor.execute(taskFlow, scheduleId, {
         onBeforeStart: () => startAgentRunForExecution(runId)
-      }, { runId });
+      }, { runId, profileId });
       const totalSteps = Array.isArray(taskFlow) ? taskFlow.filter(task => task?.enabled).length : 0;
       settleDailyFlowRun(runId, { ...result, scheduleId, totalSteps });
       await flushDailyFlowRunStore('定时流程终态持久化失败', runId);
@@ -241,9 +247,10 @@ export function setupSchedule(
   scheduleId: string,
   times: unknown,
   taskFlow: unknown,
-  clientType?: string
+  clientType?: string,
+  profileId?: string
 ): ScheduleSetupResult {
-  return scheduleTriggerRuntime.setupSchedule(scheduleId, times, taskFlow, clientType);
+  return scheduleTriggerRuntime.setupSchedule(scheduleId, times, taskFlow, clientType, profileId);
 }
 
 export function stopSchedule(scheduleId: string): ScheduleSetupResult {

@@ -115,8 +115,6 @@ export interface AppPaths {
   operatorMaterialsPath: string;
   operatorQuotesPath: string;
   penguinDropDataPath: string;
-  depotPath: string;
-  operboxPath: string;
   frontendDistDir: string;
 }
 
@@ -145,8 +143,6 @@ export function resolveAppPaths(options: AppPathOptions = {}): AppPaths {
     operatorMaterialsPath: join(trainingDataDir, 'operator-materials.json'),
     operatorQuotesPath: join(appDataDir, 'operatorQuotes.json'),
     penguinDropDataPath: join(trainingDataDir, 'penguin-drop-data.json'),
-    depotPath: join(trainingDataDir, 'depot.json'),
-    operboxPath: join(trainingDataDir, 'operbox.json'),
     frontendDistDir: resolve(serverRoot, '..', 'web', 'dist')
   };
 }

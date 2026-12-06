@@ -170,15 +170,15 @@ export async function getQueueFlowSync(queueData: TrainingQueueData): Promise<Fl
 }
 
 /** Synchronize only a flow the user has already applied training to. */
-export async function syncTrainingFlow(queueData: TrainingQueueData | null = null): Promise<TrainingFlowSyncResult> {
-  queueData ??= await loadTrainingQueue();
+export async function syncTrainingFlow(queueData: TrainingQueueData | null = null, profileId?: string): Promise<TrainingFlowSyncResult> {
+  queueData ??= await loadTrainingQueue(profileId);
   const queueRevision = getQueueRevision(queueData);
   try {
     const target = await getFlowTarget(queueData);
     if (!target.applied) {
       if (queueData.flowSyncError) {
         delete queueData.flowSyncError;
-        await saveTrainingQueue(queueData);
+        await saveTrainingQueue(queueData, profileId);
       }
       return { queueUpdated: false, queueRevision, flowSync: flowSyncStatus(queueData, target) };
     }
@@ -195,7 +195,7 @@ export async function syncTrainingFlow(queueData: TrainingQueueData | null = nul
     if (queueData.trainingFlow) queueData.trainingFlow.status = 'failed';
     // The queue mutation is already committed. Failure to persist the diagnostic
     // must not turn a recoverable flow failure into an apparent queue failure.
-    await saveTrainingQueue(queueData).catch(saveError => {
+    await saveTrainingQueue(queueData, profileId).catch(saveError => {
       logger.error('保存流程同步状态失败', { error: errorMessage(saveError) });
     });
     return { queueUpdated: false, queueRevision, flowSync: await getQueueFlowSync(queueData) };
@@ -204,10 +204,11 @@ export async function syncTrainingFlow(queueData: TrainingQueueData | null = nul
 
 export async function finishQueueMutation<T extends object = Record<string, never>>(
   queueData: TrainingQueueData,
-  extra: T = {} as T
+  extra: T = {} as T,
+  profileId?: string
 ): Promise<QueueMutationResult & T> {
-  await saveTrainingQueue(queueData);
-  const result = await syncTrainingFlow(queueData);
+  await saveTrainingQueue(queueData, profileId);
+  const result = await syncTrainingFlow(queueData, profileId);
   return { ...extra, ...result, queueUpdated: true } as QueueMutationResult & T;
 }
 

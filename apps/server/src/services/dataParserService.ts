@@ -7,6 +7,8 @@ import { createLogger } from '../utils/logger.ts';
 import { getMaaLogPath } from '../config/paths.ts';
 import { resolveEffectiveResourceFilePath } from './resourceUpdateService.ts';
 import { resolveAppPaths } from '../config/runtimeConfig.ts';
+import { getProfileDataPaths } from './profileDataPathService.ts';
+import { resolveActiveProfileId } from './executionProfileService.ts';
 import { getCallbackDetails, parseMaaCallbackEvents } from './maaCallbackService.ts';
 import type { MaaCallbackEvent } from './maaCallbackService.ts';
 import {
@@ -107,6 +109,7 @@ export interface DataParserPorts {
   battleDataPath?: string;
   maaLogPath?: string;
   dataDir?: string;
+  profileId?: string;
   fetchItemTable?: () => Promise<unknown>;
 }
 
@@ -155,7 +158,8 @@ async function createContext(ports: DataParserPorts): Promise<DataParserContext>
     maaLogPath: ports.maaLogPath || getMaaLogPath(),
     // 仓库/干员识别缓存与养成数据共用 LA_PLUMA_TRAINING_DATA_DIR；
     // 未显式注入时每次按当前配置解析，重定向部署不会写回源码目录。
-    dataDir: ports.dataDir || resolveAppPaths().trainingDataDir,
+    dataDir: ports.dataDir
+      || getProfileDataPaths(ports.profileId ?? await resolveActiveProfileId()).dataDir,
     fetchItemTable: ports.fetchItemTable || fetchItemTableFromNetwork
   };
 }

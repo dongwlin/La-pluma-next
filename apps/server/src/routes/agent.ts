@@ -8,6 +8,7 @@ import agentTrainingRoutes from './agentTrainingRoutes.ts';
 import agentPreviewRoutes from './agentPreviewRoutes.ts';
 import agentNotificationRoutes from './agentNotificationRoutes.ts';
 import agentMaintenanceRoutes from './agentMaintenanceRoutes.ts';
+import executionProfilesRoutes from './executionProfilesRoutes.ts';
 import { createAgentInfrastScheduleRouter } from './agentInfrastScheduleRoutes.ts';
 import { sendSuccess } from '../utils/apiHelper.ts';
 import type { ApiResponseWriter } from '../utils/apiHelper.ts';
@@ -48,6 +49,8 @@ export function createAgentRouter(options: AgentRouterOptions = {}): express.Rou
   router.use(agentLogRoutes);
 
   router.use(agentExecutionRoutes);
+
+  router.use(executionProfilesRoutes);
 
   router.use(agentDataRoutes);
 
