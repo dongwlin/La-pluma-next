@@ -3,6 +3,7 @@ import { constants } from 'node:fs';
 import { copyFile, readdir, rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { agentError } from '../utils/apiHelper.ts';
+import { createLogger } from '../utils/logger.ts';
 import { ensureDir, readJsonFile, writeJsonFile } from '../utils/fileHelper.ts';
 import { resolveAppPaths } from '../config/runtimeConfig.ts';
 import { getMaaConfigDir, getProfile, saveProfile, validateMaaProfileName } from './maaConfigService.ts';
@@ -56,6 +57,8 @@ export interface ImportCandidate {
   name: string;
   path: string;
 }
+
+const logger = createLogger('ExecutionProfile');
 
 const LEGACY_PROFILE_NAME = '默认配置';
 const LEGACY_PLAN_NAME = '默认计划';
@@ -298,11 +301,18 @@ async function resolveMaaProfilesDir(): Promise<string | null> {
 }
 
 async function copyDefaultProfileToml(profileId: string): Promise<void> {
-  const source = await getProfile('default');
-  await saveProfile(profileId, {
-    connection: source.connection,
-    instance_options: source.instance_options
-  });
+  try {
+    const source = await getProfile('default');
+    await saveProfile(profileId, {
+      connection: source.connection,
+      instance_options: source.instance_options
+    });
+  } catch (error) {
+    logger.warn('无法写入配置 TOML，执行前需补齐 MAA 配置目录', {
+      profileId,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
 }
 
 interface LegacyAutomationConfig {
