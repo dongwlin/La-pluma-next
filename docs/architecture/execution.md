@@ -195,10 +195,11 @@ waiting ──stop──> stopped
 | `failurePolicy=continue` | 记录失败配置的 `failed` 状态，继续下一个配置 |
 | `failurePolicy=stop` | 不启动剩余配置，剩余项保持 `pending` |
 | 用户停止 | 当前配置结束后终止，绝不启动下一配置，剩余项保持 `pending`，Run 终态 `stopped` |
-| 配置间客户端切换 | 由各配置自己的 `taskFlow` 管理（例如 `closedown`/`startup`），链本身不注入额外关闭或启动步骤 |
+| 配置间客户端切换 | 由各配置自己的 `taskFlow` 管理（例如 `closedown`/`startup`），链本身不注入额外关闭或启动步骤。`Waydroid`/`PlayCover` 预设下 `closedown` 会停掉 maa-cli 管理的外部运行时，后续配置必须自带 `startup` 才能恢复设备 |
+| 配置成功判定 | 不只看流程的 `success`（它只表示未被停止）：`flowSummaryHasFailure` 命中 `failedCount`、`errors`、失败动作或掉落汇报失败即把该配置结算为 `failed`；跳过与 warning 不算 |
 | 全部成功 | Run `succeeded` |
 | 任一失败 | Run `failed`，`result.summary.profiles[]` 保留每个配置的完整 `FlowExecutionSummary`，`error.details.planId` 指向计划 |
-| 完成副作用 | 每个成功完成的配置各发一条带配置名的通知，失败配置由链汇总与 Run 错误体现；整条链释放租约且 Run 落盘后按配置逐个回写智能养成；前端只展示一条链汇总 |
+| 完成副作用 | 每个完成执行的配置各发一条带配置名的通知（含判定为 `failed` 但跑完的配置，其成功任务仍回写智能养成）；失败配置由链汇总与 Run 错误体现；整条链释放租约且 Run 落盘后按配置逐个回写智能养成；前端只展示一条链汇总 |
 | 重启 | 链 Run 由存储恢复转 `interrupted`，不续跑；计划 cron 由启动恢复按文档重建快照重新注册 |
 
 运行中 `scheduleExecutionStatus.planId`/`currentProfileIndex`/`totalProfiles`/`profiles[]` 描述链进度，顶层 `currentStep`/`currentTask`/`taskResults` 始终指向当前配置；Run `progress` 复用同一投影。Run `input` 只存 `planId`、`planRevision`、`scheduleId` 与逐配置 `profileId`/`profileName`，完整 `taskFlow` 只存在注册快照与文档中。

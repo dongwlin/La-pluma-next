@@ -20,7 +20,7 @@
 
 `GET /api/agent/execution-profiles` 返回完整文档；`PUT` 保存文档并分别返回文档保存结果与每个计划的定时注册结果，注册失败不回滚文档，已移除计划的 cron 同步停止；对账只处理 `kind=plan` 的注册，不触碰自动更新与旧 `/schedules` 注册；`POST /api/agent/execution-profiles/active` 只改 `activeProfileId`；`POST /api/agent/execution-profiles/plans/:planId/execute` 按计划快照顺序执行各配置的任务流，终态由 Run 结算。计划 `id` 同时是 `scheduleId`，cron 注册与手动执行都保留同一身份。
 
-计划定时按计划整体注册：注册时快照 `profileIds`、各配置的 `taskFlow` 与连接身份，之后修改配置文档不影响已触发的执行；保存成功与注册失败在同一响应里分别报告。计划触发走 `run_daily_chain`：一条 Run、一个设备租约，严格按 `profileIds` 顺序串行，前一配置结束后才启动下一配置。`failurePolicy=continue` 记录失败并继续，`stop` 不启动剩余配置；用户停止后当前配置之外的剩余项保持 `pending`，绝不启动下一配置。配置之间的客户端切换完全由各配置自己的 `taskFlow` 负责（例如 `closedown`/`startup` 任务），链不注入额外步骤。全部配置成功结算 `succeeded`；任一失败结算 `failed`，终态 `result.summary.profiles[]` 保留每个配置的完整 `FlowExecutionSummary`；用户停止结算 `stopped`。运行中 `GET /api/agent/schedules/execution` 的 `planId`、`currentProfileIndex`、`totalProfiles`、`profiles[]` 给出链进度，顶层 `currentStep`/`currentTask`/`taskResults` 始终属于当前配置；Run 的 `progress` 复用同一投影。每个成功完成的配置各自发送带配置名的通知，失败配置由链汇总与 Run 错误体现；链结束后才统一执行智能养成回写。
+计划定时按计划整体注册：注册时快照 `profileIds`、各配置的 `taskFlow` 与连接身份，之后修改配置文档不影响已触发的执行；保存成功与注册失败在同一响应里分别报告。计划触发走 `run_daily_chain`：一条 Run、一个设备租约，严格按 `profileIds` 顺序串行，前一配置结束后才启动下一配置。`failurePolicy=continue` 记录失败并继续，`stop` 不启动剩余配置；用户停止后当前配置之外的剩余项保持 `pending`，绝不启动下一配置。配置之间的客户端切换完全由各配置自己的 `taskFlow` 负责（例如 `closedown`/`startup` 任务），链不注入额外步骤。**配置成功不取决于流程自身的 `success`**（那只表示未被停止）：`flowSummaryHasFailure` 命中 `failedCount`、`errors`、失败动作或掉落汇报失败就把该配置结算为 `failed`，跳过与 warning 不算。全部配置成功结算 `succeeded`；任一失败结算 `failed`，终态 `result.summary.profiles[]` 保留每个配置的完整 `FlowExecutionSummary`；用户停止结算 `stopped`。运行中 `GET /api/agent/schedules/execution` 的 `planId`、`currentProfileIndex`、`totalProfiles`、`profiles[]` 给出链进度，顶层 `currentStep`/`currentTask`/`taskResults` 始终属于当前配置；Run 的 `progress` 复用同一投影。每个完成执行的配置各自发送带配置名的通知（含跑完但判为 `failed` 的配置，其成功任务仍回写智能养成），失败配置由链汇总与 Run 错误体现；链结束后才统一执行智能养成回写。
 
 `profile.id` 同时是 maa-cli profile 文件名（`$MAA_CONFIG_DIR/profiles/<uuid>.toml`）、账户数据目录（`data/profiles/<uuid>/`）与执行参数。`execMaaCommand` 只对 `run`、`startup`、`closedown`、`fight`、`copilot`、`ssscopilot`、`paradoxcopilot`、`roguelike`、`reclamation` 追加 `--profile <uuid>`，其余诊断/维护命令不受影响。
 
@@ -48,7 +48,7 @@ Infrast 在 `mode=10000` 时读取 `filename` 指向的 Core 排班 JSON，`plan
 只遍历启用的任务：
 
 - `award`：未启用任何领取项记跳过；开启图片通知时领取后截图。
-- `startup`：先做连接检查，命令执行后最多重试 2 次，并以前台包名加截图双重确认游戏未闪退；关闭启动开关时经动态 StartUp 执行并沿用任务客户端类型。
+- `startup`：先做连接检查，命令执行后最多重试 2 次，并以前台包名加截图双重确认游戏未闪退；关闭启动开关时经动态 StartUp 执行并沿用任务客户端类型。连接检查对自管理设备运行时的预设只记 warning，不阻断，见下文「自管理设备运行时」。
 - `recruit`/`infrast`/`mall`：条件不满足记跳过；命令前打日志检查点，之后只读检查点以来的新增日志解析结论，旧任务日志不进入当前结果。
 - `fight`：多关卡依次执行，每关先按客户端游戏日检查开放状态，理智耗尽后跳过剩余关卡；活动代号在下发前替换，次数是累计作战局数上限，与连战倍率同时下发。
 
@@ -65,6 +65,18 @@ Infrast 在 `mode=10000` 时读取 `filename` 指向的 Core 排班 JSON，`plan
 - `getFightReportResults` 按任务开关解析企鹅物流与一图流汇报结论，存在未识别掉落时判汇报失败。
 - `parseFightStatistics` 把 fight 结构化回调折算为实际消耗与掉落；增量日志截断（`logComplete:false`）时只采信任务内累计的 `stats` 与 `times_finished`，逐批累加的理智与每局增量掉落不再入账，无法确认的理智字段保持缺失；截断时用完整 stdout 摘要修正局数与掉落。
 - `buildFlowExecutionOutcome` 的完成消息优先级固定：停止 > 掉落汇报失败 > 任务失败 > 正常完成。
+- 流程自身的 `success` 只表示「没有被停止」；`failedCount`/`errors` 只进消息与摘要。远端单条流程沿用这一历史语义，但**链式执行不据此判定配置成功**：`flowSummaryHasFailure` 按 `failedCount`、`errors`、状态为 `failed` 的动作与掉落汇报失败判定，跳过与 warning 不算；命中即把该配置结算为 `failed` 并落实 `failurePolicy`，同时仍保留完整 `FlowExecutionSummary` 与完成送信/养成回写。
+
+## 自管理设备运行时
+
+maa-cli 的连接预设中，`Waydroid`（Linux）与 `PlayCover`（macOS）会由 maa-cli 自己创建外部应用句柄：`open()` 在任务开始前拉起或连接外部运行时（`waydroid session start` / `waydroid adb connect`、`open -a io.playcover.PlayCover …`），`close()` 在结束时停掉它。`closedown` 任务在这两个预设下因此会停掉整个 Waydroid 会话或 PlayCover 运行时，而不只是关闭游戏客户端——这是 maa-cli 的既有行为，服务端不干预。
+
+由此得到两条约定：
+
+- **链里后续配置必须有自己的 `startup`**：`closedown` 之后设备不可用，只有 `startup` 能触发 `open()` 重新拉起运行时。
+- **`startup` 前的 ADB 连接检查对这两个预设不成立**：会话已停时探测必然失败，而阻断会抢在 maa-cli 的 `open()` 之前判死。执行器因此只把探测结果写入 `warnings` 并继续下发命令，连通性交给 maa-cli 判定；其它预设仍保留快速失败。预设经 `connectionService` 的 `ConnectionProfile.preset` 透传到 `ScheduleConnection`，判定入口是 `isSelfManagedConnectionPreset`。
+
+`Waydroid` 预设下 maa-cli 会忽略配置里的 `address`，改用运行时协商的地址；服务端预检读到的 `address` 因此只是配置值，不代表 maa-cli 实际连接的地址。
 
 ## cron 注册
 
