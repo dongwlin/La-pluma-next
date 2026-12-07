@@ -195,7 +195,7 @@ waiting ──stop──> stopped
 | `failurePolicy=continue` | 记录失败配置的 `failed` 状态，继续下一个配置 |
 | `failurePolicy=stop` | 不启动剩余配置，剩余项保持 `pending` |
 | 用户停止 | 当前配置结束后终止，绝不启动下一配置，剩余项保持 `pending`，Run 终态 `stopped` |
-| `switchGameBetweenProfiles=true` | 启动下一配置前对上一配置 best-effort `closedown`，失败只记日志 |
+| 配置间客户端切换 | 由各配置自己的 `taskFlow` 管理（例如 `closedown`/`startup`），链本身不注入额外关闭或启动步骤 |
 | 全部成功 | Run `succeeded` |
 | 任一失败 | Run `failed`，`result.summary.profiles[]` 保留每个配置的完整 `FlowExecutionSummary`，`error.details.planId` 指向计划 |
 | 完成副作用 | 每个成功完成的配置各发一条带配置名的通知，失败配置由链汇总与 Run 错误体现；整条链释放租约且 Run 落盘后按配置逐个回写智能养成；前端只展示一条链汇总 |
