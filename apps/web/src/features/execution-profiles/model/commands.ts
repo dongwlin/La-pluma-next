@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query'
-import { getErrorMessage } from '@/shared/api'
+import { getErrorMessage, isRecord } from '@/shared/api'
 import { publishResourceInvalidation } from '@/features/resource-invalidation'
 import {
   createExecutionProfile,
@@ -9,7 +9,7 @@ import {
 import { readExecutionProfilesDocument } from './document'
 import { executionProfilesQueryOptions } from './queries'
 import { executionProfilesQueryKey } from './queryKeys'
-import type { ExecutionProfilesDocument } from './types'
+import type { ExecutionPlan, ExecutionProfilesDocument } from './types'
 
 export type ExecutionProfileCommandResult =
   | { readonly ok: true; readonly profileId: string; readonly activated: boolean }
@@ -131,4 +131,172 @@ export async function commitExecutionProfileTaskFlow(
     }
   }
   return { ok: false, message: '执行配置已被修改，请稍后重试' }
+}
+
+export type ExecutionPlanCommandResult =
+  | { readonly ok: true; readonly planId: string; readonly warning?: string }
+  | { readonly ok: false; readonly message: string }
+
+export type ExecutionPlanPatch = Partial<Omit<ExecutionPlan, 'id'>>
+
+export interface ExecutionPlanDraft extends ExecutionPlanPatch {
+  readonly name: string
+}
+
+const PLAN_SAVE_RETRY_LIMIT = 3
+const SCHEDULE_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/
+
+let documentMutationTail: Promise<unknown> = Promise.resolve()
+
+function enqueueDocumentMutation<T>(run: () => Promise<T>): Promise<T> {
+  const attempt = documentMutationTail.then(run, run)
+  documentMutationTail = attempt.then(() => undefined, () => undefined)
+  return attempt
+}
+
+function normalizePlanTimes(times: readonly string[] | undefined): string[] {
+  if (!times) return []
+  return [...new Set(times.filter(time => SCHEDULE_TIME_PATTERN.test(time)))]
+}
+
+function normalizePlanProfiles(
+  profileIds: readonly string[] | undefined,
+  document: ExecutionProfilesDocument,
+): string[] {
+  const known = new Set(document.profiles.map(profile => profile.id))
+  return [...new Set((profileIds ?? []).filter(profileId => known.has(profileId)))]
+}
+
+function normalizePlan(
+  plan: ExecutionPlan,
+  document: ExecutionProfilesDocument,
+): ExecutionPlan {
+  const profileIds = normalizePlanProfiles(plan.profileIds, document)
+  return {
+    ...plan,
+    profileIds,
+    schedule: {
+      enabled: plan.schedule.enabled === true,
+      times: normalizePlanTimes(plan.schedule.times),
+    },
+    timezoneProfileId: plan.timezoneProfileId && profileIds.includes(plan.timezoneProfileId)
+      ? plan.timezoneProfileId
+      : null,
+  }
+}
+
+function readPlanRegistrationWarning(response: { success: boolean; data?: unknown }): string | undefined {
+  if (!response.success || !isRecord(response.data)) return undefined
+  const registration = response.data.planRegistration
+  if (!isRecord(registration) || registration.success !== false) return undefined
+  return '计划已保存，但部分定时注册失败，请检查执行时间'
+}
+
+interface PlanMutationOutcome {
+  readonly document: ExecutionProfilesDocument
+  readonly planId: string
+}
+
+async function savePlanMutation(
+  client: QueryClient,
+  planId: string,
+  mutate: (document: ExecutionProfilesDocument) => PlanMutationOutcome | null,
+): Promise<ExecutionPlanCommandResult> {
+  return enqueueDocumentMutation(async () => {
+    for (let attempt = 0; attempt < PLAN_SAVE_RETRY_LIMIT; attempt += 1) {
+      let current: ExecutionProfilesDocument
+      try {
+        current = await loadCurrentDocument(client)
+      } catch (error) {
+        return { ok: false, message: describeError(error) }
+      }
+      const outcome = mutate(current)
+      if (!outcome) return { ok: false, message: '执行计划不存在' }
+      try {
+        const response = await saveExecutionProfiles(outcome.document, current.revision)
+        if (!response.success) {
+          const revisionConflict = response.errorInfo?.code === 'AGENT_EXECUTION_PROFILES_REVISION_CONFLICT'
+          if (revisionConflict && attempt < PLAN_SAVE_RETRY_LIMIT - 1) continue
+          return { ok: false, message: getErrorMessage(response) }
+        }
+        const saved = readDocument(response)
+        if (saved) client.setQueryData(executionProfilesQueryKey, saved)
+        const warning = readPlanRegistrationWarning(response)
+        return { ok: true, planId, ...(warning ? { warning } : {}) }
+      } catch (error) {
+        return { ok: false, message: describeError(error) }
+      }
+    }
+    return { ok: false, message: '执行配置已被修改，请稍后重试' }
+  })
+}
+
+export async function createExecutionPlan(
+  client: QueryClient,
+  draft: ExecutionPlanDraft,
+): Promise<ExecutionPlanCommandResult> {
+  const name = draft.name.trim()
+  if (!name) return { ok: false, message: '计划名称不能为空' }
+  const planId = crypto.randomUUID()
+  return savePlanMutation(client, planId, document => {
+    const plan = normalizePlan({
+      id: planId,
+      name,
+      profileIds: [...(draft.profileIds ?? [])],
+      failurePolicy: draft.failurePolicy === 'continue' ? 'continue' : 'stop',
+      switchGameBetweenProfiles: draft.switchGameBetweenProfiles === true,
+      schedule: {
+        enabled: draft.schedule?.enabled === true,
+        times: [...(draft.schedule?.times ?? [])],
+      },
+      timezoneProfileId: draft.timezoneProfileId ?? null,
+    }, document)
+    return {
+      planId,
+      document: { ...document, plans: [...document.plans, plan] },
+    }
+  })
+}
+
+export async function updateExecutionPlan(
+  client: QueryClient,
+  planId: string,
+  patch: ExecutionPlanPatch,
+): Promise<ExecutionPlanCommandResult> {
+  return savePlanMutation(client, planId, document => {
+    const existing = document.plans.find(plan => plan.id === planId)
+    if (!existing) return null
+    const merged = normalizePlan({
+      ...existing,
+      ...patch,
+      name: typeof patch.name === 'string' && patch.name.trim() ? patch.name.trim() : existing.name,
+      schedule: {
+        enabled: (patch.schedule ?? existing.schedule).enabled === true,
+        times: [...(patch.schedule ?? existing.schedule).times],
+      },
+    }, document)
+    return {
+      planId,
+      document: {
+        ...document,
+        plans: document.plans.map(plan => (plan.id === planId ? merged : plan)),
+      },
+    }
+  })
+}
+
+export async function deleteExecutionPlan(
+  client: QueryClient,
+  planId: string,
+): Promise<ExecutionPlanCommandResult> {
+  return savePlanMutation(client, planId, document => {
+    if (!document.plans.some(plan => plan.id === planId)) return null
+    return {
+      planId,
+      document: {
+        ...document,
+        plans: document.plans.filter(plan => plan.id !== planId),
+      },
+    }
+  })
 }

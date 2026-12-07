@@ -10,6 +10,10 @@ export {
 export type {
   ActiveRunState,
   AgentRun,
+  RunChainProfileProgress,
+  RunChainProfileResult,
+  RunChainProfileStatus,
+  RunChainSummary,
   RunError,
   RunLease,
   RunLeaseOwner,

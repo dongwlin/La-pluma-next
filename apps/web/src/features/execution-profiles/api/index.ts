@@ -53,3 +53,25 @@ export async function createExecutionProfile(
   })
   return parseJsonResponse(response)
 }
+
+export interface ExecuteExecutionPlanOptions {
+  idempotencyKey?: string
+  signal?: AbortSignal
+}
+
+export async function executeExecutionPlan(
+  planId: string,
+  options: ExecuteExecutionPlanOptions = {},
+): Promise<ApiResponse> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey
+  const response = await fetchWithAuth(
+    `${API_BASE_URL}/agent/execution-profiles/plans/${encodeURIComponent(planId)}/execute`,
+    {
+      method: 'POST',
+      headers,
+      signal: options.signal,
+    },
+  )
+  return parseJsonResponse(response)
+}

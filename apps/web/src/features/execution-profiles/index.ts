@@ -1,6 +1,7 @@
 export { default as ExecutionProfileSwitcher } from './components/ExecutionProfileSwitcher'
 export {
   createExecutionProfile,
+  executeExecutionPlan,
   getExecutionProfiles,
   saveExecutionProfiles,
   setActiveExecutionProfile,
@@ -22,10 +23,16 @@ export {
 } from './model/document'
 export {
   commitExecutionProfileTaskFlow,
+  createExecutionPlan,
   createExecutionProfileForName,
+  deleteExecutionPlan,
   switchExecutionProfile,
+  updateExecutionPlan,
 } from './model/commands'
 export type {
+  ExecutionPlanCommandResult,
+  ExecutionPlanDraft,
+  ExecutionPlanPatch,
   ExecutionProfileCommandResult,
   ExecutionProfileTaskFlowResult,
 } from './model/commands'
@@ -38,5 +45,7 @@ export type {
   ExecutionProfilesDocument,
 } from './model/types'
 export { useExecutionProfileActions } from './hooks/useExecutionProfileActions'
+export { useExecutionPlanActions } from './hooks/useExecutionPlanActions'
+export type { ExecutionPlanActions } from './hooks/useExecutionPlanActions'
 export { useCurrentExecutionProfileId, useExecutionProfiles } from './hooks/useExecutionProfiles'
 export type { ExecutionProfilesState } from './hooks/useExecutionProfiles'

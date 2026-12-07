@@ -39,6 +39,33 @@ export interface RunStopIntent {
   combat: boolean | null
 }
 
+export const RUN_CHAIN_PROFILE_STATES = ['pending', 'running', 'succeeded', 'failed', 'stopped'] as const
+
+export type RunChainProfileStatus = (typeof RUN_CHAIN_PROFILE_STATES)[number]
+
+export interface RunChainProfileProgress {
+  profileId: string
+  profileName: string
+  status: RunChainProfileStatus
+  message?: string
+}
+
+export interface RunChainProfileResult extends RunChainProfileProgress {
+  summary: unknown
+}
+
+/** 链式执行终态：`result.summary` 在成功、失败与停止的 Run 上都保留。 */
+export interface RunChainSummary {
+  planId: string
+  planName: string
+  totalProfiles: number
+  succeededProfiles: number
+  failedProfiles: number
+  pendingProfiles: number
+  stopped: boolean
+  profiles: RunChainProfileResult[]
+}
+
 export interface RunTaskResult {
   index?: number
   itemIndex?: number
@@ -54,6 +81,13 @@ export interface RunTaskResult {
  */
 export interface RunProgress {
   scheduleId?: string | null
+  /** 计划链身份；只有 run_daily_chain 提供。 */
+  planId?: string | null
+  /** 当前正在执行的配置序号；非链式执行或未开始时为 null。 */
+  currentProfileIndex?: number | null
+  totalProfiles?: number
+  /** 与 `currentProfileIndex` 同步的逐配置链进度。 */
+  profiles?: RunChainProfileProgress[]
   currentStep?: number | null
   totalSteps?: number | null
   currentTask?: string | null
@@ -121,6 +155,11 @@ export interface ScheduleExecutionSnapshot {
   isRunning?: boolean
   scheduleId?: string | null
   runId?: string | null
+  /** 计划链身份；`run_daily_chain` 运行期间由服务端投影。 */
+  planId?: string | null
+  currentProfileIndex?: number | null
+  totalProfiles?: number
+  profiles?: RunChainProfileProgress[]
   currentStep?: number | null
   totalSteps?: number
   currentTask?: string | null
