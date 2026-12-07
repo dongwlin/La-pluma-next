@@ -11,7 +11,7 @@
 | 任务编辑 | `AutomationTaskEditor`、`AutomationTaskField` | 只接收显式 props，不读取配置通道或执行控制器；命令专属高级设置与 startup 连接测试各自独立 |
 | 定时编辑 | `AutomationScheduleCard` | 绑定 `model/automationSchedule.ts`，结果经 `onChange` 交给唯一配置 owner |
 | 通知配置 | `NotificationSettings` + `automation/notification-config` Query | 独立卡片；保存成功用 `setQueryData` 回写同一 key，不保留模块级副本 |
-| 排序接线 | `useListSorting` | 任务流程与运行计划「配置顺序」共用的预览、pointer 生命周期、Escape 与公告；规则来自 `model/listSort.ts` |
+| 排序接线 | `useListSorting` | 任务流程与运行计划「配置队列」共用的预览、pointer 生命周期、Escape 与公告；规则来自 `model/listSort.ts` |
 | 纯模型 | `model/activity.ts`、`flowExecution.ts`、`automationSchedule.ts`、`taskFlowCommands.ts`、`taskFlowSort.ts`、`listSort.ts`、`stageEditing.ts`、`dropTargets.ts`、`infrastScheduleEditing.ts` | 不访问 React、网络或存储 |
 
 状态边界：
@@ -43,7 +43,7 @@ React 接线：`pointerdown` 记录起点并尽量 `setPointerCapture`；`pointe
 
 `pointermove`/`pointerup`/`pointercancel` 挂在 `document`，排序不依赖 capture 是否仍属于手柄；`lostpointercapture` 不取消排序（浏览器可能在重排后释放 capture），capture 只用于指针离开手柄时的浏览器语义。
 
-运行计划的「配置顺序」复用同一接线：已加入的配置按 `profileIds` 顺序排成可拖拽行（手柄 + 参与开关），未加入的配置列在后面且手柄隐藏；写入是异步往返，拖拽提交后到响应返回前用待确认顺序覆盖展示，避免列表先回弹到旧顺序。关闭末尾行的开关只表示移出计划，从末尾追加，不保留原位置。
+运行计划的「配置队列」复用同一接线：已加入的配置按 `profileIds` 顺序排成可拖拽行（手柄 + 参与开关），未加入的配置列在后面且手柄隐藏；写入是异步往返，拖拽提交后到响应返回前用待确认顺序覆盖展示，避免列表先回弹到旧顺序。关闭末尾行的开关只表示移出计划，从末尾追加，不保留原位置。
 
 计划卡页脚只有一个操作位：本页正在观察该计划的链 Run 时显示「终止链」（终止确认中为「正在终止」），提交流程在途时显示「正在启动」，其余状态显示「运行计划」。三种状态互斥，切换依据来自只读 Run 投影与本页提交状态，不由点击时机推断。
 

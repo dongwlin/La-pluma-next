@@ -458,7 +458,7 @@ export default function AutomationPlanCard({
           <div className="automation-plan-body">
             <div className="automation-plan-section">
               <div className="automation-plan-section-heading">
-                <span>配置顺序</span>
+                <span>配置队列</span>
               </div>
               {profiles.length === 0 ? (
                 <EmptyState compact title="还没有执行配置" />
@@ -545,7 +545,7 @@ export default function AutomationPlanCard({
               </div>
               {planProfiles.length === 0 && (
                 <p id="automation-plan-schedule-requires-profile" className="automation-plan-schedule-hint">
-                  先在“配置顺序”里至少选择一个配置，才能启用定时执行。
+                  先在“配置队列”里至少选择一个配置，才能启用定时执行。
                 </p>
               )}
               {selectedPlan.schedule.enabled && (
@@ -700,7 +700,7 @@ export default function AutomationPlanCard({
         open={renameOpen}
         onOpenChange={setRenameOpen}
         title="重命名运行计划"
-        description="只修改计划展示名称，配置顺序、定时与当前进度不受影响。"
+        description="只修改计划展示名称，配置队列、定时与当前进度不受影响。"
       >
         <DialogBody className="flex flex-col gap-2">
           <Label htmlFor="automation-plan-rename">计划名称</Label>
