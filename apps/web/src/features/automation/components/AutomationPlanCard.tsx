@@ -7,15 +7,19 @@ import {
   Circle,
   CircleMinus,
   LoaderCircle,
+  Pencil,
   Play,
   Plus,
   Trash2,
   X,
 } from 'lucide-react'
-import { ConfirmAlertDialog, EmptyState } from '@/shared/components'
+import { ConfirmAlertDialog, DialogBody, DialogFrame, DialogFrameFooter, EmptyState } from '@/shared/components'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { Card } from '@/shared/ui/card'
+import { Input } from '@/shared/ui/input'
+import { Item, ItemActions } from '@/shared/ui/item'
+import { Label } from '@/shared/ui/label'
 import { Switch } from '@/shared/ui/switch'
 import type {
   ExecutionPlan,
@@ -31,8 +35,9 @@ import {
   appendScheduleEntry,
   createDefaultScheduleEntries,
   removeScheduleEntry,
-  scheduleEntriesFromTimes,
+  setScheduleEntryEnabled,
   setScheduleTimeEntry,
+  type ScheduleTimeEntry,
 } from '../model/automationSchedule'
 import { describeFlowTaskExecutionState } from '../model/flowExecution'
 import type {
@@ -55,7 +60,6 @@ export interface AutomationPlanCardProps {
   onCreatePlan: () => Promise<void>
   onDeletePlan: (planId: string) => Promise<boolean>
   onChangePlan: (planId: string, patch: ExecutionPlanPatch) => void
-  onRunProfile: () => void
   onRunPlan: (planId: string) => void
   onError: (message: string) => void
 }
@@ -199,11 +203,12 @@ export default function AutomationPlanCard({
   onCreatePlan,
   onDeletePlan,
   onChangePlan,
-  onRunProfile,
   onRunPlan,
   onError,
 }: AutomationPlanCardProps) {
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [renameOpen, setRenameOpen] = useState(false)
+  const [planName, setPlanName] = useState('')
   const [creating, setCreating] = useState(false)
   const selectedPlan = plans.find(plan => plan.id === selectedPlanId) ?? plans[0] ?? null
   const enabled = !locked && !saving
@@ -236,25 +241,35 @@ export default function AutomationPlanCard({
           steps: chainStepRows(profile),
         }))
       : []
-  const scheduleEntries = selectedPlan ? scheduleEntriesFromTimes([...selectedPlan.schedule.times]) : []
+  const scheduleEntries: ScheduleTimeEntry[] = selectedPlan
+    ? [
+        ...selectedPlan.schedule.times.map(time => ({ time, enabled: true })),
+        ...selectedPlan.schedule.pausedTimes.map(time => ({ time, enabled: false })),
+      ]
+    : []
 
-  const updateScheduleEntries = (entries: ReturnType<typeof scheduleEntriesFromTimes>) => {
+  const updateScheduleEntries = (entries: ScheduleTimeEntry[]) => {
     if (!selectedPlan) return
     onChangePlan(selectedPlan.id, {
       schedule: {
         enabled: selectedPlan.schedule.enabled,
         times: activeScheduleTimes(entries),
+        pausedTimes: entries.filter(entry => !entry.enabled).map(entry => entry.time),
       },
     })
   }
 
   const setScheduleEnabled = (nextEnabled: boolean) => {
     if (!selectedPlan) return
-    const entries = nextEnabled && selectedPlan.schedule.times.length === 0
+    const entries = nextEnabled && scheduleEntries.length === 0
       ? createDefaultScheduleEntries()
-      : scheduleEntriesFromTimes([...selectedPlan.schedule.times])
+      : scheduleEntries
     onChangePlan(selectedPlan.id, {
-      schedule: { enabled: nextEnabled, times: activeScheduleTimes(entries) },
+      schedule: {
+        enabled: nextEnabled,
+        times: activeScheduleTimes(entries),
+        pausedTimes: entries.filter(entry => !entry.enabled).map(entry => entry.time),
+      },
     })
   }
 
@@ -277,6 +292,10 @@ export default function AutomationPlanCard({
     }
     updateScheduleEntries(updated.entries)
     return true
+  }
+
+  const updateScheduleEntryEnabled = (index: number, nextEnabled: boolean) => {
+    updateScheduleEntries(setScheduleEntryEnabled(scheduleEntries, index, nextEnabled))
   }
 
   const toggleProfile = (profileId: string, checked: boolean) => {
@@ -319,6 +338,27 @@ export default function AutomationPlanCard({
     return onDeletePlan(selectedPlan.id)
   }
 
+  const openRename = () => {
+    if (!selectedPlan) return
+    setPlanName(selectedPlan.name)
+    setRenameOpen(true)
+  }
+
+  const handleRename = () => {
+    if (!selectedPlan) return
+    const trimmed = planName.trim()
+    if (!trimmed) {
+      onError('计划名称不能为空')
+      return
+    }
+    if (trimmed === selectedPlan.name) {
+      setRenameOpen(false)
+      return
+    }
+    onChangePlan(selectedPlan.id, { name: trimmed })
+    setRenameOpen(false)
+  }
+
   const planOptions = plans.map(plan => ({
     value: plan.id,
     label: plan.name,
@@ -342,6 +382,19 @@ export default function AutomationPlanCard({
           >
             <Plus size={16} strokeWidth={2} aria-hidden="true" />
           </Button>
+          {selectedPlan && (
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              onClick={openRename}
+              disabled={!enabled}
+              aria-label="重命名计划"
+              title="重命名计划"
+            >
+              <Pencil size={16} strokeWidth={2} aria-hidden="true" />
+            </Button>
+          )}
           {selectedPlan && (
             <Button
               type="button"
@@ -448,17 +501,6 @@ export default function AutomationPlanCard({
                 })}
                 aria-label="失败策略"
               />
-              <div className="automation-plan-toggle-row">
-                <span>配置间切换游戏</span>
-                <Switch
-                  checked={selectedPlan.switchGameBetweenProfiles}
-                  onCheckedChange={value => onChangePlan(selectedPlan.id, {
-                    switchGameBetweenProfiles: value,
-                  })}
-                  disabled={!enabled}
-                  aria-label="配置间切换游戏"
-                />
-              </div>
             </div>
 
             <div className="automation-plan-section">
@@ -479,9 +521,10 @@ export default function AutomationPlanCard({
                   ) : (
                     <div className="automation-schedule-times">
                       {scheduleEntries.map((entry, index) => (
-                        <div
+                        <Item
                           key={`plan-schedule-${selectedPlan.id}-${index}`}
-                          className="automation-schedule-time-row flex min-h-11 flex-nowrap items-center gap-2"
+                          size="sm"
+                          className={`automation-schedule-time-row${entry.enabled ? '' : ' is-off'} min-h-11 flex-nowrap gap-2 rounded-none border-0 px-0 py-0`}
                         >
                           <AutomationScheduleTimeField
                             index={index}
@@ -489,21 +532,30 @@ export default function AutomationPlanCard({
                             disabled={!enabled}
                             onCommit={time => updateScheduleTime(index, time)}
                           />
-                          {scheduleEntries.length > 1 && (
-                            <Button
-                              type="button"
-                              size="icon"
-                              variant="ghost"
-                              onClick={() => updateScheduleEntries(removeScheduleEntry(scheduleEntries, index))}
+                          <ItemActions className="ml-auto">
+                            <Switch
+                              checked={entry.enabled}
+                              onCheckedChange={nextEnabled => updateScheduleEntryEnabled(index, nextEnabled)}
                               disabled={!enabled}
-                              aria-label={`删除 ${entry.time}`}
-                              title="删除时间"
-                              className="automation-schedule-row-remove hover:text-destructive"
-                            >
-                              <X size={16} strokeWidth={2.2} aria-hidden="true" />
-                            </Button>
-                          )}
-                        </div>
+                              aria-label={`${entry.time} 启用`}
+                              size="sm"
+                            />
+                            {scheduleEntries.length > 1 ? (
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                onClick={() => updateScheduleEntries(removeScheduleEntry(scheduleEntries, index))}
+                                disabled={!enabled}
+                                className="automation-schedule-row-remove hover:text-destructive"
+                                aria-label={`删除 ${entry.time}`}
+                                title="删除时间"
+                              >
+                                <X size={16} strokeWidth={2.2} aria-hidden="true" />
+                              </Button>
+                            ) : <span className="automation-schedule-row-remove-placeholder" aria-hidden="true" />}
+                          </ItemActions>
+                        </Item>
                       ))}
                     </div>
                   )}
@@ -527,9 +579,9 @@ export default function AutomationPlanCard({
                 <div className="automation-schedule-paused">
                   <Badge variant="secondary" className="font-normal">已暂停</Badge>
                   <span className="automation-schedule-paused-times">
-                    {selectedPlan.schedule.times.length === 0
+                    {scheduleEntries.length === 0
                       ? '未设置执行时间'
-                      : selectedPlan.schedule.times.join(' / ')}
+                      : scheduleEntries.map(entry => entry.time).join(' / ')}
                   </span>
                 </div>
               )}
@@ -561,16 +613,6 @@ export default function AutomationPlanCard({
           </div>
 
           <div className="automation-side-card-footer automation-plan-footer">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={onRunProfile}
-              disabled={!enabled || !activeProfileId}
-              className="flex-1 justify-center whitespace-nowrap"
-            >
-              <Play size={14} strokeWidth={2.2} aria-hidden="true" />
-              运行当前配置
-            </Button>
             <Button
               type="button"
               onClick={() => onRunPlan(selectedPlan.id)}
@@ -612,6 +654,42 @@ export default function AutomationPlanCard({
           : undefined}
         confirmText="删除计划"
       />
+
+      <DialogFrame
+        open={renameOpen}
+        onOpenChange={setRenameOpen}
+        title="重命名运行计划"
+        description="只修改计划展示名称，配置顺序、定时与当前进度不受影响。"
+      >
+        <DialogBody className="flex flex-col gap-2">
+          <Label htmlFor="automation-plan-rename">计划名称</Label>
+          <Input
+            id="automation-plan-rename"
+            value={planName}
+            maxLength={64}
+            autoFocus
+            onChange={(event) => setPlanName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter') return
+              event.preventDefault()
+              handleRename()
+            }}
+          />
+        </DialogBody>
+        <DialogFrameFooter>
+          <Button type="button" variant="secondary" size="sm" onClick={() => setRenameOpen(false)}>
+            取消
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!planName.trim()}
+            onClick={handleRename}
+          >
+            保存名称
+          </Button>
+        </DialogFrameFooter>
+      </DialogFrame>
     </Card>
   )
 }

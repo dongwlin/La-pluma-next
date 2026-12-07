@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { LoaderCircle, Plus } from 'lucide-react'
+import { LoaderCircle, Pencil, Plus } from 'lucide-react'
 import { appTabRoute } from '@/shared/navigation'
 import { notify } from '@/shared/notifications'
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/select'
 import { DialogBody, DialogFrame, DialogFrameFooter } from '@/shared/components'
 import { useExecutionProfileActions } from '../hooks/useExecutionProfileActions'
 import { useExecutionProfiles } from '../hooks/useExecutionProfiles'
@@ -15,8 +16,16 @@ const PROFILE_NOTICE_ID = 'execution-profile'
 export default function ExecutionProfileSwitcher() {
   const navigate = useNavigate()
   const { profiles, activeProfile, loadState, loadError, reload } = useExecutionProfiles()
-  const { switchingProfileId, creating, switchProfile, createProfile } = useExecutionProfileActions()
+  const {
+    switchingProfileId,
+    creating,
+    renaming,
+    switchProfile,
+    createProfile,
+    renameProfile,
+  } = useExecutionProfileActions()
   const [createOpen, setCreateOpen] = useState(false)
+  const [renameOpen, setRenameOpen] = useState(false)
   const [name, setName] = useState('')
 
   const handleSwitch = async (profileId: string) => {
@@ -38,6 +47,25 @@ export default function ExecutionProfileSwitcher() {
     navigate(appTabRoute('config'))
   }
 
+  const openRename = () => {
+    if (!activeProfile) return
+    setName(activeProfile.name)
+    setRenameOpen(true)
+  }
+
+  const handleRename = async () => {
+    const trimmed = name.trim()
+    if (!activeProfile || !trimmed || renaming) return
+    const result = await renameProfile(activeProfile.id, trimmed)
+    if (!result.ok) {
+      notify(result.message, 'error', { id: PROFILE_NOTICE_ID })
+      return
+    }
+    setRenameOpen(false)
+    setName('')
+    notify(`执行配置已重命名为「${trimmed}」`, 'success', { id: PROFILE_NOTICE_ID })
+  }
+
   if (loadState === 'failed') {
     return (
       <Button
@@ -53,26 +81,51 @@ export default function ExecutionProfileSwitcher() {
   }
 
   const switching = switchingProfileId !== null
+  const profileItems = profiles.map(profile => ({
+    value: profile.id,
+    label: profile.name,
+  }))
 
   return (
     <div className="flex min-w-0 items-center gap-1.5">
-      <label className="sr-only" htmlFor="execution-profile-switcher">当前执行配置</label>
-      <select
-        id="execution-profile-switcher"
-        aria-label="当前执行配置"
-        className="h-8 max-w-40 min-w-0 truncate rounded-md border border-border bg-background px-2 text-sm text-foreground"
-        value={activeProfile?.id ?? ''}
-        disabled={switching || loadState !== 'ready'}
-        onChange={(event) => {
-          void handleSwitch(event.target.value)
+      <Label htmlFor="execution-profile-switcher" className="sr-only">当前执行配置</Label>
+      <Select
+        items={profileItems}
+        value={activeProfile?.id ?? null}
+        disabled={switching || loadState !== 'ready' || profiles.length === 0}
+        onValueChange={(next, details) => {
+          if (details.reason === 'none' || next === null) return
+          void handleSwitch(next)
         }}
       >
-        {profiles.length === 0 && <option value="">{loadState === 'ready' ? '未创建配置' : '加载配置…'}</option>}
-        {profiles.map(profile => (
-          <option key={profile.id} value={profile.id}>{profile.name}</option>
-        ))}
-      </select>
+        <SelectTrigger
+          id="execution-profile-switcher"
+          aria-label="当前执行配置"
+          className="h-8 w-40 min-w-0"
+        >
+          <SelectValue>
+            {activeProfile?.name ?? (loadState === 'ready' ? '未创建配置' : '加载配置…')}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {profileItems.map(item => (
+            <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       {switching && <LoaderCircle className="size-4 animate-spin text-muted-foreground" aria-hidden="true" />}
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        className="size-8"
+        aria-label="重命名当前执行配置"
+        title="重命名当前执行配置"
+        disabled={loadState !== 'ready' || !activeProfile}
+        onClick={openRename}
+      >
+        <Pencil className="size-4" aria-hidden="true" />
+      </Button>
       <Button
         type="button"
         size="icon"
@@ -120,6 +173,45 @@ export default function ExecutionProfileSwitcher() {
             }}
           >
             {creating ? <><LoaderCircle className="animate-spin" aria-hidden="true" />创建中</> : '创建并完善连接'}
+          </Button>
+        </DialogFrameFooter>
+      </DialogFrame>
+
+      <DialogFrame
+        open={renameOpen}
+        onOpenChange={setRenameOpen}
+        title="重命名执行配置"
+        description="只修改展示名称，配置 id、连接文件与账户数据不受影响。"
+      >
+        <DialogBody className="flex flex-col gap-2">
+          <Label htmlFor="execution-profile-rename">配置名称</Label>
+          <Input
+            id="execution-profile-rename"
+            value={name}
+            maxLength={64}
+            autoFocus
+            onChange={(event) => setName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter') return
+              event.preventDefault()
+              void handleRename()
+            }}
+          />
+        </DialogBody>
+        <DialogFrameFooter>
+          <Button type="button" variant="secondary" size="sm" onClick={() => setRenameOpen(false)}>
+            取消
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!name.trim() || renaming}
+            aria-busy={renaming || undefined}
+            onClick={() => {
+              void handleRename()
+            }}
+          >
+            {renaming ? <><LoaderCircle className="animate-spin" aria-hidden="true" />保存中</> : '保存名称'}
           </Button>
         </DialogFrameFooter>
       </DialogFrame>

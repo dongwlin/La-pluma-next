@@ -92,6 +92,52 @@ export async function createExecutionProfileForName(
   }
 }
 
+export async function renameExecutionProfile(
+  client: QueryClient,
+  profileId: string,
+  name: string,
+): Promise<ExecutionProfileCommandResult> {
+  const trimmed = name.trim()
+  if (!trimmed) return { ok: false, message: '配置名称不能为空' }
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let current: ExecutionProfilesDocument
+    try {
+      current = await loadCurrentDocument(client)
+    } catch (error) {
+      return { ok: false, message: describeError(error) }
+    }
+
+    const existing = current.profiles.find(profile => profile.id === profileId)
+    if (!existing) return { ok: false, message: '执行配置不存在' }
+    if (existing.name === trimmed) {
+      client.setQueryData(executionProfilesQueryKey, current)
+      return { ok: true, profileId, activated: false }
+    }
+
+    const next: ExecutionProfilesDocument = {
+      ...current,
+      profiles: current.profiles.map(profile => (
+        profile.id === profileId ? { ...profile, name: trimmed } : profile
+      )),
+    }
+
+    try {
+      const response = await saveExecutionProfiles(next, current.revision)
+      if (!response.success) {
+        const revisionConflict = response.errorInfo?.code === 'AGENT_EXECUTION_PROFILES_REVISION_CONFLICT'
+        if (revisionConflict && attempt === 0) continue
+        return { ok: false, message: getErrorMessage(response) }
+      }
+      const saved = readDocument(response)
+      if (saved) client.setQueryData(executionProfilesQueryKey, saved)
+      return { ok: true, profileId, activated: false }
+    } catch (error) {
+      return { ok: false, message: describeError(error) }
+    }
+  }
+  return { ok: false, message: '执行配置已被修改，请稍后重试' }
+}
+
 export async function commitExecutionProfileTaskFlow(
   client: QueryClient,
   profileId: string,
@@ -159,6 +205,15 @@ function normalizePlanTimes(times: readonly string[] | undefined): string[] {
   return [...new Set(times.filter(time => SCHEDULE_TIME_PATTERN.test(time)))]
 }
 
+function normalizePlanSchedule(schedule: ExecutionPlan['schedule'] | undefined): ExecutionPlan['schedule'] {
+  const times = normalizePlanTimes(schedule?.times)
+  return {
+    enabled: schedule?.enabled === true,
+    times,
+    pausedTimes: normalizePlanTimes(schedule?.pausedTimes).filter(time => !times.includes(time)),
+  }
+}
+
 function normalizePlanProfiles(
   profileIds: readonly string[] | undefined,
   document: ExecutionProfilesDocument,
@@ -175,10 +230,7 @@ function normalizePlan(
   return {
     ...plan,
     profileIds,
-    schedule: {
-      enabled: plan.schedule.enabled === true,
-      times: normalizePlanTimes(plan.schedule.times),
-    },
+    schedule: normalizePlanSchedule(plan.schedule),
     timezoneProfileId: plan.timezoneProfileId && profileIds.includes(plan.timezoneProfileId)
       ? plan.timezoneProfileId
       : null,
@@ -244,11 +296,7 @@ export async function createExecutionPlan(
       name,
       profileIds: [...(draft.profileIds ?? [])],
       failurePolicy: draft.failurePolicy === 'continue' ? 'continue' : 'stop',
-      switchGameBetweenProfiles: draft.switchGameBetweenProfiles === true,
-      schedule: {
-        enabled: draft.schedule?.enabled === true,
-        times: [...(draft.schedule?.times ?? [])],
-      },
+      schedule: normalizePlanSchedule(draft.schedule),
       timezoneProfileId: draft.timezoneProfileId ?? null,
     }, document)
     return {
@@ -270,10 +318,7 @@ export async function updateExecutionPlan(
       ...existing,
       ...patch,
       name: typeof patch.name === 'string' && patch.name.trim() ? patch.name.trim() : existing.name,
-      schedule: {
-        enabled: (patch.schedule ?? existing.schedule).enabled === true,
-        times: [...(patch.schedule ?? existing.schedule).times],
-      },
+      schedule: normalizePlanSchedule(patch.schedule ?? existing.schedule),
     }, document)
     return {
       planId,

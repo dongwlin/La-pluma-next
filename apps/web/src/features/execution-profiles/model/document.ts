@@ -31,7 +31,10 @@ const normalizeSchedule = (value: unknown): ExecutionPlanSchedule => {
   const times = Array.isArray(schedule.times)
     ? schedule.times.filter((time): time is string => typeof time === 'string')
     : []
-  return { enabled: schedule.enabled === true, times }
+  const pausedTimes = Array.isArray(schedule.pausedTimes)
+    ? schedule.pausedTimes.filter((time): time is string => typeof time === 'string' && !times.includes(time))
+    : []
+  return { enabled: schedule.enabled === true, times, pausedTimes }
 }
 
 const normalizeFailurePolicy = (value: unknown): ExecutionPlanFailurePolicy => (
@@ -51,7 +54,6 @@ const normalizePlan = (value: unknown): ExecutionPlan | null => {
     name,
     profileIds: [...new Set(profileIds)],
     failurePolicy: normalizeFailurePolicy(value.failurePolicy),
-    switchGameBetweenProfiles: value.switchGameBetweenProfiles === true,
     schedule: normalizeSchedule(value.schedule),
     timezoneProfileId: normalizeString(value.timezoneProfileId),
   }

@@ -399,8 +399,7 @@ export default function AutomationWorkspace() {
       name: `计划 ${index}`,
       profileIds: activeProfileId ? [activeProfileId] : [],
       failurePolicy: 'stop',
-      switchGameBetweenProfiles: false,
-      schedule: { enabled: false, times: [] },
+      schedule: { enabled: false, times: [], pausedTimes: [] },
       timezoneProfileId: activeProfileId ?? null,
     })
     if (!result.ok) {
@@ -568,7 +567,6 @@ export default function AutomationWorkspace() {
               onCreatePlan={createPlan}
               onDeletePlan={deletePlan}
               onChangePlan={applyPlanChange}
-              onRunProfile={() => { void executeTaskFlow() }}
               onRunPlan={runPlan}
               onError={showError}
             />

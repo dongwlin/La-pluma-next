@@ -9,6 +9,7 @@ export interface ExecutionProfile {
 export interface ExecutionPlanSchedule {
   readonly enabled: boolean
   readonly times: readonly string[]
+  readonly pausedTimes: readonly string[]
 }
 
 export interface ExecutionPlan {
@@ -16,7 +17,6 @@ export interface ExecutionPlan {
   readonly name: string
   readonly profileIds: readonly string[]
   readonly failurePolicy: ExecutionPlanFailurePolicy
-  readonly switchGameBetweenProfiles: boolean
   readonly schedule: ExecutionPlanSchedule
   readonly timezoneProfileId: string | null
 }
