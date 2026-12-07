@@ -14,7 +14,14 @@ import {
 import { registerExecutionPlanSchedules } from '../services/executionPlanScheduleService.ts';
 import type { PlanScheduleRegistrationSummary } from '../services/executionPlanScheduleService.ts';
 import { executeScheduleNow } from '../services/schedulerService.ts';
-import { beginAgentRun, completeAgentRun, failAgentRun, startAgentRunForExecution, stopAgentRun } from '../services/agentRunService.ts';
+import {
+  beginAgentRun,
+  completeAgentRun,
+  failAgentRun,
+  flushAgentRunStore,
+  startAgentRunForExecution,
+  stopAgentRun
+} from '../services/agentRunService.ts';
 import type { ScheduleFlowExecutionResult } from '../services/scheduleFlowExecution.ts';
 
 export interface ExecutionProfilesRequest extends ReadRequest {
@@ -184,8 +191,10 @@ export async function executeExecutionPlan(req: ExecutionProfilesRequest, res: A
         if ((result.success && result.stopped) || (!result.success && snapshot.plan.failurePolicy === 'stop')) break;
       }
       settleRun(runId, results);
+      await flushAgentRunStore();
     } catch (error) {
       failAgentRun(runId, error);
+      await flushAgentRunStore();
       throw error;
     }
     const stopped = results.some(entry => entry.result.success && entry.result.stopped);
