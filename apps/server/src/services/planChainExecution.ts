@@ -2,6 +2,7 @@ import { withMaaExecutionLease } from './executionCoordinatorService.ts';
 import { createLogger } from '../utils/logger.ts';
 import type { MaaExecutionLease, MaaExecutionLeaseRequest } from './executionCoordinatorService.ts';
 import type { ExecutionPlanFailurePolicy, ExecutionProfile, ExecutionProfilesDocument } from './executionProfileService.ts';
+import { flowSummaryHasFailure } from './scheduleFlowResult.ts';
 import type { FlowExecutionSummary } from './scheduleFlowResult.ts';
 import type {
   ScheduleExecutionStatus,
@@ -231,6 +232,15 @@ export function createPlanChainRunner(options: PlanChainRunnerOptions): PlanChai
     return { ...outcome, status: 'failed', message, summary: null };
   }
 
+  /** 流程跑完但有失败任务：保留完整摘要，终态仍按失败结算。 */
+  function settleFailedCompletedOutcome(
+    outcome: PlanChainProfileOutcome,
+    message: string,
+    summary: FlowExecutionSummary
+  ): PlanChainProfileOutcome {
+    return { ...outcome, status: 'failed', message, summary };
+  }
+
   async function execute(
     snapshot: PlanChainSnapshot,
     lifecycle: ScheduleFlowLifecycle = {},
@@ -349,6 +359,27 @@ export function createPlanChainRunner(options: PlanChainRunnerOptions): PlanChai
           if (!result.success) {
             outcomes[index] = settleFailureOutcome(outcomes[index], result.message);
             updateProfile(index, { status: 'failed', message: result.message });
+            if (snapshot.failurePolicy === 'stop' || stopRequested) {
+              stopped = stopRequested;
+              break;
+            }
+            continue;
+          }
+
+          // 单条流程「跑完即完成」的历史终态不能直接当作配置成功：任务失败、
+          // 错误条目与掉落汇报失败都意味着这个配置没有完成它承诺的事，
+          // 必须按失败结算，`failurePolicy` 才有意义。
+          if (flowSummaryHasFailure(result.summary)) {
+            const failedMessage = result.message || '任务流程执行完成，存在失败任务';
+            outcomes[index] = settleFailedCompletedOutcome(outcomes[index], failedMessage, result.summary);
+            updateProfile(index, { status: 'failed', message: failedMessage });
+            // 仍然记录完成载荷：成功任务的通知、掉落与养成回写照常执行。
+            completions.push(result);
+            logger.warn('执行计划中的配置已完成但存在失败任务', {
+              planId: snapshot.planId,
+              profileId: profile.profileId,
+              failedCount: result.summary.failedCount
+            });
             if (snapshot.failurePolicy === 'stop' || stopRequested) {
               stopped = stopRequested;
               break;
