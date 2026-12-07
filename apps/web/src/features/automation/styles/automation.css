@@ -176,8 +176,8 @@
   }
 
   .automation-sequence-panel {
-    flex: 0 1 auto;
-    min-height: 0;
+    flex: 1 1 auto;
+    min-height: 12rem;
   }
 
   @media (900px <= width < 1024px) {
@@ -793,8 +793,14 @@
     gap: 0.5rem;
   }
 
+  /* 结果卡在列高不足时收缩；Card 生成物自带 overflow: hidden 会裁掉超出的链进度，
+     page 层只有用 !important 才能改成可滚动的内部滚动容器。 */
   .automation-outcome-card {
     min-width: 0;
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
   }
 
   .automation-outcome-chain {
