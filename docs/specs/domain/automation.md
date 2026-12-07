@@ -11,8 +11,8 @@
 | 任务编辑 | `AutomationTaskEditor`、`AutomationTaskField` | 只接收显式 props，不读取配置通道或执行控制器；命令专属高级设置与 startup 连接测试各自独立 |
 | 定时编辑 | `AutomationScheduleCard` | 绑定 `model/automationSchedule.ts`，结果经 `onChange` 交给唯一配置 owner |
 | 通知配置 | `NotificationSettings` + `automation/notification-config` Query | 独立卡片；保存成功用 `setQueryData` 回写同一 key，不保留模块级副本 |
-| 排序接线 | `useTaskFlowSorting` | 预览、pointer 生命周期、Escape 与公告；规则来自 `model/taskFlowSort.ts` |
-| 纯模型 | `model/activity.ts`、`flowExecution.ts`、`automationSchedule.ts`、`taskFlowCommands.ts`、`taskFlowSort.ts`、`stageEditing.ts`、`dropTargets.ts`、`infrastScheduleEditing.ts` | 不访问 React、网络或存储 |
+| 排序接线 | `useListSorting` | 任务流程与运行计划「配置顺序」共用的预览、pointer 生命周期、Escape 与公告；规则来自 `model/listSort.ts` |
+| 纯模型 | `model/activity.ts`、`flowExecution.ts`、`automationSchedule.ts`、`taskFlowCommands.ts`、`taskFlowSort.ts`、`listSort.ts`、`stageEditing.ts`、`dropTargets.ts`、`infrastScheduleEditing.ts` | 不访问 React、网络或存储 |
 
 状态边界：
 
@@ -37,11 +37,13 @@
 
 ### 排序
 
-模型规则：欧氏距离 `>=10px` 才激活；目标索引先移除被拖拽项，再按其余任务中线计算；同位置、越界或缺失源项返回原数组引用；合法移动保持长度与成员多重集合；`placeClosedownLast` 把 `closedown` 稳定移到末尾；键盘上下与拖拽共用同一移动函数，无效移动必须返回原引用。
+模型规则：欧氏距离 `>=10px` 才激活；目标索引先移除被拖拽项，再按其余项中线计算；同位置、越界或缺失源项返回原数组引用；合法移动保持长度与成员多重集合；`placeClosedownLast` 把 `closedown` 稳定移到末尾；键盘上下与拖拽共用同一移动函数，无效移动必须返回原引用。
 
 React 接线：`pointerdown` 记录起点并尽量 `setPointerCapture`；`pointermove` 超阈值后只更新本地预览；`pointerup` 把最终顺序经 `onCommit` 交给配置 owner 一次写入；`Escape`、`pointercancel`、Activity 隐藏/卸载取消并恢复原顺序；方向键共用同一模型，提交后写入 `aria-live` 公告。
 
 `pointermove`/`pointerup`/`pointercancel` 挂在 `document`，排序不依赖 capture 是否仍属于手柄；`lostpointercapture` 不取消排序（浏览器可能在重排后释放 capture），capture 只用于指针离开手柄时的浏览器语义。
+
+运行计划的「配置顺序」复用同一接线：已加入的配置按 `profileIds` 顺序排成可拖拽行（手柄 + 参与开关），未加入的配置列在后面且手柄隐藏；写入是异步往返，拖拽提交后到响应返回前用待确认顺序覆盖展示，避免列表先回弹到旧顺序。关闭末尾行的开关只表示移出计划，从末尾追加，不保留原位置。
 
 ### 定时
 

@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
 import {
   AlertTriangle,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Circle,
   CircleMinus,
+  GripVertical,
   LoaderCircle,
   MoreVertical,
   Play,
@@ -31,7 +31,7 @@ import type {
   ExecutionPlanPatch,
   ExecutionProfile,
 } from '@/features/execution-profiles'
-import { AutomationCheckboxField } from './AutomationFieldControls'
+import { useListSorting } from '../hooks/useListSorting'
 import AutomationScheduleTimeField from './AutomationScheduleTimeField'
 import AutomationSelectField from './AutomationSelectField'
 import {
@@ -63,7 +63,7 @@ export interface AutomationPlanCardProps {
   onSelectPlan: (planId: string) => void
   onCreatePlan: () => Promise<void>
   onDeletePlan: (planId: string) => Promise<boolean>
-  onChangePlan: (planId: string, patch: ExecutionPlanPatch) => void
+  onChangePlan: (planId: string, patch: ExecutionPlanPatch) => Promise<void>
   onRunPlan: (planId: string) => void
   onError: (message: string) => void
 }
@@ -209,24 +209,41 @@ export default function AutomationPlanCard({
   onRunPlan,
   onError,
 }: AutomationPlanCardProps) {
+  const shouldReduceMotion = useReducedMotion()
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [renameOpen, setRenameOpen] = useState(false)
   const [planName, setPlanName] = useState('')
   const [creating, setCreating] = useState(false)
   const selectedPlan = plans.find(plan => plan.id === selectedPlanId) ?? plans[0] ?? null
   const enabled = !locked && !saving
+  const [pendingOrder, setPendingOrder] = useState<{ planId: string; profileIds: readonly string[] } | null>(null)
+  const serverProfileIds = selectedPlan?.profileIds ?? []
+  const displayedProfileIds = pendingOrder && pendingOrder.planId === selectedPlan?.id
+    ? pendingOrder.profileIds
+    : serverProfileIds
   const planProfiles = selectedPlan
-    ? selectedPlan.profileIds.flatMap(profileId => {
+    ? displayedProfileIds.flatMap(profileId => {
         const profile = profiles.find(entry => entry.id === profileId)
         return profile ? [profile] : []
       })
     : []
-  const orderedProfiles = selectedPlan
-    ? [
-        ...planProfiles,
-        ...profiles.filter(profile => !selectedPlan.profileIds.includes(profile.id)),
-      ]
-    : [...profiles]
+  const otherProfiles = selectedPlan
+    ? profiles.filter(profile => !displayedProfileIds.includes(profile.id))
+    : []
+  const commitProfileOrder = useCallback(async (orderedProfiles: ExecutionProfile[]) => {
+    if (!selectedPlan) return
+    const planId = selectedPlan.id
+    const profileIds = orderedProfiles.map(profile => profile.id)
+    setPendingOrder({ planId, profileIds })
+    await onChangePlan(planId, { profileIds })
+    setPendingOrder(current => (current?.planId === planId ? null : current))
+  }, [onChangePlan, selectedPlan])
+  const profileSorting = useListSorting({
+    items: planProfiles,
+    disabled: !enabled,
+    onCommit: commitProfileOrder,
+    describeItem: profile => profile.name,
+  })
   const chainForPlan = selectedPlan && chainProgress?.planId === selectedPlan.id ? chainProgress : null
   const summaryForPlan = selectedPlan && chainSummary?.planId === selectedPlan.id ? chainSummary : null
   const runningProfileId = chainForPlan?.currentProfileIndex !== null
@@ -259,7 +276,7 @@ export default function AutomationPlanCard({
 
   const updateScheduleEntries = (entries: ScheduleTimeEntry[]) => {
     if (!selectedPlan) return
-    onChangePlan(selectedPlan.id, {
+    void onChangePlan(selectedPlan.id, {
       schedule: {
         enabled: selectedPlan.schedule.enabled,
         times: activeScheduleTimes(entries),
@@ -274,7 +291,7 @@ export default function AutomationPlanCard({
     const entries = nextEnabled && !hasActiveTime
       ? [...createDefaultScheduleEntries(), ...scheduleEntries]
       : scheduleEntries
-    onChangePlan(selectedPlan.id, {
+    void onChangePlan(selectedPlan.id, {
       schedule: {
         enabled: nextEnabled,
         times: activeScheduleTimes(entries),
@@ -311,26 +328,14 @@ export default function AutomationPlanCard({
   const toggleProfile = (profileId: string, checked: boolean) => {
     if (!selectedPlan) return
     const profileIds = checked
-      ? [...selectedPlan.profileIds, profileId]
-      : selectedPlan.profileIds.filter(entry => entry !== profileId)
-    onChangePlan(selectedPlan.id, {
+      ? [...displayedProfileIds, profileId]
+      : displayedProfileIds.filter(entry => entry !== profileId)
+    void onChangePlan(selectedPlan.id, {
       profileIds,
       timezoneProfileId: profileIds.includes(selectedPlan.timezoneProfileId ?? '')
         ? selectedPlan.timezoneProfileId
         : null,
     })
-  }
-
-  const moveProfile = (profileId: string, offset: -1 | 1) => {
-    if (!selectedPlan) return
-    const index = selectedPlan.profileIds.indexOf(profileId)
-    const target = index + offset
-    if (index < 0 || target < 0 || target >= selectedPlan.profileIds.length) return
-    const profileIds = [...selectedPlan.profileIds]
-    const [moved] = profileIds.splice(index, 1)
-    if (!moved) return
-    profileIds.splice(target, 0, moved)
-    onChangePlan(selectedPlan.id, { profileIds })
   }
 
   const handleCreatePlan = async () => {
@@ -365,7 +370,7 @@ export default function AutomationPlanCard({
       setRenameOpen(false)
       return
     }
-    onChangePlan(selectedPlan.id, { name: trimmed })
+    void onChangePlan(selectedPlan.id, { name: trimmed })
     setRenameOpen(false)
   }
 
@@ -445,49 +450,56 @@ export default function AutomationPlanCard({
               {profiles.length === 0 ? (
                 <EmptyState compact title="还没有执行配置" />
               ) : (
-                <ul className="automation-plan-profiles">
-                  {orderedProfiles.map(profile => {
-                    const order = selectedPlan.profileIds.indexOf(profile.id)
-                    const included = order >= 0
-                    const isFirst = order === 0
-                    const isLast = order === selectedPlan.profileIds.length - 1
-                    return (
-                      <li key={profile.id} className="automation-plan-profile-row" data-included={included}>
-                        <AutomationCheckboxField
-                          id={`automation-plan-profile-${profile.id}`}
-                          label={profile.name}
-                          checked={included}
+                <>
+                  <span className="sr-only" aria-live="polite">{profileSorting.announcement}</span>
+                  <ul className="automation-plan-profiles">
+                    {profileSorting.displayedItems.map((profile, index) => (
+                      <motion.li
+                        key={profile.id}
+                        layout={!shouldReduceMotion}
+                        ref={(node) => {
+                          profileSorting.registerItem(profile.id, node)
+                        }}
+                        className={`automation-plan-profile-row${profileSorting.draggedIndex === index ? ' is-dragging' : ''}`}
+                      >
+                        <button
+                          type="button"
+                          onPointerDown={(event) => profileSorting.handlePointerDown(event, profile.id)}
+                          onKeyDown={(event) => profileSorting.handleKeyDown(event, profile.id)}
+                          className="automation-plan-profile-drag touch-none"
+                          title={enabled ? '拖动排序，或使用上下方向键调整' : '保存期间不能排序'}
+                          aria-label={`调整${profile.name}顺序，当前第 ${index + 1} 位`}
                           disabled={!enabled}
-                          onChange={checked => toggleProfile(profile.id, checked)}
+                        >
+                          <GripVertical size={16} strokeWidth={1.8} aria-hidden="true" />
+                        </button>
+                        <span className="automation-plan-profile-name">{profile.name}</span>
+                        <Switch
+                          size="sm"
+                          checked
+                          onCheckedChange={() => toggleProfile(profile.id, false)}
+                          disabled={!enabled}
+                          aria-label={`${profile.name}参与计划`}
                         />
-                        <div className="automation-plan-profile-actions">
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            onClick={() => moveProfile(profile.id, -1)}
-                            disabled={!enabled || !included || isFirst}
-                            aria-label={`上移${profile.name}`}
-                            title="上移"
-                          >
-                            <ChevronUp size={16} strokeWidth={2} aria-hidden="true" />
-                          </Button>
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            onClick={() => moveProfile(profile.id, 1)}
-                            disabled={!enabled || !included || isLast}
-                            aria-label={`下移${profile.name}`}
-                            title="下移"
-                          >
-                            <ChevronDown size={16} strokeWidth={2} aria-hidden="true" />
-                          </Button>
-                        </div>
+                      </motion.li>
+                    ))}
+                    {otherProfiles.map(profile => (
+                      <li key={profile.id} className="automation-plan-profile-row is-excluded">
+                        <span className="automation-plan-profile-drag" aria-hidden="true">
+                          <GripVertical size={16} strokeWidth={1.8} />
+                        </span>
+                        <span className="automation-plan-profile-name">{profile.name}</span>
+                        <Switch
+                          size="sm"
+                          checked={false}
+                          onCheckedChange={() => toggleProfile(profile.id, true)}
+                          disabled={!enabled}
+                          aria-label={`${profile.name}参与计划`}
+                        />
                       </li>
-                    )
-                  })}
-                </ul>
+                    ))}
+                  </ul>
+                </>
               )}
             </div>
 
@@ -499,7 +511,7 @@ export default function AutomationPlanCard({
                 items={failurePolicyItems}
                 value={selectedPlan.failurePolicy}
                 disabled={!enabled}
-                onValueChange={value => onChangePlan(selectedPlan.id, {
+                onValueChange={value => void onChangePlan(selectedPlan.id, {
                   failurePolicy: value === 'continue' ? 'continue' : 'stop',
                 })}
                 aria-label="失败策略"

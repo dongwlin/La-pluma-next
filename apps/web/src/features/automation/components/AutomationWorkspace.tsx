@@ -21,7 +21,7 @@ import AutomationTaskFlowPanel from './AutomationTaskFlowPanel'
 import NotificationSettings from './NotificationSettings'
 import { AVAILABLE_TASKS } from './automationTaskCatalog'
 import { useAutomationExecution } from '../hooks/useAutomationExecution'
-import { useTaskFlowSorting } from '../hooks/useTaskFlowSorting'
+import { useListSorting } from '../hooks/useListSorting'
 import {
   createAutomationConfigAdapter,
   createDefaultAutomationDraft,
@@ -189,12 +189,13 @@ export default function AutomationWorkspace() {
     const current = configChannel.getState().draft ?? createDefaultAutomationDraft()
     updateConfig({ ...current, taskFlow: toPersistedTaskFlow(nextFlow) })
   }, [configChannel, updateConfig])
-  const sorting = useTaskFlowSorting({
-    flow: taskFlow,
+  const sorting = useListSorting({
+    items: taskFlow,
     disabled: isFlowEditingLocked,
     onCommit: commitTaskFlowOrder,
+    describeItem: task => task.name,
   })
-  const displayedTaskFlow = sorting.displayedFlow
+  const displayedTaskFlow = sorting.displayedItems
 
   const activeTaskId = selectedTaskId && displayedTaskFlow.some(task => task.id === selectedTaskId)
     ? selectedTaskId
@@ -385,11 +386,10 @@ export default function AutomationWorkspace() {
     await submitFlow(displayedTaskFlow)
   }
 
-  const applyPlanChange = (planId: string, patch: ExecutionPlanPatch) => {
-    void planActions.updatePlan(planId, patch).then(result => {
-      if (!result.ok) showError(result.message)
-      else if (result.warning) notify(result.warning, 'warning')
-    })
+  const applyPlanChange = async (planId: string, patch: ExecutionPlanPatch) => {
+    const result = await planActions.updatePlan(planId, patch)
+    if (!result.ok) showError(result.message)
+    else if (result.warning) notify(result.warning, 'warning')
   }
 
   const createPlan = async () => {

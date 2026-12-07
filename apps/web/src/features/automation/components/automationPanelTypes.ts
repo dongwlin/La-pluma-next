@@ -24,9 +24,9 @@ export interface AutomationFlowSortingProjection {
   draggedIndex: number | null
   announcement: string
   disabled: boolean
-  registerItem: (taskId: string, node: HTMLDivElement | null) => void
-  onPointerDown: (event: PointerEvent<HTMLButtonElement>, taskId: string) => void
-  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>, taskId: string) => void
+  registerItem: (itemId: string, node: HTMLElement | null) => void
+  onPointerDown: (event: PointerEvent<HTMLButtonElement>, itemId: string) => void
+  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>, itemId: string) => void
 }
 
 export interface AutomationTaskFlowPanelProps {
