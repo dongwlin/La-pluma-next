@@ -180,6 +180,15 @@ async function getMaaLogDir(profileId?: string): Promise<string> {
   }
 }
 
+/**
+ * 账户配置的 `asst.log` 绝对路径：执行子进程按设备把 `MAA_STATE_DIR` 指向
+ * `data/maa-state/<deviceKey>`，解析识别结果必须读同一目录，不能读进程级
+ * 默认状态目录（否则永远看不到新日志，并发时还可能读到别的设备）。
+ */
+export async function resolveMaaLogPath(profileId?: string): Promise<string> {
+  return join(await getMaaLogDir(profileId), 'asst.log');
+}
+
 async function collectMaaLogFiles(logDir: string): Promise<MaaLogFileEntry[]> {
   const files: MaaLogFileEntry[] = [];
 

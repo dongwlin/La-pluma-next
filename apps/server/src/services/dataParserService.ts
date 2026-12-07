@@ -4,7 +4,7 @@ import { readJsonFile, writeJsonFile, ensureDir } from '../utils/fileHelper.ts';
 import { successResponse, errorResponse, safeJsonParse } from '../utils/apiHelper.ts';
 import type { ApiErrorResponse, ApiSuccessResponse } from '../utils/apiHelper.ts';
 import { createLogger } from '../utils/logger.ts';
-import { getMaaLogPath } from '../config/paths.ts';
+import { resolveMaaLogPath } from './maaLogFileService.ts';
 import { resolveEffectiveResourceFilePath } from './resourceUpdateService.ts';
 import { resolveAppPaths } from '../config/runtimeConfig.ts';
 import { getProfileDataPaths } from './profileDataPathService.ts';
@@ -117,7 +117,6 @@ interface DataParserContext {
   itemIndexPath: string;
   itemTablePath: string;
   battleDataPath: string;
-  maaLogPath: string;
   dataDir: string;
   fetchItemTable: () => Promise<unknown>;
 }
@@ -155,13 +154,20 @@ async function createContext(ports: DataParserPorts): Promise<DataParserContext>
     itemIndexPath: ports.itemIndexPath || await resolveEffectiveResourceFilePath('item_index.json'),
     itemTablePath: ports.itemTablePath || await resolveEffectiveResourceFilePath(join('gamedata', 'excel', 'item_table.json')),
     battleDataPath: ports.battleDataPath || await resolveEffectiveResourceFilePath('battle_data.json'),
-    maaLogPath: ports.maaLogPath || getMaaLogPath(),
     // 仓库/干员识别缓存与养成数据共用 LA_PLUMA_TRAINING_DATA_DIR；
     // 未显式注入时每次按当前配置解析，重定向部署不会写回源码目录。
     dataDir: ports.dataDir
       || getProfileDataPaths(ports.profileId ?? await resolveActiveProfileId()).dataDir,
     fetchItemTable: ports.fetchItemTable || fetchItemTableFromNetwork
   };
+}
+
+/**
+ * 识别结果写在执行子进程的设备作用域状态目录里（`MAA_STATE_DIR` 按 deviceKey
+ * 重定向），解析必须读同一 profile 的 `asst.log`，不能读进程级默认状态目录。
+ */
+async function resolveRecognitionLogPath(ports: DataParserPorts): Promise<string> {
+  return ports.maaLogPath || await resolveMaaLogPath(ports.profileId);
 }
 
 async function fetchItemTableFromNetwork(): Promise<unknown> {
@@ -494,7 +500,7 @@ export async function parseDepotData(
 ): Promise<ApiSuccessResponse<DepotRecognitionResult> | ApiErrorResponse | null> {
   try {
     const context = await createContext(ports);
-    const logPath = context.maaLogPath;
+    const logPath = await resolveRecognitionLogPath(ports);
     logger.info('开始解析仓库数据', { logPath });
 
     const logContent = await readFile(logPath, 'utf-8');
@@ -548,7 +554,7 @@ export async function parseOperBoxData(
 ): Promise<ApiSuccessResponse<OperBoxRecognitionResult> | ApiErrorResponse | null> {
   try {
     const context = await createContext(ports);
-    const logPath = context.maaLogPath;
+    const logPath = await resolveRecognitionLogPath(ports);
     logger.info('开始解析干员数据', { logPath });
 
     const logContent = await readFile(logPath, 'utf-8');
