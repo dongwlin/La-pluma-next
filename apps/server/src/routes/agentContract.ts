@@ -1563,6 +1563,11 @@ export function buildOpenApiSpec(defaults: AgentRuntimeDefaults = {}): OpenApiDo
           properties: {
             runId: runIdProperty,
             operationId: { type: 'string' },
+            profileId: {
+              type: 'string',
+              format: 'uuid',
+              description: 'Execution profile that submitted the run; omitted for records without profile metadata.'
+            },
             state: {
               type: 'string',
               enum: ['accepted', 'waiting', 'running', 'succeeded', 'failed', 'stopping', 'stopped', 'interrupted'],
