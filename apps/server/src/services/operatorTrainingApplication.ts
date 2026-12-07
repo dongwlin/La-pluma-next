@@ -481,7 +481,7 @@ export async function applyPlanToTasks(
         flowName: config.name || config.flowName || '自动任务'
       };
       return config;
-    }, { taskFlow: [], schedule: { enabled: false, times: [] } }, profileId);
+    }, { taskFlow: [], schedule: { enabled: false, times: [], pausedTimes: [] } }, profileId);
 
     const { config, fightTask, smartStages, newStages, flowName } = appliedResult;
     const taskName = fightTask.name || '理智作战';

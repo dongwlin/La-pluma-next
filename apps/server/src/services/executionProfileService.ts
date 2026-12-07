@@ -28,6 +28,7 @@ export interface ExecutionProfile {
 export interface ExecutionPlanSchedule {
   enabled: boolean;
   times: string[];
+  pausedTimes: string[];
 }
 
 export interface ExecutionPlan {
@@ -35,7 +36,6 @@ export interface ExecutionPlan {
   name: string;
   profileIds: string[];
   failurePolicy: ExecutionPlanFailurePolicy;
-  switchGameBetweenProfiles: boolean;
   schedule: ExecutionPlanSchedule;
   timezoneProfileId: string | null;
 }
@@ -149,6 +149,18 @@ function normalizeScheduleTimes(value: unknown): string[] {
   return [...new Set(times)];
 }
 
+function normalizeSchedule(value: unknown): ExecutionPlanSchedule {
+  const schedule = isRecord(value) ? value : {};
+  const times = normalizeScheduleTimes(schedule.times);
+  const pausedTimes = normalizeScheduleTimes(schedule.pausedTimes)
+    .filter(time => !times.includes(time));
+  return {
+    enabled: schedule.enabled === true,
+    times,
+    pausedTimes
+  };
+}
+
 function normalizeTaskFlow(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
@@ -170,7 +182,6 @@ function normalizePlan(value: unknown, index: number): ExecutionPlan {
     ? value.profileIds.map((entry, profileIndex) => requireProfileUuid(entry, `plans[${index}].profileIds[${profileIndex}]`))
     : [];
   const failurePolicy: ExecutionPlanFailurePolicy = value.failurePolicy === 'continue' ? 'continue' : 'stop';
-  const schedule = isRecord(value.schedule) ? value.schedule : {};
   const timezone = typeof value.timezoneProfileId === 'string' && value.timezoneProfileId
     ? requireProfileUuid(value.timezoneProfileId, `plans[${index}].timezoneProfileId`)
     : null;
@@ -179,11 +190,7 @@ function normalizePlan(value: unknown, index: number): ExecutionPlan {
     name: normalizeName(value.name, `plans[${index}].name`),
     profileIds: [...new Set(profileIds)],
     failurePolicy,
-    switchGameBetweenProfiles: value.switchGameBetweenProfiles === true,
-    schedule: {
-      enabled: schedule.enabled === true,
-      times: normalizeScheduleTimes(schedule.times)
-    },
+    schedule: normalizeSchedule(value.schedule),
     timezoneProfileId: timezone
   };
 }
@@ -318,19 +325,15 @@ async function copyDefaultProfileToml(profileId: string): Promise<void> {
 
 interface LegacyAutomationConfig {
   taskFlow: unknown[];
-  schedule: { enabled: boolean; times: string[] };
+  schedule: ExecutionPlanSchedule;
 }
 
 async function readLegacyAutomationConfig(): Promise<LegacyAutomationConfig> {
   const raw = await readJsonFile(join(resolveAppPaths().userConfigsDir, 'automation-tasks.json'), null);
-  if (!isRecord(raw)) return { taskFlow: [], schedule: { enabled: false, times: [] } };
-  const schedule = isRecord(raw.schedule) ? raw.schedule : {};
+  if (!isRecord(raw)) return { taskFlow: [], schedule: { enabled: false, times: [], pausedTimes: [] } };
   return {
     taskFlow: normalizeTaskFlow(raw.taskFlow),
-    schedule: {
-      enabled: schedule.enabled === true,
-      times: normalizeScheduleTimes(schedule.times)
-    }
+    schedule: normalizeSchedule(raw.schedule)
   };
 }
 
@@ -382,7 +385,6 @@ async function migrateLegacyDocument(): Promise<{ document: ExecutionProfilesDoc
         name: LEGACY_PLAN_NAME,
         profileIds: [profileId],
         failurePolicy: 'stop',
-        switchGameBetweenProfiles: false,
         schedule: automation.schedule,
         timezoneProfileId: profileId
       }]

@@ -1,6 +1,4 @@
 import { withMaaExecutionLease } from './executionCoordinatorService.ts';
-import { execMaaCommand } from './maaExecutionService.ts';
-import { resolveConnection } from './connectionService.ts';
 import { createLogger } from '../utils/logger.ts';
 import type { MaaExecutionLease, MaaExecutionLeaseRequest } from './executionCoordinatorService.ts';
 import type { ExecutionPlanFailurePolicy, ExecutionProfile, ExecutionProfilesDocument } from './executionProfileService.ts';
@@ -25,7 +23,6 @@ export interface PlanChainSnapshot {
   planName: string;
   planRevision: number;
   failurePolicy: ExecutionPlanFailurePolicy;
-  switchGameBetweenProfiles: boolean;
   profiles: PlanChainProfileSnapshot[];
 }
 
@@ -96,7 +93,6 @@ export interface PlanChainRunnerOptions {
     request: MaaExecutionLeaseRequest,
     run: (lease: MaaExecutionLease) => T | Promise<T>
   ) => Promise<T>;
-  closeGame?: (profile: PlanChainProfileSnapshot) => Promise<unknown>;
   logger?: ScheduleFlowLogger;
 }
 
@@ -133,7 +129,6 @@ export function createPlanChainSnapshot(
     planName: plan.name,
     planRevision: revision,
     failurePolicy: plan.failurePolicy,
-    switchGameBetweenProfiles: plan.switchGameBetweenProfiles,
     profiles: chainProfiles
   };
 }
@@ -197,25 +192,6 @@ function buildSummary(
 export function createPlanChainRunner(options: PlanChainRunnerOptions): PlanChainRunner {
   const { executor, logger = createLogger('Scheduler') } = options;
   const withLease = options.withLease ?? withMaaExecutionLease;
-  const closeGame = options.closeGame ?? (async (profile: PlanChainProfileSnapshot) => {
-    let clientType: string | undefined;
-    try {
-      clientType = (await resolveConnection(profile.profileId)).clientType;
-    } catch {
-      clientType = undefined;
-    }
-    return execMaaCommand(
-      'closedown',
-      clientType ? [clientType] : [],
-      `关闭游戏 ${profile.profileName}`,
-      'closedown',
-      true,
-      false,
-      undefined,
-      undefined,
-      profile.profileId
-    );
-  });
 
   const status: PlanChainStatus = {
     isRunning: false,
@@ -377,10 +353,6 @@ export function createPlanChainRunner(options: PlanChainRunnerOptions): PlanChai
               stopped = stopRequested;
               break;
             }
-            if (index < profiles.length - 1 && snapshot.switchGameBetweenProfiles) {
-              status.message = `正在切换执行配置 ${profile.profileName}`;
-              await closeGameBestEffort(profile);
-            }
             continue;
           }
 
@@ -388,13 +360,9 @@ export function createPlanChainRunner(options: PlanChainRunnerOptions): PlanChai
           updateProfile(index, { status: 'succeeded', message: result.message });
           completions.push(result);
 
-          if (index < profiles.length - 1 && snapshot.switchGameBetweenProfiles) {
-            if (stopRequested) {
-              stopped = true;
-              break;
-            }
-            status.message = `正在切换执行配置 ${profile.profileName}`;
-            await closeGameBestEffort(profile);
+          if (index < profiles.length - 1 && stopRequested) {
+            stopped = true;
+            break;
           }
         }
       });
@@ -417,18 +385,6 @@ export function createPlanChainRunner(options: PlanChainRunnerOptions): PlanChai
           currentProfileIndex: null,
           shouldStop: false,
           runId: null
-        });
-      }
-    }
-
-    async function closeGameBestEffort(profile: PlanChainProfileSnapshot): Promise<void> {
-      try {
-        await closeGame(profile);
-      } catch (error) {
-        logger.warn('切换执行配置前关闭游戏失败', {
-          planId: snapshot.planId,
-          profileId: profile.profileId,
-          error: errorMessageOf(error)
         });
       }
     }
