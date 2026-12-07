@@ -55,7 +55,7 @@ import type { TrainingQueueItem } from './operatorTrainingStore.ts';
 import { generateTrainingPlan } from './operatorTrainingPlan.ts';
 import type { TrainingPlan, TrainingPlanOptions } from './operatorTrainingPlan.ts';
 import { getGameDay, resolveGameZone } from './gameCalendar.ts';
-import { resolveConnection } from './connectionService.ts';
+import { resolveConnectionOrActive } from './connectionService.ts';
 import {
   applyPlanToTasks,
   finishQueueMutation,
@@ -255,7 +255,7 @@ async function getOperatorList(filters: TrainingOperatorFilters = {}, profileId?
 async function resolveQueueContext(profileId?: string): Promise<{ gameDate: string; clientType: string }> {
   let rawClientType: string | undefined;
   try {
-    rawClientType = (await resolveConnection(profileId)).clientType;
+    rawClientType = (await resolveConnectionOrActive(profileId)).clientType;
   } catch (error) {
     logger.warn('读取连接配置失败，养成队列上下文按默认客户端计算', { error: errorMessage(error) });
   }

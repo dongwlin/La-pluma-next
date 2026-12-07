@@ -94,7 +94,7 @@ export async function registerExecutionPlanSchedules(
   if (reconcile) {
     const activePlanIds = new Set(document.plans.map(plan => plan.id));
     for (const registration of getScheduleStatus()) {
-      if (registration.scheduleId === 'default' || activePlanIds.has(registration.scheduleId)) continue;
+      if (activePlanIds.has(registration.scheduleId)) continue;
       stopSchedule(registration.scheduleId);
     }
   }

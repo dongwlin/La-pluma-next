@@ -11,10 +11,11 @@
 
 import { AsyncLocalStorage } from 'async_hooks';
 import { randomUUID } from 'crypto';
-import { link, mkdir, open, readFile, unlink } from 'fs/promises';
+import { link, mkdir, open, readdir, readFile, unlink } from 'fs/promises';
 import type { FileHandle } from 'fs/promises';
 import { basename, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
+import { isDeviceKey } from '../config/deviceScope.ts';
 import { assertExecutionAdmissionOpen } from './executionAdmissionService.ts';
 
 const serviceDir = dirname(fileURLToPath(import.meta.url));
@@ -24,6 +25,8 @@ export interface MaaExecutionLeaseRequest {
   source?: string | null;
   taskName?: string | null;
   command?: string | null;
+  profileId?: string | null;
+  deviceKey?: string | null;
 }
 
 /** 锁文件记录的主体；无法核实的字段为 null，调用方不能把 null 当成已知值。 */
@@ -54,17 +57,18 @@ export type MaaExecutionLeaseSnapshot =
 export interface MaaExecutionLease {
   owner: MaaExecutionOwner;
   lockPath: string;
+  deviceKey: string | null;
   /** true 表示同一异步流内的重入租约，release 只减少深度。 */
   reentrant: boolean;
   release(): Promise<void>;
 }
 
-interface ExecutionContextStore {
+interface ExecutionContextEntry {
   lease: MaaExecutionLease;
   depth: number;
 }
 
-const executionContext = new AsyncLocalStorage<ExecutionContextStore>();
+const executionContext = new AsyncLocalStorage<Map<string, ExecutionContextEntry>>();
 
 export class MaaExecutionBusyError extends Error {
   code: string;
@@ -84,8 +88,33 @@ export class MaaExecutionBusyError extends Error {
   }
 }
 
-function getLockPath(): string {
+function getBaseLockPath(): string {
   return process.env.LA_PLUMA_MAA_LOCK_FILE || defaultLockPath;
+}
+
+/**
+ * 锁按设备分片：同一设备（相同连接地址）共享一把锁保持串行，不同设备拿
+ * 不同的锁文件可以真正并发。没有设备作用域的维护动作沿用全局锁。
+ */
+function getLockPath(deviceKey: string | null): string {
+  const baseLockPath = getBaseLockPath();
+  if (!deviceKey) return baseLockPath;
+  return join(dirname(baseLockPath), `${basename(baseLockPath, '.lock')}.${deviceKey}.lock`);
+}
+
+function getScopedLockPrefix(): string {
+  return `${basename(getBaseLockPath(), '.lock')}.`;
+}
+
+async function resolveLeaseDeviceKey(request: MaaExecutionLeaseRequest): Promise<string | null> {
+  if (request.deviceKey) {
+    if (!isDeviceKey(request.deviceKey)) throw new TypeError('设备标识不合法');
+    return request.deviceKey;
+  }
+  if (!request.profileId) return null;
+  // 动态导入断开 设备作用域解析 → 连接配置 → MAA 进程 → 租约 的静态环。
+  const { resolveDeviceScope } = await import('./deviceScopeService.ts');
+  return (await resolveDeviceScope(request.profileId)).deviceKey;
 }
 
 function isProcessAlive(pid: number | null): boolean {
@@ -151,21 +180,45 @@ function stringField(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
+async function listLeaseLockPaths(): Promise<string[]> {
+  const baseLockPath = getBaseLockPath();
+  const dir = dirname(baseLockPath);
+  const prefix = getScopedLockPrefix();
+  const baseName = basename(baseLockPath);
+  const names = await readdir(dir).catch(() => [] as string[]);
+  const scoped = names
+    .filter(name => name !== baseName && name.startsWith(prefix) && name.endsWith('.lock'))
+    .map(name => join(dir, name));
+  return [baseLockPath, ...scoped];
+}
+
 /**
  * Reports the lease without mutating it. `held` means the recorded owner
  * process is alive; `stale` means the lock file exists but is reclaimable;
- * `unknown` means the file exists but cannot be interpreted.
+ * `unknown` means the file exists but cannot be interpreted. Without a
+ * deviceKey, all device-scoped locks are aggregated, with a live holder
+ * taking precedence over stale or unknown files.
  */
-export async function getMaaExecutionLeaseSnapshot(): Promise<MaaExecutionLeaseSnapshot> {
-  const read = await readLeaseFile(getLockPath());
-  if (read.state === 'missing') return { state: 'free', owner: null };
-  if (read.state === 'unreadable' || read.state === 'invalid') {
-    return { state: 'unknown', owner: null, reason: read.reason };
+export async function getMaaExecutionLeaseSnapshot(
+  deviceKey?: string | null
+): Promise<MaaExecutionLeaseSnapshot> {
+  const lockPaths = deviceKey ? [getLockPath(deviceKey)] : await listLeaseLockPaths();
+  let staleOwner: MaaExecutionOwner | null = null;
+  let unknownReason: string | null = null;
+  for (const lockPath of lockPaths) {
+    const read = await readLeaseFile(lockPath);
+    if (read.state === 'present') {
+      if (isProcessAlive(read.owner.pid)) return { state: 'held', owner: read.owner };
+      staleOwner ??= read.owner;
+      continue;
+    }
+    if (read.state === 'unreadable' || read.state === 'invalid') {
+      unknownReason ??= read.reason;
+    }
   }
-  return {
-    state: isProcessAlive(read.owner.pid) ? 'held' : 'stale',
-    owner: read.owner
-  };
+  if (unknownReason) return { state: 'unknown', owner: null, reason: unknownReason };
+  if (staleOwner) return { state: 'stale', owner: staleOwner };
+  return { state: 'free', owner: null };
 }
 
 /**
@@ -214,8 +267,17 @@ async function publishLockFile(lockPath: string, metadata: MaaExecutionLeaseMeta
 export async function acquireMaaExecutionLease(
   owner: MaaExecutionLeaseRequest = {}
 ): Promise<MaaExecutionLease> {
-  const active = executionContext.getStore();
-  if (active?.lease) {
+  const deviceKey = await resolveLeaseDeviceKey(owner);
+  return acquireLeaseForScope(owner, deviceKey);
+}
+
+async function acquireLeaseForScope(
+  owner: MaaExecutionLeaseRequest,
+  deviceKey: string | null
+): Promise<MaaExecutionLease> {
+  const lockPath = getLockPath(deviceKey);
+  const active = executionContext.getStore()?.get(lockPath);
+  if (active) {
     active.depth += 1;
     return {
       ...active.lease,
@@ -234,7 +296,6 @@ export async function acquireMaaExecutionLease(
     '服务正在关闭，不再接受新的设备执行'
   );
 
-  const lockPath = getLockPath();
   await mkdir(dirname(lockPath), { recursive: true });
   const metadata: MaaExecutionLeaseMetadata = {
     pid: process.pid,
@@ -251,6 +312,7 @@ export async function acquireMaaExecutionLease(
       return {
         owner: metadata,
         lockPath,
+        deviceKey,
         reentrant: false,
         release: async () => {
           if (released) return;
@@ -280,10 +342,11 @@ export async function withMaaExecutionLease<T>(
   owner: MaaExecutionLeaseRequest,
   callback: (lease: MaaExecutionLease) => T | Promise<T>
 ): Promise<T> {
-  const active = executionContext.getStore();
-  if (active?.lease) return callback(active.lease);
+  const deviceKey = await resolveLeaseDeviceKey(owner);
+  const active = executionContext.getStore()?.get(getLockPath(deviceKey));
+  if (active) return callback(active.lease);
 
-  const lease = await acquireMaaExecutionLease(owner);
+  const lease = await acquireLeaseForScope(owner, deviceKey);
   try {
     return await runWithMaaExecutionLeaseContext(lease, () => callback(lease));
   } finally {
@@ -297,5 +360,7 @@ export async function withMaaExecutionLease<T>(
  * 使执行结束后的日志摘要仍在租约内采集。
  */
 export function runWithMaaExecutionLeaseContext<T>(lease: MaaExecutionLease, callback: () => T): T {
-  return executionContext.run({ lease, depth: 1 }, callback);
+  const store = new Map(executionContext.getStore() ?? []);
+  store.set(lease.lockPath, { lease, depth: 1 });
+  return executionContext.run(store, callback);
 }

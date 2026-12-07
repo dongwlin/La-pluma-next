@@ -2,7 +2,7 @@ import { execMaaCommand, execDynamicTask } from './maaExecutionService.ts';
 import { captureScreen, getGameClientState, testAdbConnection } from './maaDeviceService.ts';
 import { createMaaLogCheckpoint, readMaaLogIncrement } from './maaLogFileService.ts';
 import { isResourceCollectionOpen, replaceActivityCode } from './maaActivityService.ts';
-import { resolveConnection } from './connectionService.ts';
+import { resolveActiveConnection, resolveConnection } from './connectionService.ts';
 import {
   sendTaskCompletionNotification,
   isStageOpenToday,
@@ -25,10 +25,12 @@ export function createScheduleExecutionPorts(
       execMaaCommand(command, args, taskName, taskType, waitForCompletion, false, undefined, undefined, profileId),
     executeDynamicTask: (taskId, taskConfig, taskName, taskType, waitForCompletion, clientType, profileId) =>
       execDynamicTask(taskId, taskConfig, taskName, taskType, waitForCompletion, false, { clientType, profileId }),
-    createLogCheckpoint: createMaaLogCheckpoint,
+    createLogCheckpoint: profileId => createMaaLogCheckpoint({ profileId }),
     readLogSince: readMaaLogIncrement,
     resolveConnection: async (profileId) => {
-      const connection = await resolveConnection(profileId);
+      const connection = profileId
+        ? await resolveConnection(profileId)
+        : await resolveActiveConnection();
       return {
         adbPath: String(connection.adbPath),
         address: String(connection.address),

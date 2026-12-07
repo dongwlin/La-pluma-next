@@ -87,7 +87,8 @@ draining：`close()` 第一次调用即进入 `draining`——拒绝注册新步
 ### 执行配置与账户数据
 
 - 执行配置文档为 `data/user-configs/execution-profiles.json`（`version: 2`），保存走原子替换并按服务内队列串行；`revision` 只由服务端递增。
-- 账户级数据统一落在 `data/profiles/<uuid>/`：`depot.json`、`operbox.json`、`training-queue.json` 与 `drop-records/`。所有账户数据路径只能经 `profileDataPathService` 获取，禁止在调用方拼接 `dataDir + 文件名`。游戏级数据（`materials.json`、`operator-materials.json`、`material-formulas.json`、`penguin-drop-data.json`、`operatorQuotes.json`、`activity-cache`）保持全局。
+- 账户级数据统一落在 `data/profiles/<uuid>/`：`depot.json`、`operbox.json`、`training-queue.json`、`copilot-progress.json`、`activity-copilot-progress.json` 与 `drop-records/`。所有账户数据路径只能经 `profileDataPathService` 获取，禁止在调用方拼接 `dataDir + 文件名`。游戏级数据（`materials.json`、`operator-materials.json`、`material-formulas.json`、`penguin-drop-data.json`、`operatorQuotes.json`、`activity-cache`）保持全局。
+- maa-cli profile 与设备执行日志按设备隔离：执行子进程使用 `MAA_STATE_DIR=data/maa-state/<deviceKey>`，`deviceKey` 由连接地址摘要生成；同一地址的不同配置共享状态目录并继续串行。
 - 首次读取配置时执行旧数据迁移：`automation-tasks.json` 转为一个 UUID 配置与一个 UUID 计划，`profiles/default.toml` 复制为 `profiles/<uuid>.toml`，旧 `depot`/`operbox`/`training-queue`/`drop-records` 复制到配置目录。旧文件保留、目标存在不覆盖，全部复制完成后才写配置文档，因此失败可重试且重复执行幂等。
 - 删除配置默认只从文档移除，保留 TOML 与数据目录；显式删除数据必须同时传 `deleteData:true` 与 `confirmDeleteData:true`。UUID 不复用。
 

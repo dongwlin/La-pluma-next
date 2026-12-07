@@ -1,13 +1,13 @@
 import { getConfig, validateMaaProfileName } from './maaConfigService.ts';
 import type { MaaProfileConnection } from './maaConfigService.ts';
+import { resolveProfileId } from './executionProfileService.ts';
+import { isValidProfileId } from './profileDataPathService.ts';
 import { agentError } from '../utils/apiHelper.ts';
 import {
   DEFAULT_ADB_ADDRESS,
   DEFAULT_ADB_PATH,
   DEFAULT_CLIENT_TYPE
 } from '../config/connectionDefaults.ts';
-
-const DEFAULT_CONNECTION_PROFILE = 'default';
 
 export interface ConnectionProfile {
   profileId: string;
@@ -48,14 +48,21 @@ function readOverride(value: unknown): string | null {
 }
 
 /**
- * 解析指定 profile 的连接参数；profile 不存在或读取失败时由
+ * 解析指定执行配置的连接参数；profile 不存在或读取失败时由
  * `maaConfigService` 返回环境默认配置，这里再补齐连接默认值。
+ * profileId 必须由调用方显式给出（`resolveActiveConnection` 用于“当前配置”语义）。
  */
 export async function resolveConnection(
-  profileId: unknown = DEFAULT_CONNECTION_PROFILE,
+  profileId: string,
   options: ResolveConnectionOptions = {}
 ): Promise<ConnectionProfile> {
-  const normalizedProfileId = String(profileId ?? DEFAULT_CONNECTION_PROFILE).trim();
+  const normalizedProfileId = String(profileId ?? '').trim();
+  if (!normalizedProfileId) {
+    throw agentError('AGENT_VALIDATION_PROFILE_ID_REQUIRED', '缺少执行配置 id', {
+      statusCode: 400,
+      retryable: false
+    });
+  }
   try {
     validateMaaProfileName(normalizedProfileId);
   } catch {
@@ -76,6 +83,21 @@ export async function resolveConnection(
   };
 }
 
+/** “当前执行配置”的连接解析；没有活动配置时由执行配置服务给出明确错误。 */
+export async function resolveActiveConnection(
+  options: ResolveConnectionOptions = {}
+): Promise<ConnectionProfile> {
+  return resolveConnection(await resolveProfileId(undefined), options);
+}
+
+/** 可选 profileId 的兼容入口：缺省时显式回退活动配置，不隐式使用固定 profile。 */
+export async function resolveConnectionOrActive(
+  profileId?: string,
+  options: ResolveConnectionOptions = {}
+): Promise<ConnectionProfile> {
+  return profileId ? resolveConnection(profileId, options) : resolveActiveConnection(options);
+}
+
 /**
  * 先解析 profile，再在允许时应用请求级显式覆盖；空白或缺失的覆盖值保留
  * profile 值。`input` 来自查询参数与请求体合并，按 `unknown` 收窄。
@@ -86,7 +108,12 @@ export async function resolveConnectionInput(
 ): Promise<ConnectionProfile> {
   const { allowOverrides = false, resolver = resolveConnection } = options;
   const values = isRecord(input) ? input : {};
-  const base = await resolver(values.profileId);
+  const requestedProfileId = typeof values.profileId === 'string' ? values.profileId.trim() : '';
+  // 旧连接 profile 名（如 `default`）不是执行配置 UUID：按未提供处理并回退活动配置。
+  const profileId = isValidProfileId(requestedProfileId)
+    ? requestedProfileId
+    : await resolveProfileId(undefined);
+  const base = await resolver(profileId);
   if (!allowOverrides) return base;
 
   return {

@@ -303,7 +303,10 @@ export function createPlanChainRunner(options: PlanChainRunnerOptions): PlanChai
       await withLease({
         source: 'schedule',
         taskName: `执行计划 ${snapshot.planName}`,
-        command: 'schedule'
+        command: 'schedule',
+        // 计划会跨多个配置：外层按首个配置的设备取锁，避免整条计划阻塞其它设备；
+        // 后续步骤各自经执行器取得目标设备的租约。
+        profileId: profiles[0]?.profileId ?? null
       }, async () => {
         if (stopRequested) {
           stopped = true;

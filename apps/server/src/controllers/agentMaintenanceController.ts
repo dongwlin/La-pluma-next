@@ -301,7 +301,10 @@ export async function readCopilotSetPlan(req: MaintenanceCopilotRequest, res: Ap
 }
 
 export async function resetCopilotSetProgress(req: MaintenanceCopilotRequest, res: ApiResponseWriter): Promise<void> {
-  return sendSuccess(res, req, await resetCopilotPlanProgress(req.params.id));
+  return sendSuccess(res, req, await resetCopilotPlanProgress(
+    req.params.id,
+    await resolveMaintenanceProfileId(req)
+  ));
 }
 
 export async function searchParadox(req: MaintenanceRequest, res: ApiResponseWriter): Promise<void> {

@@ -29,7 +29,7 @@ Run 存储是**单实例**语义，不要让多个 Node.js 进程同时读写同
 | 活动身份集合与设备占用 | `runs/current` 的 `run`、`activeRuns`、`lastRun`、`occupancy` | 当前活动 run、其余 accepted 意图、最近终态、设备由 run 还是未纳管执行占用 | 执行结果；也不能证明租约之外的直接设备使用 |
 | 当前 MAA 子进程 | `GET /api/agent/tasks/status` | 是否有受管子进程在跑及其 `taskName`/`stopRequested` | 整个流程是否完成；步间等待时它可以是 idle |
 | 流程步骤进度 | `GET /api/agent/schedules/execution` | `isRunning`、`currentStep`、`totalSteps`、`currentTask`、`taskResults` 与流程 `runId`；`run_daily_chain` 另带 `planId`、`currentProfileIndex`、`totalProfiles`、`profiles[]` | 看不到进度就推断未运行；`runId` 为空只表示该流程没有 Run 身份 |
-| 执行租约 | `apps/server/data/maa-execution.lock`；快照 `occupancy.lease` | 哪个协作进程占用设备变更权 | 执行结果；租约释放不代表流程成功 |
+| 执行租约 | `apps/server/data/maa-execution.lock`（全局）与 `maa-execution.<deviceKey>.lock`（按设备）；快照 `occupancy.lease` | 哪个协作进程占用对应设备的变更权 | 执行结果；租约释放不代表流程成功 |
 | 连接健康 | 前端 runtime-status 健康探针 | 浏览器能否访问后端 | 执行是否活动、成功或完成 |
 | 全局运行展示 | `useRunStatusProjection` 写入 `statusStore.runStatus` | 当前 Run 快照的 UI 投影 | 后台任务所有权或独立终态 |
 
@@ -188,7 +188,7 @@ waiting ──stop──> stopped
 
 #### 4.1.1 执行计划链
 
-`POST /api/agent/execution-profiles/plans/{planId}/execute` 与计划 cron 共用 `run_daily_chain`：一条 Run、一个设备租约，严格按 `plan.profileIds` 顺序串行，前一配置的任务流结束并结算后才会启动下一配置。
+`POST /api/agent/execution-profiles/plans/{planId}/execute` 与计划 cron 共用 `run_daily_chain`：一条 Run，严格按 `plan.profileIds` 顺序串行，前一配置的任务流结束并结算后才会启动下一配置。链的外层租约按首个配置的设备取锁，后续每个配置由执行器取得自身设备的租约；同设备仍串行，不同设备的其它执行不会被整条链阻塞。
 
 | 场景 | 行为 |
 | --- | --- |
@@ -259,8 +259,10 @@ Web UI「作业队列」以显式条目提交，创建 `operationId=run_copilot_
 ### 5.2 外部占用
 
 - 协作占用通过锁文件表达。租约不可用返回 409：通用执行 `MAA_EXECUTION_BUSY`，日常流程 `AGENT_EXECUTION_BUSY`，旧定时接口 `AGENT_SCHEDULE_ALREADY_RUNNING`；`details.owner` 给出占用者。锁文件先写临时文件再用 `link()` 原子发布，可见即完整；空文件、无法解析或缺 PID 的锁按 `unknown` 拒绝获取，不能当 `stale` 回收。
+- 设备执行按连接地址派生的 `deviceKey` 分片：同一设备（含指向同一模拟器地址的多个配置）共用一把锁保持串行，不同设备使用不同锁文件，可真正并发。`resolveConnection` 只接受显式配置 id；需要“当前配置”语义的入口使用 `resolveActiveConnection`，没有活动配置时直接报错，不回退固定 profile。
+- 租约快照不带 `deviceKey` 时聚合全局锁与全部设备锁：任一存活持有者优先报 `held`，其次是 `unknown` 与 `stale`，因此 `occupancy.lease` 不会把有设备正在执行的实例显示为空闲。
 - 对纳入 Run 的入口，占用属于执行前拒绝：run 为 `failed`，幂等键释放，可用同键重试。
-- 未纳入 Run 的执行（Telegram、自动更新定时任务、直接调用 `run-task` 的旧调用方）也持有同一租约：此时 `run=null`、`activeRuns` 为空，但 `occupancy.state=external`，`sources` 含 `task`/`schedule`/`lease`。不能因 Run 为空就认为设备空闲。
+- 未纳入 Run 的执行（Telegram、自动更新定时任务、直接调用 `run-task` 的旧调用方）也持有租约：此时 `run=null`、`activeRuns` 为空，但 `occupancy.state=external`，`sources` 含 `task`/`schedule`/`lease`。不能因 Run 为空就认为设备空闲。维护类动作没有配置上下文时仍使用全局锁。
 - `lease.state=held` 表示 PID 仍存活；`stale` 可回收；`unknown` 必须按未知处理。
 - 租约只约束协作进程；用户或其他工具直接用 MAA/ADB 操作设备不会被检测。PID 存活即视为占用；服务异常退出后旧 MAA 子进程可能仍在运行，回收租约不代表设备已释放。
 

@@ -104,7 +104,7 @@ export interface ScheduleExecutionPorts {
     clientType?: string,
     profileId?: string
   ): Promise<ScheduleCommandOutput>;
-  createLogCheckpoint(): Promise<MaaLogCheckpoint | null>;
+  createLogCheckpoint(profileId?: string): Promise<MaaLogCheckpoint | null>;
   readLogSince(checkpoint: MaaLogCheckpoint | null): Promise<MaaLogIncrement>;
   resolveConnection(profileId?: string): Promise<ScheduleConnection>;
   testConnection(adbPath: string, address: string): Promise<ScheduleAdbTestResult>;
@@ -576,7 +576,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             continue;
           }
 
-          const logCheckpoint = await createLogCheckpoint();
+          const logCheckpoint = await createLogCheckpoint(activeProfileId);
           let result: ScheduleCommandOutput;
 
           if (taskConfig) {
@@ -906,7 +906,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       if (commandId === 'recruit') {
         try {
           const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
-          const logCheckpoint = await createLogCheckpoint();
+          const logCheckpoint = await createLogCheckpoint(activeProfileId);
           let result: ScheduleCommandOutput;
 
           if (taskConfig) {
@@ -968,7 +968,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           }
 
           const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
-          const logCheckpoint = await createLogCheckpoint();
+          const logCheckpoint = await createLogCheckpoint(activeProfileId);
           let result: ScheduleCommandOutput;
 
           if (taskConfig) {
@@ -1031,7 +1031,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           }
 
           const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
-          const logCheckpoint = await createLogCheckpoint();
+          const logCheckpoint = await createLogCheckpoint(activeProfileId);
           let result: ScheduleCommandOutput;
 
           if (taskConfig) {
@@ -1213,7 +1213,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
                 currentArgs.push(...args.slice(1));
 
                 try {
-                  const logCheckpoint = await createLogCheckpoint();
+                  const logCheckpoint = await createLogCheckpoint(activeProfileId);
                   const result = await executeCommandForProfile(command, currentArgs, `${task.name} (${stage})`, null, true);
                   if (executionStatus.shouldStop || abortController.signal.aborted) break;
                   const reportSummary = getFightReportResults(task, stage, result);
@@ -1351,7 +1351,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             }
           }
 
-          const fightLogCheckpoint = command === 'fight' ? await createLogCheckpoint() : null;
+          const fightLogCheckpoint = command === 'fight' ? await createLogCheckpoint(activeProfileId) : null;
           const result = await executeCommandForProfile(command, args, task.name, null, true);
           if (command === 'closedown') {
             actionResults.push({
@@ -1578,7 +1578,8 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       return await withExecutionLease({
         source: 'schedule',
         taskName: `任务流程 ${scheduleId}`,
-        command: 'schedule'
+        command: 'schedule',
+        profileId: activeProfileId ?? null
       }, () => runTaskFlow(taskFlow, scheduleId, executionToken, lifecycle, runId));
     } catch (error) {
       if (errorFieldOf(error, 'code') === 'MAA_EXECUTION_BUSY') {

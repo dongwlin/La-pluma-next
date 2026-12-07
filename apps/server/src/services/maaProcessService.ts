@@ -154,6 +154,8 @@ export interface MaaProcessPorts {
    * 关闭流程能按同一任务进程路径识别并终止它（Core 安装/更新维护命令使用）。
    */
   managedTaskName?: string | null;
+  /** 子进程环境覆盖（设备作用域的状态目录），与继承环境合并。 */
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface MaaStopOptions {
@@ -346,7 +348,8 @@ const defaultProcessPorts: Required<MaaProcessPorts> = Object.freeze({
   spawn,
   execFile: execFileWithChild,
   execFileTimeoutMs: MAA_CLI_EXEC_TIMEOUT_MS,
-  managedTaskName: null
+  managedTaskName: null,
+  env: {}
 });
 
 const defaultStopPorts: Required<MaaStopPorts> = Object.freeze({
@@ -935,7 +938,10 @@ function execMaaCommandWithEnv(
   // Executors may be stopped while they are still pending. The gate runs after
   // the execution lease is held and before any process is spawned.
   return (async () => {
-    const commandEnv = await prepareResourceGitEnvironment(command, processPorts.cliPath, env);
+    const effectiveEnv = Object.keys(processPorts.env).length > 0
+      ? { ...env, ...processPorts.env }
+      : env;
+    const commandEnv = await prepareResourceGitEnvironment(command, processPorts.cliPath, effectiveEnv);
     await lifecycle.onBeforeStart?.();
 
     if (!silent) {

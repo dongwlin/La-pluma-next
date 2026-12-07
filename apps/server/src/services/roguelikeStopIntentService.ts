@@ -5,6 +5,7 @@ import { createMaaLogCheckpoint, readMaaLogIncrement } from './maaLogFileService
 import type { MaaLogCheckpoint, MaaLogIncrement } from './maaLogFileService.ts';
 import { getTaskStatus, stopCurrentTask } from './maaProcessService.ts';
 import { getRoguelikeTaskchain, isRoguelikeCommand } from './roguelikeResultService.ts';
+import { isValidProfileId } from './profileDataPathService.ts';
 import { createLogger } from '../utils/logger.ts';
 
 export const ROGUELIKE_STOP_INTENT_MAX_WAIT_MS = 600_000;
@@ -41,7 +42,7 @@ export interface RoguelikeStopIntentRuntime {
   scheduler: RoguelikeStopIntentScheduler;
   maxWaitMs: number;
   pollIntervalMs: number;
-  createCheckpoint(): Promise<MaaLogCheckpoint | null>;
+  createCheckpoint(profileId?: string): Promise<MaaLogCheckpoint | null>;
   readLogIncrement(checkpoint: MaaLogCheckpoint): Promise<MaaLogIncrement>;
   readLogTail(checkpoint: MaaLogCheckpoint): Promise<MaaLogIncrement>;
   getRun(runId: string): AgentRunDto | null;
@@ -80,7 +81,7 @@ const runtime: RoguelikeStopIntentRuntime = {
   scheduler: defaultScheduler,
   maxWaitMs: ROGUELIKE_STOP_INTENT_MAX_WAIT_MS,
   pollIntervalMs: POLL_INTERVAL_MS,
-  createCheckpoint: () => createMaaLogCheckpoint(),
+  createCheckpoint: profileId => createMaaLogCheckpoint({ profileId }),
   readLogIncrement: checkpoint => readMaaLogIncrement(checkpoint),
   readLogTail: checkpoint => readMaaLogIncrement({ logPath: checkpoint.logPath, size: 0 }),
   getRun: runId => getAgentRun(runId),
@@ -96,6 +97,11 @@ const intents = new Map<string, StopIntentRegistration>();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readRunProfileId(input: unknown): string | undefined {
+  if (!isRecord(input)) return undefined;
+  return isValidProfileId(input.profileId) ? input.profileId : undefined;
 }
 
 function readLineTimeMs(line: string): number | null {
@@ -295,7 +301,8 @@ export async function beginRoguelikeStopIntent(runId: string): Promise<Roguelike
   const startedAtMs = run.startedAt ? Date.parse(run.startedAt) : Number.NaN;
   if (!Number.isFinite(startedAtMs)) return { status: 'immediate' };
 
-  const checkpoint = await runtime.createCheckpoint();
+  const runInput = runtime.getRunInput(runId);
+  const checkpoint = await runtime.createCheckpoint(readRunProfileId(runInput));
   if (!checkpoint) return { status: 'immediate' };
 
   let recentLog: MaaLogIncrement;

@@ -202,8 +202,7 @@ const profileIdProperty: JsonSchema = {
   minLength: 1,
   maxLength: 64,
   pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$',
-  default: 'default',
-  description: 'Saved connection profile id. Explicit connection fields override values loaded from this profile.'
+  description: 'Execution profile id; omitted values resolve to the active profile. Explicit connection fields override values loaded from this profile.'
 };
 
 const runIdProperty: JsonSchema = {

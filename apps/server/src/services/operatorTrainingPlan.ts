@@ -9,7 +9,7 @@ import type { DailyOpenStage } from './notificationService.ts';
 import { isResourceCollectionOpen } from './maaActivityService.ts';
 import type { CachedResourceCollectionWindow, ResourceCollectionWindow } from './maaActivityService.ts';
 import { getGameDay, resolveGameZone } from './gameCalendar.ts';
-import { resolveConnection } from './connectionService.ts';
+import { resolveConnectionOrActive } from './connectionService.ts';
 import { findBestFarmStage, getStageEstimate, loadPenguinDropData } from './dropDataService.ts';
 import type { PenguinDropData, PenguinDropMetadata, StageDropEstimate } from './dropDataService.ts';
 import {
@@ -440,7 +440,7 @@ export interface TrainingPlanOptions {
 /** 读取连接 profile 的客户端类型；读取失败按连接默认客户端继续，不阻断计划生成。 */
 async function resolveDefaultClientType(profileId?: string): Promise<string | undefined> {
   try {
-    return (await resolveConnection(profileId)).clientType;
+    return (await resolveConnectionOrActive(profileId)).clientType;
   } catch (error) {
     logger.warn('读取连接配置失败，养成计划按默认客户端时区生成', {
       error: error instanceof Error ? error.message : String(error)

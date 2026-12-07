@@ -272,7 +272,12 @@ export async function executeFightStages({
   const sleep = ports.sleep ?? ((delayMs: number) =>
     new Promise<void>(resolve => { setTimeout(resolve, delayMs); }));
 
-  return withExecutionLease({ source: 'agent', taskName, command: 'fight' }, async () => {
+  return withExecutionLease({
+    source: 'agent',
+    taskName,
+    command: 'fight',
+    profileId: profileId ?? null
+  }, async () => {
     const outcomes: FightStageOutcome[] = [];
     let sanityDepleted = false;
     let stopped = false;

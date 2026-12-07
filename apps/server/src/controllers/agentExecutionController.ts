@@ -423,7 +423,14 @@ export async function executeTrackedAgentAction(
   const runId = reservation.run.runId;
   // 执行上下文跟随 Run 本身：请求返回后的子进程输出与后台收尾仍记录同一个
   // runId/operationId，不能把 HTTP 请求结束当作执行完成。
-  const executionLogContext = { runId, operationId };
+  const executionProfileId = isRecord(metadata) && typeof metadata.profileId === 'string'
+    ? metadata.profileId
+    : undefined;
+  const executionLogContext = {
+    runId,
+    operationId,
+    ...(executionProfileId ? { profileId: executionProfileId } : {})
+  };
   const admissionPersistenceError = await persistAgentRunMutation(
     runId,
     'Agent run 接受状态持久化失败，已阻止执行'
@@ -820,6 +827,7 @@ interface CopilotSetExecutionOptions {
   selectedIndexes: number[];
   options: Record<string, unknown>;
   waitForCompletion: boolean;
+  profileId?: string;
 }
 
 function executeContinuousCopilotSet(
@@ -830,20 +838,27 @@ function executeContinuousCopilotSet(
     raid,
     selectedIndexes,
     options,
-    waitForCompletion
+    waitForCompletion,
+    profileId
   }: CopilotSetExecutionOptions
 ): Promise<unknown> {
   return executeTrackedAgentAction(req, res, {
     operationId: 'run_copilot_set',
-    input: { setId, mode: 'continuous', raid, selectedIndexes, options },
-    metadata: { taskName: `作业集 ${setId}`, taskType: 'copilot-set', setId, mode: 'continuous' },
+    input: { setId, mode: 'continuous', raid, selectedIndexes, options, ...(profileId ? { profileId } : {}) },
+    metadata: {
+      taskName: `作业集 ${setId}`,
+      taskType: 'copilot-set',
+      setId,
+      mode: 'continuous',
+      ...(profileId ? { profileId } : {})
+    },
     waitForCompletion,
     successMessage: result => resultMessage(result) || '作业集执行完成',
     acceptedMessage: '作业集任务已接受',
     stoppedMessage: result => resultMessage(result) || '作业集已停止',
     execute: async (lifecycle, { runId }) => {
       if (waitForCompletion) {
-        return runContinuousCopilotSet({ runId, setId, raid, selectedIndexes, options, lifecycle });
+        return runContinuousCopilotSet({ runId, setId, raid, selectedIndexes, options, lifecycle, profileId });
       }
       return startCopilotBackground<CopilotSetPreparedInfo>({
         runId,
@@ -853,7 +868,8 @@ function executeContinuousCopilotSet(
           raid,
           selectedIndexes,
           options,
-          lifecycle: wrappedLifecycle
+          lifecycle: wrappedLifecycle,
+          profileId
         }),
         lifecycle,
         settleOnFinish: true,
@@ -881,13 +897,20 @@ function executeManualCopilotSet(
     raid,
     selectedIndexes,
     options,
-    waitForCompletion
+    waitForCompletion,
+    profileId
   }: CopilotSetExecutionOptions
 ): Promise<unknown> {
   return executeTrackedAgentAction(req, res, {
     operationId: 'run_copilot_set',
-    input: { setId, mode: 'manual', raid, selectedIndexes, options },
-    metadata: { taskName: `作业集 ${setId}`, taskType: 'copilot-set', setId, mode: 'manual' },
+    input: { setId, mode: 'manual', raid, selectedIndexes, options, ...(profileId ? { profileId } : {}) },
+    metadata: {
+      taskName: `作业集 ${setId}`,
+      taskType: 'copilot-set',
+      setId,
+      mode: 'manual',
+      ...(profileId ? { profileId } : {})
+    },
     waitForCompletion,
     settleOnReturn: false,
     successMessage: result => resultMessage(result) || '作业集执行完成',
@@ -895,7 +918,15 @@ function executeManualCopilotSet(
     stoppedMessage: result => resultMessage(result) || '作业集已停止',
     execute: async (lifecycle, { runId }) => {
       if (waitForCompletion) {
-        const outcome = await startManualCopilotSet({ runId, setId, raid, selectedIndexes, options, lifecycle });
+        const outcome = await startManualCopilotSet({
+          runId,
+          setId,
+          raid,
+          selectedIndexes,
+          options,
+          lifecycle,
+          profileId
+        });
         return outcome.result;
       }
       return startCopilotBackground<CopilotSetPreparedInfo>({
@@ -906,7 +937,8 @@ function executeManualCopilotSet(
           raid,
           selectedIndexes,
           options,
-          lifecycle: wrappedLifecycle
+          lifecycle: wrappedLifecycle,
+          profileId
         }),
         lifecycle,
         settleOnFinish: false,
@@ -1146,6 +1178,7 @@ interface CopilotQueueExecutionOptions {
   entries: CopilotQueueEntryInput[];
   options: Record<string, unknown>;
   waitForCompletion: boolean;
+  profileId?: string;
 }
 
 function queueMetadata(
@@ -1167,13 +1200,14 @@ function executeContinuousCopilotQueue(
     failurePolicy,
     entries,
     options,
-    waitForCompletion
+    waitForCompletion,
+    profileId
   }: CopilotQueueExecutionOptions
 ): Promise<unknown> {
   return executeTrackedAgentAction(req, res, {
     operationId: 'run_copilot_queue',
-    input: { queueId, name, mode: 'continuous', failurePolicy, entries, options },
-    metadata: queueMetadata(queueId, name, 'continuous', failurePolicy),
+    input: { queueId, name, mode: 'continuous', failurePolicy, entries, options, ...(profileId ? { profileId } : {}) },
+    metadata: { ...queueMetadata(queueId, name, 'continuous', failurePolicy), ...(profileId ? { profileId } : {}) },
     waitForCompletion,
     successMessage: result => resultMessage(result) || '作业队列执行完成',
     acceptedMessage: '作业队列任务已接受',
@@ -1188,7 +1222,8 @@ function executeContinuousCopilotQueue(
           mode: 'continuous',
           failurePolicy,
           options,
-          lifecycle
+          lifecycle,
+          profileId
         });
       }
       return startCopilotBackground<CopilotQueuePreparedInfo>({
@@ -1201,7 +1236,8 @@ function executeContinuousCopilotQueue(
           mode: 'continuous',
           failurePolicy,
           options,
-          lifecycle: wrappedLifecycle
+          lifecycle: wrappedLifecycle,
+          profileId
         }),
         lifecycle,
         settleOnFinish: true,
@@ -1231,13 +1267,14 @@ function executeManualCopilotQueue(
     failurePolicy,
     entries,
     options,
-    waitForCompletion
+    waitForCompletion,
+    profileId
   }: CopilotQueueExecutionOptions
 ): Promise<unknown> {
   return executeTrackedAgentAction(req, res, {
     operationId: 'run_copilot_queue',
-    input: { queueId, name, mode: 'manual', failurePolicy, entries, options },
-    metadata: queueMetadata(queueId, name, 'manual', failurePolicy),
+    input: { queueId, name, mode: 'manual', failurePolicy, entries, options, ...(profileId ? { profileId } : {}) },
+    metadata: { ...queueMetadata(queueId, name, 'manual', failurePolicy), ...(profileId ? { profileId } : {}) },
     waitForCompletion,
     settleOnReturn: false,
     successMessage: result => resultMessage(result) || '作业队列执行完成',
@@ -1253,7 +1290,8 @@ function executeManualCopilotQueue(
           mode: 'manual',
           failurePolicy,
           options,
-          lifecycle
+          lifecycle,
+          profileId
         });
         return outcome.result;
       }
@@ -1267,7 +1305,8 @@ function executeManualCopilotQueue(
           mode: 'manual',
           failurePolicy,
           options,
-          lifecycle: wrappedLifecycle
+          lifecycle: wrappedLifecycle,
+          profileId
         }),
         lifecycle,
         settleOnFinish: false,
@@ -1393,7 +1432,8 @@ export async function executeCopilotQueue(
     failurePolicy: request.failurePolicy,
     entries: request.entries,
     options: request.options,
-    waitForCompletion: request.waitForCompletion
+    waitForCompletion: request.waitForCompletion,
+    profileId: await readRequestProfileId(req.body)
   };
   if (request.mode === 'manual') return executeManualCopilotQueue(req, res, execution);
   return executeContinuousCopilotQueue(req, res, execution);
@@ -1797,11 +1837,26 @@ export async function executeCopilotSet(
   }
   const { mode, raid, selectedIndexes, options, waitForCompletion } =
     normalizeCopilotSetExecutionRequest(req.body || {});
+  const profileId = await readRequestProfileId(req.body);
 
   if (mode === 'manual') {
-    return executeManualCopilotSet(req, res, { setId, raid, selectedIndexes, options, waitForCompletion });
+    return executeManualCopilotSet(req, res, {
+      setId,
+      raid,
+      selectedIndexes,
+      options,
+      waitForCompletion,
+      profileId
+    });
   }
-  return executeContinuousCopilotSet(req, res, { setId, raid, selectedIndexes, options, waitForCompletion });
+  return executeContinuousCopilotSet(req, res, {
+    setId,
+    raid,
+    selectedIndexes,
+    options,
+    waitForCompletion,
+    profileId
+  });
 }
 
 export async function continueCopilotSetAction(
@@ -2156,7 +2211,8 @@ export async function runRoguelikeTaskWithCapture(
 ): Promise<unknown> {
   const acquireLease = ports.acquireLease || acquireMaaExecutionLease;
   const runWithLease = ports.runWithLease || runWithMaaExecutionLeaseContext;
-  const createCheckpoint = ports.createCheckpoint || createMaaLogCheckpoint;
+  const createCheckpoint = ports.createCheckpoint
+    || (() => createMaaLogCheckpoint({ profileId: leaseRequest.profileId ?? undefined }));
   const readLogSince = ports.readLogSince || readMaaLogSince;
   const startProgress = ports.startProgress || startRoguelikeProgressTracker;
   const finalizeProgress = ports.finalizeProgress || finalizeRoguelikeProgressTracker;
@@ -2274,14 +2330,33 @@ export async function runRoguelikeTaskWithCapture(
   }
 }
 
-function agentTaskDependencies(lifecycle: TrackedExecutionLifecycle): AgentTaskDependencies {
+function agentTaskDependencies(
+  lifecycle: TrackedExecutionLifecycle,
+  profileId?: string
+): AgentTaskDependencies {
   return {
     execMaaCommand: (execCommand, execArgs, execTaskName, execTaskType, shouldWait, silent = false) =>
-      execMaaCommand(execCommand, execArgs, execTaskName, execTaskType, shouldWait, silent, lifecycle),
+      execMaaCommand(
+        execCommand,
+        execArgs,
+        execTaskName,
+        execTaskType,
+        shouldWait,
+        silent,
+        lifecycle,
+        undefined,
+        profileId
+      ),
     execDynamicTask: (taskId, config: AgentTaskConfig, execTaskName, execTaskType, shouldWait, useUserResource) =>
-      execDynamicTask(taskId, config, execTaskName, execTaskType, shouldWait, useUserResource, { lifecycle }),
+      execDynamicTask(taskId, config, execTaskName, execTaskType, shouldWait, useUserResource, {
+        lifecycle,
+        ...(profileId ? { profileId } : {})
+      }),
     execDynamicTasks: (taskId, configs, execTaskName, execTaskType, shouldWait, useUserResource) =>
-      execDynamicTasks(taskId, configs, execTaskName, execTaskType, shouldWait, useUserResource, { lifecycle })
+      execDynamicTasks(taskId, configs, execTaskName, execTaskType, shouldWait, useUserResource, {
+        lifecycle,
+        ...(profileId ? { profileId } : {})
+      })
   };
 }
 
@@ -2293,24 +2368,32 @@ export async function runTask(
   // 非法请求直接走统一错误出口，不占用设备、不写入执行记录。
   const request = preflightAgentTaskRequest(isRecord(req.body) ? req.body : {});
   const waitForCompletion = request.waitForCompletion;
+  const profileId = await readRequestProfileId(req.body);
 
   return executeTrackedAgentAction(req, res, {
     operationId: 'run_task',
     input: { ...(isRecord(req.body) ? req.body : {}), waitForCompletion },
     waitForCompletion,
-    metadata: { taskName: request.taskName, taskType: request.taskType },
+    metadata: {
+      taskName: request.taskName,
+      taskType: request.taskType,
+      ...(profileId ? { profileId } : {})
+    },
     execute: async (lifecycle, { runId }) => {
       const target = resolveRoguelikeResultTarget(request);
       if (!target) {
-        return executePreflightAgentTask(request, agentTaskDependencies(lifecycle));
+        return executePreflightAgentTask(request, agentTaskDependencies(lifecycle, profileId));
       }
       return runRoguelikeTaskWithCapture({
         runId,
         target,
-        lease: roguelikeTaskLeaseRequest(request),
+        lease: { ...roguelikeTaskLeaseRequest(request), profileId: profileId ?? null },
         waitForCompletion,
         lifecycle,
-        execute: execLifecycle => executePreflightAgentTask(request, agentTaskDependencies(execLifecycle))
+        execute: execLifecycle => executePreflightAgentTask(
+          request,
+          agentTaskDependencies(execLifecycle, profileId)
+        )
       });
     },
     successMessage: '任务执行完成',

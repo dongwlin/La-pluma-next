@@ -1,13 +1,13 @@
 import { createCopilotProgressStore } from './copilotProgressStore.ts';
-import { join } from 'path';
-import { fileURLToPath } from 'url';
+import { getProfileDataPaths } from './profileDataPathService.ts';
+import { resolveProfileId } from './executionProfileService.ts';
 
-const dataDir = fileURLToPath(new URL('../../data/', import.meta.url));
-// 活动完成进度是共享 JSON 状态：读取经进度存储按路径排队执行；
-// 默认位置保持 apps/server/data/activity-copilot-progress.json，可用环境变量注入隔离。
+// 活动完成进度按执行配置落盘；环境变量仍可覆盖为显式共享文件（测试隔离用），
+// 覆盖时不再按 profile 拆分。
+const activityProgressPathOverride = process.env.LA_PLUMA_ACTIVITY_COPILOT_PROGRESS_STORE;
 const activityProgressStore = createCopilotProgressStore({
-  progressPath: process.env.LA_PLUMA_ACTIVITY_COPILOT_PROGRESS_STORE
-    || join(dataDir, 'activity-copilot-progress.json')
+  resolvePath: profileId => activityProgressPathOverride
+    || getProfileDataPaths(profileId).activityCopilotProgressPath
 });
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -64,7 +64,8 @@ export function summarizeActivityCompletion(
 
 export async function getActivityCompletion(
   activity: unknown = {},
-  profileId?: string,
+  profileId?: string
 ): Promise<ActivityCompletionSummary> {
-  return summarizeActivityCompletion(activity, await activityProgressStore.load(profileId));
+  const resolvedProfileId = await resolveProfileId(profileId);
+  return summarizeActivityCompletion(activity, await activityProgressStore.load(resolvedProfileId));
 }

@@ -10,6 +10,7 @@ import {
 } from './agentRunService.ts';
 import type { AgentRunDto, AgentRunStatus } from './agentRunService.ts';
 import { buildCopilotPlan, executeCopilotEntries } from './copilotPlanService.ts';
+import { resolveProfileId } from './executionProfileService.ts';
 import type {
   CopilotDelegationReport,
   CopilotEntriesOutcome,
@@ -175,6 +176,7 @@ export interface CopilotSetRunInput {
   selectedIndexes?: readonly (string | number)[];
   options?: CopilotExecutionOptions;
   lifecycle?: CopilotSetLifecycle;
+  profileId?: string;
 }
 
 export interface ContinueCopilotSetInput {
@@ -184,6 +186,7 @@ export interface ContinueCopilotSetInput {
 
 export interface CopilotSetSession {
   runId: string;
+  profileId: string;
   setId: string;
   name: string;
   mode: CopilotSetMode;
@@ -204,7 +207,7 @@ export interface CopilotSetSession {
 }
 
 export interface CopilotSetRuntime {
-  buildCopilotPlan(setId: string | number, raid?: unknown): Promise<CopilotPlan>;
+  buildCopilotPlan(setId: string | number, raid?: unknown, profileId?: string): Promise<CopilotPlan>;
   executeCopilotEntries(input: ExecuteCopilotEntriesInput): Promise<CopilotEntriesOutcome>;
   getAgentRun(runId: string): AgentRunDto | null;
   markAgentRunWaiting(runId: string): AgentRunDto;
@@ -291,6 +294,7 @@ function sessionLostError(runId: string): AgentError {
 
 function createSession({
   runId,
+  profileId,
   plan,
   mode,
   raid,
@@ -298,6 +302,7 @@ function createSession({
   selectedIndexes
 }: {
   runId: string;
+  profileId: string;
   plan: CopilotPlan;
   mode: CopilotSetMode;
   raid: unknown;
@@ -310,6 +315,7 @@ function createSession({
   const queue = scope.filter(entry => !entry.completed);
   return {
     runId,
+    profileId,
     setId: plan.setId,
     name: plan.name,
     mode,
@@ -521,6 +527,7 @@ function createSessionLifecycle(
 
 async function prepareSession({
   runId,
+  profileId: inputProfileId,
   setId,
   raid,
   selectedIndexes,
@@ -528,19 +535,21 @@ async function prepareSession({
   mode
 }: {
   runId: string;
+  profileId?: string;
   setId: string | number;
   raid: unknown;
   selectedIndexes: readonly (string | number)[];
   options: CopilotExecutionOptions;
   mode: CopilotSetMode;
 }): Promise<CopilotSetSession> {
+  const profileId = await resolveProfileId(inputProfileId);
   let plan: CopilotPlan;
   try {
-    plan = await runtime.buildCopilotPlan(setId, raid);
+    plan = await runtime.buildCopilotPlan(setId, raid, profileId);
   } catch (error) {
     throw copilotSetUnavailableError(setId, error);
   }
-  const session = createSession({ runId, plan, mode, raid, options, selectedIndexes });
+  const session = createSession({ runId, profileId, plan, mode, raid, options, selectedIndexes });
   sessions.set(runId, session);
   return session;
 }
@@ -649,7 +658,8 @@ async function runManualAttempt(
       name: session.name,
       entries: [entry],
       options: session.options,
-      lifecycle: createSessionLifecycle(session, lifecycle)
+      lifecycle: createSessionLifecycle(session, lifecycle),
+      profileId: session.profileId
     });
     mergeOutcome(session, outcome);
 
@@ -703,9 +713,10 @@ export async function runContinuousCopilotSet({
   raid,
   selectedIndexes = [],
   options = {},
-  lifecycle = {}
+  lifecycle = {},
+  profileId
 }: CopilotSetRunInput): Promise<CopilotSetRunResult> {
-  const session = await prepareSession({ runId, setId, raid, selectedIndexes, options, mode: 'continuous' });
+  const session = await prepareSession({ runId, profileId, setId, raid, selectedIndexes, options, mode: 'continuous' });
   try {
     lifecycle.onPrepared?.(describePrepared(session));
     if (session.queue.length === 0) {
@@ -719,7 +730,8 @@ export async function runContinuousCopilotSet({
       name: session.name,
       entries: session.queue,
       options,
-      lifecycle: createSessionLifecycle(session, lifecycle)
+      lifecycle: createSessionLifecycle(session, lifecycle),
+      profileId: session.profileId
     });
     mergeOutcome(session, outcome);
 
@@ -756,9 +768,10 @@ export async function startManualCopilotSet({
   raid,
   selectedIndexes = [],
   options = {},
-  lifecycle = {}
+  lifecycle = {},
+  profileId
 }: CopilotSetRunInput): Promise<CopilotSetManualOutcome> {
-  const session = await prepareSession({ runId, setId, raid, selectedIndexes, options, mode: 'manual' });
+  const session = await prepareSession({ runId, profileId, setId, raid, selectedIndexes, options, mode: 'manual' });
   try {
     lifecycle.onPrepared?.(describePrepared(session));
 

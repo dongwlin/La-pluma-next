@@ -1,4 +1,4 @@
-import { resolveConnection } from './connectionService.ts';
+import { resolveConnectionOrActive } from './connectionService.ts';
 import { getExecutionProfile } from './executionProfileService.ts';
 import { agentError } from '../utils/apiHelper.ts';
 import { withExecutionLogContext } from '../utils/logContext.ts';
@@ -102,7 +102,7 @@ export async function getScheduledTaskFlowPlan(taskFlow: unknown, profileId?: st
     const commandId = entry.commandId || String(entry.id || '').split('-')[0];
     return commandId === 'startup' || commandId === 'closedown';
   });
-  const connection = needsConnection ? await resolveConnection(profileId) : {};
+  const connection = needsConnection ? await resolveConnectionOrActive(profileId) : {};
   return buildScheduledTaskFlowPlan(taskFlow, connection);
 }
 

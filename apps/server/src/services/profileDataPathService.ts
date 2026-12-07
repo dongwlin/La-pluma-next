@@ -10,6 +10,8 @@ export interface ProfileDataPaths {
   operboxPath: string;
   trainingQueuePath: string;
   dropRecordsDir: string;
+  copilotProgressPath: string;
+  activityCopilotProgressPath: string;
 }
 
 export function isValidProfileId(value: unknown): value is string {
@@ -51,6 +53,8 @@ export function getProfileDataPaths(profileId: unknown): ProfileDataPaths {
     depotPath: join(dataDir, 'depot.json'),
     operboxPath: join(dataDir, 'operbox.json'),
     trainingQueuePath: join(dataDir, 'training-queue.json'),
-    dropRecordsDir: join(dataDir, 'drop-records')
+    dropRecordsDir: join(dataDir, 'drop-records'),
+    copilotProgressPath: join(dataDir, 'copilot-progress.json'),
+    activityCopilotProgressPath: join(dataDir, 'activity-copilot-progress.json')
   };
 }

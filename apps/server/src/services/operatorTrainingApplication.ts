@@ -30,7 +30,7 @@ import type {
   TrainingQueueData
 } from './operatorTrainingStore.ts';
 import { generateTrainingPlan, resolveTrainingPlanApplyContext } from './operatorTrainingPlan.ts';
-import { resolveConnection } from './connectionService.ts';
+import { resolveConnection, resolveConnectionOrActive } from './connectionService.ts';
 import { loadExecutionProfiles, resolveActiveProfileId } from './executionProfileService.ts';
 
 const logger = createLogger('OperatorTraining');
@@ -269,25 +269,7 @@ async function refreshRegisteredSchedules(
   const registeredPlans = document.plans.filter(plan =>
     plan.profileIds.includes(targetProfile.id) || plan.timezoneProfileId === targetProfile.id
   );
-  if (registeredPlans.length === 0) {
-    const legacyRegistered = getScheduleStatus().some(entry => entry.scheduleId === 'default');
-    if (!legacyRegistered) return { attempted: false, success: true, message: null };
-    const times: unknown[] = Array.isArray(config.schedule?.times) ? config.schedule.times : [];
-    if (config.schedule?.enabled && times.length > 0) {
-      let clientType: string | undefined;
-      try {
-        clientType = (await resolveConnection(targetProfile.id)).clientType;
-      } catch (error) {
-        logger.warn('读取连接配置失败，定时任务按默认客户端时区重新注册', {
-          error: error instanceof Error ? error.message : String(error)
-        });
-      }
-      const result = setupSchedule('default', times, taskFlow, clientType, targetProfile.id);
-      return summarizeScheduleSync(result, times);
-    }
-    const result = stopSchedule('default');
-    return { attempted: true, success: Boolean(result?.success), message: result?.message || null };
-  }
+  if (registeredPlans.length === 0) return { attempted: false, success: true, message: null };
 
   const registeredIds = new Set(getScheduleStatus().map(entry => entry.scheduleId));
   const failures: string[] = [];
@@ -335,7 +317,7 @@ function readPlanOperatorNames(planRecord: Record<string, unknown>): string[] {
 
 async function resolveApplyClientType(profileId?: string): Promise<string | undefined> {
   try {
-    return (await resolveConnection(profileId)).clientType;
+    return (await resolveConnectionOrActive(profileId)).clientType;
   } catch (error) {
     logger.warn('读取连接配置失败，养成计划按默认客户端校验', { error: errorMessage(error) });
     return undefined;

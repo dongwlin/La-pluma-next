@@ -1,6 +1,5 @@
 import { mkdir, readFile, readdir, stat } from 'fs/promises';
 import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
 import TOML from '@iarna/toml';
 import { execMaaCommand, execDynamicTask } from './maaExecutionService.ts';
 import type { MaaDynamicTaskConfig } from './maaExecutionService.ts';
@@ -14,6 +13,8 @@ import { resolveConnection } from './connectionService.ts';
 import { recordDrops } from './dropRecordService.ts';
 import { createOutboundHttpClient } from './outboundRequestService.ts';
 import { createCopilotProgressStore } from './copilotProgressStore.ts';
+import { getProfileDataPaths } from './profileDataPathService.ts';
+import { resolveProfileId } from './executionProfileService.ts';
 import { readManagedCopilotFile } from './copilotFileService.ts';
 import { resolveEffectiveResourceFilePath } from './resourceUpdateService.ts';
 import { updateJsonFile, writeJsonFile } from '../utils/fileHelper.ts';
@@ -21,11 +22,11 @@ import { createLogger } from '../utils/logger.ts';
 
 const logger = createLogger('CopilotPlan');
 
-const dataDir = fileURLToPath(new URL('../../data/', import.meta.url));
-// 作业进度是共享 JSON 状态：读改写经进度存储按路径排队执行；
-// 默认位置保持 apps/server/data/copilot-progress.json，可用环境变量注入隔离。
+// 作业进度按执行配置落盘；环境变量仍可覆盖为显式共享文件（测试隔离用），
+// 覆盖时不再按 profile 拆分。
+const progressPathOverride = process.env.LA_PLUMA_COPILOT_PROGRESS_STORE;
 const progressStore = createCopilotProgressStore({
-  progressPath: process.env.LA_PLUMA_COPILOT_PROGRESS_STORE || join(dataDir, 'copilot-progress.json')
+  resolvePath: profileId => progressPathOverride || getProfileDataPaths(profileId).copilotProgressPath
 });
 
 // 作业站读取：服务内已有固定次数重试循环，端口侧关闭自动重试以保持总请求次数不变。
@@ -589,6 +590,7 @@ export async function buildCopilotPlan(
   raid: unknown = 'normal',
   profileId?: string,
 ): Promise<CopilotPlan> {
+  const resolvedProfileId = await resolveProfileId(profileId);
   const setPayload = await fetchJson(`https://prts.maa.plus/set/get?id=${encodeURIComponent(String(setId))}`);
   const setRecord = isRecord(setPayload) ? setPayload : {};
   const ids = Array.isArray(setRecord.copilot_ids) ? setRecord.copilot_ids : [];
@@ -621,7 +623,7 @@ export async function buildCopilotPlan(
       });
     }
   }
-  const progress = await progressStore.load(profileId);
+  const progress = await progressStore.load(resolvedProfileId);
   const completed = new Set<string>(readCompletedEntryKeys(progress, setId));
   return {
     setId: String(setId),
@@ -1160,7 +1162,8 @@ async function runCopilotGroup<TEntry extends CopilotPlanEntry>({
   taskPrefix,
   taskLabel = `作业集 ${name}`,
   lifecycle,
-  queueBatch = false
+  queueBatch = false,
+  profileId
 }: {
   group: CopilotExecutionGroup<TEntry>;
   configDir: string;
@@ -1172,8 +1175,9 @@ async function runCopilotGroup<TEntry extends CopilotPlanEntry>({
   taskLabel?: string;
   lifecycle: CopilotExecutionLifecycle;
   queueBatch?: boolean;
+  profileId: string;
 }): Promise<CopilotGroupOutcome<TEntry>> {
-  const checkpoint = await createMaaLogCheckpoint();
+  const checkpoint = await createMaaLogCheckpoint({ profileId });
   let executionItems: CopilotExecutionItem<TEntry>[] = [];
   const observedSuccesses = new Set<string>();
   let commandStarted = false;
@@ -1205,6 +1209,7 @@ async function runCopilotGroup<TEntry extends CopilotPlanEntry>({
       };
       if (group.presetFormation) await ensurePresetFormationResource(configDir);
       await execDynamicTask(taskId, taskConfig, taskLabel, 'copilot', true, group.presetFormation || options.userResource === true, queueBatch ? {
+        profileId,
         lifecycle: {
           onBeforeStart: async () => {
             if (await lifecycle.shouldStop?.()) {
@@ -1216,7 +1221,7 @@ async function runCopilotGroup<TEntry extends CopilotPlanEntry>({
             lifecycle.onEntryStarted?.(group.entries[0], [group.entries[0]]);
           }
         }
-      } : undefined);
+      } : { profileId });
     } finally {
       // 观察在结算前停止：停止后未完成的日志读取不会再触发生命周期回调。
       stopObserving();
@@ -1366,6 +1371,7 @@ export async function resolveCopilotStageIdentity(payload: unknown): Promise<Cop
 export interface CopilotNativeDelegationInput {
   entries: readonly CopilotPlanEntry[];
   options?: CopilotExecutionOptions;
+  profileId?: string;
 }
 
 export type CopilotNativeDelegationDecision =
@@ -1386,9 +1392,9 @@ function hasRepresentableNumericOptions(options: CopilotExecutionOptions): boole
  */
 const NATIVE_COPILOT_CLIENT_TYPE = 'Official';
 
-async function resolveNativeCopilotClientType(): Promise<string> {
+async function resolveNativeCopilotClientType(profileId: string): Promise<string> {
   try {
-    return String((await resolveConnection()).clientType || '').trim();
+    return String((await resolveConnection(profileId)).clientType || '').trim();
   } catch (error) {
     logger.debug('读取连接客户端类型失败，跳过原生 Copilot 委托', {
       error: errorMessageOf(error)
@@ -1504,14 +1510,16 @@ function hasNativeCopilotOverlayConflict(
  */
 export async function evaluateCopilotNativeDelegation({
   entries,
-  options = {}
+  options = {},
+  profileId
 }: CopilotNativeDelegationInput): Promise<CopilotNativeDelegationDecision> {
   const setting = readCopilotNativeDelegationSetting();
   logCopilotNativeDelegationSettingOnce(setting);
   if (!setting.enabled) return { eligible: false, reason: 'disabled' };
   if (entries.length === 0) return { eligible: false, reason: 'no-entries' };
   if (entries.length < 2) return { eligible: false, reason: 'single-entry' };
-  if (await resolveNativeCopilotClientType() !== NATIVE_COPILOT_CLIENT_TYPE) {
+  const resolvedProfileId = await resolveProfileId(profileId);
+  if (await resolveNativeCopilotClientType(resolvedProfileId) !== NATIVE_COPILOT_CLIENT_TYPE) {
     return { eligible: false, reason: 'unsupported-client-type' };
   }
   if (entries.some(entry => entry.presetFormation)) {
@@ -1594,14 +1602,16 @@ async function runNativeCopilotGroup({
   group,
   options,
   name,
-  lifecycle
+  lifecycle,
+  profileId
 }: {
   group: CopilotExecutionGroup<CopilotPlanEntry>;
   options: CopilotExecutionOptions;
   name: string;
   lifecycle: CopilotExecutionLifecycle;
+  profileId: string;
 }): Promise<NativeCopilotGroupOutcome> {
-  const checkpoint = await createMaaLogCheckpoint();
+  const checkpoint = await createMaaLogCheckpoint({ profileId });
   const executionItems = group.entries.map(entry => ({
     entry,
     filename: `${Number(entry.copilotId)}.json`,
@@ -1693,6 +1703,7 @@ export interface ExecuteCopilotEntriesInput {
   options?: CopilotExecutionOptions;
   lifecycle?: CopilotExecutionLifecycle;
   taskPrefix?: string;
+  profileId?: string;
 }
 
 /**
@@ -1707,11 +1718,13 @@ export async function executeCopilotEntries({
   entries = [],
   options = {},
   lifecycle = {},
-  taskPrefix = `copilot_plan_${setId}`
+  taskPrefix = `copilot_plan_${setId}`,
+  profileId
 }: ExecuteCopilotEntriesInput): Promise<CopilotEntriesOutcome> {
+  const resolvedProfileId = await resolveProfileId(profileId);
   const normalizedEntries = entries.filter(entry => Number.isInteger(Number(entry.copilotId)) && entry.displayStage);
   const loopTimes = normalizeCopilotLoopTimes(options.loopTimes);
-  const progress = await progressStore.load();
+  const progress = await progressStore.load(resolvedProfileId);
   const completed = new Set<string>(readCompletedEntryKeys(progress, setId));
   const statusByKey = new Map<string, CopilotEntrySettlementState>(
     normalizedEntries.map(entry => [entry.key, { status: 'pending' }])
@@ -1736,7 +1749,8 @@ export async function executeCopilotEntries({
   await withMaaExecutionLease({
     source: 'copilot-set',
     taskName: name,
-    command: 'copilot-plan'
+    command: 'copilot-plan',
+    profileId: resolvedProfileId
   }, async () => {
     await lifecycle.onBeforeStart?.();
     lifecycle.onStarted?.();
@@ -1744,7 +1758,11 @@ export async function executeCopilotEntries({
     const planDir = join(configDir, 'copilot-plans', String(setId));
     await mkdir(planDir, { recursive: true });
 
-    const decision = await evaluateCopilotNativeDelegation({ entries: normalizedEntries, options });
+    const decision = await evaluateCopilotNativeDelegation({
+      entries: normalizedEntries,
+      options,
+      profileId: resolvedProfileId
+    });
     if (!decision.eligible) logger.debug('作业集未启用原生委托', { setId, reason: decision.reason });
 
     const runExistingGroup = (group: CopilotExecutionGroup<CopilotPlanEntry>) => runCopilotGroup({
@@ -1755,7 +1773,8 @@ export async function executeCopilotEntries({
       options,
       name,
       taskPrefix,
-      lifecycle
+      lifecycle,
+      profileId: resolvedProfileId
     });
 
     const groups = groupEntries(normalizedEntries);
@@ -1767,7 +1786,13 @@ export async function executeCopilotEntries({
 
       let groupOutcome: CopilotGroupOutcome;
       if (groupIndex === 0 && groups.length === 1 && decision.eligible) {
-        const nativeOutcome = await runNativeCopilotGroup({ group, options, name, lifecycle });
+        const nativeOutcome = await runNativeCopilotGroup({
+          group,
+          options,
+          name,
+          lifecycle,
+          profileId: resolvedProfileId
+        });
         if (canFallbackToExistingFlow(nativeOutcome)) {
           logger.warn('原生作业集执行失败，回退到现有流程', {
             setId,
@@ -1810,9 +1835,9 @@ export async function executeCopilotEntries({
         .filter(settled => settled.status === 'success')
         .map(settled => settled.entry);
       try {
-        await recordCompletedCopilotEntries(successfulEntries, loopTimes);
+        await recordCompletedCopilotEntries(successfulEntries, loopTimes, resolvedProfileId);
         // 读改写当前文件内容后仅替换本作业集的键，其他作业集的进度不受影响。
-        await progressStore.update(current => ({
+        await progressStore.update(resolvedProfileId, current => ({
           ...(isRecord(current) ? current : {}),
           [String(setId)]: [...completed]
         }));
@@ -1851,6 +1876,7 @@ export interface ExecuteCopilotQueueEntriesInput {
   options?: CopilotExecutionOptions;
   failurePolicy?: CopilotQueueFailurePolicy;
   lifecycle?: CopilotExecutionLifecycle;
+  profileId?: string;
 }
 
 export interface CopilotQueueEntriesOutcome {
@@ -1867,8 +1893,10 @@ export async function executeCopilotQueueEntries({
   entries,
   options = {},
   failurePolicy = 'stop',
-  lifecycle = {}
+  lifecycle = {},
+  profileId
 }: ExecuteCopilotQueueEntriesInput): Promise<CopilotQueueEntriesOutcome> {
+  const resolvedProfileId = await resolveProfileId(profileId);
   const loopTimes = normalizeCopilotLoopTimes(options.loopTimes);
   const statuses = new Map<string, CopilotEntrySettlement<CopilotQueuePlanEntry>>(
     entries.map(entry => [entry.key, { entry, status: 'pending' }])
@@ -1884,7 +1912,8 @@ export async function executeCopilotQueueEntries({
   await withMaaExecutionLease({
     source: 'copilot-queue',
     taskName: name,
-    command: 'copilot-queue'
+    command: 'copilot-queue',
+    profileId: resolvedProfileId
   }, async () => {
     await lifecycle.onBeforeStart?.();
     lifecycle.onStarted?.();
@@ -1909,7 +1938,8 @@ export async function executeCopilotQueueEntries({
         taskPrefix: `copilot_queue_${queueId}_${attemptIndex}`,
         taskLabel: `作业队列 ${name}`,
         lifecycle,
-        queueBatch: true
+        queueBatch: true,
+        profileId: resolvedProfileId
       });
       for (const settled of outcome.statuses) {
         statuses.set(settled.entry.key, settled);
@@ -1918,7 +1948,7 @@ export async function executeCopilotQueueEntries({
       const confirmed = outcome.statuses.filter(settled => settled.status === 'success').map(settled => settled.entry);
       completed.push(...confirmed.map(entry => entry.key));
       try {
-        await recordCompletedCopilotEntries(confirmed, loopTimes);
+        await recordCompletedCopilotEntries(confirmed, loopTimes, resolvedProfileId);
       } catch (error) {
         failure = error;
         break;
@@ -1959,7 +1989,11 @@ export async function executeCopilotQueueEntries({
   };
 }
 
-async function recordCompletedCopilotEntries(entries: readonly CopilotPlanEntry[], loopTimes: number): Promise<void> {
+async function recordCompletedCopilotEntries(
+  entries: readonly CopilotPlanEntry[],
+  loopTimes: number,
+  profileId: string
+): Promise<void> {
   for (const entry of entries) {
     const recorded = await recordDrops({
       stage: entry.displayStage,
@@ -1970,7 +2004,7 @@ async function recordCompletedCopilotEntries(entries: readonly CopilotPlanEntry[
       items: [],
       source: 'copilot',
       mode: entry.mode
-    });
+    }, { profileId });
     if (!recorded.success) throw new Error(recorded.message);
   }
 }
@@ -1993,6 +2027,7 @@ export interface ExecuteSelectedCopilotEntriesInput {
   entries: readonly CopilotExecutionEntry[];
   options?: CopilotExecutionOptions;
   lifecycle?: CopilotExecutionLifecycle;
+  profileId?: string;
 }
 
 /**
@@ -2004,14 +2039,21 @@ export async function executeSelectedCopilotEntries({
   name,
   entries,
   options = {},
-  lifecycle = {}
+  lifecycle = {},
+  profileId
 }: ExecuteSelectedCopilotEntriesInput): Promise<CopilotSelectedExecutionResult> {
+  const resolvedProfileId = await resolveProfileId(profileId);
   const normalizedEntries = entries.filter(entry => Number.isInteger(Number(entry.copilotId)) && entry.displayStage);
   if (!normalizedEntries.length) throw new Error('没有可执行的作业条目');
 
   const results: (CopilotExecutionEntry & { success: true })[] = [];
   const loopTimes = normalizeCopilotLoopTimes(options.loopTimes);
-  await withMaaExecutionLease({ source: 'activity-copilot', taskName: name, command: 'copilot-plan' }, async () => {
+  await withMaaExecutionLease({
+    source: 'activity-copilot',
+    taskName: name,
+    command: 'copilot-plan',
+    profileId: resolvedProfileId
+  }, async () => {
     await lifecycle.onBeforeStart?.();
     lifecycle.onStarted?.();
     const configDir = (await getMaaConfigDir()).trim();
@@ -2029,7 +2071,15 @@ export async function executeSelectedCopilotEntries({
         params: buildCopilotTaskParams(list, group.presetFormation === true, options)
       };
       if (group.presetFormation) await ensurePresetFormationResource(configDir);
-      await execDynamicTask(taskId, taskConfig, name, 'copilot', true, group.presetFormation || options.userResource === true);
+      await execDynamicTask(
+        taskId,
+        taskConfig,
+        name,
+        'copilot',
+        true,
+        group.presetFormation || options.userResource === true,
+        { profileId: resolvedProfileId }
+      );
       results.push(...group.entries.map(entry => ({ ...entry, success: true as const })));
     }
   });
@@ -2044,6 +2094,7 @@ export interface ExecuteCopilotPlanInput {
   selectedIndexes?: readonly (string | number)[];
   options?: CopilotExecutionOptions;
   lifecycle?: CopilotExecutionLifecycle;
+  profileId?: string;
 }
 
 export async function executeCopilotPlan({
@@ -2051,12 +2102,14 @@ export async function executeCopilotPlan({
   raid = 'normal',
   selectedIndexes = [],
   options = {},
-  lifecycle = {}
+  lifecycle = {},
+  profileId
 }: ExecuteCopilotPlanInput): Promise<CopilotPlanRunResult> {
-  const plan = await buildCopilotPlan(setId, raid);
+  const resolvedProfileId = await resolveProfileId(profileId);
+  const plan = await buildCopilotPlan(setId, raid, resolvedProfileId);
   const selected = new Set(selectedIndexes.map(Number));
   const selectedEntries = plan.entries.filter(entry => selected.size === 0 || selected.has(entry.itemIndex));
-  const progress = await progressStore.load();
+  const progress = await progressStore.load(resolvedProfileId);
   const completed = new Set<string>(readCompletedEntryKeys(progress, setId));
   const pending = selectedEntries.filter(entry => !completed.has(entry.key));
 
@@ -2066,7 +2119,8 @@ export async function executeCopilotPlan({
     entries: pending,
     options,
     lifecycle,
-    taskPrefix: `copilot_plan_${setId}`
+    taskPrefix: `copilot_plan_${setId}`,
+    profileId: resolvedProfileId
   });
 
   if (outcome.error && !outcome.stopped) {
@@ -2101,9 +2155,13 @@ export async function executeCopilotPlan({
   return result;
 }
 
-export async function resetCopilotPlanProgress(setId: string | number): Promise<{ success: true }> {
+export async function resetCopilotPlanProgress(
+  setId: string | number,
+  profileId?: string
+): Promise<{ success: true }> {
+  const resolvedProfileId = await resolveProfileId(profileId);
   // 读改写删除单键：并发保存其他作业集进度的更新不会丢失，损坏文件报错且不清零。
-  await progressStore.update(current => {
+  await progressStore.update(resolvedProfileId, current => {
     const next: Record<string, unknown> = isRecord(current) ? { ...current } : {};
     delete next[String(setId)];
     return next;

@@ -18,7 +18,8 @@
 ## 执行租约与动态任务
 
 - `maaExecutionService` 维护固定的设备变更命令集合，`requiresMaaExecutionLease` 据此决定是否先取租约。取得租约后先跑 `onBeforeStart` 再 spawn；后台执行的租约在子进程实际退出后释放，“已启动”响应不等于完成。非设备变更命令不申请租约；租约的占用、回收与快照语义见[执行身份与生命周期](execution.md#52-外部占用)。
-- 动态任务在 MAA 配置目录 `tasks/` 下为每次执行创建独立临时目录，内含 `task.toml` 与记录 PID/开始时间的 `owner.json`；顶层 `client_type` 依次取运行时显式覆盖、任务 `params.client_type` 与连接 profile。执行配置存在时，`run` 与设备动作命令追加 `--profile <uuid>`；未指定配置时沿用 maa-cli 的 default profile。
+- 动态任务在 MAA 配置目录 `tasks/` 下为每次执行创建独立临时目录，内含 `task.toml` 与记录 PID/开始时间的 `owner.json`；顶层 `client_type` 依次取运行时显式覆盖、任务 `params.client_type` 与连接 profile。执行配置存在时，`run` 与设备动作命令追加 `--profile <uuid>`；未携带配置的调用在命令执行前解析当前活动配置，没有活动配置时不追加参数。
+- 设备执行按 profile 解析出的连接地址派生 `deviceKey`：租约按设备分片，子进程环境覆盖 `MAA_STATE_DIR=<data>/maa-state/<deviceKey>`，因此 `asst.log`、`asst.bak.log` 与 `debug/` 截图按设备隔离；同一设备上的不同配置共享同一状态目录并继续串行。日志检查点创建时绑定发起执行的 `profileId`，同一进程内并发执行不会把其它设备的日志读成本次结果。
 - 动态任务目录与租约在失败和完成时都清理；启动时只删除“持有 PID 不存活且 `owner.json` 超过 24 小时”的固定前缀目录，缺失或损坏的归属标记保留。`MAA_EXECUTION_BUSY` 与 `stopped` 原样抛出，其余错误重建字段后抛出。
 
 ## profile 与连接
@@ -27,7 +28,7 @@
 - MAA 配置目录由 `maa dir config` 解析并按进程缓存，失败在冷却期内复用同一错误；profile 名必须匹配 `[A-Za-z0-9][A-Za-z0-9_-]{0,63}`，配置路径 `resolve` 后校验未越出 `profiles/`。
 - 读取 profile 返回 `{connection, instance_options}`：`connection` 并入 `[behavior].auto_reconnect`，旧版误写在 `[connection]` 的值只在 `[behavior]` 缺失时兼容；`preset`/`touch_mode` 归一为 maa-cli 规范名。文件缺失或读取失败返回环境默认连接与空实例选项。
 - 保存走文本文件读改写排队与原子替换；同一 profile 串行，解析或写入失败不写回。`connection` 与 `instance_options` 各自合并，未知字段原样保留；非法 `preset`/`touch_mode` 返回 400 且不落盘。
-- `connectionService.resolveConnection` 是执行、预览、定时与维护入口共用的连接解析：profile 值按 `snake_case` 优先、`camelCase` 兼容，只有非空字符串生效。请求级显式覆盖只在调用方声明 `allowOverrides` 时应用；空白或缺失值保留 profile 值。
+- `connectionService.resolveConnection` 是执行、预览、定时与维护入口共用的连接解析：必须传入显式配置 id；只有“当前配置”语义的入口使用 `resolveActiveConnection` / `resolveConnectionOrActive`，没有活动配置时直接报错而不是回退固定 profile。profile 值按 `snake_case` 优先、`camelCase` 兼容，只有非空字符串生效。请求级显式覆盖只在调用方声明 `allowOverrides` 时应用；空白或缺失值保留 profile 值。
 
 ## ADB 设备操作
 
@@ -39,7 +40,7 @@
 
 ## 日志文件边界与检查点
 
-- 日志目录由 `maa dir log` 解析并按进程缓存，失败有冷却。文件列表递归收集 `.log` 并按修改时间倒序。
+- 日志目录按执行配置的设备解析：设备执行写入 `data/maa-state/<deviceKey>/debug/`，列表、读取、清理与截图默认使用当前活动配置的目录；没有活动配置时回落到 `maa dir log` 的进程级目录。文件列表递归收集 `.log` 并按修改时间倒序。
 - `readLogFile` 先对日志目录与请求路径取 `realpath`，只允许目录内 `.log`；目录外符号链接与悬空目标拒绝。内容从尾部按 64 KB 分块读取，单次最多 2 MB；窗口起始于行中间时丢弃首行残片，行数上限 5000。
 - `cleanupLogs` 按修改时间从新到旧累加，删除超出保留上限的文件；上限 1–1024 MB。
 - 检查点记录 `asst.log` 的路径、字节数、文件身份（`dev/ino`）与边界前最多 256 字节的 SHA-256。增量读取要求文件身份与内容边界可验证；MaaCore 轮转出 `asst.bak.log` 时先核对备份身份，再按序读备份与新的 `asst.log`。

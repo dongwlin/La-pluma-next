@@ -1,7 +1,7 @@
 import operatorTrainingService from './operatorTrainingService.ts';
 import type { TrainingPlan } from './operatorTrainingPlan.ts';
 import type { ScheduledTask, ScheduledTaskParams } from './scheduleFlowPlan.ts';
-import { resolveConnection } from './connectionService.ts';
+import { resolveConnectionOrActive } from './connectionService.ts';
 import { loadTrainingQueue, saveTrainingQueue } from './operatorTrainingStore.ts';
 import type { TrainingQueueData } from './operatorTrainingStore.ts';
 import { getExecutionProfile, loadExecutionProfiles, updateProfileTaskFlow } from './executionProfileService.ts';
@@ -66,7 +66,7 @@ export interface SmartTrainingUpdateDependencies {
 /** 连接解析失败时按默认客户端生成计划，不阻断流程回写。 */
 async function resolvePlanClientType(profileId?: string): Promise<string | undefined> {
   try {
-    return (await resolveConnection(profileId)).clientType;
+    return (await resolveConnectionOrActive(profileId)).clientType;
   } catch (error) {
     logger.warn('读取连接配置失败，智能养成按默认客户端生成计划', {
       error: error instanceof Error ? error.message : String(error)

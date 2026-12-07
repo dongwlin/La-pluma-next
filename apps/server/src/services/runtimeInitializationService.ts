@@ -1,5 +1,5 @@
 import { loadUserConfig } from './configStorageService.ts';
-import { resolveConnection } from './connectionService.ts';
+import { resolveActiveConnection, resolveConnection } from './connectionService.ts';
 import { getNotificationConfig, setNotificationConfig } from './notificationService.ts';
 import type { NotificationChannelConfig } from './notificationService.ts';
 import {
@@ -165,7 +165,8 @@ export async function initializeRuntimeState(
     registerAutoUpdate: dependencyOverrides.registerAutoUpdate ?? setupAutoUpdate,
     attachScheduleLifecycle: dependencyOverrides.attachScheduleLifecycle ?? attachScheduleTriggersToLifecycle,
     attachTelegramLifecycle: dependencyOverrides.attachTelegramLifecycle ?? attachTelegramBotToLifecycle,
-    resolveRuntimeConnection: dependencyOverrides.resolveRuntimeConnection ?? resolveConnection,
+    resolveRuntimeConnection: dependencyOverrides.resolveRuntimeConnection
+      ?? ((profileId?: string) => profileId ? resolveConnection(profileId) : resolveActiveConnection()),
     loadExecutionProfiles: dependencyOverrides.loadExecutionProfiles ?? loadExecutionProfiles,
     startTelegramBot: dependencyOverrides.startTelegramBot ?? initTelegramBot,
     runtimeLogger: dependencyOverrides.runtimeLogger ?? logger
@@ -199,9 +200,8 @@ export async function initializeRuntimeState(
     dependencies.runtimeLogger.warn('清理过期动态任务目录失败', { error: readErrorMessage(error) });
   }
 
-  const [notificationConfig, automationConfig, autoUpdateConfig] = await Promise.all([
+  const [notificationConfig, autoUpdateConfig] = await Promise.all([
     readPersistedConfig('notification', dependencies.loadConfig, dependencies.runtimeLogger, signal),
-    readPersistedConfig('automation-tasks', dependencies.loadConfig, dependencies.runtimeLogger, signal),
     readPersistedConfig('auto-update', dependencies.loadConfig, dependencies.runtimeLogger, signal)
   ]);
   signal?.throwIfAborted();
@@ -273,41 +273,6 @@ export async function initializeRuntimeState(
     };
     if (!restored) {
       dependencies.runtimeLogger.warn('部分执行计划定时恢复失败', { message: summary.schedule.message });
-    }
-  }
-
-  const persistedSchedule = isObject(automationConfig?.schedule) ? automationConfig.schedule : null;
-  signal?.throwIfAborted();
-  if (scheduledPlans.length === 0 && persistedSchedule?.enabled) {
-    try {
-      // 恢复的定时任务沿用当前 profile 的客户端时区；解析失败不阻断恢复。
-      let clientType: string | undefined;
-      try {
-        const connection = await waitWithAbort(() => dependencies.resolveRuntimeConnection(), signal);
-        signal?.throwIfAborted();
-        clientType = connection.clientType;
-      } catch (error) {
-        signal?.throwIfAborted();
-        dependencies.runtimeLogger.warn('读取连接配置失败，默认定时任务按默认客户端时区恢复', {
-          error: readErrorMessage(error)
-        });
-      }
-      const result = dependencies.registerSchedule(
-        'default',
-        Array.isArray(persistedSchedule.times) ? persistedSchedule.times : [],
-        Array.isArray(automationConfig?.taskFlow) ? automationConfig.taskFlow : [],
-        clientType
-      );
-      summary.schedule = {
-        restored: Boolean(result?.success),
-        message: readOutcomeMessage(result?.message)
-      };
-      if (!result?.success) {
-        dependencies.runtimeLogger.warn('默认定时任务恢复失败', { message: readOutcomeMessage(result?.message) ?? '未知错误' });
-      }
-    } catch (error) {
-      summary.schedule.error = readErrorMessage(error);
-      dependencies.runtimeLogger.error('默认定时任务恢复异常', { error: readErrorMessage(error) });
     }
   }
 

@@ -43,13 +43,13 @@ docker run -d \
 | `LA_PLUMA_TOKEN` | 设置后 `/api/*` 与 WebRTC 票据入口需要 Bearer Token 或 `X-La-Pluma-Token` | 空，不启用 |
 | `LA_PLUMA_AGENT_RUN_STORE` | Agent Run 与幂等记录文件 | `apps/server/data/agent-runs.json` |
 | `LA_PLUMA_DROP_RECORDS_DIR` | 掉落记录目录 | `apps/server/data/drop-records` |
-| `LA_PLUMA_MAA_LOCK_FILE` | 执行互斥锁文件 | `apps/server/data/maa-execution.lock` |
+| `LA_PLUMA_MAA_LOCK_FILE` | 执行互斥锁文件基准路径；设备执行在旁生成 `maa-execution.<deviceKey>.lock` | `apps/server/data/maa-execution.lock` |
 | `LA_PLUMA_MAA_MAINTENANCE_TIMEOUT_MS` | Core 安装/更新维护命令超时；非法值回落默认，超上限收敛 | `900000`（上限 `3600000`） |
 | `LA_PLUMA_TRAINING_DATA_DIR` | 养成与参考数据目录（队列、材料表、干员材料、掉落统计、识别结果） | `apps/server/data` |
 | `LA_PLUMA_GAME_ASSET_DIR` | 本地图标与头像根目录（含 `item/`、`avatar/`，按物品/干员 id 命名）；缺省按资源覆盖顺序读 `template/items`、`template/avatar` | MAA 资源目录下的 `template` |
-| `LA_PLUMA_COPILOT_PROGRESS_STORE` | 作业集共享进度文件 | `apps/server/data/copilot-progress.json` |
+| `LA_PLUMA_COPILOT_PROGRESS_STORE` | 覆盖作业集进度文件；设置后所有配置共用该文件，缺省按配置写 `data/profiles/<uuid>/copilot-progress.json` | 空 |
 | `LA_PLUMA_COPILOT_NATIVE_DELEGATION` | 原生 `maa copilot` 委托开关（灰度）；`1`/`true`/`on`/`yes`/`enable`/`enabled` 启用，其余走现有流程 | 关闭 |
-| `LA_PLUMA_ACTIVITY_COPILOT_PROGRESS_STORE` | 活动通关进度文件（只读历史） | `apps/server/data/activity-copilot-progress.json` |
+| `LA_PLUMA_ACTIVITY_COPILOT_PROGRESS_STORE` | 覆盖活动通关进度文件；设置后所有配置共用该文件，缺省按配置写 `data/profiles/<uuid>/activity-copilot-progress.json` | 空 |
 | `LA_PLUMA_OPERATOR_QUOTES_STORE` | 干员台词文件 | `apps/server/data/operatorQuotes.json` |
 | `LA_PLUMA_MAX_REALTIME_LOGS` | 实时日志内存缓存最大行数 | `5000` |
 | `LA_PLUMA_WEBRTC_DIR` | ScrcpyOverWebRTC 工作目录 | `$HOME/ScrcpyOverWebRTC`（Docker `/root/ScrcpyOverWebRTC`） |

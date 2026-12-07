@@ -12,7 +12,7 @@ import { execMaaCommand } from './maaExecutionService.ts';
 import { getTaskStatus, stopCurrentTask } from './maaProcessService.ts';
 import { captureScreen } from './maaDeviceService.ts';
 import type { CapturedScreen } from './maaDeviceService.ts';
-import { resolveConnection } from './connectionService.ts';
+import { resolveActiveConnection } from './connectionService.ts';
 import { normalizeCopilotUri, parseCopilotUri } from './copilotUri.ts';
 import { loadUserConfig } from './configStorageService.ts';
 import type { ConfigStorageResult } from './configStorageService.ts';
@@ -457,7 +457,7 @@ export function createTelegramBotService(overrides: TelegramBotServiceOverrides 
     captureScreen,
     executeScheduleNow,
     getScheduleExecutionStatus,
-    resolveConnection,
+    resolveConnection: resolveActiveConnection,
     loadUserConfig,
     logger,
     apiBaseUrl: DEFAULT_API_BASE_URL,
