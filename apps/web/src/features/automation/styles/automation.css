@@ -931,7 +931,7 @@
     text-align: center;
   }
 
-  /* 芯片内的时间输入要去掉 Input 原语的边框、内边距与底色；这些都来自
+  /* 芯片内的时间输入要去掉 Input 原语的边框、内边距、底色与焦点环；它们都来自
      utilities 层，page 层只有用 !important 才能压过。 */
   .automation-schedule-chip .automation-time-input {
     width: 3.5rem;
@@ -945,8 +945,11 @@
     text-align: left;
   }
 
+  .automation-schedule-chip .automation-time-input:focus,
   .automation-schedule-chip .automation-time-input:focus-visible {
-    box-shadow: none;
+    border: 0 !important;
+    outline: none !important;
+    box-shadow: none !important;
   }
 
   .automation-schedule-chip-remove {
