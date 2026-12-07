@@ -639,6 +639,11 @@
     gap: 0.5rem;
   }
 
+  .automation-plan-picker {
+    min-width: 0;
+    width: 10rem;
+  }
+
   .automation-card-switch {
     align-self: center;
   }

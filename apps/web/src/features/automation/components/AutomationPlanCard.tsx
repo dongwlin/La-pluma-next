@@ -380,6 +380,17 @@ export default function AutomationPlanCard({
           <h3><span>运行计划</span></h3>
         </div>
         <div className="automation-side-card-heading-actions">
+          {selectedPlan && (
+            <div className="automation-plan-picker">
+              <AutomationSelectField
+                items={planOptions}
+                value={selectedPlan.id}
+                disabled={!enabled}
+                onValueChange={onSelectPlan}
+                aria-label="选择运行计划"
+              />
+            </div>
+          )}
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger
               render={
@@ -426,14 +437,6 @@ export default function AutomationPlanCard({
       {selectedPlan ? (
         <>
           <div className="automation-plan-body">
-            <AutomationSelectField
-              items={planOptions}
-              value={selectedPlan.id}
-              disabled={!enabled}
-              onValueChange={onSelectPlan}
-              aria-label="选择运行计划"
-            />
-
             <div className="automation-plan-section">
               <div className="automation-plan-section-heading">
                 <span>配置顺序</span>
