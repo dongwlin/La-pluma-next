@@ -58,8 +58,9 @@ React 接线：`pointerdown` 记录起点并尽量 `setPointerCapture`；`pointe
 | 删除/启用 | 返回新数组；未知索引无可见变化 |
 | 上限 | `MAX_SCHEDULE_ENTRIES=6` 时禁用新增并提示；模型不裁剪已有行 |
 | 关闭态 | 不渲染编辑行，显示“已暂停 + 时间摘要” |
+| 展示 | 运行计划卡把每个执行时间渲染为并排芯片（时间 + 启用开关 + 删除），末尾是虚线“新增”按钮；芯片换行而不横向滚动 |
 
-执行期间开关、时间字段、增删与启用项全部禁用；禁用事实来自只读 Run 投影。卡片自动保存，无保存按钮。执行时间按连接 profile 的客户端服务区时区注册 cron（国服/繁中 `Asia/Shanghai`，其它服各自时区），非国服触发的绝对时刻与浏览器本地时间不同；卡片标注“游戏服务区时区 · 每日 04:00 刷新游戏日”。执行前关卡开放检查与总览、养成计划共用同一游戏日判定；资源收集全开放期间不因周表未开放跳过资源本。
+执行期间开关、时间字段、增删与启用项全部禁用；禁用事实来自只读 Run 投影。卡片自动保存，无保存按钮。执行时间按连接 profile 的客户端服务区时区注册 cron（国服/繁中 `Asia/Shanghai`，其它服各自时区），非国服触发的绝对时刻与浏览器本地时间不同；游戏日刷新时刻不在计划卡内重复标注。执行前关卡开放检查与总览、养成计划共用同一游戏日判定；资源收集全开放期间不因周表未开放跳过资源本。
 
 纯模型补充：`parseScheduleTime` 非法回退 `00:00`、越界夹到 `23:59`；`normalizeScheduleEntries` 丢弃非法与重复项，`enabled` 缺省 `true`；旧 `times` 经 `scheduleEntriesFromTimes` 转为全启用 entries，`activeScheduleTimes` 只导出启用项；`createDefaultScheduleEntries` 每次返回新的 `08:00/14:00/20:00`；`setScheduleTimeEntry` 返回 `invalid`/`duplicate`/`missing` 且不修改草稿。
 

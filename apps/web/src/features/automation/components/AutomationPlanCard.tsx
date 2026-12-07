@@ -22,7 +22,6 @@ import {
   DropdownMenuTrigger,
 } from '@/shared/ui/dropdown-menu'
 import { Input } from '@/shared/ui/input'
-import { Item, ItemActions } from '@/shared/ui/item'
 import { Label } from '@/shared/ui/label'
 import { Switch } from '@/shared/ui/switch'
 import type {
@@ -550,65 +549,57 @@ export default function AutomationPlanCard({
                 </p>
               )}
               {selectedPlan.schedule.enabled && (
-                <div className="automation-schedule-body p-0!">
+                <div className="automation-schedule-chips">
                   {scheduleEntries.length === 0 ? (
                     <EmptyState compact title="还没有执行时间" />
                   ) : (
-                    <div className="automation-schedule-times">
-                      {scheduleEntries.map((entry, index) => (
-                        <Item
-                          key={`plan-schedule-${selectedPlan.id}-${index}`}
+                    scheduleEntries.map((entry, index) => (
+                      <div
+                        key={`plan-schedule-${selectedPlan.id}-${index}`}
+                        className={`automation-schedule-chip${entry.enabled ? '' : ' is-off'}`}
+                      >
+                        <AutomationScheduleTimeField
+                          index={index}
+                          time={entry.time}
+                          disabled={!enabled}
+                          onCommit={time => updateScheduleTime(index, time)}
+                        />
+                        <Switch
+                          checked={entry.enabled}
+                          onCheckedChange={nextEnabled => updateScheduleEntryEnabled(index, nextEnabled)}
+                          disabled={!enabled}
+                          aria-label={`${entry.time} 启用`}
                           size="sm"
-                          className={`automation-schedule-time-row${entry.enabled ? '' : ' is-off'} min-h-11 flex-nowrap gap-2 rounded-none border-0 px-0 py-0`}
-                        >
-                          <AutomationScheduleTimeField
-                            index={index}
-                            time={entry.time}
+                        />
+                        {scheduleEntries.length > 1 && (
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            onClick={() => updateScheduleEntries(removeScheduleEntry(scheduleEntries, index))}
                             disabled={!enabled}
-                            onCommit={time => updateScheduleTime(index, time)}
-                          />
-                          <ItemActions className="ml-auto">
-                            <Switch
-                              checked={entry.enabled}
-                              onCheckedChange={nextEnabled => updateScheduleEntryEnabled(index, nextEnabled)}
-                              disabled={!enabled}
-                              aria-label={`${entry.time} 启用`}
-                              size="sm"
-                            />
-                            {scheduleEntries.length > 1 ? (
-                              <Button
-                                type="button"
-                                size="icon"
-                                variant="ghost"
-                                onClick={() => updateScheduleEntries(removeScheduleEntry(scheduleEntries, index))}
-                                disabled={!enabled}
-                                className="automation-schedule-row-remove hover:text-destructive"
-                                aria-label={`删除 ${entry.time}`}
-                                title="删除时间"
-                              >
-                                <X size={16} strokeWidth={2.2} aria-hidden="true" />
-                              </Button>
-                            ) : <span className="automation-schedule-row-remove-placeholder" aria-hidden="true" />}
-                          </ItemActions>
-                        </Item>
-                      ))}
-                    </div>
+                            className="automation-schedule-chip-remove hover:text-destructive"
+                            aria-label={`删除 ${entry.time}`}
+                            title="删除时间"
+                          >
+                            <X size={14} strokeWidth={2.4} aria-hidden="true" />
+                          </Button>
+                        )}
+                      </div>
+                    ))
                   )}
-                  <div className="automation-schedule-timezone">
-                    <span>每日 04:00 刷新游戏日</span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="automation-schedule-add"
-                      onClick={addScheduleTime}
-                      disabled={!enabled || scheduleEntries.length >= MAX_SCHEDULE_ENTRIES}
-                      title={scheduleEntries.length >= MAX_SCHEDULE_ENTRIES ? `最多 ${MAX_SCHEDULE_ENTRIES} 个执行时间` : '新增时间'}
-                      aria-label="新增执行时间"
-                    >
-                      <Plus size={20} aria-hidden="true" />
-                    </Button>
-                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="automation-schedule-chip-add"
+                    onClick={addScheduleTime}
+                    disabled={!enabled || scheduleEntries.length >= MAX_SCHEDULE_ENTRIES}
+                    title={scheduleEntries.length >= MAX_SCHEDULE_ENTRIES ? `最多 ${MAX_SCHEDULE_ENTRIES} 个执行时间` : '新增时间'}
+                    aria-label="新增执行时间"
+                  >
+                    <Plus size={14} aria-hidden="true" />
+                    新增
+                  </Button>
                 </div>
               )}
             </div>
