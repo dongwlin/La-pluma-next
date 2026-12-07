@@ -783,6 +783,23 @@
     gap: 0.5rem;
   }
 
+  .automation-plan-chain-below {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.875rem 1rem;
+    border-top: 1px solid var(--automation-hairline);
+  }
+
+  .automation-plan-chain-below-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
   .automation-plan-chain-item {
     display: grid;
     gap: 0.25rem;

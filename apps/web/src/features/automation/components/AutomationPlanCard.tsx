@@ -603,30 +603,6 @@ export default function AutomationPlanCard({
                 </div>
               )}
             </div>
-
-            {visibleChain.length > 0 && (
-              <div className="automation-plan-section">
-                <div className="automation-plan-section-heading">
-                  <span>链进度</span>
-                  {chainForPlan?.currentProfileIndex !== null && chainForPlan?.currentProfileIndex !== undefined && (
-                    <span className="automation-plan-section-count">
-                      {chainForPlan.currentProfileIndex + 1}/{chainForPlan.profiles.length}
-                    </span>
-                  )}
-                </div>
-                <ul className="automation-plan-chain">
-                  {visibleChain.map(({ profile, steps }) => (
-                    <ChainProfileRow
-                      key={profile.profileId}
-                      profile={profile}
-                      steps={steps}
-                      isRunning={Boolean(chainForPlan)}
-                      isCurrent={profile.profileId === runningProfileId}
-                    />
-                  ))}
-                </ul>
-              </div>
-            )}
           </div>
 
           <div className="automation-side-card-footer automation-plan-footer">
@@ -664,6 +640,30 @@ export default function AutomationPlanCard({
               </Button>
             )}
           </div>
+
+          {visibleChain.length > 0 && (
+            <div className="automation-plan-chain-below">
+              <div className="automation-plan-chain-below-heading">
+                <span>链进度</span>
+                {chainForPlan?.currentProfileIndex !== null && chainForPlan?.currentProfileIndex !== undefined && (
+                  <span className="automation-plan-section-count">
+                    {chainForPlan.currentProfileIndex + 1}/{chainForPlan.profiles.length}
+                  </span>
+                )}
+              </div>
+              <ul className="automation-plan-chain">
+                {visibleChain.map(({ profile, steps }) => (
+                  <ChainProfileRow
+                    key={profile.profileId}
+                    profile={profile}
+                    steps={steps}
+                    isRunning={Boolean(chainForPlan)}
+                    isCurrent={profile.profileId === runningProfileId}
+                  />
+                ))}
+              </ul>
+            </div>
+          )}
         </>
       ) : (
         <div className="automation-plan-empty">
