@@ -394,12 +394,19 @@ const managedTasks = new Map<MaaChildProcess, MaaManagedTaskState>();
 let managedTaskSequence = 0;
 const realtimeLogs: MaaRealtimeLogEntry[] = [];
 
-function latestManagedTask(): MaaManagedTaskState | null {
-  let latest: MaaManagedTaskState | null = null;
-  for (const task of managedTasks.values()) {
-    if (!latest || task.sequence > latest.sequence) latest = task;
-  }
-  return latest;
+function projectTaskStatus(tasks: MaaManagedTaskState[]): MaaTaskStatus {
+  const latest = tasks.reduce<MaaManagedTaskState | null>(
+    (current, task) => (!current || task.sequence > current.sequence ? task : current),
+    null
+  );
+  return {
+    isRunning: tasks.length > 0,
+    taskName: latest?.taskName ?? null,
+    startTime: latest?.startTime ?? null,
+    taskType: latest?.taskType ?? null,
+    stopRequested: tasks.some(task => task.stopRequested),
+    logs: realtimeLogs
+  };
 }
 
 function tasksOfRun(runId: string): MaaManagedTaskState[] {
@@ -408,15 +415,11 @@ function tasksOfRun(runId: string): MaaManagedTaskState[] {
 
 /** 按字段返回全局投影；并发执行时取最近登记的受管任务，`isRunning` 表示任一存活。 */
 export function getTaskStatus(): MaaTaskStatus {
-  const latest = latestManagedTask();
-  return {
-    isRunning: managedTasks.size > 0,
-    taskName: latest?.taskName ?? null,
-    startTime: latest?.startTime ?? null,
-    taskType: latest?.taskType ?? null,
-    stopRequested: [...managedTasks.values()].some(task => task.stopRequested),
-    logs: realtimeLogs
-  };
+  return projectTaskStatus([...managedTasks.values()]);
+}
+
+export function getUnownedTaskStatus(): MaaTaskStatus {
+  return projectTaskStatus([...managedTasks.values()].filter(task => task.ownerRunId === null));
 }
 
 /** 单个 Run 的受管子进程投影；与全局投影不同，它不会借用其它 Run 的任务名。 */
@@ -1344,19 +1347,6 @@ export function stopRunTask(runId: string, options: MaaStopOptions = {}, ports: 
   return succeeded > 0
     ? { success: true, message: `已发送 ${succeeded}/${tasks.length} 个终止请求` }
     : { success: false, message: '终止请求均未成功' };
-}
-
-/**
- * 终止最近登记的受管任务：旧式单槽入口（Telegram 指令、无 `runId` 的直接调用）
- * 保持“停止当前任务”的既有语义。设备真正并发时它只作用于最近 spawn 的进程；
- * 按 Run 的停止使用 `stopRunTask`，关闭流程使用 `stopAllTasks`。
- */
-export function stopCurrentTask(options: MaaStopOptions = {}, ports: MaaStopPorts = {}): MaaStopResult {
-  const stopPorts: Required<MaaStopPorts> = { ...defaultStopPorts, ...ports };
-  const forceKillDelayMs = resolveForceKillDelayMs(options);
-  const task = latestManagedTask();
-  if (!task) return { success: false, message: '当前没有正在运行的任务' };
-  return requestManagedTaskStop(task, forceKillDelayMs, stopPorts);
 }
 
 /**
