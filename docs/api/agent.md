@@ -201,7 +201,7 @@ curl -X POST http://localhost:3000/api/agent/config/resource-source \
 
 计划定时注册时快照 `profileIds`、各配置 `taskFlow` 与连接身份，之后修改文档不影响已触发的执行。手动执行响应为 `{runId,planId,success,stopped,message,summary}`，其中 `summary.profiles[]` 为每个配置的 `{profileId,profileName,status,message,summary}`，`summary` 是完整 `FlowExecutionSummary`；失败终态同样在 `result.summary` 保留该摘要，`error.details.planId` 指向计划。`failurePolicy=continue` 继续下一配置，`stop` 不启动剩余配置；用户停止后剩余配置保持 `pending` 且绝不启动，Run 终态 `stopped`。`switchGameBetweenProfiles=true` 时切换前对上一配置 best-effort `closedown`。运行中 `GET /api/agent/schedules/execution` 与 Run `progress` 增加 `planId`、`currentProfileIndex`、`totalProfiles`、`profiles[]`，顶层 `currentStep`/`currentTask`/`taskResults` 仍指向当前配置。每个成功完成的配置各发一条带配置名的通知，失败配置由链汇总与 Run 错误体现；链结束后统一执行养成回写。
 
-账户级数据接口（`/data/depot`、`/data/operbox`、`/drops/*`、`/training/*`）与识别动作（`/actions/depot-recognition`、`/actions/operbox-recognition`）接受可选 `profileId`（query 或 body），缺省使用 `activeProfileId`；识别、读取与解析使用同一 `profileId`。账户数据位于 `data/profiles/<uuid>/`，游戏级数据仍为全局。旧 `automation-tasks.json`、`profiles/default.toml` 与旧账户数据在首次读取配置时迁移，旧文件保留、目标存在不覆盖、文档最后写入，可重复重试。
+账户级数据接口（`/data/depot`、`/data/operbox`、`/drops/*`、`/training/*`）与识别动作（`/actions/depot-recognition`、`/actions/operbox-recognition`）接受可选 `profileId`（query 或 body），缺省使用 `activeProfileId`；识别、读取与解析使用同一 `profileId`。训练队列写入、设置、计划生成/应用与任务流程同步同样按 `profileId` 读写，计划应用的 `queueRevision` 校验只针对该配置的队列。`/activity` 与 `/copilot-sets/{id}/plan` 的读取路径接受可选 `profileId` 并透传给活动/作业进度读取；`copilot-progress.json` 与 `activity-copilot-progress.json` 目前仍是全局共享文件，按配置隔离其并发写入留待后续阶段。账户数据位于 `data/profiles/<uuid>/`，游戏级数据仍为全局。旧 `automation-tasks.json`、`profiles/default.toml` 与旧账户数据在首次读取配置时迁移，旧文件保留、目标存在不覆盖、文档最后写入，可重复重试。
 
 ## 响应、错误与 Run
 

@@ -57,7 +57,7 @@
 
 ### 五路读取与归一
 
-`readDashboardSnapshot` 并发读取：`getActivity(undefined, signal)`（不传 `clientType`，由服务端按连接 profile 解析）、`getScheduleExecutionStatus`、`getTrainingQueue`、`getTodayDrops`、`getOpenTodayStages`。协调读取每次强制取最新值并关闭自动重试；单路失败由下个周期或失效入口重试。
+`readDashboardSnapshot` 并发读取：`getActivity(profileId, undefined, signal)`（不传 `clientType`，由服务端按该配置连接解析）、`getScheduleExecutionStatus`、`getTrainingQueue(profileId, signal)`、`getTodayDrops(profileId, signal)`、`getOpenTodayStages(profileId, signal)`。五路都绑定协调读取传入的当前 `profileId`，与完整快照 key 一致；协调读取每次强制取最新值并关闭自动重试；单路失败由下个周期或失效入口重试。
 
 `normalizeDashboardSnapshot`：
 

@@ -176,15 +176,15 @@ key 只放服务端资源身份：筛选/排序等影响响应的输入放 `para
 | 仓库 `depotQueryOptions(profileId)` | `['game-data','depot',profileId]` | 默认；保留 `null` 空快照；无当前配置时不启用 |
 | 持有干员 `operBoxQueryOptions(profileId)` | `['game-data','operbox',profileId]` | 默认；保留 `null`；可带识别目录与 `recognition` 概要 |
 | 干员目录 `operatorCatalogQueryOptions(profileId)` / `...WithSourceQueryOptions(profileId)` | `['game-data','catalog',profileId]` | 共用 key，值为 `{operators,source}`；远端失败或为空回退同一 profile 的 operbox 快照 `allOpers`，快照未命中才单次 `fetchQuery`（`retry:false`） |
-| 掉落 `dropStatisticsQueryOptions(profileId, days)` | `['statistics','drops',profileId,days]` | `placeholderData: keepPreviousData` 只在同一 profile 内生效 |
+| 掉落 `dropStatisticsQueryOptions(profileId, days)` | `['statistics','drops',profileId,days]` | `placeholderData` 只复用同一 profile 的旧值；切换 profile 立即回到加载态 |
 | 今日掉落 / 今日开放关卡 | `['statistics','today-drops',profileId]`、`['statistics','open-stages',profileId]` | 默认；总览协调读取时强制新鲜且不重试 |
 | 队列 `trainingQueueQueryOptions(profileId)` | `['training','queue',profileId]` | 默认；计划所有者的权威重读用 `staleTime:0` |
 | 候选 `trainingCandidatesQueryOptions(profileId, filters)` | `['training','candidates',profileId,status,rarity,needsElite2]` | `rarity` 缺省 `null`、`needsElite2` 缺省 `false`；`recognition` 不进 key |
-| 计数 `trainingStatusCountsQueryOptions(profileId, filters)` | `['training','counts',profileId,rarity,needsElite2]` | 同上；`keepPreviousData` + 结构共享 |
+| 计数 `trainingStatusCountsQueryOptions(profileId, filters)` | `['training','counts',profileId,rarity,needsElite2]` | 同上；`placeholderData` 只复用同一 profile 的旧值 + 结构共享 |
 | connection / 实例选项 / 资源源 | `['settings','maa-config',profile]`、`['settings','maa-instance-options',profile]`、`['settings','resource-source']` | 面板不可见时 `enabled:false`；资源源保存成功后主动重取 |
 | 版本 / 配置目录 | `['settings','version']`、`['settings','config-directory']` | 默认；目录卡片是唯一观察者 |
 | 作业搜索 / 关卡目录 / 悖论搜索 | `['combat','copilot-search',...]`、`['combat','copilot-stages']`、`['combat','paradox-search',name]` | 显式搜索 `staleTime:0`；目录 30 分钟新鲜期，打开发现时按需读取 |
-| 单作业 / 作业集 / 作业集计划 | `['combat','copilot',id]`、`['combat','copilot-set',id]`、`['combat','copilot-set-plan',id,raid]` | 强制预览读 `staleTime:0`；重置进度后按 id 前缀失效 |
+| 单作业 / 作业集 / 作业集计划 | `['combat','copilot',id]`、`['combat','copilot-set',id]`、`['combat','copilot-set-plan',id,raid,profileId]` | 强制预览读 `staleTime:0`；计划读取带当前 profileId，进度文件本身仍全局共享；重置进度后按 id 前缀失效 |
 | 活动 / schedule 投影 | `['automation','activity',profileId,clientType ?? 'profile']`、`['automation','schedule-execution',profileId]` | 活动不硬编码 `Official`，目前只由总览快照消费 |
 | 通知配置 | `['automation','notification-config']` | 30s 新鲜期，`retry:false`；保存成功用 `setQueryData` 写回 |
 | 完整快照 | `['dashboard','snapshot',profileId]` | `staleTime:0`、`gcTime:0`、`retry:false`；五路领域读取同样强制新鲜且不重试；持久化缓存记录 profileId，切换时清空 |
@@ -262,14 +262,14 @@ const result = await readApiData<DepotPayload>('/api/agent/data/depot', { signal
 
 ### 3.1 只读端点与校验
 
-所有函数保留原位置参数，只在末尾追加 `signal?: AbortSignal`。
+所有函数保留原位置参数，只在末尾追加 `signal?: AbortSignal`。账户级读取在既有筛选参数之后、`signal` 之前接收 `profileId`，并以查询参数传给服务端；省略时服务端回退 `activeProfileId`。游戏级读取（`/agent/data/operators`、材料与掉落基准）不接收 `profileId`。
 
 | 域 | 端点 | 载荷校验要点 |
 | --- | --- | --- |
-| game-data | `GET /agent/data/depot`、`/operbox`、`/operators` | `null` 或 `items`/`data` 数组；`allOpers`、`operTotal`、`recognition` 可选；目录为数组 |
-| statistics | `GET /agent/drops/today`、`/drops/statistics?days=`、`/stages/open-today` | 今日为日记录对象或旧版数组；统计要求 `total` 四数值、`items`/`stages` 对象，`dailyTrend` 可选；开放关卡为 `open`/`closed` 数组 |
-| training | `GET /agent/training/operators`、`/training/queue` | 前者为 `operators` 数组或旧版顶层数组；后者为 `queue` 数组 |
-| automation | `GET /agent/activity`、`/schedules/execution` | 活动 DTO 的 `status`/`clientType`/`available`/`message`、可空字段、`stages`、`failure`、可选 `completion`；schedule 为对象 |
+| game-data | `GET /agent/data/depot?profileId=`、`/operbox?profileId=`、`/operators` | `null` 或 `items`/`data` 数组；`allOpers`、`operTotal`、`recognition` 可选；目录为数组且保持全局 |
+| statistics | `GET /agent/drops/today?profileId=`、`/drops/statistics?days=&profileId=`、`/stages/open-today?profileId=` | 今日为日记录对象或旧版数组；统计要求 `total` 四数值、`items`/`stages` 对象，`dailyTrend` 可选；开放关卡为 `open`/`closed` 数组 |
+| training | `GET /agent/training/operators?profileId=`、`/training/queue?profileId=` | 前者为 `operators` 数组或旧版顶层数组；后者为 `queue` 数组 |
+| automation | `GET /agent/activity?profileId=`、`/schedules/execution` | 活动 DTO 的 `status`/`clientType`/`available`/`message`、可空字段、`stages`、`failure`、可选 `completion`；schedule 为对象 |
 | settings | `GET /agent/version`、`/config-directory`、`/config/maa/:profileName`、`/config/resource-source` | 版本三字符串（`updateChannels` 可缺失）；目录为非空字符串或 `{path}`；配置兼容旧版扁平 connection，`preset` 由服务端归一；资源源为两个布尔、`source` 与两个来源对象 |
 | logs | `GET /agent/logs/recent`、`/logs/files`、`/logs/files/:path` | 数组；历史读取 `content` 为字符串 |
 | combat | `GET /agent/copilot/search`、`/copilot/stages`、`/paradox/search`、`/copilots/:id`、`/copilot-sets/:id`、`/copilot-sets/:id/plan` | `copilots`/`data`/`items`/`entries` 数组；单作业与作业集为 PRTS 代理对象 |

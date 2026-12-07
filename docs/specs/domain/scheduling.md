@@ -87,7 +87,7 @@ cron 触发在执行前经 `beginAgentRun` 创建 `run_daily_flow`（计划触�
 
 完成载荷与 Run 元数据带 `profileId`；通知文案使用配置展示名。链式执行按配置各发一条完成通知，标题带该配置名，前端只展示一条链汇总。流程持有租约期间只把完成载荷挂到结果对象；`dispatchCompletion` 对每个结果只消费一次，在租约释放且 Run 结算落盘之后运行，先刷新智能养成关卡再发送完成通知；链式执行在整条链的租约释放、Run 落盘后逐个配置回写。副作用错误显式返回、只记日志，不改写已结算终态。cron 路径在 Run 结算后同步执行副作用；HTTP 手动路径放到 `setImmediate` 并先落盘 Run，避免通知占用租约或早于终态落库。
 
-智能养成回写：
+智能养成回写（`profileId` 取自本次完成的配置而非当前 `activeProfileId`）：
 
 1. 读取该配置的 `profiles[profileId].taskFlow`，定位第一个带智能关卡的 fight 任务；没有则跳过。
 2. 读取该配置的 `training-queue`：队列为空时移除全部智能关卡并保存。
