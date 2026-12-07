@@ -168,6 +168,7 @@ export async function executeExecutionPlan(req: ExecutionProfilesRequest, res: A
         taskName: `执行计划 ${snapshot.plan.name}`,
         taskType: 'schedule',
         planId: snapshot.plan.id,
+        ...(chainSnapshot.profiles[0] ? { profileId: chainSnapshot.profiles[0].profileId } : {}),
         trigger: 'plan-api'
       }
     });

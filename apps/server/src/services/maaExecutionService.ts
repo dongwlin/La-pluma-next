@@ -276,6 +276,10 @@ function withDeviceEnv(ports: MaaProcessPorts, env: NodeJS.ProcessEnv): MaaProce
   return { ...ports, env: mergeProcessEnv(ports.env, env) };
 }
 
+function withOwnerProfile(ports: MaaProcessPorts, profileId?: string): MaaProcessPorts {
+  return profileId ? { ...ports, ownerProfileId: profileId } : ports;
+}
+
 /**
  * 执行需要设备变更权的 MAA 命令。
  * 取得租约后先过 onBeforeStart 门禁再 spawn；后台执行的租约只在子进程
@@ -372,7 +376,7 @@ export async function execMaaCommand(
   }
 
   const deviceScope = await resolveExecutionDeviceScope(resolvedProfileId);
-  const scopedPorts = withDeviceEnv(ports, deviceScope.env);
+  const scopedPorts = withOwnerProfile(withDeviceEnv(ports, deviceScope.env), resolvedProfileId);
   const lease = await acquireMaaExecutionLease({
     source: taskType || 'maa-command',
     taskName: taskName || command,
@@ -604,7 +608,7 @@ export async function execDynamicTask(
   const createNonce = runtime.createNonce || (() => `${process.pid}_${Date.now()}_${randomBytes(6).toString('hex')}`);
   const resolvedProfileId = runtime.profileId ?? await resolveCommandProfileId('run');
   const deviceScope = await resolveExecutionDeviceScope(resolvedProfileId);
-  const scopedPorts = withDeviceEnv({}, deviceScope.env);
+  const scopedPorts = withOwnerProfile(withDeviceEnv({}, deviceScope.env), resolvedProfileId);
   const resolveClientType = runtime.resolveClientType
     || (async () => resolvedProfileId
       ? (await resolveConnection(resolvedProfileId)).clientType

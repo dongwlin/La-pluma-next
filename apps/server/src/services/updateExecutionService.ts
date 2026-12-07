@@ -6,8 +6,8 @@
  * 本模块只负责执行与领域结果，不写 HTTP envelope；Run 身份、幂等与终态由
  * agentRunService 持有，调用方组合两者。
  *
- * 受管子进程名与 maaProcessService 的 taskStatus 投影保持一致：停止请求和关闭
- * 流程按同一任务进程路径识别并终止更新，不依赖额外注册表。
+ * 受管子进程经 maaProcessService 的同一登记表管理：停止请求和关闭流程按
+ * 任务进程路径识别并终止更新，不依赖额外注册表。
  */
 
 import { agentError } from '../utils/apiHelper.ts';
@@ -31,7 +31,7 @@ import type { CliUpdateChannel, CoreUpdateChannel } from './updateChannelService
 
 const logger = createLogger('UpdateService');
 
-/** 受管任务名：同时写入 taskStatus 与租约元数据，停止/关闭按它识别更新进程。 */
+/** 受管任务名：同时写入进程登记表与租约元数据，停止/关闭按它识别更新进程。 */
 export const CORE_UPDATE_TASK_NAME = '更新 MaaCore 与资源';
 export const CLI_UPDATE_TASK_NAME = '更新 MAA CLI';
 export const RESOURCE_UPDATE_TASK_NAME = '同步 MAA 资源';

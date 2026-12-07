@@ -344,6 +344,7 @@ export async function executeScheduledPlanFromCron(
         taskType: 'schedule',
         planId: snapshot.planId,
         scheduleId,
+        ...(snapshot.profiles[0] ? { profileId: snapshot.profiles[0].profileId } : {}),
         trigger: 'cron'
       }
     });
@@ -397,7 +398,15 @@ export async function executePlanChainNow(
     planId: snapshot.planId,
     runId: options.runId || null
   });
-  const result = await planChainRunner.execute(snapshot, lifecycle, options);
+  // HTTP 入口不经过 cron 的执行上下文；在这里绑定 Run 身份，子进程才能按 runId 停止。
+  const initiatingProfileId = snapshot.profiles[0]?.profileId;
+  const result = typeof options.runId === 'string' && options.runId
+    ? await withExecutionLogContext({
+        runId: options.runId,
+        operationId: 'run_daily_chain',
+        ...(initiatingProfileId ? { profileId: initiatingProfileId } : {})
+      }, () => planChainRunner.execute(snapshot, lifecycle, options))
+    : await planChainRunner.execute(snapshot, lifecycle, options);
   const runId = typeof options.runId === 'string' && options.runId ? options.runId : null;
   setImmediate(() => {
     void (async () => {

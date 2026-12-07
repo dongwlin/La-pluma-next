@@ -1,6 +1,12 @@
 import { execMaaCommand, execDynamicTask, execDynamicTasks } from '../services/maaExecutionService.ts';
-import { stopCurrentTask } from '../services/maaProcessService.ts';
-import { executeScheduleNow, getScheduledTaskFlowPlan, stopScheduleExecution } from '../services/schedulerService.ts';
+import { stopRunTask, stopUnownedTasks } from '../services/maaProcessService.ts';
+import type { MaaStopResult } from '../services/maaProcessService.ts';
+import {
+  executeScheduleNow,
+  getScheduledTaskFlowPlan,
+  getScheduleExecutionStatus,
+  stopScheduleExecution
+} from '../services/schedulerService.ts';
 import { loadUserConfig } from '../services/configStorageService.ts';
 import { getExecutionProfile, resolveActiveProfileId } from '../services/executionProfileService.ts';
 import {
@@ -451,8 +457,8 @@ export async function executeTrackedAgentAction(
     if (run.state === 'stopping' || TERMINAL_RUN_STATES.has(run.state)) {
       // A stop landed between the pre-start gate and the spawn: kill what just started.
       try {
-        stopCurrentTask();
-        stopScheduleExecution();
+        stopRunTask(runId);
+        stopRunScheduleExecution(runId, operationId);
       } catch (error) {
         logger.error('停止已取消的执行进程失败', { runId, error: errorMessageOf(error) });
       }
@@ -1628,27 +1634,16 @@ function sendStopAlreadyTerminal(
   }, '任务已经结束');
 }
 
-function sendStopTargetNotCurrent(
-  res: ExecutionResponseWriter,
-  req: MaybeApiRequest,
-  requestedRunId: string,
-  run: AgentRunDto,
-  currentRunId: string | null
-): void {
-  if (run.state === 'stopping') {
-    sendSuccess(res, req, {
-      stopRequested: true,
-      deviceStopRequested: false,
-      alreadyStopping: true,
-      run
-    }, '任务正在终止');
-    return;
-  }
-  sendError(res, req, agentError('AGENT_RUN_NOT_CURRENT', '目标 run 不是当前执行，未发送终止命令', {
-    statusCode: 409,
-    details: { requestedRunId, currentRunId },
-    retryable: false
-  }));
+const SCHEDULE_BACKED_OPERATIONS: ReadonlySet<string> = new Set(['run_daily_flow', 'run_daily_chain']);
+
+/**
+ * 流程执行器是进程内单例并按 schedule.runId 标识当前流程：只有目标 Run 确实
+ * 持有流程时才下发流程停止，避免旧 Run 的停止请求中断另一条正在执行的流程。
+ */
+function stopRunScheduleExecution(runId: string, operationId: string): boolean {
+  if (!SCHEDULE_BACKED_OPERATIONS.has(operationId)) return false;
+  if (getScheduleExecutionStatus().runId !== runId) return false;
+  return stopScheduleExecution();
 }
 
 async function stopRequestedRun(
@@ -1718,12 +1713,6 @@ async function stopRequestedRun(
     }, '已取消尚未开始的执行');
   }
 
-  const currentRun = getCurrentAgentRun();
-  if (!currentRun || currentRun.runId !== requestedRunId) {
-    cancelRoguelikeStopIntent(requestedRunId);
-    return sendStopTargetNotCurrent(res, req, requestedRunId, requestedRun, currentRun?.runId || null);
-  }
-
   if (mode === 'after-combat') {
     const outcome = await beginRoguelikeStopIntent(requestedRunId);
     if (outcome.status !== 'immediate') {
@@ -1742,35 +1731,51 @@ async function stopRequestedRun(
     const latestRun = getAgentRun(requestedRunId);
     if (!latestRun) return sendStopRunNotFound(res, req, requestedRunId);
     if (TERMINAL_RUN_STATES.has(latestRun.state)) return sendStopAlreadyTerminal(res, req, latestRun);
-    const latestCurrent = getCurrentAgentRun();
-    if (!latestCurrent || latestCurrent.runId !== requestedRunId) {
-      cancelRoguelikeStopIntent(requestedRunId);
-      return sendStopTargetNotCurrent(res, req, requestedRunId, latestRun, latestCurrent?.runId || null);
-    }
   }
 
-  const task = stopCurrentTask();
-  const scheduleStopped = stopScheduleExecution();
-  const deviceStopRequested = task.success || scheduleStopped;
+  const alreadyStopping = requestedRun.state === 'stopping';
+  // 先记录 run 意图再发设备命令：执行器按 stopping 退出，进程退出按 stopped 结算。
   const { run } = requestAgentRunStop(requestedRunId);
+  const task = stopRunTask(requestedRunId);
+  const scheduleStopped = stopRunScheduleExecution(requestedRunId, requestedRun.operationId);
+  const deviceStopRequested = task.success || scheduleStopped;
   return sendStopSuccess(res, req, run.runId, {
     task,
     scheduleStopped,
     stopRequested: true,
     deviceStopRequested,
+    ...(alreadyStopping ? { alreadyStopping: true } : {}),
     run
-  }, '已发送终止请求');
+  }, alreadyStopping ? '任务正在终止' : '已发送终止请求');
 }
 
+function mergeStopResults(primary: MaaStopResult, secondary: MaaStopResult): MaaStopResult {
+  if (primary.success) return primary;
+  if (secondary.success) return secondary;
+  return primary.message === '当前没有正在运行的任务' ? secondary : primary;
+}
+
+/**
+ * 旧式无 `runId` 停止：只停止没有 Run 身份的受管进程（Telegram 指令、自动更新）
+ * 与当前 Run 自己的子进程/流程；设备并发时不能连带终止其它设备的执行。
+ */
 async function stopCurrentExecution(
   res: ExecutionResponseWriter,
   req: MaybeApiRequest
 ): Promise<unknown> {
   releaseAllRoguelikeStopIntents();
-  const task = stopCurrentTask();
-  const scheduleStopped = stopScheduleExecution();
-  const deviceStopRequested = task.success || scheduleStopped;
   const currentRun = getCurrentAgentRun();
+  const task = mergeStopResults(
+    stopUnownedTasks(),
+    currentRun ? stopRunTask(currentRun.runId) : { success: false, message: '当前没有正在运行的任务' }
+  );
+  const schedule = getScheduleExecutionStatus();
+  const scheduleOwnedByCurrent = currentRun !== null && schedule.runId === currentRun.runId;
+  const scheduleUnowned = schedule.isRunning && schedule.runId === null;
+  const scheduleStopped = scheduleOwnedByCurrent || scheduleUnowned
+    ? stopScheduleExecution()
+    : false;
+  const deviceStopRequested = task.success || scheduleStopped;
 
   if (currentRun?.operationId === 'run_copilot_set') {
     const setStop = requestCopilotSetRunStop(currentRun.runId);

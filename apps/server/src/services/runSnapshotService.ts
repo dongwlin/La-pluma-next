@@ -6,7 +6,7 @@ import { getCopilotQueueRunProgress } from './copilotQueueRunService.ts';
 import type { CopilotQueueProgress } from './copilotQueueRunService.ts';
 import { getMaaExecutionLeaseSnapshot } from './executionCoordinatorService.ts';
 import type { MaaExecutionLeaseSnapshot } from './executionCoordinatorService.ts';
-import { getRealtimeLogs, getTaskStatus } from './maaProcessService.ts';
+import { getRealtimeLogs, getRunTaskStatus, getTaskStatus } from './maaProcessService.ts';
 import type { MaaRealtimeLogEntry, MaaTaskStatus } from './maaProcessService.ts';
 import { getScheduleExecutionStatus } from './schedulerService.ts';
 import type { ScheduleExecutionStatusView } from './planChainExecution.ts';
@@ -24,7 +24,7 @@ import { resolveBoundedInteger } from '../utils/numericQueryHelper.ts';
 const ACTIVE_RUN_STATES = new Set<AgentRunStatus>(['accepted', 'waiting', 'running', 'stopping']);
 
 /**
- * 更新 Run 的进度标签：进程投影只来自 taskStatus（受管更新子进程），
+ * 更新 Run 的进度标签：进程投影只来自该 Run 的受管子进程登记，
  * 未启动时显示固定标签，避免把“进程 idle”误读成更新完成。
  */
 const UPDATE_PROGRESS_LABELS: Readonly<Record<string, string>> = {
@@ -135,11 +135,6 @@ function normalizeLineCount(lines: unknown): number {
   return resolveBoundedInteger(lines, { defaultValue: 80, min: 1, max: 500 });
 }
 
-/** Run DTO 在领域层把 `progress` 保留为 unknown（投影由快照层追加），这里在快照边界收窄。 */
-function asSnapshotEntry(run: AgentRunDto): AgentRunSnapshotEntry {
-  return run as AgentRunSnapshotEntry;
-}
-
 /**
  * Adds the process projection to an active run. Progress is read from the
  * current task/schedule, so it only describes the run that owns execution.
@@ -156,7 +151,7 @@ export function enrichAgentRun(run: AgentRunDto | null): AgentRunSnapshotEntry |
   if (!run || !ACTIVE_RUN_STATES.has(run.state)) return run as AgentRunSnapshotEntry | null;
 
   const schedule = getScheduleExecutionStatus();
-  const task = getTaskStatus();
+  const task = getRunTaskStatus(run.runId);
   if (run.operationId === 'run_daily_flow') {
     if (schedule.runId !== run.runId) {
       return {
@@ -336,17 +331,9 @@ export async function buildAgentRunSnapshot({ lines = 80 }: AgentRunSnapshotOpti
   const task = getTaskStatus();
   const schedule = getScheduleExecutionStatus();
   const activeRuns = getActiveAgentRuns();
-  const currentRunId = activeRuns[0]?.runId || null;
-  // Global process/schedule projections only describe the current run; a
-  // copilot session is owned by its own runId and stays observable even when
-  // another run is current.
-  const enrichedRuns: AgentRunSnapshotEntry[] = activeRuns.map(run =>
-    run.runId === currentRunId
-      || run.operationId === 'run_copilot_set'
-      || run.operationId === 'run_copilot_queue'
-      ? enrichAgentRun(run)
-      : asSnapshotEntry(run)
-  );
+  // 进程与作业集/队列进度都按 runId 归属；不同设备的并发 run 各自读取自己的
+  // 受管子进程与流程投影，不再只 enrich 全局排序里的第一个 run。
+  const enrichedRuns: AgentRunSnapshotEntry[] = activeRuns.map(run => enrichAgentRun(run));
   const lease = await getMaaExecutionLeaseSnapshot();
 
   return {

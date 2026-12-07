@@ -48,7 +48,7 @@ Run 存储是**单实例**语义，不要让多个 Node.js 进程同时读写同
 | 字段 | 含义 |
 | --- | --- |
 | `run` | 当前活动 run：`running`/`stopping` 的设备持有者优先并按开始时间取最新；无持有者时 `accepted` 优先于 `waiting` |
-| `activeRuns` | 全部活动 run，同一顺序；长度大于 1 表示还有额外 accepted/waiting 意图，不能当作同一个执行。Run DTO 的 `profileId` 来自提交元数据，用于区分并发执行所属配置；链式执行只标记发起配置，逐配置进度仍读 `progress.profiles[]` |
+| `activeRuns` | 全部活动 run，同一顺序；长度大于 1 表示还有额外活动意图（不同设备的并发执行或额外 accepted/waiting），不能当作同一个执行。每个活动 run 的 `progress` 都按自己的 `runId` 读取受管子进程、流程与作业集投影。Run DTO 的 `profileId` 来自提交元数据，用于区分并发执行所属配置；链式执行只标记发起配置，逐配置进度仍读 `progress.profiles[]` |
 | `lastRun` | 按 `finishedAt` 的最近终态，只用于展示，不是调用方身份 |
 | `occupancy` | 设备占用投影：`state`、`runId`、`runState`、`sources`、`lease`、`task`、`schedule` |
 | `isRunning`/`taskName`/`startTime`/`taskType`/`stopRequested`/`logs` | 旧客户端任务进程字段，原样保留 |
@@ -127,7 +127,7 @@ waiting ──stop──> stopped
 
 停止是服务端操作，入口为 `POST /api/agent/actions/stop`；`runId` 可放请求体或查询参数（`links.stop` 用查询参数），请求体优先。`mode` 取 `now`（缺省）或 `after-combat`；其他值返回 400 `AGENT_VALIDATION_STOP_MODE_INVALID`，显式 `null` 同样非法。
 
-`mode=after-combat` 只对同时满足以下条件的请求延后受理：目标是 `operationId=run_task` 的肉鸽/生息演算 run；run 为 `running` 且是当前执行；从本次 run `startedAt` 之后的 `asst.log` 判定正处于战斗。任一条不满足都退化为立即停止，响应与 `now` 相同，不产生 `pendingStop`。
+`mode=after-combat` 只对同时满足以下条件的请求延后受理：目标是 `operationId=run_task` 的肉鸽/生息演算 run；run 为 `running` 且当前仍登记着该 run 的受管子进程；从本次 run `startedAt` 之后的 `asst.log` 判定正处于战斗。任一条不满足都退化为立即停止，响应与 `now` 相同，不产生 `pendingStop`。
 
 延后受理时：
 
@@ -136,11 +136,11 @@ waiting ──stop──> stopped
 - 重复请求返回同一 `pendingStop` 与 `alreadyPending=true`，不建立第二个 watcher。
 - 战斗判定只采信本次 run 开始后的日志行：最后一个标记决定状态，`StageInfo` 表示战斗中，只有 `RoguelikeCombatEnd` 清除状态，`StageInfoError` 不改变判定；无事件、读取失败或 `startedAt` 缺失按无法判定处理并立即停止。
 - 等待只存内存，通过日志增量轮询；`ok`/`truncated` 增量出现 `RoguelikeCombatEnd` 即结束等待，文本为空、不可读、轮转或无结束标记时继续，600 秒上限后按既有路径下发。
-- 下发停止复用 `stopCurrentTask` 与 `requestAgentRunStop`；进入 `stopping` 后 `progress.stopIntent` 消失。
+- 下发停止复用按 `runId` 的受管进程停止与 `requestAgentRunStop`；进入 `stopping` 后 `progress.stopIntent` 消失。
 - `mode=now`、旧式无 `runId` 停止、run 进入终态、子进程退出或服务关闭都会释放等待；`mode=now` 先取消已有 pending。
 - 战斗状态依赖 MaaCore 把结构化回调写入 `asst.log`；真实设备上该回调的可见性尚未验证，不可读时保守退化为立即停止。生息演算若没有同类回调，同样退化为立即停止。
 
-不带 `runId` 的旧式停止仍有效：停止当前受管子进程和流程，并在存在活动 run 时记录停止意图；响应对照下方矩阵，额外保留 `task`、`scheduleStopped`、`stopRequested`。
+不带 `runId` 的旧式停止仍有效：停止没有 Run 身份的受管进程（Telegram、自动更新）与当前 run 自己的子进程/流程，并在存在活动 run 时记录停止意图；不连带终止其它设备上按 Run 管理的执行。响应对照下方矩阵，额外保留 `task`、`scheduleStopped`、`stopRequested`。
 
 带 `runId` 的目标停止：
 
@@ -148,18 +148,17 @@ waiting ──stop──> stopped
 | --- | --- | --- | --- |
 | `accepted`（是否 current 均可） | 200 | 立即取消为 `stopped`，`acceptedRunCanceled=true` | 否 |
 | `waiting`（manual；是否 current 均可） | 200 | 立即转 `stopped`，`waitingRunStopped=true`，未开始项保持 `pending` | 否 |
-| `running` 且是 current | 200 | 记录 `stopping` | 是，`deviceStopRequested` 反映结果 |
-| `running` 且是 current，`after-combat`，肉鸽/生息演算且正在战斗 | 200 | 只记录 `pendingStop`，run 保持 `running` | 否，战斗结束或 600 秒上限后补发 |
-| `running` 且是 current，`after-combat`，其它情况 | 200 | 退化为立即停止，记录 `stopping` | 是 |
-| `running` 但不是 current | 409 `AGENT_RUN_NOT_CURRENT` | 拒绝，不改任何 run | 否 |
-| `stopping` 且是 current | 200 | 保持 `stopping`，重发设备停止 | 是 |
-| `stopping` 但不是 current | 200 `alreadyStopping` | 已是停止意图 | 否 |
+| `running` 且当前仍登记该 run 的受管子进程 | 200 | 记录 `stopping` | 是，`deviceStopRequested` 反映结果 |
+| `running`（其它设备/已被后续步骤取代，未登记子进程） | 200 | 记录 `stopping`，pre-start gate 或执行器自行退出 | 否 |
+| `running`，`after-combat`，肉鸽/生息演算且正在战斗 | 200 | 只记录 `pendingStop`，run 保持 `running` | 否，战斗结束或 600 秒上限后补发 |
+| `running`，`after-combat`，其它情况 | 200 | 退化为立即停止，记录 `stopping` | 是 |
+| `stopping` | 200 `alreadyStopping` | 保持 `stopping`，重发该 run 的设备停止 | 是（仍有子进程时） |
 | 终态 | 200 `alreadyTerminal` | 原样返回 | 否 |
 | 未知或已淘汰 | 404 `AGENT_RUN_NOT_FOUND` | 无 | 否 |
 
 规则：
 
-- 旧 `runId` 不会误伤新运行：终态只返回 `alreadyTerminal`；未开始的旧 run 只取消自己；非当前活动 run 在发设备命令前被拒绝。
+- 旧 `runId` 不会误伤新运行：终态只返回 `alreadyTerminal`；未开始的旧 run 只取消自己；按 `runId` 的停止只作用于该 run 自己登记的受管子进程，不会停到另一设备上并发的执行。
 - 停止可安全重试；`stopping` 与终态的重复请求都返回 200，`stopping` 会重新尝试设备停止，调用方仍需轮询到终态。
 - 延后停止不是完成：`pendingStop`/`stopIntent` 只描述已受理的停止意图，run 仍 `running`。
 - 停止先记录 run 意图再发设备命令。子进程未 spawn 时 pre-start gate 直接放弃启动并转 `stopped`；spawn 已发生但事件未处理时 `onStarted` 补发停止。
@@ -354,7 +353,7 @@ API 导出：`getRunSnapshot(signal?)`、`getRun(runId, signal?)`、`stopRun(run
 3. 身份写入 `localStorage['la-pluma-execution-identity-v1']`，保留到 run 进入终态；终态后清除持久化身份，本次会话仍可展示最后记录。
 4. `scope` 是调用方领域标签，随身份持久化，只用于判断 run 是否本页面发起；不是服务端字段，不参与幂等分区。一个域不应把其它域 `scope` 的 run 展示成自己的。身份同时保存 `operationId`（`trackedOperationId`），让同一流程的多个入口认领同一次执行：自动化页按 `run_daily_flow` 判定，其余域按 `scope`。
 5. `settleExecutionIntent` 只接受最新 intent 的响应；较早提交即使更晚返回也不覆盖新 run。较早的快照响应由序列号丢弃。
-6. `stopRun` 始终携带 `runId`；终态旧 run 只返回 `alreadyTerminal`，accepted 会被取消而不发设备命令，非当前活动 run 由服务端拒绝。
+6. `stopRun` 始终携带 `runId`；终态旧 run 只返回 `alreadyTerminal`，accepted 会被取消而不发设备命令，并发设备的其它 run 按各自 `runId` 独立停止。
 
 ### 7.3 观察、断线与停止
 

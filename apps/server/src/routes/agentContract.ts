@@ -563,7 +563,7 @@ export const AGENT_OPERATIONS: readonly RegisteredAgentOperation[] = Object.free
     id: 'stop_task',
     method: 'POST',
     path: '/api/agent/actions/stop',
-    description: 'Stop the currently running MAA task if any. Pass runId to guard the stop to one execution; accepted runs are canceled without touching the device. mode=after-combat defers a currently fighting Roguelike/Reclamation run: the response keeps run.state=running and returns pendingStop:{mode,requestedAt,deadline,combat} with deviceStopRequested=false, the run progress carries the same stopIntent, and the device stop is sent only after RoguelikeCombatEnd or the 600s cap. A repeated request returns the same pendingStop with alreadyPending=true. Every other target, including a run that is not in combat or whose combat state cannot be read from asst.log, falls back to an immediate stop.',
+    description: 'Stop the currently running MAA task if any. Pass runId to target one execution: only managed child processes registered by that run are signaled, so concurrent runs on other devices keep running. Accepted runs are canceled without touching the device. mode=after-combat defers a currently fighting Roguelike/Reclamation run: the response keeps run.state=running and returns pendingStop:{mode,requestedAt,deadline,combat} with deviceStopRequested=false, the run progress carries the same stopIntent, and the device stop is sent only after RoguelikeCombatEnd or the 600s cap. A repeated request returns the same pendingStop with alreadyPending=true. Every other target, including a run that is not in combat or whose combat state cannot be read from asst.log, falls back to an immediate stop.',
     tags: ['Execution'],
     safety: safety('low-risk-write', {
       idempotent: true,
@@ -585,13 +585,13 @@ export const AGENT_OPERATIONS: readonly RegisteredAgentOperation[] = Object.free
       properties: {
         runId: {
           ...runIdProperty,
-          description: 'Optional guard: only stop the current execution when its run id matches.'
+          description: 'Optional target: stop only the managed processes and schedule owned by this run id.'
         },
         mode: {
           type: 'string',
           enum: ['now', 'after-combat'],
           default: 'now',
-          description: 'Stop timing. after-combat only defers a running, current run_task Roguelike/Reclamation execution that is observed in combat; all other cases stop immediately.'
+          description: 'Stop timing. after-combat only defers a running run_task Roguelike/Reclamation execution that still has its own managed process and is observed in combat; all other cases stop immediately.'
         }
       }
     }
