@@ -1,5 +1,5 @@
 import { resolveConnection } from './connectionService.ts';
-import { getScheduleStatus, setupPlanSchedule, stopSchedule } from './schedulerService.ts';
+import { getPlanScheduleStatus, setupPlanSchedule, stopSchedule } from './schedulerService.ts';
 import { buildPlanChainSnapshot } from './planChainExecution.ts';
 import type { ExecutionPlan, ExecutionProfilesDocument } from './executionProfileService.ts';
 
@@ -93,7 +93,8 @@ export async function registerExecutionPlanSchedules(
   }
   if (reconcile) {
     const activePlanIds = new Set(document.plans.map(plan => plan.id));
-    for (const registration of getScheduleStatus()) {
+    // 只对账计划类型注册：自动更新与旧 /schedules 注册不属于执行配置文档。
+    for (const registration of getPlanScheduleStatus()) {
       if (activePlanIds.has(registration.scheduleId)) continue;
       stopSchedule(registration.scheduleId);
     }

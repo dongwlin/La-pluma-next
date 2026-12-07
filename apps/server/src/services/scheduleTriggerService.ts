@@ -53,7 +53,7 @@ export interface ScheduleTriggerLogger {
   debug(message: string, data?: unknown): unknown;
 }
 
-export type ScheduleRegistrationKind = 'schedule' | 'auto-update';
+export type ScheduleRegistrationKind = 'schedule' | 'plan' | 'auto-update';
 
 export interface ScheduleSetupResult {
   success: boolean;
@@ -161,6 +161,8 @@ export interface ScheduleTriggerRuntime {
   stopSchedule(scheduleId: string): ScheduleSetupResult;
   stopAll(reason?: string): ScheduleTriggerStopSummary;
   getStatus(): ScheduleRegistrationStatus[];
+  /** 执行计划注册（kind=`plan`）；与旧 `/schedules` 注册分开对账。 */
+  getPlanStatus(): ScheduleRegistrationStatus[];
   getAutoUpdateStatus(): { enabled: boolean; time: string | null };
   describe(): ScheduleTriggerDescription;
   setDrainPredicate(predicate: unknown): void;
@@ -478,7 +480,7 @@ export function createScheduleTriggerRuntime({
     const prepared: PreparedJob[] = [];
     const failures: JobFailure[] = [];
     times.forEach((time, index) => {
-      const triggerScheduleId = kind === 'schedule' ? `${scheduleId}-${index}` : scheduleId;
+      const triggerScheduleId = kind === 'auto-update' ? scheduleId : `${scheduleId}-${index}`;
       const run = () => makeRun(registration, time, triggerScheduleId);
       try {
         const job = createCronTask(
@@ -629,7 +631,7 @@ export function createScheduleTriggerRuntime({
     const timeZone = gameTimeZoneForClientType(clientType);
     const { registration, prepared, failures } = buildRegistration({
       scheduleId,
-      kind: 'schedule',
+      kind: 'plan',
       times: normalizedTimes,
       timeZone,
       chain: snapshot,
@@ -804,12 +806,22 @@ export function createScheduleTriggerRuntime({
     return closeSummary;
   }
 
-  function getStatus(): ScheduleRegistrationStatus[] {
-    return [...registrations.values()].map(registration => ({
+  function toStatus(registration: ScheduleRegistration): ScheduleRegistrationStatus {
+    return {
       scheduleId: registration.scheduleId,
       times: [...registration.times],
       count: registration.jobs.length
-    }));
+    };
+  }
+
+  function getStatus(): ScheduleRegistrationStatus[] {
+    return [...registrations.values()].map(toStatus);
+  }
+
+  function getPlanStatus(): ScheduleRegistrationStatus[] {
+    return [...registrations.values()]
+      .filter(registration => registration.kind === 'plan')
+      .map(toStatus);
   }
 
   function getAutoUpdateStatus(): { enabled: boolean; time: string | null } {
@@ -848,6 +860,7 @@ export function createScheduleTriggerRuntime({
     stopSchedule,
     stopAll,
     getStatus,
+    getPlanStatus,
     getAutoUpdateStatus,
     describe,
     setDrainPredicate

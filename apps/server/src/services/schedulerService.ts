@@ -457,6 +457,11 @@ export function getScheduleStatus(): ScheduleRegistrationStatus[] {
   return scheduleTriggerRuntime.getStatus();
 }
 
+/** 执行计划注册单独读取：文档对账只处理计划自己的 cron，不触碰旧 `/schedules`。 */
+export function getPlanScheduleStatus(): ScheduleRegistrationStatus[] {
+  return scheduleTriggerRuntime.getPlanStatus();
+}
+
 async function resolveProfileName(profileId?: string): Promise<string | undefined> {
   if (!profileId) return undefined;
   try {
