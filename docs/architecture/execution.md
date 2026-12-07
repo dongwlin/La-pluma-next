@@ -351,7 +351,8 @@ API 导出：`getRunSnapshot(signal?)`、`getRun(runId, signal?)`、`stopRun(run
 1. 每次逻辑提交用 `beginExecutionIntent` 取一个幂等键；同一重试复用 intent，不生成第二个键。
 2. 提交响应通过 `data.runId` 取身份，`data.run` 可用时立即作为 `trackedRun`；没有 `runId` 的旧同步响应不伪造身份。
 3. 身份写入 `localStorage['la-pluma-execution-identity-v1']`，保留到 run 进入终态；终态后清除持久化身份，本次会话仍可展示最后记录。
-4. `scope` 是调用方领域标签，随身份持久化，只用于判断 run 是否本页面发起；不是服务端字段，不参与幂等分区。一个域不应把其它域 `scope` 的 run 展示成自己的。身份同时保存 `operationId`（`trackedOperationId`），让同一流程的多个入口认领同一次执行：自动化页按 `run_daily_flow` 判定，其余域按 `scope`。
+4. `scope` 是调用方领域标签，随身份持久化，只用于判断 run 是否本页面发起；不是服务端字段，不参与幂等分区。一个域不应把其它域 `scope` 的 run 展示成自己的。身份同时保存 `operationId`（`trackedOperationId`），让同一流程的多个入口认领同一次执行：自动化页按 `run_daily_flow`/`run_daily_chain` 判定，其余域按 `scope`。
+   `run_daily_flow` 代表当前执行配置，自动化页同时要求 `trackedProfileId` 与该配置一致：切换配置后不再展示、锁定或停止上一配置的 run。`run_daily_chain` 按 `plan.profileIds` 串行跨越多个配置，提交时的活动配置不是它的归属，因此只按 `scope` 与 `operationId` 认领，切换配置后仍由计划卡继续观察与停止。
 5. `settleExecutionIntent` 只接受最新 intent 的响应；较早提交即使更晚返回也不覆盖新 run。较早的快照响应由序列号丢弃。
 6. `stopRun` 始终携带 `runId`；终态旧 run 只返回 `alreadyTerminal`，accepted 会被取消而不发设备命令，并发设备的其它 run 按各自 `runId` 独立停止。
 
@@ -376,6 +377,6 @@ API 导出：`getRunSnapshot(signal?)`、`getRun(runId, signal?)`、`stopRun(run
 
 ### 7.4 各域接线
 
-各域通过控制器提交并订阅同一份快照，`scope` 区分发起方：`automation`（按 `trackedOperationId==='run_daily_flow'` 认领今日流程）、`combat`、`dashboard`、`statistics`、`roguelike`；设置更新通过 `adoptSubmission` 采纳 `runId`。页面级按钮状态、进度投影与焦点规则归各领域文档；控制器只保证提交、观察、按身份停止与身份持久化。
+各域通过控制器提交并订阅同一份快照，`scope` 区分发起方：`automation`（按 `trackedOperationId` 为 `run_daily_flow` 或 `run_daily_chain` 认领；前者还要求配置匹配）、`combat`、`dashboard`、`statistics`、`roguelike`；设置更新通过 `adoptSubmission` 采纳 `runId`。页面级按钮状态、进度投影与焦点规则归各领域文档；控制器只保证提交、观察、按身份停止与身份持久化。
 
 各页面层面的面板组合、表单与视觉契约见[领域与运行时契约](../README.md#领域与运行时契约)；兼容入口与移除条件见[前端兼容入口与移除规则](frontend.md#兼容入口与移除规则)。
