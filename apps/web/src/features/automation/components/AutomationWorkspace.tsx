@@ -419,12 +419,12 @@ export default function AutomationWorkspace() {
     return true
   }
 
-  const runPlan = (planId: string) => {
+  const runPlan = async (planId: string) => {
     if (!automationAvailable) {
       showError(unavailableMessage)
       return
     }
-    void submitPlan(planId)
+    await submitPlan(planId)
   }
 
   // 养成计划或队列同步成功后，经资源失效端口通知本页。应用计划前 training 已
@@ -565,6 +565,8 @@ export default function AutomationWorkspace() {
               onDeletePlan={deletePlan}
               onChangePlan={applyPlanChange}
               onRunPlan={runPlan}
+              onStopPlan={stopTaskFlow}
+              isStoppingPlan={isStopping}
               onError={showError}
             />
             <NotificationSettings />

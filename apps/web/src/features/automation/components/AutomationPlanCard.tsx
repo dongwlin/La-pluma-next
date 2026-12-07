@@ -8,7 +8,6 @@ import {
   GripVertical,
   LoaderCircle,
   MoreVertical,
-  Play,
   Plus,
   X,
 } from 'lucide-react'
@@ -64,7 +63,9 @@ export interface AutomationPlanCardProps {
   onCreatePlan: () => Promise<void>
   onDeletePlan: (planId: string) => Promise<boolean>
   onChangePlan: (planId: string, patch: ExecutionPlanPatch) => Promise<void>
-  onRunPlan: (planId: string) => void
+  onRunPlan: (planId: string) => Promise<void>
+  onStopPlan: () => void
+  isStoppingPlan: boolean
   onError: (message: string) => void
 }
 
@@ -207,6 +208,8 @@ export default function AutomationPlanCard({
   onDeletePlan,
   onChangePlan,
   onRunPlan,
+  onStopPlan,
+  isStoppingPlan,
   onError,
 }: AutomationPlanCardProps) {
   const shouldReduceMotion = useReducedMotion()
@@ -214,6 +217,7 @@ export default function AutomationPlanCard({
   const [renameOpen, setRenameOpen] = useState(false)
   const [planName, setPlanName] = useState('')
   const [creating, setCreating] = useState(false)
+  const [submittingPlanId, setSubmittingPlanId] = useState<string | null>(null)
   const selectedPlan = plans.find(plan => plan.id === selectedPlanId) ?? plans[0] ?? null
   const enabled = !locked && !saving
   const [pendingOrder, setPendingOrder] = useState<{ planId: string; profileIds: readonly string[] } | null>(null)
@@ -345,6 +349,16 @@ export default function AutomationPlanCard({
       await onCreatePlan()
     } finally {
       setCreating(false)
+    }
+  }
+
+  const handleRunPlan = async (planId: string) => {
+    if (submittingPlanId) return
+    setSubmittingPlanId(planId)
+    try {
+      await onRunPlan(planId)
+    } finally {
+      setSubmittingPlanId(current => (current === planId ? null : current))
     }
   }
 
@@ -503,19 +517,19 @@ export default function AutomationPlanCard({
               )}
             </div>
 
-            <div className="automation-plan-section">
-              <div className="automation-plan-section-heading">
-                <span>失败策略</span>
+            <div className="automation-plan-section is-inline-row">
+              <span className="automation-plan-section-label">失败策略</span>
+              <div className="automation-plan-section-control">
+                <AutomationSelectField
+                  items={failurePolicyItems}
+                  value={selectedPlan.failurePolicy}
+                  disabled={!enabled}
+                  onValueChange={value => void onChangePlan(selectedPlan.id, {
+                    failurePolicy: value === 'continue' ? 'continue' : 'stop',
+                  })}
+                  aria-label="失败策略"
+                />
               </div>
-              <AutomationSelectField
-                items={failurePolicyItems}
-                value={selectedPlan.failurePolicy}
-                disabled={!enabled}
-                onValueChange={value => void onChangePlan(selectedPlan.id, {
-                  failurePolicy: value === 'continue' ? 'continue' : 'stop',
-                })}
-                aria-label="失败策略"
-              />
             </div>
 
             <div className="automation-plan-section">
@@ -625,15 +639,39 @@ export default function AutomationPlanCard({
           </div>
 
           <div className="automation-side-card-footer automation-plan-footer">
-            <Button
-              type="button"
-              onClick={() => onRunPlan(selectedPlan.id)}
-              disabled={!enabled || planProfiles.length === 0}
-              className="flex-1 justify-center whitespace-nowrap"
-            >
-              <Play size={14} strokeWidth={2.2} aria-hidden="true" />
-              运行计划
-            </Button>
+            {chainForPlan ? (
+              <Button
+                type="button"
+                variant={isStoppingPlan ? 'secondary' : 'destructive'}
+                onClick={onStopPlan}
+                disabled={isStoppingPlan}
+                aria-busy={isStoppingPlan || undefined}
+                className="flex-1 justify-center whitespace-nowrap"
+              >
+                {isStoppingPlan
+                  ? <><LoaderCircle className="animate-spin" aria-hidden="true" />正在终止</>
+                  : '终止链'}
+              </Button>
+            ) : submittingPlanId ? (
+              <Button
+                type="button"
+                disabled
+                aria-busy
+                className="flex-1 justify-center whitespace-nowrap"
+              >
+                <LoaderCircle className="animate-spin" aria-hidden="true" />
+                正在启动
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                onClick={() => void handleRunPlan(selectedPlan.id)}
+                disabled={!enabled || planProfiles.length === 0}
+                className="flex-1 justify-center whitespace-nowrap"
+              >
+                运行计划
+              </Button>
+            )}
           </div>
         </>
       ) : (
