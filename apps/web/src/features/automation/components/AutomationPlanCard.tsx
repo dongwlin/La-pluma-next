@@ -8,10 +8,8 @@ import {
   CircleMinus,
   LoaderCircle,
   MoreVertical,
-  Pencil,
   Play,
   Plus,
-  Trash2,
   X,
 } from 'lucide-react'
 import { ConfirmAlertDialog, DialogBody, DialogFrame, DialogFrameFooter, EmptyState } from '@/shared/components'
@@ -395,28 +393,25 @@ export default function AutomationPlanCard({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={6} className="w-40">
               <DropdownMenuItem
-                className="min-h-9 gap-2"
+                className="min-h-9"
                 disabled={creating}
                 onClick={() => void handleCreatePlan()}
               >
-                <Plus size={16} strokeWidth={2} aria-hidden="true" />
                 新建计划
               </DropdownMenuItem>
               <DropdownMenuItem
-                className="min-h-9 gap-2"
+                className="min-h-9"
                 disabled={!selectedPlan}
                 onClick={openRename}
               >
-                <Pencil size={16} strokeWidth={2} aria-hidden="true" />
                 修改名称
               </DropdownMenuItem>
               <DropdownMenuItem
                 variant="destructive"
-                className="min-h-9 gap-2"
+                className="min-h-9"
                 disabled={!selectedPlan}
                 onClick={() => setDeleteOpen(true)}
               >
-                <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
                 删除计划
               </DropdownMenuItem>
             </DropdownMenuContent>

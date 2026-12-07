@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { LoaderCircle, MoreVertical, Pencil, Plus, Trash2 } from 'lucide-react'
+import { LoaderCircle, MoreVertical } from 'lucide-react'
 import { appTabRoute } from '@/shared/navigation'
 import { notify } from '@/shared/notifications'
 import { Button } from '@/shared/ui/button'
@@ -172,25 +172,22 @@ export default function ExecutionProfileSwitcher() {
           <MoreVertical className="size-4" aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" sideOffset={6} className="w-40">
-          <DropdownMenuItem className="min-h-9 gap-2" onClick={openCreate}>
-            <Plus className="size-4" aria-hidden="true" />
+          <DropdownMenuItem className="min-h-9" onClick={openCreate}>
             新建配置
           </DropdownMenuItem>
           <DropdownMenuItem
-            className="min-h-9 gap-2"
+            className="min-h-9"
             disabled={!activeProfile}
             onClick={openRename}
           >
-            <Pencil className="size-4" aria-hidden="true" />
             修改名称
           </DropdownMenuItem>
           <DropdownMenuItem
             variant="destructive"
-            className="min-h-9 gap-2"
+            className="min-h-9"
             disabled={!activeProfile || profiles.length <= 1}
             onClick={openDelete}
           >
-            <Trash2 className="size-4" aria-hidden="true" />
             删除配置
           </DropdownMenuItem>
         </DropdownMenuContent>
