@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { LoaderCircle, Pencil, Plus } from 'lucide-react'
+import { LoaderCircle, Pencil, Plus, Trash2 } from 'lucide-react'
 import { appTabRoute } from '@/shared/navigation'
 import { notify } from '@/shared/notifications'
 import { Button } from '@/shared/ui/button'
+import { Checkbox } from '@/shared/ui/checkbox'
+import { DialogBody, DialogFrame, DialogFrameFooter } from '@/shared/components'
 import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/select'
-import { DialogBody, DialogFrame, DialogFrameFooter } from '@/shared/components'
 import { useExecutionProfileActions } from '../hooks/useExecutionProfileActions'
 import { useExecutionProfiles } from '../hooks/useExecutionProfiles'
 import { nextDefaultName } from '../model/defaultNames'
@@ -21,12 +22,16 @@ export default function ExecutionProfileSwitcher() {
     switchingProfileId,
     creating,
     renaming,
+    deleting,
     switchProfile,
     createProfile,
     renameProfile,
+    deleteProfile,
   } = useExecutionProfileActions()
   const [createOpen, setCreateOpen] = useState(false)
   const [renameOpen, setRenameOpen] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleteData, setDeleteData] = useState(false)
   const [name, setName] = useState('')
 
   const handleSwitch = async (profileId: string) => {
@@ -37,6 +42,30 @@ export default function ExecutionProfileSwitcher() {
   const openCreate = () => {
     setName(nextDefaultName('默认配置', profiles.map(profile => profile.name)))
     setCreateOpen(true)
+  }
+
+  const openDelete = () => {
+    setDeleteData(false)
+    setDeleteOpen(true)
+  }
+
+  const handleDelete = async () => {
+    if (!activeProfile || deleting) return
+    const result = await deleteProfile(activeProfile.id, {
+      ...(deleteData ? { deleteData: true, confirmDeleteData: true } : {}),
+    })
+    if (!result.ok) {
+      notify(result.message, 'error', { id: PROFILE_NOTICE_ID })
+      return
+    }
+    setDeleteOpen(false)
+    notify(
+      deleteData
+        ? `已删除执行配置「${activeProfile.name}」及其数据`
+        : `已删除执行配置「${activeProfile.name}」，连接与账户数据保留`,
+      'success',
+      { id: PROFILE_NOTICE_ID },
+    )
   }
 
   const handleCreate = async () => {
@@ -143,6 +172,18 @@ export default function ExecutionProfileSwitcher() {
       >
         <Plus className="size-4" aria-hidden="true" />
       </Button>
+      <Button
+        type="button"
+        size="icon"
+        variant="ghost"
+        className="size-8 hover:text-destructive"
+        aria-label="删除当前执行配置"
+        title="删除当前执行配置"
+        disabled={loadState !== 'ready' || !activeProfile || profiles.length <= 1}
+        onClick={openDelete}
+      >
+        <Trash2 className="size-4" aria-hidden="true" />
+      </Button>
 
       <DialogFrame
         open={createOpen}
@@ -218,6 +259,50 @@ export default function ExecutionProfileSwitcher() {
             }}
           >
             {renaming ? <><LoaderCircle className="animate-spin" aria-hidden="true" />保存中</> : '保存名称'}
+          </Button>
+        </DialogFrameFooter>
+      </DialogFrame>
+
+      <DialogFrame
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title="删除执行配置"
+        description={activeProfile ? `即将删除执行配置「${activeProfile.name}」。` : undefined}
+      >
+        <DialogBody className="flex flex-col gap-3">
+          <p className="text-sm text-muted-foreground">
+            默认只从配置文档移除，保留连接 TOML 与账户数据，之后可以重新导入。
+          </p>
+          <label htmlFor="execution-profile-delete-data" className="flex items-start gap-2 text-sm">
+            <Checkbox
+              id="execution-profile-delete-data"
+              className="mt-0.5"
+              checked={deleteData}
+              onCheckedChange={(checked) => setDeleteData(checked)}
+            />
+            <span>
+              同时删除连接 TOML 与账户数据
+              <span className="block text-xs text-muted-foreground">
+                包括 data/profiles/&lt;id&gt;/ 下的仓库、干员、训练队列与掉落记录，无法撤销。
+              </span>
+            </span>
+          </label>
+        </DialogBody>
+        <DialogFrameFooter>
+          <Button type="button" variant="secondary" size="sm" onClick={() => setDeleteOpen(false)}>
+            取消
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            disabled={!activeProfile || deleting}
+            aria-busy={deleting || undefined}
+            onClick={() => {
+              void handleDelete()
+            }}
+          >
+            {deleting ? <><LoaderCircle className="animate-spin" aria-hidden="true" />删除中</> : '删除配置'}
           </Button>
         </DialogFrameFooter>
       </DialogFrame>

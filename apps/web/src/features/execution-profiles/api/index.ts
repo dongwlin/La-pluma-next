@@ -54,6 +54,31 @@ export async function createExecutionProfile(
   return parseJsonResponse(response)
 }
 
+export interface DeleteExecutionProfileOptions {
+  deleteData?: boolean
+  confirmDeleteData?: boolean
+}
+
+export async function deleteExecutionProfile(
+  profileId: string,
+  expectedRevision: number,
+  options: DeleteExecutionProfileOptions = {},
+): Promise<ApiResponse> {
+  const response = await fetchWithAuth(
+    `${API_BASE_URL}/agent/execution-profiles/profiles/${encodeURIComponent(profileId)}`,
+    {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        expectedRevision,
+        ...(options.deleteData ? { deleteData: true } : {}),
+        ...(options.confirmDeleteData ? { confirmDeleteData: true } : {}),
+      }),
+    },
+  )
+  return parseJsonResponse(response)
+}
+
 export interface ExecuteExecutionPlanOptions {
   idempotencyKey?: string
   signal?: AbortSignal

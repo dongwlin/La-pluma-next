@@ -3,6 +3,7 @@ import { getErrorMessage, isRecord } from '@/shared/api'
 import { publishResourceInvalidation } from '@/features/resource-invalidation'
 import {
   createExecutionProfile,
+  deleteExecutionProfile,
   saveExecutionProfiles,
   setActiveExecutionProfile,
 } from '../api'
@@ -18,6 +19,12 @@ export type ExecutionProfileCommandResult =
 export type ExecutionProfileTaskFlowResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly message: string }
+
+export interface DeleteExecutionProfileCommandOptions {
+  /** 同时删除 TOML 与 data/profiles/<uuid>/；必须配合 confirmDeleteData。 */
+  readonly deleteData?: boolean
+  readonly confirmDeleteData?: boolean
+}
 
 const describeError = (error: unknown): string => (
   error instanceof Error && error.message ? error.message : '暂时无法连接服务器'
@@ -130,6 +137,48 @@ export async function renameExecutionProfile(
       }
       const saved = readDocument(response)
       if (saved) client.setQueryData(executionProfilesQueryKey, saved)
+      return { ok: true, profileId, activated: false }
+    } catch (error) {
+      return { ok: false, message: describeError(error) }
+    }
+  }
+  return { ok: false, message: '执行配置已被修改，请稍后重试' }
+}
+
+export async function deleteExecutionProfileForId(
+  client: QueryClient,
+  profileId: string,
+  options: DeleteExecutionProfileCommandOptions = {},
+): Promise<ExecutionProfileCommandResult> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let current: ExecutionProfilesDocument
+    try {
+      current = await loadCurrentDocument(client)
+    } catch (error) {
+      return { ok: false, message: describeError(error) }
+    }
+
+    if (!current.profiles.some(profile => profile.id === profileId)) {
+      return { ok: false, message: '执行配置不存在' }
+    }
+    if (current.profiles.length <= 1) {
+      return { ok: false, message: '至少需要保留一个执行配置' }
+    }
+
+    try {
+      const response = await deleteExecutionProfile(profileId, current.revision, options)
+      if (!response.success) {
+        const revisionConflict = response.errorInfo?.code === 'AGENT_EXECUTION_PROFILES_REVISION_CONFLICT'
+        if (revisionConflict && attempt === 0) continue
+        return { ok: false, message: getErrorMessage(response) }
+      }
+      const saved = readDocument(response)
+      if (saved) client.setQueryData(executionProfilesQueryKey, saved)
+      publishResourceInvalidation({
+        resources: ['profile'],
+        cause: 'profile-delete',
+        detail: { profileId },
+      })
       return { ok: true, profileId, activated: false }
     } catch (error) {
       return { ok: false, message: describeError(error) }

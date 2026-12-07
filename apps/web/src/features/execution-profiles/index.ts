@@ -1,6 +1,7 @@
 export { default as ExecutionProfileSwitcher } from './components/ExecutionProfileSwitcher'
 export {
   createExecutionProfile,
+  deleteExecutionProfile,
   executeExecutionPlan,
   getExecutionProfiles,
   saveExecutionProfiles,
@@ -27,10 +28,12 @@ export {
   createExecutionPlan,
   createExecutionProfileForName,
   deleteExecutionPlan,
+  deleteExecutionProfileForId,
   switchExecutionProfile,
   updateExecutionPlan,
 } from './model/commands'
 export type {
+  DeleteExecutionProfileCommandOptions,
   ExecutionPlanCommandResult,
   ExecutionPlanDraft,
   ExecutionPlanPatch,

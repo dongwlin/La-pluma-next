@@ -2,8 +2,10 @@ import { useCallback, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   createExecutionProfileForName,
+  deleteExecutionProfileForId,
   renameExecutionProfile,
   switchExecutionProfile,
+  type DeleteExecutionProfileCommandOptions,
   type ExecutionProfileCommandResult,
 } from '../model/commands'
 
@@ -11,9 +13,14 @@ export interface ExecutionProfileActions {
   readonly switchingProfileId: string | null
   readonly creating: boolean
   readonly renaming: boolean
+  readonly deleting: boolean
   readonly switchProfile: (profileId: string) => Promise<ExecutionProfileCommandResult>
   readonly createProfile: (name: string) => Promise<ExecutionProfileCommandResult>
   readonly renameProfile: (profileId: string, name: string) => Promise<ExecutionProfileCommandResult>
+  readonly deleteProfile: (
+    profileId: string,
+    options?: DeleteExecutionProfileCommandOptions,
+  ) => Promise<ExecutionProfileCommandResult>
 }
 
 export function useExecutionProfileActions(): ExecutionProfileActions {
@@ -21,6 +28,7 @@ export function useExecutionProfileActions(): ExecutionProfileActions {
   const [switchingProfileId, setSwitchingProfileId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   const switchProfile = useCallback(async (profileId: string) => {
     setSwitchingProfileId(profileId)
@@ -49,5 +57,26 @@ export function useExecutionProfileActions(): ExecutionProfileActions {
     }
   }, [client])
 
-  return { switchingProfileId, creating, renaming, switchProfile, createProfile, renameProfile }
+  const deleteProfile = useCallback(async (
+    profileId: string,
+    options: DeleteExecutionProfileCommandOptions = {},
+  ) => {
+    setDeleting(true)
+    try {
+      return await deleteExecutionProfileForId(client, profileId, options)
+    } finally {
+      setDeleting(false)
+    }
+  }, [client])
+
+  return {
+    switchingProfileId,
+    creating,
+    renaming,
+    deleting,
+    switchProfile,
+    createProfile,
+    renameProfile,
+    deleteProfile,
+  }
 }

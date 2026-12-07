@@ -27,6 +27,7 @@ export const RESOURCE_INVALIDATION_CAUSES = [
   'resource-update',
   'activity-resume',
   'profile-switch',
+  'profile-delete',
 ] as const
 
 export type ResourceInvalidationCause = (typeof RESOURCE_INVALIDATION_CAUSES)[number]
