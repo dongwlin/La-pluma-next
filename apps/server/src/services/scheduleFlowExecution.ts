@@ -144,6 +144,20 @@ export interface ScheduleFlowExecutionOptions {
   profileNameInTitle?: boolean;
 }
 
+/**
+ * 单次流程执行的作用域：租约、并发检查与配置归属都属于这次调用，
+ * 只有获准执行的流程才把它发布为当前执行，被拒绝的请求不触碰共享状态。
+ */
+interface FlowRunScope {
+  token: symbol;
+  runId: string | null;
+  abortController: AbortController;
+  profileId: string | undefined;
+  profileName: string | undefined;
+  completionTaskName: string | undefined;
+  profileNameInTitle: boolean;
+}
+
 export interface ScheduleExecutionStatus {
   isRunning: boolean;
   scheduleId: string | null;
@@ -321,33 +335,12 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
   let activeExecutionToken: symbol | null = null;
   let activeTaskProgress: ScheduleTaskProgress | null = null;
   const completionByResult = new WeakMap<object, ScheduleFlowCompletion>();
-  let activeProfileId: string | undefined;
-  let activeProfileName: string | undefined;
-  let activeCompletionTaskName: string | undefined;
-  let activeProfileNameInTitle = false;
 
-  const executeCommandForProfile = (
-    command: string,
-    args: readonly string[],
-    taskName: string | null,
-    taskType: string | null,
-    waitForCompletion: boolean
-  ) => executeCommand(command, args, taskName, taskType, waitForCompletion, activeProfileId);
-
-  const executeDynamicTaskForProfile = (
-    taskId: string,
-    taskConfig: string,
-    taskName: string | null,
-    taskType: string | null,
-    waitForCompletion: boolean,
-    clientType?: string
-  ) => executeDynamicTask(taskId, taskConfig, taskName, taskType, waitForCompletion, clientType, activeProfileId);
-
-  function waitForDelay(delayMs: number): Promise<boolean> {
+  function waitForDelay(delayMs: number, scope: FlowRunScope): Promise<boolean> {
     return new Promise((resolve) => {
       let settled = false;
       let timeoutId: ReturnType<typeof setTimeout> | null = null;
-      const signal = activeAbortController?.signal;
+      const signal = scope.abortController.signal;
 
       const finish = (completed: boolean) => {
         if (settled) return;
@@ -395,6 +388,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
     summary: FlowTaskSummary | null,
     scheduleId: string,
     recordKey: string,
+    profileId: string | undefined,
     fallbackStage = ''
   ) {
     const stage = statistics?.stage || String(summary?.stage || '').trim() || fallbackStage;
@@ -434,7 +428,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
     }
 
     try {
-      await recordDrops(input, activeProfileId);
+      await recordDrops(input, profileId);
       logger.debug('掉落记录已保存', {
         scheduleId,
         stage: input.stage,
@@ -449,9 +443,8 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
   async function runTaskFlow(
     taskFlow: unknown,
     scheduleId: string,
-    executionToken: symbol,
-    lifecycle: ScheduleFlowLifecycle = {},
-    runId: string | null = null
+    lifecycle: ScheduleFlowLifecycle,
+    scope: FlowRunScope
   ): Promise<ScheduleFlowExecutionResult> {
     if (!Array.isArray(taskFlow)) {
       return { success: false, message: '任务流程格式无效' };
@@ -469,10 +462,26 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
     if (!validation.success) return validation;
 
     const tasks = taskFlow as ScheduledTask[];
+    const { runId, abortController } = scope;
+    const executeCommandForProfile = (
+      command: string,
+      args: readonly string[],
+      taskName: string | null,
+      taskType: string | null,
+      waitForCompletion: boolean
+    ) => executeCommand(command, args, taskName, taskType, waitForCompletion, scope.profileId);
+
+    const executeDynamicTaskForProfile = (
+      taskId: string,
+      taskConfig: string,
+      taskName: string | null,
+      taskType: string | null,
+      waitForCompletion: boolean,
+      clientType?: string
+    ) => executeDynamicTask(taskId, taskConfig, taskName, taskType, waitForCompletion, clientType, scope.profileId);
 
     logger.info('开始执行任务流程', { scheduleId, runId });
-    activeExecutionToken = executionToken;
-    const abortController = new AbortController();
+    activeExecutionToken = scope.token;
     activeAbortController = abortController;
 
     updateStatus({
@@ -530,7 +539,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       results => updateStatus({ taskResults: results })
     );
     activeTaskProgress = taskProgress;
-    const sharedConnection = await resolveConnection(activeProfileId);
+    const sharedConnection = await resolveConnection(scope.profileId);
     const adbConfig = {
       adbPath: sharedConnection.adbPath,
       address: sharedConnection.address
@@ -576,7 +585,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             continue;
           }
 
-          const logCheckpoint = await createLogCheckpoint(activeProfileId);
+          const logCheckpoint = await createLogCheckpoint(scope.profileId);
           let result: ScheduleCommandOutput;
 
           if (taskConfig) {
@@ -613,7 +622,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
 
           if (shouldCaptureNotificationScreenshot()) {
             logger.info('图片通知已启用，领取奖励完成后截图', { scheduleId });
-            const screenshotDelayCompleted = await waitForDelay(2000);
+            const screenshotDelayCompleted = await waitForDelay(2000, scope);
             if (!screenshotDelayCompleted) break;
             try {
               const screenshotResult = await captureScreen(adbConfig.adbPath, adbConfig.address);
@@ -624,7 +633,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             }
           }
 
-          const delayCompleted = await waitForDelay(2000);
+          const delayCompleted = await waitForDelay(2000, scope);
           if (!delayCompleted) break;
           continue;
         } catch (error) {
@@ -651,7 +660,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
 
           // 等待3秒确保游戏回到主界面
           logger.debug('等待游戏回到主界面', { scheduleId, waitSeconds: 3 });
-          if (!(await waitForDelay(3000))) break;
+          if (!(await waitForDelay(3000, scope))) break;
 
           updateStatus({
             message: '正在识别仓库...'
@@ -670,7 +679,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             logger.success('仓库识别命令执行完成', { scheduleId });
 
             logger.debug('开始解析仓库数据', { scheduleId });
-            const parseResult = await parseDepotData(activeProfileId);
+            const parseResult = await parseDepotData(scope.profileId);
             if (parseResult?.success) {
               const { itemCount } = parseResult.data;
               logger.success('仓库数据已保存', {
@@ -707,7 +716,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           }
 
           logger.debug('等待后继续', { scheduleId, waitSeconds: 2 });
-          if (!(await waitForDelay(2000))) break;
+          if (!(await waitForDelay(2000, scope))) break;
         } catch (error) {
           logger.error('仓库识别异常', {
             scheduleId,
@@ -729,7 +738,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
 
           // 等待3秒确保游戏回到主界面
           logger.debug('等待游戏回到主界面', { scheduleId, waitSeconds: 3 });
-          if (!(await waitForDelay(3000))) break;
+          if (!(await waitForDelay(3000, scope))) break;
 
           updateStatus({
             message: '正在识别干员...'
@@ -748,7 +757,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             logger.success('干员识别命令执行完成', { scheduleId });
 
             logger.debug('开始解析干员数据', { scheduleId });
-            const parseResult = await parseOperBoxData(activeProfileId);
+            const parseResult = await parseOperBoxData(scope.profileId);
             if (parseResult?.success) {
               const { operCount } = parseResult.data;
               logger.success('干员数据已保存', {
@@ -784,7 +793,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           }
 
           logger.debug('等待后继续', { scheduleId, waitSeconds: 2 });
-          if (!(await waitForDelay(2000))) break;
+          if (!(await waitForDelay(2000, scope))) break;
         } catch (error) {
           logger.error('干员识别异常', {
             scheduleId,
@@ -828,7 +837,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
                 maxRetries
               });
               // 重试前等待3秒；停止信号必须在重试之间生效。
-              if (!(await waitForDelay(3000))) break;
+              if (!(await waitForDelay(3000, scope))) break;
             }
 
             const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
@@ -906,7 +915,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       if (commandId === 'recruit') {
         try {
           const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
-          const logCheckpoint = await createLogCheckpoint(activeProfileId);
+          const logCheckpoint = await createLogCheckpoint(scope.profileId);
           let result: ScheduleCommandOutput;
 
           if (taskConfig) {
@@ -938,7 +947,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             successCount++;
           }
 
-          const delayCompleted = await waitForDelay(2000);
+          const delayCompleted = await waitForDelay(2000, scope);
           if (!delayCompleted) break;
           continue;
         } catch (error) {
@@ -968,7 +977,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           }
 
           const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
-          const logCheckpoint = await createLogCheckpoint(activeProfileId);
+          const logCheckpoint = await createLogCheckpoint(scope.profileId);
           let result: ScheduleCommandOutput;
 
           if (taskConfig) {
@@ -1000,7 +1009,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             successCount++;
           }
 
-          const delayCompleted = await waitForDelay(2000);
+          const delayCompleted = await waitForDelay(2000, scope);
           if (!delayCompleted) break;
           continue;
         } catch (error) {
@@ -1031,7 +1040,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           }
 
           const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
-          const logCheckpoint = await createLogCheckpoint(activeProfileId);
+          const logCheckpoint = await createLogCheckpoint(scope.profileId);
           let result: ScheduleCommandOutput;
 
           if (taskConfig) {
@@ -1063,7 +1072,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             successCount++;
           }
 
-          const delayCompleted = await waitForDelay(2000);
+          const delayCompleted = await waitForDelay(2000, scope);
           if (!delayCompleted) break;
           continue;
         } catch (error) {
@@ -1114,7 +1123,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           successCount++;
           if (!action.observed) executionWarnings.add(action.message);
         }
-        if (!await waitForDelay(2000)) break;
+        if (!await waitForDelay(2000, scope)) break;
         continue;
       }
 
@@ -1213,7 +1222,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
                 currentArgs.push(...args.slice(1));
 
                 try {
-                  const logCheckpoint = await createLogCheckpoint(activeProfileId);
+                  const logCheckpoint = await createLogCheckpoint(scope.profileId);
                   const result = await executeCommandForProfile(command, currentArgs, `${task.name} (${stage})`, null, true);
                   if (executionStatus.shouldStop || abortController.signal.aborted) break;
                   const reportSummary = getFightReportResults(task, stage, result);
@@ -1253,6 +1262,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
                     summary,
                     scheduleId,
                     `${executionRecordKey}:${task.id}:${stage}:${i}`,
+                    scope.profileId,
                     stage
                   );
                   addFightAction(createFightExecutionAction(`${task.name} (${stage})`, stage, {
@@ -1291,7 +1301,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
 
                 if (i < stageEntries.length - 1) {
                   logger.debug('等待后继续下一个关卡', { scheduleId, waitSeconds: 2 });
-                  const delayCompleted = await waitForDelay(2000);
+                  const delayCompleted = await waitForDelay(2000, scope);
                   if (!delayCompleted) break;
                 }
               }
@@ -1304,7 +1314,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
                 taskName: task.name,
                 delaySeconds: delayTime / 1000
               });
-              const delayCompleted = await waitForDelay(delayTime);
+              const delayCompleted = await waitForDelay(delayTime, scope);
               if (!delayCompleted) break;
 
               continue;
@@ -1329,7 +1339,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
                   taskName: task.name,
                   waitSeconds: 2
                 });
-                if (!(await waitForDelay(2000))) break;
+                if (!(await waitForDelay(2000, scope))) break;
                 continue;
               }
 
@@ -1351,7 +1361,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             }
           }
 
-          const fightLogCheckpoint = command === 'fight' ? await createLogCheckpoint(activeProfileId) : null;
+          const fightLogCheckpoint = command === 'fight' ? await createLogCheckpoint(scope.profileId) : null;
           const result = await executeCommandForProfile(command, args, task.name, null, true);
           if (command === 'closedown') {
             actionResults.push({
@@ -1386,6 +1396,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
               parsedTaskSummary,
               scheduleId,
               `${executionRecordKey}:${task.id}:${fightStage}:0`,
+              scope.profileId,
               fightStage
             );
             const output = (result.stdout || '') + (result.stderr || '');
@@ -1414,7 +1425,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           taskName: task.name,
           delaySeconds: delayTime / 1000
         });
-        const delayCompleted = await waitForDelay(delayTime);
+        const delayCompleted = await waitForDelay(delayTime, scope);
         if (!delayCompleted) {
           logger.warn('任务间等待已被终止信号打断', { scheduleId, taskName: task.name });
           break;
@@ -1506,10 +1517,10 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
     // 由调度入口在设备释放、Run 结算并落盘之后调用 dispatchCompletion。
     completionByResult.set(completed, {
       scheduleId,
-      ...(activeProfileId ? { profileId: activeProfileId } : {}),
-      ...(activeProfileName ? { profileName: activeProfileName } : {}),
-      ...(activeProfileNameInTitle ? { profileNameInTitle: true } : {}),
-      taskName: activeCompletionTaskName || `定时任务 ${scheduleId}`,
+      ...(scope.profileId ? { profileId: scope.profileId } : {}),
+      ...(scope.profileName ? { profileName: scope.profileName } : {}),
+      ...(scope.profileNameInTitle ? { profileNameInTitle: true } : {}),
+      taskName: scope.completionTaskName || `定时任务 ${scheduleId}`,
       totalTasks: enabledTasks.length,
       successTasks: successCount,
       failedTasks: failedCount,
@@ -1567,24 +1578,32 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
   ): Promise<ScheduleFlowExecutionResult> {
     const executionToken = Symbol(scheduleId);
     const runId = typeof options.runId === 'string' && options.runId.trim() ? options.runId : null;
-    activeProfileId = typeof options.profileId === 'string' && options.profileId ? options.profileId : undefined;
-    activeProfileName = typeof options.profileName === 'string' && options.profileName ? options.profileName : undefined;
-    activeCompletionTaskName = typeof options.completionTaskName === 'string' && options.completionTaskName
-      ? options.completionTaskName
-      : undefined;
-    activeProfileNameInTitle = options.profileNameInTitle === true;
+    // 执行范围属于本次调用：租约、并发与校验之前不改写任何共享字段，
+    // 被拒绝的请求不能影响正在运行的流程的配置归属。
+    const scope: FlowRunScope = {
+      token: executionToken,
+      runId,
+      abortController: new AbortController(),
+      profileId: typeof options.profileId === 'string' && options.profileId ? options.profileId : undefined,
+      profileName: typeof options.profileName === 'string' && options.profileName ? options.profileName : undefined,
+      completionTaskName: typeof options.completionTaskName === 'string' && options.completionTaskName
+        ? options.completionTaskName
+        : undefined,
+      profileNameInTitle: options.profileNameInTitle === true
+    };
     let unexpectedError: unknown = null;
     try {
       return await withExecutionLease({
         source: 'schedule',
         taskName: `任务流程 ${scheduleId}`,
         command: 'schedule',
-        profileId: activeProfileId ?? null
-      }, () => runTaskFlow(taskFlow, scheduleId, executionToken, lifecycle, runId));
+        profileId: scope.profileId ?? null
+      }, () => runTaskFlow(taskFlow, scheduleId, lifecycle, scope));
     } catch (error) {
       if (errorFieldOf(error, 'code') === 'MAA_EXECUTION_BUSY') {
         logger.warn('设备正被其他 MAA 任务占用，跳过任务流程', {
           scheduleId,
+          profileName: scope.profileName ?? null,
           owner: errorFieldOf(error, 'owner')
         });
         return {
@@ -1604,10 +1623,6 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       const ownsActiveExecution = activeExecutionToken === executionToken;
       if (ownsActiveExecution) {
         activeTaskProgress?.finish({ stopped: executionStatus.shouldStop });
-        activeProfileId = undefined;
-        activeProfileName = undefined;
-        activeCompletionTaskName = undefined;
-        activeProfileNameInTitle = false;
       }
       if (ownsActiveExecution && executionStatus.isRunning) {
         const wasStopped = executionStatus.shouldStop;

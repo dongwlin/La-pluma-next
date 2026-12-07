@@ -79,6 +79,8 @@ Infrast 在 `mode=10000` 时读取 `filename` 指向的 Core 排班 JSON，`plan
 
 ## 设备租约与 Run
 
+流程执行器的配置快照（`profileId`/`profileName`/完成载荷标题）随本次执行的作用域持有，只有通过并发检查并取得租约的执行才把它发布为当前流程；被设备占用、已有流程在跑或缺少配置的请求不会改写正在执行流程后续步骤的配置、日志检查点、掉落记录与养成回写。
+
 cron 触发在执行前经 `beginAgentRun` 创建 `run_daily_flow`（计划触发为 `run_daily_chain`），`onBeforeStart` 在取得租约后、第一步之前经 `startAgentRunForExecution` 复核身份；流程结束后按实际结果结算终态，不由触发时机推断。链式执行只在整条链开始时取得一次租约，各配置的执行器调用复用同一租约上下文；链的 Run `input` 只保存 `planId`、`planRevision`、`scheduleId` 与逐配置 `profileId`/`profileName`，不重复保存完整 `taskFlow`。HTTP 入口由控制器创建 Run 并把 `runId` 传入 `executeScheduleNow` / `executePlanChainNow`；不经 Run 包装的调用方（如 Telegram）`runId` 为 `null`，以 `external` 占用出现在快照。租约被占用时流程返回 `busy:true` 与 `owner`，供 HTTP 映射 409。
 
 ## 完成通知、掉落与养成回写
