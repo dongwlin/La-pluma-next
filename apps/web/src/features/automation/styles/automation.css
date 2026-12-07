@@ -615,7 +615,7 @@
 
   .automation-side-card-heading {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
     padding: 0.875rem 1rem;
@@ -637,7 +637,6 @@
     flex: 0 0 auto;
     align-items: center;
     gap: 0.5rem;
-    padding-top: 0.125rem;
   }
 
   .automation-card-switch {
