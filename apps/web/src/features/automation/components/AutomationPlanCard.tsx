@@ -437,9 +437,6 @@ export default function AutomationPlanCard({
             <div className="automation-plan-section">
               <div className="automation-plan-section-heading">
                 <span>配置顺序</span>
-                <span className="automation-plan-section-count">
-                  {planProfiles.length}/{profiles.length}
-                </span>
               </div>
               {profiles.length === 0 ? (
                 <EmptyState compact title="还没有执行配置" />
