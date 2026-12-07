@@ -555,7 +555,6 @@ export default function AutomationWorkspace() {
             <AutomationPlanCard
               plans={plans}
               profiles={profiles}
-              activeProfileId={activeProfileId}
               selectedPlanId={selectedPlanId}
               locked={isFlowEditingLocked}
               saving={planActions.busy}

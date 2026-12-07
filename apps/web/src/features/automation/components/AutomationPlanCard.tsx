@@ -55,7 +55,6 @@ import type { TaskExecutionResult } from '../utils/automationTaskProgress'
 export interface AutomationPlanCardProps {
   plans: readonly ExecutionPlan[]
   profiles: readonly ExecutionProfile[]
-  activeProfileId: string | null
   selectedPlanId: string | null
   locked: boolean
   saving: boolean
@@ -198,7 +197,6 @@ function ChainProfileRow({
 export default function AutomationPlanCard({
   plans,
   profiles,
-  activeProfileId,
   selectedPlanId,
   locked,
   saving,
@@ -223,6 +221,12 @@ export default function AutomationPlanCard({
         return profile ? [profile] : []
       })
     : []
+  const orderedProfiles = selectedPlan
+    ? [
+        ...planProfiles,
+        ...profiles.filter(profile => !selectedPlan.profileIds.includes(profile.id)),
+      ]
+    : [...profiles]
   const chainForPlan = selectedPlan && chainProgress?.planId === selectedPlan.id ? chainProgress : null
   const summaryForPlan = selectedPlan && chainSummary?.planId === selectedPlan.id ? chainSummary : null
   const runningProfileId = chainForPlan?.currentProfileIndex !== null
@@ -441,7 +445,7 @@ export default function AutomationPlanCard({
                 <EmptyState compact title="还没有执行配置" />
               ) : (
                 <ul className="automation-plan-profiles">
-                  {profiles.map(profile => {
+                  {orderedProfiles.map(profile => {
                     const order = selectedPlan.profileIds.indexOf(profile.id)
                     const included = order >= 0
                     const isFirst = order === 0
@@ -455,15 +459,6 @@ export default function AutomationPlanCard({
                           disabled={!enabled}
                           onChange={checked => toggleProfile(profile.id, checked)}
                         />
-                        {profile.id === activeProfileId && (
-                          <Badge variant="secondary">当前</Badge>
-                        )}
-                        {profile.taskFlow.length === 0 && (
-                          <span className="automation-plan-profile-empty">空流程</span>
-                        )}
-                        {included && (
-                          <span className="automation-plan-profile-order">{order + 1}</span>
-                        )}
                         <div className="automation-plan-profile-actions">
                           <Button
                             type="button"
@@ -521,7 +516,7 @@ export default function AutomationPlanCard({
                   className="automation-card-switch"
                 />
               </div>
-              {selectedPlan.schedule.enabled ? (
+              {selectedPlan.schedule.enabled && (
                 <div className="automation-schedule-body p-0!">
                   {scheduleEntries.length === 0 ? (
                     <EmptyState compact title="还没有执行时间" />
@@ -581,15 +576,6 @@ export default function AutomationPlanCard({
                       <Plus size={20} aria-hidden="true" />
                     </Button>
                   </div>
-                </div>
-              ) : (
-                <div className="automation-schedule-paused">
-                  <Badge variant="secondary" className="font-normal">已暂停</Badge>
-                  <span className="automation-schedule-paused-times">
-                    {scheduleEntries.length === 0
-                      ? '未设置执行时间'
-                      : scheduleEntries.map(entry => entry.time).join(' / ')}
-                  </span>
                 </div>
               )}
             </div>
