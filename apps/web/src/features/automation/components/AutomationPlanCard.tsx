@@ -582,7 +582,7 @@ export default function AutomationPlanCard({
                             aria-label={`删除 ${entry.time}`}
                             title="删除时间"
                           >
-                            <X size={14} strokeWidth={2.4} aria-hidden="true" />
+                            <X size={13} strokeWidth={2.4} aria-hidden="true" />
                           </Button>
                         )}
                       </div>
