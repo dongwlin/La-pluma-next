@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { getErrorMessage } from '@/shared/api'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { startWebrtc } from '../api'
 import { buildScrcpyOptions, usePreviewStore } from '../store/previewStore'
 import { isPageHidden, usePageVisible } from '@/shared/hooks/usePageVisible'
@@ -23,6 +24,7 @@ export function usePreviewSessionOwner({ automationAvailable = true, infrastruct
   const customMaxSize = usePreviewStore(state => state.customMaxSize)
   const customBitrateMbps = usePreviewStore(state => state.customBitrateMbps)
   const visible = usePageVisible()
+  const profileId = useCurrentExecutionProfileId()
   const [attempt, setAttempt] = useState(0)
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
@@ -45,7 +47,8 @@ export function usePreviewSessionOwner({ automationAvailable = true, infrastruct
       if (startInfrastructure) {
         signalingUrl = await startInfrastructure(signal)
       } else {
-        const result = await startWebrtc('default', options.deviceId, signal)
+        if (!profileId) throw new Error('请先创建并选择执行配置')
+        const result = await startWebrtc(profileId, options.deviceId, signal)
         if (!result.success) throw new Error(getErrorMessage(result))
         signalingUrl = result.data?.signalingUrl
       }

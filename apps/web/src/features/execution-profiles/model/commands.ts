@@ -241,6 +241,29 @@ export interface ExecutionPlanDraft extends ExecutionPlanPatch {
 const PLAN_SAVE_RETRY_LIMIT = 3
 const SCHEDULE_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/
 
+/**
+ * 计划 id 必须是 UUID v4；`crypto.randomUUID` 只在安全上下文可用，
+ * 局域网 HTTP 访问时退回 `getRandomValues`（非安全上下文仍可用）。
+ */
+function createPlanId(): string {
+  const cryptoApi = typeof globalThis.crypto === 'undefined' ? null : globalThis.crypto
+  if (cryptoApi && typeof cryptoApi.randomUUID === 'function') return cryptoApi.randomUUID()
+  const bytes = new Uint8Array(16)
+  if (cryptoApi && typeof cryptoApi.getRandomValues === 'function') {
+    cryptoApi.getRandomValues(bytes)
+  } else {
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Math.floor(Math.random() * 256)
+    }
+  }
+  const versionByte = bytes[6] ?? 0
+  const variantByte = bytes[8] ?? 0
+  bytes[6] = (versionByte & 0x0f) | 0x40
+  bytes[8] = (variantByte & 0x3f) | 0x80
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
 let documentMutationTail: Promise<unknown> = Promise.resolve()
 
 function enqueueDocumentMutation<T>(run: () => Promise<T>): Promise<T> {
@@ -356,7 +379,7 @@ export async function createExecutionPlan(
 ): Promise<ExecutionPlanCommandResult> {
   const name = draft.name.trim()
   if (!name) return { ok: false, message: '计划名称不能为空' }
-  const planId = crypto.randomUUID()
+  const planId = createPlanId()
   return savePlanMutation(client, planId, document => {
     const plan = normalizePlan({
       id: planId,
