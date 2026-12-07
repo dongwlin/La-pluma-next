@@ -124,9 +124,12 @@ export async function getCopilotSet(copilotId: string, signal?: AbortSignal): Pr
 export async function getCopilotSetPlan(
   copilotId: string,
   raid: CopilotRaid = 'normal',
+  profileId?: string,
   signal?: AbortSignal,
 ): Promise<ApiResponse> {
-  return readApiResponse(`${API_BASE_URL}/agent/copilot-sets/${encodeURIComponent(copilotId)}/plan?raid=${raid}`, {
+  const params = new URLSearchParams({ raid })
+  if (profileId) params.set('profileId', profileId)
+  return readApiResponse(`${API_BASE_URL}/agent/copilot-sets/${encodeURIComponent(copilotId)}/plan?${params}`, {
     signal,
     validate: isCopilotSetPlanPayload,
     invalidPayloadMessage: '作业集计划格式不正确',

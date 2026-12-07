@@ -73,6 +73,7 @@ export function useStatisticsCommands(): StatisticsCommands {
   }
 
   const progressOptions = {
+    profileId,
     onProgress: (message: string) => notifyProgress(message, STATISTICS_NOTICE_ID),
     applyRecognitionSnapshot,
   }

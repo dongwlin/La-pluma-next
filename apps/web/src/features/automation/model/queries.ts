@@ -28,7 +28,7 @@ const invalidActivityPayloadError = () => new ApiRequestError({
 export const activityQueryOptions = (profileId: string, clientType?: string) => queryOptions({
   queryKey: automationKeys.query('activity', profileId, clientType ?? 'profile'),
   queryFn: async ({ signal }): Promise<AutomationActivityPayload> => {
-    const payload = unwrapApiResponse<unknown>(await getActivity(clientType, signal))
+    const payload = unwrapApiResponse<unknown>(await getActivity(profileId, clientType, signal))
     const activity = normalizeActivityPayload(payload)
     if (!activity) throw invalidActivityPayloadError()
     return activity

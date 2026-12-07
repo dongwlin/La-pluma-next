@@ -58,6 +58,7 @@ export function useTrainingQueueCommands(
   const queueKey = useMemo(() => trainingKeys.query('queue', profileId ?? ''), [profileId])
 
   const context = useMemo<TrainingQueueCommandContext>(() => ({
+    profileId,
     getSnapshot: () => queryClient.getQueryData<TrainingQueueSnapshot>(queueKey),
     commitSnapshot: snapshot => {
       queryClient.setQueryData(queueKey, snapshot)
@@ -66,7 +67,7 @@ export function useTrainingQueueCommands(
       queryKey: queueKey,
       exact: true,
     }),
-  }), [queryClient, queueKey])
+  }), [profileId, queryClient, queueKey])
 
   const pendingOperatorIds = useMemo(
     () => new Set(state.pending.map(entry => entry.operatorId)),

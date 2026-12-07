@@ -11,7 +11,7 @@ import { gameDataKeys } from './queryKeys'
 export const depotQueryOptions = (profileId: string) => queryOptions({
   queryKey: gameDataKeys.query('depot', profileId),
   queryFn: async ({ signal }): Promise<DepotDataDetailed | null> => {
-    const data = unwrapApiResponse<DepotDataDetailed | null>(await getDepotData(signal))
+    const data = unwrapApiResponse<DepotDataDetailed | null>(await getDepotData(profileId, signal))
     return data ? { ...data, items: data.items ?? [] } : null
   },
 })
@@ -20,7 +20,7 @@ export const depotQueryOptions = (profileId: string) => queryOptions({
 export const operBoxQueryOptions = (profileId: string) => queryOptions({
   queryKey: gameDataKeys.query('operbox', profileId),
   queryFn: async ({ signal }): Promise<OperBoxData | null> => {
-    const data = unwrapApiResponse<OperBoxData | null>(await getOperBoxData(signal))
+    const data = unwrapApiResponse<OperBoxData | null>(await getOperBoxData(profileId, signal))
     return data ? { ...data, data: data.data ?? [] } : null
   },
 })

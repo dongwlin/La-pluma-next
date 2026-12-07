@@ -9,7 +9,10 @@ import {
 import type { TrainingSettings } from '../types'
 
 export interface TrainingSettingsController extends TrainingSettingsOwnerState {
-  readonly update: (patch: TrainingSettingsPatch) => Promise<TrainingSettingsWriteOutcome>
+  readonly update: (
+    patch: TrainingSettingsPatch,
+    profileId?: string,
+  ) => Promise<TrainingSettingsWriteOutcome>
   readonly hydrate: (settings?: TrainingSettings | null) => boolean
   readonly adopt: (settings?: TrainingSettings | null) => boolean
   readonly reset: () => void
@@ -22,7 +25,7 @@ export function useTrainingSettings(
   const state = useSyncExternalStore(owner.subscribe, owner.getState, owner.getState)
 
   const update = useCallback(
-    (patch: TrainingSettingsPatch) => owner.update(patch),
+    (patch: TrainingSettingsPatch, profileId?: string) => owner.update(patch, profileId),
     [owner],
   )
   const hydrate = useCallback(

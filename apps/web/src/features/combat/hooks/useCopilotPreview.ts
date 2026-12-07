@@ -11,7 +11,7 @@ export interface UseCopilotPreviewResult {
   readonly preview: CopilotSetInfo | null
   readonly isLoading: boolean
   readonly load: (input: CopilotPreviewLoadInput) => Promise<CopilotPreviewOutcome>
-  readonly refreshSet: (setId: string, raid: CopilotRaid) => Promise<CopilotSetItem[] | null>
+  readonly refreshSet: (setId: string, raid: CopilotRaid, profileId: string) => Promise<CopilotSetItem[] | null>
   readonly resetProgressView: (setId: string) => void
   readonly cancel: () => void
   readonly clear: () => void
@@ -40,7 +40,7 @@ export function useCopilotPreview({
     [instance],
   )
   const refreshSet = useCallback(
-    (setId: string, raid: CopilotRaid) => instance.refreshSet(setId, raid),
+    (setId: string, raid: CopilotRaid, profileId: string) => instance.refreshSet(setId, raid, profileId),
     [instance],
   )
   const resetProgressView = useCallback(

@@ -412,7 +412,7 @@ export default function CombatWorkspace() {
 
     const raid = normalizeRaidValue(activeSetRun.raid ?? advancedParams.copilot?.raid)
     void (async () => {
-      const copilots = await refreshCopilotSet(setId, raid)
+      const copilots = await refreshCopilotSet(setId, raid, profileId ?? '')
       if (!copilots?.length) return
       const currentRaid = normalizeRaidValue(configChannel.getState().draft?.advancedParams.copilot?.raid)
       const selected = syncQueueSet(
@@ -423,7 +423,7 @@ export default function CombatWorkspace() {
       )
       saveSelectedCopilotIndexes(selected, setId)
     })()
-  }, [activeSetPreview, activeSetRun, advancedParams.copilot?.raid, configChannel, configLoadState, refreshCopilotSet, saveSelectedCopilotIndexes, syncQueueSet])
+  }, [activeSetPreview, activeSetRun, advancedParams.copilot?.raid, configChannel, configLoadState, profileId, refreshCopilotSet, saveSelectedCopilotIndexes, syncQueueSet])
 
   const buildCommandArgs = (task: CombatTask): string[] => buildCombatCommandArgs(task.id, {
     input: taskInputs[task.id] || '',
@@ -623,6 +623,7 @@ export default function CombatWorkspace() {
         input: rawValue ?? (taskInputs['copilot'] || ''),
         mode: panelStores.copilotPreviewMode.get(),
         raid,
+        profileId: profileId ?? '',
       })
       if (outcome.status === 'cancelled') {
         if (pendingPreviewRequestRef.current === requestId) {
@@ -663,6 +664,7 @@ export default function CombatWorkspace() {
     loadCopilotPreview,
     panelStores.copilotPreviewMode,
     copilotSetSelections,
+    profileId,
     saveSelectedCopilotIndexes,
     syncQueueSet,
     taskInputs,
@@ -688,6 +690,7 @@ export default function CombatWorkspace() {
     const outcome = await loadCopilotPreviewData(queryClient, {
       target,
       raid: normalizeRaidValue(advancedParams.copilot?.raid),
+      profileId: profileId ?? '',
     }, {
       signal: controller.signal,
       force: false,

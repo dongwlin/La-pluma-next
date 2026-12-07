@@ -1,4 +1,4 @@
-import { keepPreviousData, queryOptions, type QueryClient } from '@tanstack/react-query'
+import { queryOptions, type Query, type QueryClient } from '@tanstack/react-query'
 import { unwrapApiResponse } from '@/shared/api'
 import {
   operBoxQueryOptions,
@@ -35,7 +35,7 @@ export interface TrainingStatusCountsFilters {
 export const trainingQueueQueryOptions = (profileId: string) => queryOptions({
   queryKey: trainingKeys.query('queue', profileId),
   queryFn: async ({ signal }): Promise<TrainingQueueSnapshot> => (
-    unwrapApiResponse<TrainingQueueSnapshot>(await getTrainingQueue(signal))
+    unwrapApiResponse<TrainingQueueSnapshot>(await getTrainingQueue(profileId, signal))
   ),
 })
 
@@ -52,10 +52,11 @@ export interface TrainingCandidatePage {
 }
 
 const readCandidatePage = async (
+  profileId: string,
   filters: TrainingCandidateFilters,
   signal: AbortSignal,
 ): Promise<TrainingCandidatePage> => {
-  const response = await getOperatorList(toOperatorListFilters(filters), signal)
+  const response = await getOperatorList(toOperatorListFilters(filters), profileId, signal)
   const payload = unwrapApiResponse(response)
   return {
     operators: extractOperatorRows(payload),
@@ -64,9 +65,10 @@ const readCandidatePage = async (
 }
 
 const readCandidateRows = async (
+  profileId: string,
   filters: TrainingCandidateFilters,
   signal: AbortSignal,
-): Promise<TrainingOperator[]> => (await readCandidatePage(filters, signal)).operators
+): Promise<TrainingOperator[]> => (await readCandidatePage(profileId, filters, signal)).operators
 
 /**
  * 目录与持有干员属于 `game-data` 的共享只读资源。这里通过 QueryClient 的
@@ -117,7 +119,7 @@ export const trainingCandidatesQueryOptions = (
     filters.needsElite2 ?? false,
   ),
   queryFn: async ({ client, signal }): Promise<TrainingCandidatePage> => {
-    const page = await readCandidatePage(filters, signal)
+    const page = await readCandidatePage(profileId, filters, signal)
     if (filters.status !== 'all' || page.operators.length > 0) return page
 
     const [catalog, ownedOperators] = await Promise.all([
@@ -139,12 +141,12 @@ export const trainingCandidatesQueryOptions = (
 export const trainingStatusCountsQueryOptions = (
   profileId: string,
   filters: TrainingStatusCountsFilters,
-) => queryOptions({
+) => queryOptions<TrainingStatusCounts, Error, TrainingStatusCounts, readonly unknown[]>({
   queryKey: trainingKeys.query('counts', profileId, filters.rarity ?? null, filters.needsElite2 ?? false),
   queryFn: async ({ client, signal }): Promise<TrainingStatusCounts> => {
     const [trainableRows, ownedRows, catalog, operBoxRows] = await Promise.all([
-      readCandidateRows({ status: 'trainable', ...filters }, signal),
-      readCandidateRows({ status: 'owned', ...filters }, signal),
+      readCandidateRows(profileId, { status: 'trainable', ...filters }, signal),
+      readCandidateRows(profileId, { status: 'owned', ...filters }, signal),
       readOperatorCatalog(client, profileId, signal),
       readOperBoxRows(client, profileId, signal),
     ])
@@ -157,7 +159,10 @@ export const trainingStatusCountsQueryOptions = (
       filters,
     })
   },
-  placeholderData: keepPreviousData,
+  placeholderData: (
+    previousData: TrainingStatusCounts | undefined,
+    previousQuery: Query<TrainingStatusCounts, Error, TrainingStatusCounts, readonly unknown[]> | undefined,
+  ) => previousQuery?.queryKey[2] === profileId ? previousData : undefined,
   structuralSharing: (previous, next) => mergeTrainingStatusCounts(
     previous as TrainingStatusCounts | undefined,
     next as TrainingStatusCounts,

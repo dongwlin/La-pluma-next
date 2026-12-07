@@ -148,7 +148,7 @@ export interface TrainingPlanQueueContext {
 export interface TrainingPlanOwnerOptions {
   generatePlan?: (options: TrainingPlanOptions) => Promise<ApiResponse>
   applyPlan?: (data: ApplyTrainingPlanData) => Promise<ApiResponse>
-  retrySync?: () => Promise<ApiResponse>
+  retrySync?: (profileId?: string) => Promise<ApiResponse>
   publish?: (invalidation: ResourceInvalidation) => void
   settleAutomationConfig?: (profileId?: string | null) => Promise<ConfigSettleResult>
   readSettings?: () => TrainingSettingsOwnerState
@@ -254,7 +254,7 @@ const defaultSettleAutomationConfig = (profileId?: string | null): Promise<Confi
 export class TrainingPlanOwner {
   private readonly generatePlan: (options: TrainingPlanOptions) => Promise<ApiResponse>
   private readonly applyPlan: (data: ApplyTrainingPlanData) => Promise<ApiResponse>
-  private readonly retrySyncRequest: () => Promise<ApiResponse>
+  private readonly retrySyncRequest: (profileId?: string) => Promise<ApiResponse>
   private readonly publishInvalidation: (invalidation: ResourceInvalidation) => void
   private readonly settleAutomationConfig: (profileId?: string | null) => Promise<ConfigSettleResult>
   private readonly readSettings: () => TrainingSettingsOwnerState
@@ -582,7 +582,7 @@ export class TrainingPlanOwner {
     this.notify()
 
     try {
-      const response = await this.retrySyncRequest()
+      const response = await this.retrySyncRequest(context.profileId ?? undefined)
       const responseSync = readFlowSync(readResponseData(response).flowSync)
       const refreshed = await this.refreshQueue(context)
       if (!response.success && !responseSync) {

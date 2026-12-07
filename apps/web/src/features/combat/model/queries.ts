@@ -103,11 +103,11 @@ export const copilotSetQueryOptions = (setId: string) => queryOptions({
   ),
 })
 
-export const copilotSetPlanQueryOptions = (setId: string, raid: CopilotRaid) => queryOptions({
-  queryKey: combatKeys.query('copilot-set-plan', setId, raid),
+export const copilotSetPlanQueryOptions = (setId: string, raid: CopilotRaid, profileId: string) => queryOptions({
+  queryKey: combatKeys.query('copilot-set-plan', setId, raid, profileId),
   queryFn: async ({ signal }): Promise<CopilotPlanPayload> => {
     const plan = readCopilotPlanPayload(
-      unwrapApiResponse(await getCopilotSetPlan(setId, raid, signal)),
+      unwrapApiResponse(await getCopilotSetPlan(setId, raid, profileId, signal)),
     )
     if (!plan) throw invalidPayloadError('作业集计划格式不正确')
     return plan
@@ -137,6 +137,7 @@ export interface CopilotPreviewLoadOptions {
 export interface CopilotPreviewLoadRequest {
   readonly target: CopilotPreviewTarget
   readonly raid: CopilotRaid
+  readonly profileId: string
 }
 
 export function describeCopilotPreviewFailure(
@@ -161,7 +162,7 @@ export async function loadCopilotPreview(
   request: CopilotPreviewLoadRequest,
   context: CopilotPreviewLoadOptions,
 ): Promise<CopilotPreviewOutcome> {
-  const { target, raid } = request
+  const { target, raid, profileId } = request
 
   // 取消后不再发起后续读取（例如计划已返回但成员列表尚未开始）。
   const ensureActive = () => {
@@ -172,7 +173,7 @@ export async function loadCopilotPreview(
 
   const fetchPlan = async () => {
     ensureActive()
-    const options = copilotSetPlanQueryOptions(target.id, raid)
+    const options = copilotSetPlanQueryOptions(target.id, raid, profileId)
     context.track(options.queryKey)
     return client.fetchQuery({ ...options, ...(context.force ? { staleTime: 0 } : {}) })
   }

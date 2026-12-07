@@ -68,7 +68,7 @@ export interface TrainingSettingsWriteOutcome {
 }
 
 export interface TrainingSettingsOwnerOptions {
-  write?: (settings: TrainingSettingsPatch) => Promise<ApiResponse<unknown>>
+  write?: (settings: TrainingSettingsPatch, profileId?: string) => Promise<ApiResponse<unknown>>
   publish?: (invalidation: ResourceInvalidation) => void
 }
 
@@ -129,7 +129,10 @@ const describeError = (error: unknown): string => (
  * 写入仍在执行时插入第二个并发写。
  */
 export class TrainingSettingsOwner {
-  private readonly writeRequest: (settings: TrainingSettingsPatch) => Promise<ApiResponse<unknown>>
+  private readonly writeRequest: (
+    settings: TrainingSettingsPatch,
+    profileId?: string,
+  ) => Promise<ApiResponse<unknown>>
   private readonly publishInvalidation: (invalidation: ResourceInvalidation) => void
 
   private tail: Promise<void> = Promise.resolve()
@@ -219,7 +222,7 @@ export class TrainingSettingsOwner {
    * 立即更新页面值与 revision（计划据此失效）；写入完成时只有仍是最新编辑的
    * 响应可以确认或回滚页面值。旧响应只更新内部 persisted，供后续失败回滚。
    */
-  update(patch: TrainingSettingsPatch): Promise<TrainingSettingsWriteOutcome> {
+  update(patch: TrainingSettingsPatch, profileId?: string): Promise<TrainingSettingsWriteOutcome> {
     const requested = copyPatch(patch)
     const next = mergeSettings(this.state.settings, requested)
     if (settingsEqual(next, this.state.settings)) {
@@ -247,7 +250,7 @@ export class TrainingSettingsOwner {
       let failure: string | null = null
 
       try {
-        const response = await this.writeRequest(requested)
+        const response = await this.writeRequest(requested, profileId)
         if (response.success) {
           saved = coerceSettings(
             response.data,

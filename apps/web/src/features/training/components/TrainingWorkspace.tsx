@@ -49,6 +49,7 @@ export default function TrainingWorkspace() {
     settings,
     revision: settingsRevision,
     update: updateSettings,
+    hydrate: hydrateSettings,
     reset: resetSettings,
   } = useTrainingSettings()
 
@@ -98,7 +99,8 @@ export default function TrainingWorkspace() {
     settingsProfileRef.current = profileId
     if (previous === null || previous === profileId) return
     resetSettings()
-  }, [profileId, resetSettings])
+    hydrateSettings(queueSnapshot?.settings)
+  }, [hydrateSettings, profileId, queueSnapshot, resetSettings])
   const {
     pendingAdds,
     pendingRemoves,
@@ -180,6 +182,7 @@ export default function TrainingWorkspace() {
       if (event.type !== 'updated' || event.action.type !== 'success') return
       if (event.query.queryKey.length !== queueKey.length) return
       if (event.query.queryKey[0] !== queueKey[0] || event.query.queryKey[1] !== queueKey[1]) return
+      if (event.query.queryKey[2] !== queueKey[2]) return
       const snapshot = event.query.state.data as TrainingQueueSnapshot | undefined
       if (!snapshot) return
       setRecentlyRemoved(current => (
@@ -279,7 +282,7 @@ export default function TrainingWorkspace() {
   const handleUpdateSettings = (patch: Partial<TrainingSettings>) => {
     // 编辑立即作废旧计划：即使随后写入失败，旧计划也不能继续被应用。
     invalidatePlan()
-    void updateSettings(patch).then(outcome => {
+    void updateSettings(patch, profileId ?? undefined).then(outcome => {
       if (outcome.status === 'failed' && !outcome.superseded) {
         showError(TRAINING_SETTINGS_FAILURE_MESSAGE)
       }

@@ -83,6 +83,7 @@ export type StatisticsRecognitionSnapshot =
   | { kind: 'operbox'; operBox: OperBoxData }
 
 export interface StatisticsCommandProgressOptions {
+  profileId?: string | null
   /** 命令阶段变化时同步提示；即使 Activity 隐藏也会继续收到。 */
   onProgress?: (message: string) => void
   /**
@@ -115,8 +116,8 @@ export interface StatisticsCommandOwnerOptions {
   execution?: StatisticsCommandExecutionPort
   runCommand?: typeof defaultExecuteCommand
   readRun?: (runId: string, signal?: AbortSignal) => Promise<ApiResponse<AgentRun>>
-  parseDepot?: (signal?: AbortSignal) => Promise<ApiResponse>
-  parseOperBox?: (signal?: AbortSignal) => Promise<ApiResponse>
+  parseDepot?: (profileId: string, signal?: AbortSignal) => Promise<ApiResponse>
+  parseOperBox?: (profileId: string, signal?: AbortSignal) => Promise<ApiResponse>
   fetchMaterials?: (signal?: AbortSignal) => Promise<ApiResponse>
   publish?: (invalidation: ResourceInvalidation) => void
   timeouts?: Partial<StatisticsCommandTimeouts>
@@ -316,8 +317,8 @@ export class StatisticsCommandOwner {
   private readonly execution: StatisticsCommandExecutionPort
   private readonly runCommand: typeof defaultExecuteCommand
   private readonly readRun: (runId: string, signal?: AbortSignal) => Promise<ApiResponse<AgentRun>>
-  private readonly parseDepot: (signal?: AbortSignal) => Promise<ApiResponse>
-  private readonly parseOperBox: (signal?: AbortSignal) => Promise<ApiResponse>
+  private readonly parseDepot: (profileId: string, signal?: AbortSignal) => Promise<ApiResponse>
+  private readonly parseOperBox: (profileId: string, signal?: AbortSignal) => Promise<ApiResponse>
   private readonly fetchMaterials: (signal?: AbortSignal) => Promise<ApiResponse>
   private readonly publish: (invalidation: ResourceInvalidation) => void
   private readonly timeouts: StatisticsCommandTimeouts
@@ -383,6 +384,9 @@ export class StatisticsCommandOwner {
     if (this.resumable) this.resumable = null
 
     if (kind === 'materials') return this.runMaterials(options)
+    if (!options.profileId) {
+      return { status: 'failed', kind, message: '请先选择执行配置' }
+    }
     return this.runRecognition(kind, options)
   }
 
@@ -399,6 +403,9 @@ export class StatisticsCommandOwner {
     const resumable = this.resumable
     if (!resumable) {
       return { status: 'idle', message: '没有可继续的识别结果。' }
+    }
+    if (!options.profileId) {
+      return { status: 'failed', kind: resumable.kind, message: '请先选择执行配置' }
     }
 
     const operation = this.beginOperation()
@@ -503,11 +510,13 @@ export class StatisticsCommandOwner {
     options: StatisticsCommandProgressOptions,
   ): Promise<StatisticsCommandResult> {
     const kind = command.kind
+    const profileId = options.profileId
+    if (!profileId) return this.finishFailure(kind, '请先选择执行配置', null, options)
 
     try {
       const runFailure = await this.waitForRunOutcome(operation, command, submittedRun, options)
       if (runFailure) return runFailure
-      return await this.parseAndFinish(operation, command, options)
+      return await this.parseAndFinish(operation, command, profileId, options)
     } catch (error) {
       const interrupted = this.finishIfInterrupted(operation, kind, options)
       if (interrupted) return interrupted
@@ -573,13 +582,14 @@ export class StatisticsCommandOwner {
   private async parseAndFinish(
     operation: CommandOperation,
     command: ResumableCommand,
+    profileId: string,
     options: StatisticsCommandProgressOptions,
   ): Promise<StatisticsCommandResult> {
     const kind = command.kind
     operation.arm(this.timeouts.parse)
     this.enter(operation, kind, 'parsing', '识别完成，正在解析数据...', options)
 
-    const payload = await this.waitForParsedResult(operation, kind)
+    const payload = await this.waitForParsedResult(operation, kind, profileId)
     const label = RECOGNITION_LABELS[kind]
 
     if (payload.kind === 'depot') {
@@ -616,6 +626,7 @@ export class StatisticsCommandOwner {
   private async waitForParsedResult(
     operation: CommandOperation,
     kind: StatisticsRecognitionKind,
+    profileId: string,
   ): Promise<RecognitionPayload> {
     const parse = kind === 'depot' ? this.parseDepot : this.parseOperBox
 
@@ -623,7 +634,7 @@ export class StatisticsCommandOwner {
       throwIfAborted(operation.signal)
 
       try {
-        const result = await parse(operation.signal)
+        const result = await parse(profileId, operation.signal)
         if (result.success) {
           const payload = readRecognitionPayload(kind, result.data)
           // 日志尚未写入完成时解析端点会返回空数据或错误信封；继续等待而不是重执行命令。
