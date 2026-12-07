@@ -15,7 +15,7 @@ curl http://localhost:3000/api/agent/openapi.json
 curl http://localhost:3000/api/agent/status
 ```
 
-返回 MAA 版本、任务状态、ADB 连接、前台窗口、WebRTC 预览可用性、最近日志与下一步建议。连接相关接口默认读取 `profileId:"default"`，也可选择其它已保存配置；显式传入的 `adbPath`、`address` 或 `clientType` 覆盖配置中的同名字段。
+返回 MAA 版本、任务状态、ADB 连接、前台窗口、WebRTC 预览可用性、最近日志与下一步建议。连接相关接口的 `profileId` 是执行配置 UUID，省略时使用 `activeProfileId`；显式传入非 UUID（含旧连接名 `default`）返回 400 `AGENT_VALIDATION_PROFILE_ID_INVALID`，已不存在的 UUID 返回 404。显式传入的 `adbPath`、`address` 或 `clientType` 覆盖配置中的同名字段。
 
 ## 运行环境诊断
 
@@ -38,18 +38,18 @@ curl 'http://localhost:3000/api/agent/diagnostics?command=roguelike'
 ## 推荐执行流程
 
 ```bash
-# 检查模拟器连接
+# 检查模拟器连接（profileId 取 GET /api/agent/execution-profiles 的 profiles[].id）
 curl -X POST http://localhost:3000/api/agent/actions/test-connection \
-  -H 'Content-Type: application/json' -d '{"profileId":"default"}'
+  -H 'Content-Type: application/json' -d '{"profileId":"6f1c2a9e-3b7d-4c1e-9a52-1d8e7f3b6c40"}'
 
 # WebRTC 实时预览
 curl -X POST http://localhost:3000/api/agent/webrtc/start \
-  -H 'Content-Type: application/json' -d '{"profileId":"default","deviceId":"mumu-la-pluma"}'
+  -H 'Content-Type: application/json' -d '{"profileId":"6f1c2a9e-3b7d-4c1e-9a52-1d8e7f3b6c40","deviceId":"mumu-la-pluma"}'
 
 # 启动游戏
 curl -X POST http://localhost:3000/api/agent/actions/start-game \
   -H 'Content-Type: application/json' -H 'Idempotency-Key: start-game-20260712-01' \
-  -d '{"profileId":"default","waitForCompletion":true}'
+  -d '{"profileId":"6f1c2a9e-3b7d-4c1e-9a52-1d8e7f3b6c40","waitForCompletion":true}'
 
 # 先检查理智作战计划，不触发 MAA
 curl -X POST http://localhost:3000/api/agent/actions/fight \

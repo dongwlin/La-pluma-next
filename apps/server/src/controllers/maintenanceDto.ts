@@ -50,7 +50,7 @@ export function resolveMaintenanceConnection(request: MaintenanceRequest): Promi
   return resolveRequestConnection(request, { allowOverrides: true });
 }
 
-/** 可选 `profileId`：仅已知执行配置 UUID 生效，旧连接 profile 名回退 activeProfileId。 */
+/** 可选 `profileId`：空白回退 activeProfileId，非 UUID 或已不存在的配置直接报错。 */
 export function resolveMaintenanceProfileId(request: MaintenanceRequest): Promise<string | undefined> {
   return resolveRequestProfileId(request);
 }

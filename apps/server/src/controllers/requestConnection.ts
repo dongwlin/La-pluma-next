@@ -35,8 +35,8 @@ export async function resolveRequestConnection(
 }
 
 /**
- * 执行配置 id 与旧连接 profile 名共用 `profileId` 字段：只有已知 UUID 才视为
- * 执行配置，其它值按未提供处理并回退 activeProfileId，避免旧调用方 400。
+ * 执行配置 id 解析：空白按未提供处理，由调用方回退 activeProfileId；
+ * 显式传入的非 UUID 返回 400，不把旧连接 profile 名静默当成活动配置。
  */
 export async function resolveRequestProfileId(
   req: RequestConnectionSource

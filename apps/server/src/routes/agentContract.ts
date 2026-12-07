@@ -199,10 +199,18 @@ const runtimeDefault = (key: RuntimeDefaultKey): { 'x-la-pluma-runtime-default':
 
 const profileIdProperty: JsonSchema = {
   type: 'string',
-  minLength: 1,
-  maxLength: 64,
-  pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$',
-  description: 'Execution profile id; omitted values resolve to the active profile. Explicit connection fields override values loaded from this profile.'
+  minLength: 36,
+  maxLength: 36,
+  pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
+  description: 'Execution profile id (UUID v4); omitted values resolve to the active profile. Explicit connection fields override values loaded from this profile.'
+};
+
+const planIdProperty: JsonSchema = {
+  type: 'string',
+  minLength: 36,
+  maxLength: 36,
+  pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
+  description: 'Execution plan id (UUID v4).'
 };
 
 const runIdProperty: JsonSchema = {
@@ -889,7 +897,7 @@ export const AGENT_OPERATIONS: readonly RegisteredAgentOperation[] = Object.free
     path_schema: {
       type: 'object',
       required: ['planId'],
-      properties: { planId: profileIdProperty }
+      properties: { planId: planIdProperty }
     }
   })
 ]);
