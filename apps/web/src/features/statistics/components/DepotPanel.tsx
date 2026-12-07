@@ -6,6 +6,7 @@ import {
   useItemIconCacheVersion,
 } from '@/features/game-data'
 import { useAutomationAvailability } from '@/features/runtime-status'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { motion, useReducedMotion } from 'framer-motion'
 import { ArrowUp, LoaderCircle, Package as PackageIcon } from 'lucide-react'
 import { Badge } from '@/shared/ui/badge'
@@ -43,7 +44,11 @@ export default function DepotPanel({ isActive, command }: DepotPanelProps) {
   } = usePanelScrollTop(shouldReduceMotion)
   // 资源更新成功后推进，使同一图标的 `<img src>` 换到新的浏览器缓存身份。
   const itemIconVersion = useItemIconCacheVersion()
-  const depotQuery = useQuery(depotQueryOptions())
+  const profileId = useCurrentExecutionProfileId()
+  const depotQuery = useQuery({
+    ...depotQueryOptions(profileId ?? ''),
+    enabled: Boolean(profileId),
+  })
   const [failedDepotImages, setFailedDepotImages] = useState<Record<string, boolean>>({})
   const [failedDepotImagesVersion, setFailedDepotImagesVersion] = useState(itemIconVersion)
 

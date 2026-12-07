@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import {
   connectionConfigQueryOptions,
+  getSettingsConnectionOwner,
   settingsConnectionOwner,
-  type ConnectionConfigOwner,
-  type ConnectionConfigSaveOutcome,
-  type ConnectionConfigState,
 } from '../model/connectionConfig'
+import type { ConnectionConfigSaveOutcome, ConnectionConfigState } from '../model/connectionConfig'
 import type { MaaConnectionConfig } from '../types'
 
 export interface UseSettingsConnectionConfigResult extends ConnectionConfigState {
@@ -23,15 +23,14 @@ const describeLoadError = (error: unknown): string => (
   error instanceof Error && error.message ? error.message : '连接配置读取失败，请稍后重试'
 )
 
-export function useSettingsConnectionConfig(
-  owner: ConnectionConfigOwner = settingsConnectionOwner,
-  profileName = 'default',
-): UseSettingsConnectionConfigResult {
+export function useSettingsConnectionConfig(): UseSettingsConnectionConfigResult {
+  const profileId = useCurrentExecutionProfileId()
+  const owner = profileId ? getSettingsConnectionOwner(profileId) : settingsConnectionOwner
   const options = useMemo(
-    () => connectionConfigQueryOptions(profileName, owner),
-    [owner, profileName],
+    () => connectionConfigQueryOptions(profileId ?? '', owner),
+    [owner, profileId],
   )
-  const query = useQuery(options)
+  const query = useQuery({ ...options, enabled: Boolean(profileId) })
   const { refetch } = query
   const state = useSyncExternalStore(owner.subscribe, owner.getState, owner.getState)
 

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import {
+  getSettingsInstanceOptionsOwner,
   instanceOptionsQueryOptions,
   settingsInstanceOptionsOwner,
-  type InstanceOptionsOwner,
-  type InstanceOptionsSaveOutcome,
-  type InstanceOptionsState,
 } from '../model/instanceOptions'
+import type { InstanceOptionsSaveOutcome, InstanceOptionsState } from '../model/instanceOptions'
 import type { MaaInstanceOptions } from '../types'
 
 export interface UseSettingsInstanceOptionsResult extends InstanceOptionsState {
@@ -23,15 +23,14 @@ const describeLoadError = (error: unknown): string => (
   error instanceof Error && error.message ? error.message : '实例选项读取失败，请稍后重试'
 )
 
-export function useSettingsInstanceOptions(
-  owner: InstanceOptionsOwner = settingsInstanceOptionsOwner,
-  profileName = 'default',
-): UseSettingsInstanceOptionsResult {
+export function useSettingsInstanceOptions(): UseSettingsInstanceOptionsResult {
+  const profileId = useCurrentExecutionProfileId()
+  const owner = profileId ? getSettingsInstanceOptionsOwner(profileId) : settingsInstanceOptionsOwner
   const options = useMemo(
-    () => instanceOptionsQueryOptions(profileName, owner),
-    [owner, profileName],
+    () => instanceOptionsQueryOptions(profileId ?? '', owner),
+    [owner, profileId],
   )
-  const query = useQuery(options)
+  const query = useQuery({ ...options, enabled: Boolean(profileId) })
   const { refetch } = query
   const state = useSyncExternalStore(owner.subscribe, owner.getState, owner.getState)
 

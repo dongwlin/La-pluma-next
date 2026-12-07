@@ -7,6 +7,7 @@ import {
   useItemIconCacheVersion,
 } from '@/features/game-data'
 import { OperatorSelectModal, type OperatorPickerOption } from '@/features/training'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { Button } from '@/shared/ui/button'
 import { Field, FieldError, FieldTitle } from '@/shared/ui/field'
 
@@ -30,12 +31,13 @@ export default function RoguelikeCoreOperatorField({
 }: RoguelikeCoreOperatorFieldProps) {
   const [isOpen, setIsOpen] = useState(false)
   const itemIconVersion = useItemIconCacheVersion()
+  const profileId = useCurrentExecutionProfileId()
   const operatorName = value.trim()
   const labelId = `${id}-label`
   const errorId = `${id}-error`
   const catalogQuery = useQuery({
-    ...operatorCatalogQueryOptions(),
-    enabled: operatorName !== '',
+    ...operatorCatalogQueryOptions(profileId ?? ''),
+    enabled: Boolean(profileId) && operatorName !== '',
   })
   const operator = useMemo(
     () => (catalogQuery.data ?? []).find(candidate => candidate.name === operatorName) ?? null,

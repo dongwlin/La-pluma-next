@@ -8,6 +8,7 @@ import {
   testConnection as defaultTestConnection,
 } from '../api'
 import {
+  getSettingsConnectionOwner,
   settingsConnectionOwner,
   type ConnectionConfigOwner,
 } from './connectionConfig'
@@ -519,3 +520,14 @@ export class DeviceConnectionOwner {
 }
 
 export const settingsDeviceConnectionOwner = new DeviceConnectionOwner()
+
+const deviceConnectionOwners = new Map<string, DeviceConnectionOwner>()
+
+export function getSettingsDeviceConnectionOwner(profileId: string): DeviceConnectionOwner {
+  if (!profileId) return settingsDeviceConnectionOwner
+  const existing = deviceConnectionOwners.get(profileId)
+  if (existing) return existing
+  const owner = new DeviceConnectionOwner({ connection: getSettingsConnectionOwner(profileId) })
+  deviceConnectionOwners.set(profileId, owner)
+  return owner
+}

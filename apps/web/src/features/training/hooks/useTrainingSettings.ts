@@ -12,6 +12,7 @@ export interface TrainingSettingsController extends TrainingSettingsOwnerState {
   readonly update: (patch: TrainingSettingsPatch) => Promise<TrainingSettingsWriteOutcome>
   readonly hydrate: (settings?: TrainingSettings | null) => boolean
   readonly adopt: (settings?: TrainingSettings | null) => boolean
+  readonly reset: () => void
   readonly readState: () => TrainingSettingsOwnerState
 }
 
@@ -33,6 +34,7 @@ export function useTrainingSettings(
     [owner],
   )
   const readState = useCallback(() => owner.getState(), [owner])
+  const reset = useCallback(() => owner.reset(), [owner])
 
   return {
     settings: state.settings,
@@ -43,6 +45,7 @@ export function useTrainingSettings(
     update,
     hydrate,
     adopt,
+    reset,
     readState,
   }
 }

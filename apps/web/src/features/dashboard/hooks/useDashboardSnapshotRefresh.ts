@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { usePageVisible } from '@/shared/hooks/usePageVisible'
 import { useOnlineStatus } from '@/shared/hooks/useOnlineStatus'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { useResourceInvalidation } from '@/features/resource-invalidation'
 import { DASHBOARD_REFRESH_INTERVAL_MS } from '../constants'
 import { dashboardSnapshotRefresher } from '../model/snapshotRefresher'
@@ -11,24 +12,36 @@ const DASHBOARD_RESOURCE_SCOPES = ['dashboard-snapshot'] as const
 
 export function useDashboardSnapshotRefresh() {
   const client = useQueryClient()
+  const profileId = useCurrentExecutionProfileId()
   const isOnline = useOnlineStatus()
   const visible = usePageVisible()
   const wasOnlineRef = useRef(isOnline)
   const wasVisibleRef = useRef(visible)
+  const observedProfileRef = useRef<string | null>(null)
+
+  useLayoutEffect(() => {
+    if (!profileId || observedProfileRef.current === profileId) return
+    observedProfileRef.current = profileId
+    useDashboardStore.getState().adoptProfile(profileId)
+    if (visible) void dashboardSnapshotRefresher.refresh({ client, profileId, force: true })
+  }, [client, profileId, visible])
 
   const refreshDashboard = useCallback(
-    () => dashboardSnapshotRefresher.refresh({ client, force: true }),
-    [client],
+    () => {
+      if (!profileId) return Promise.resolve()
+      return dashboardSnapshotRefresher.refresh({ client, profileId, force: true })
+    },
+    [client, profileId],
   )
 
   useResourceInvalidation(DASHBOARD_RESOURCE_SCOPES, () => {
     // 文档隐藏时不发起读取；恢复可见时下面的 Effect 会补一次刷新。
-    if (!visible) return
-    void dashboardSnapshotRefresher.refresh({ client, force: true })
+    if (!visible || !profileId) return
+    void dashboardSnapshotRefresher.refresh({ client, profileId, force: true })
   })
 
   useEffect(() => {
-    if (!visible) {
+    if (!visible || !profileId) {
       wasVisibleRef.current = false
       return
     }
@@ -43,11 +56,11 @@ export function useDashboardSnapshotRefresh() {
       const elapsed = lastAttempt === null ? DASHBOARD_REFRESH_INTERVAL_MS : Date.now() - lastAttempt
       const delay = Math.max(1000, DASHBOARD_REFRESH_INTERVAL_MS - elapsed)
       timer = window.setTimeout(() => {
-        void dashboardSnapshotRefresher.refresh({ client }).finally(scheduleNextRefresh)
+        void dashboardSnapshotRefresher.refresh({ client, profileId }).finally(scheduleNextRefresh)
       }, delay)
     }
     const refreshThenSchedule = () => {
-      void dashboardSnapshotRefresher.refresh({ client }).finally(scheduleNextRefresh)
+      void dashboardSnapshotRefresher.refresh({ client, profileId }).finally(scheduleNextRefresh)
     }
     const cache = useDashboardStore.getState()
     const cacheIsStale = cache.lastRefreshAttemptAt === null
@@ -63,14 +76,14 @@ export function useDashboardSnapshotRefresh() {
       disposed = true
       if (timer !== null) window.clearTimeout(timer)
     }
-  }, [client, visible])
+  }, [client, profileId, visible])
 
   useEffect(() => {
-    if (visible && isOnline && !wasOnlineRef.current) {
-      void dashboardSnapshotRefresher.refresh({ client, force: true })
+    if (visible && profileId && isOnline && !wasOnlineRef.current) {
+      void dashboardSnapshotRefresher.refresh({ client, profileId, force: true })
     }
     wasOnlineRef.current = isOnline
-  }, [client, isOnline, visible])
+  }, [client, isOnline, profileId, visible])
 
   return { refreshDashboard }
 }

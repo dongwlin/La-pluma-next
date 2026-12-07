@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { trainingKeys } from '../model/queryKeys'
 import {
   trainingQueueCommandOwner,
@@ -52,20 +53,20 @@ export function useTrainingQueueCommands(
   owner: TrainingQueueCommandOwner = trainingQueueCommandOwner,
 ): TrainingQueueCommands {
   const queryClient = useQueryClient()
+  const profileId = useCurrentExecutionProfileId()
   const state = useTrainingQueueCommandState(owner)
+  const queueKey = useMemo(() => trainingKeys.query('queue', profileId ?? ''), [profileId])
 
   const context = useMemo<TrainingQueueCommandContext>(() => ({
-    getSnapshot: () => queryClient.getQueryData<TrainingQueueSnapshot>(
-      trainingKeys.resource('queue'),
-    ),
+    getSnapshot: () => queryClient.getQueryData<TrainingQueueSnapshot>(queueKey),
     commitSnapshot: snapshot => {
-      queryClient.setQueryData(trainingKeys.resource('queue'), snapshot)
+      queryClient.setQueryData(queueKey, snapshot)
     },
     cancelReads: () => queryClient.cancelQueries({
-      queryKey: trainingKeys.resource('queue'),
+      queryKey: queueKey,
       exact: true,
     }),
-  }), [queryClient])
+  }), [queryClient, queueKey])
 
   const pendingOperatorIds = useMemo(
     () => new Set(state.pending.map(entry => entry.operatorId)),

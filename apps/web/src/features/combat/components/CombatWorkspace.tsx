@@ -16,6 +16,7 @@ import { useAutomationAvailability } from '@/features/runtime-status'
 import { DeviceMonitorLayout } from '@/features/device-mirror'
 import { isTerminalRunState } from '@/features/task-execution'
 import { operBoxQueryOptions } from '@/features/game-data'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { useUserConfig } from '@/features/user-config'
 import { resetCopilotSetProgress as resetCopilotSetProgressRequest, uploadCopilotFile } from '../api'
 import { useCombatExecution } from '../hooks/useCombatExecution'
@@ -236,13 +237,14 @@ export default function CombatWorkspace() {
   // 用户重置进度后，旧 run 的逐项结果不再属于当前预览。
   const [dismissedRunId, setDismissedRunId] = useState<string | null>(null)
   const [isDiscoveryOpen, setIsDiscoveryOpen] = useState(false)
+  const profileId = useCurrentExecutionProfileId()
   const stagesQuery = useQuery({
     ...copilotStageCatalogQueryOptions(),
     enabled: isDiscoveryOpen,
   })
   const operBoxQuery = useQuery({
-    ...operBoxQueryOptions(),
-    enabled: isDiscoveryOpen,
+    ...operBoxQueryOptions(profileId ?? ''),
+    enabled: isDiscoveryOpen && Boolean(profileId),
   })
   const operatorOptions = useMemo(
     () => buildOperatorFilterOptions(operBoxQuery.data ?? null),

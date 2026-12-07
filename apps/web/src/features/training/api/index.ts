@@ -23,6 +23,7 @@ interface OperatorFilters {
 
 export interface TrainingPlanOptions {
   mode: 'current' | 'all'
+  profileId?: string
 }
 
 interface TrainingQueueData {
@@ -37,6 +38,7 @@ export interface ApplyTrainingPlanData {
   plan: TrainingPlan
   settings?: TrainingSettings
   taskType?: 'combat'
+  profileId?: string
 }
 
 const isOperatorListPayload = (payload: unknown): boolean =>

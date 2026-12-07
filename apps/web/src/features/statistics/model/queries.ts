@@ -11,23 +11,23 @@ export interface OpenTodayStagesPayload {
   closed: unknown[]
 }
 
-export const dropStatisticsQueryOptions = (days: number) => queryOptions({
-  queryKey: statisticsKeys.query('drops', days),
+export const dropStatisticsQueryOptions = (profileId: string, days: number) => queryOptions({
+  queryKey: statisticsKeys.query('drops', profileId, days),
   queryFn: async ({ signal }): Promise<DropStatistics> => (
     unwrapApiResponse<DropStatistics>(await getDropStatistics(days, signal))
   ),
   placeholderData: keepPreviousData,
 })
 
-export const todayDropsQueryOptions = () => queryOptions({
-  queryKey: statisticsKeys.query('today-drops'),
+export const todayDropsQueryOptions = (profileId: string) => queryOptions({
+  queryKey: statisticsKeys.query('today-drops', profileId),
   queryFn: async ({ signal }): Promise<TodayDropsPayload> => (
     unwrapApiResponse<TodayDropsPayload>(await getTodayDrops(signal))
   ),
 })
 
-export const openTodayStagesQueryOptions = () => queryOptions({
-  queryKey: statisticsKeys.query('open-stages'),
+export const openTodayStagesQueryOptions = (profileId: string) => queryOptions({
+  queryKey: statisticsKeys.query('open-stages', profileId),
   queryFn: async ({ signal }): Promise<OpenTodayStagesPayload> => (
     unwrapApiResponse<OpenTodayStagesPayload>(await getOpenTodayStages(signal))
   ),

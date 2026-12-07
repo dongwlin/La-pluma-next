@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { gameDataKeys } from '@/features/game-data'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import {
   dismissNotice,
   notify,
@@ -31,14 +32,16 @@ export interface StatisticsCommands {
 export function useStatisticsCommands(): StatisticsCommands {
   const commandState = useStatisticsCommandState()
   const queryClient = useQueryClient()
+  const profileId = useCurrentExecutionProfileId()
   const isRunning = isStatisticsCommandRunning(commandState)
 
   // 解析结果是权威完整快照：先取消该 key 的在途读取，再写入唯一 Query 缓存。
   // 命令所有者会在这之后才发布失效，监听器看到的是刚写入的新快照。
   const applyRecognitionSnapshot = async (snapshot: StatisticsRecognitionSnapshot) => {
+    if (!profileId) return
     const key = snapshot.kind === 'depot'
-      ? gameDataKeys.resource('depot')
-      : gameDataKeys.resource('operbox')
+      ? gameDataKeys.query('depot', profileId)
+      : gameDataKeys.query('operbox', profileId)
     await queryClient.cancelQueries({ queryKey: key })
     queryClient.setQueryData(
       key,

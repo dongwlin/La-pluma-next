@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { trainingKeys } from '../model/queryKeys'
 import { trainingQueueQueryOptions } from '../model/queries'
 import {
@@ -38,44 +39,44 @@ export function useTrainingPlan({
   queueSnapshot,
 }: UseTrainingPlanOptions = {}): TrainingPlanController {
   const queryClient = useQueryClient()
+  const profileId = useCurrentExecutionProfileId()
+  const queueKey = useMemo(() => trainingKeys.query('queue', profileId ?? ''), [profileId])
   const state = useSyncExternalStore(owner.subscribe, owner.getState, owner.getState)
   const { adopt: adoptSettings, hydrate: hydrateSettings } = useTrainingSettings()
 
   // 操作发生时直接读 Query 缓存与命令所有者状态，避免在渲染期写 ref。
   const isRefreshFailed = useCallback(() => {
-    const state = queryClient.getQueryState<TrainingQueueSnapshot>(
-      trainingKeys.resource('queue'),
-    )
+    const state = queryClient.getQueryState<TrainingQueueSnapshot>(queueKey)
     const data = state?.data
     return Boolean(data?.uncertain) || (state?.status === 'error' && Boolean(data))
-  }, [queryClient])
+  }, [queryClient, queueKey])
 
   const refetchQueue = useCallback(async (): Promise<TrainingQueueSnapshot | null> => {
+    if (!profileId) return null
     try {
       // 取消开始于本次读取之前的在途读取，避免旧快照在写入后落地。
       await queryClient.cancelQueries({
-        queryKey: trainingKeys.resource('queue'),
+        queryKey: queueKey,
         exact: true,
       })
       // fetchQuery 直接返回权威载荷；staleTime 0 强制发起新读取，失败以异常返回。
       return await queryClient.fetchQuery({
-        ...trainingQueueQueryOptions(),
+        ...trainingQueueQueryOptions(profileId),
         staleTime: 0,
       })
     } catch {
       return null
     }
-  }, [queryClient])
+  }, [profileId, queryClient, queueKey])
 
   const context = useMemo<TrainingPlanQueueContext>(() => ({
-    getSnapshot: () => queryClient.getQueryData<TrainingQueueSnapshot>(
-      trainingKeys.resource('queue'),
-    ),
+    profileId,
+    getSnapshot: () => queryClient.getQueryData<TrainingQueueSnapshot>(queueKey),
     refetch: refetchQueue,
     isRefreshFailed,
     isQueueMutationPending: () => trainingQueueCommandOwner.getState().pending.length > 0,
     adoptSettings,
-  }), [queryClient, refetchQueue, isRefreshFailed, adoptSettings])
+  }), [adoptSettings, isRefreshFailed, profileId, queryClient, queueKey, refetchQueue])
 
   // 队列快照变化（首屏、后台重取、外部队列）统一由所有者观察：
   // revision 变化作废旧计划，空闲时采用最新 flowSync。

@@ -7,6 +7,7 @@ import type { DashboardBusinessSnapshot } from './snapshot'
 
 export interface DashboardSnapshotRefreshOptions {
   readonly client: QueryClient
+  readonly profileId: string
   /** 在途刷新结束后再补一次，用于失效、恢复在线与显式操作。 */
   readonly force?: boolean
 }
@@ -18,7 +19,7 @@ export interface DashboardSnapshotStoreAdapter {
 
 export interface DashboardSnapshotRefresherDependencies {
   readonly store: DashboardSnapshotStoreAdapter
-  readonly readSnapshot: (client: QueryClient) => Promise<DashboardBusinessSnapshot>
+  readonly readSnapshot: (client: QueryClient, profileId: string) => Promise<DashboardBusinessSnapshot>
   readonly isOnline: () => boolean
   readonly probeBackend: () => Promise<unknown>
   readonly now: () => number
@@ -46,14 +47,20 @@ export function createDashboardSnapshotRefresher(
   dependencies: DashboardSnapshotRefresherDependencies,
 ): DashboardSnapshotRefresher {
   let inFlight: Promise<void> | null = null
+  let activeProfileId: string | null = null
 
   const refresh = (options: DashboardSnapshotRefreshOptions): Promise<void> => {
+    if (activeProfileId !== options.profileId) {
+      activeProfileId = options.profileId
+      inFlight = null
+    }
     if (inFlight) {
       return options.force
         ? inFlight.then(() => refresh({ ...options, force: false }))
         : inFlight
     }
 
+    const profileId = options.profileId
     const attemptedAt = dependencies.now()
     dependencies.store.startRefresh()
 
@@ -68,7 +75,7 @@ export function createDashboardSnapshotRefresher(
 
         const [, snapshotResult] = await Promise.allSettled([
           Promise.resolve().then(() => dependencies.probeBackend()),
-          Promise.resolve().then(() => dependencies.readSnapshot(options.client)),
+          Promise.resolve().then(() => dependencies.readSnapshot(options.client, profileId)),
         ])
 
         if (snapshotResult.status === 'fulfilled') {
@@ -83,7 +90,9 @@ export function createDashboardSnapshotRefresher(
         refreshError = errorMessageOf(error)
         dependencies.logError('加载 Dashboard 数据失败:', error)
       } finally {
-        dependencies.store.finishRefresh(attemptedAt, snapshot, snapshot ? undefined : refreshError)
+        if (profileId === activeProfileId) {
+          dependencies.store.finishRefresh(attemptedAt, snapshot, snapshot ? undefined : refreshError)
+        }
       }
     })()
 
@@ -104,7 +113,7 @@ export const dashboardSnapshotRefresher = createDashboardSnapshotRefresher({
       useDashboardStore.getState().finishRefresh(attemptedAt, snapshot, error)
     },
   },
-  readSnapshot: client => client.fetchQuery(dashboardSnapshotQueryOptions()),
+  readSnapshot: (client, profileId) => client.fetchQuery(dashboardSnapshotQueryOptions(profileId)),
   isOnline: () => typeof navigator === 'undefined' || navigator.onLine,
   probeBackend: () => probeBackendAvailability({
     showChecking: useStatusStore.getState().backendStatus !== 'available',

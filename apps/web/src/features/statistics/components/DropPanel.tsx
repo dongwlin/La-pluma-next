@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { motion, useReducedMotion } from 'framer-motion'
 import { notify } from '@/shared/notifications'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { dropStatisticsQueryOptions } from '../model/queries'
 import DropRecords from './DropRecords'
 
@@ -18,7 +19,11 @@ export default function DropPanel({ isActive }: DropPanelProps) {
   const [dropDays, setDropDays] = useState(DEFAULT_DROP_DAYS)
   const [lastSuccessfulDays, setLastSuccessfulDays] = useState<number | null>(null)
   const [fallbackCount, setFallbackCount] = useState(0)
-  const dropQuery = useQuery(dropStatisticsQueryOptions(dropDays))
+  const profileId = useCurrentExecutionProfileId()
+  const dropQuery = useQuery({
+    ...dropStatisticsQueryOptions(profileId ?? '', dropDays),
+    enabled: Boolean(profileId),
+  })
 
   const hasSuccessfulRead = dropQuery.isSuccess
     && !dropQuery.isPlaceholderData

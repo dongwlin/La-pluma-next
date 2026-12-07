@@ -57,6 +57,17 @@ export class ConnectionConfigOwner extends ConfigDraftOwner<MaaConnectionConfig>
 
 export const settingsConnectionOwner = new ConnectionConfigOwner()
 
+const connectionOwners = new Map<string, ConnectionConfigOwner>()
+
+export function getSettingsConnectionOwner(profileId: string): ConnectionConfigOwner {
+  if (!profileId) return settingsConnectionOwner
+  const existing = connectionOwners.get(profileId)
+  if (existing) return existing
+  const owner = new ConnectionConfigOwner({ profileName: profileId })
+  connectionOwners.set(profileId, owner)
+  return owner
+}
+
 /** 服务端 profile 载荷在 update 前保持 unknown；缺 `connection` 键时兼容旧扁平形状。 */
 const readProfileConnection = (payload: unknown): unknown => (
   isRecord(payload) && isRecord(payload.connection) ? payload.connection : payload
