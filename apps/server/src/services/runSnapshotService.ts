@@ -9,7 +9,7 @@ import type { MaaExecutionLeaseSnapshot } from './executionCoordinatorService.ts
 import { getRealtimeLogs, getTaskStatus } from './maaProcessService.ts';
 import type { MaaRealtimeLogEntry, MaaTaskStatus } from './maaProcessService.ts';
 import { getScheduleExecutionStatus } from './schedulerService.ts';
-import type { ScheduleExecutionStatus } from './scheduleFlowExecution.ts';
+import type { ScheduleExecutionStatusView } from './planChainExecution.ts';
 import { getRoguelikeStopIntent } from './roguelikeStopIntentService.ts';
 import type { RoguelikeStopIntent } from './roguelikeStopIntentService.ts';
 import { getRoguelikeProgress } from './roguelikeProgressTrackerService.ts';
@@ -44,6 +44,16 @@ export interface AgentRunProgressProjection {
   message: string;
   /** 仅日常流程投影自己的 schedule 身份，其它执行不带。 */
   scheduleId?: string | null;
+  planId?: string | null;
+  currentProfileIndex?: number | null;
+  totalProfiles?: number;
+  profiles?: Array<{
+    profileId: string;
+    profileName: string;
+    status: string;
+    message?: string;
+  }>;
+  taskResults?: Array<{ taskId: string; task: string | undefined; status: string }>;
   /** 仅日常流程带停止意图。 */
   shouldStop?: boolean;
   /** 仅肉鸽/生息演算战斗结束后的延后停止带。 */
@@ -106,7 +116,7 @@ export interface AgentRunSnapshotOptions {
 
 /** 快照响应：顶层仍保留旧任务字段，另加 Run、日志、最新终态与占用投影。 */
 export interface AgentRunSnapshot extends MaaTaskStatus {
-  schedule: ScheduleExecutionStatus;
+  schedule: ScheduleExecutionStatusView;
   recentLogs: MaaRealtimeLogEntry[];
   run: AgentRunSnapshotEntry | null;
   activeRuns: AgentRunSnapshotEntry[];
@@ -117,7 +127,7 @@ export interface AgentRunSnapshot extends MaaTaskStatus {
 interface OccupancyInput {
   activeRuns: AgentRunDto[];
   task: MaaTaskStatus;
-  schedule: ScheduleExecutionStatus;
+  schedule: ScheduleExecutionStatusView;
   lease: MaaExecutionLeaseSnapshot;
 }
 
@@ -168,6 +178,35 @@ export function enrichAgentRun(run: AgentRunDto | null): AgentRunSnapshotEntry |
         currentTask: schedule.currentTask,
         shouldStop: schedule.shouldStop,
         message: schedule.message || (schedule.isRunning ? '今日流程执行中' : '今日流程正在收尾')
+      }
+    };
+  }
+  if (run.operationId === 'run_daily_chain') {
+    if (schedule.planId === null || schedule.runId !== run.runId) {
+      return {
+        ...run,
+        progress: {
+          currentStep: null,
+          totalSteps: null,
+          currentTask: null,
+          message: run.state === 'accepted' ? '等待执行权' : '等待执行计划状态'
+        }
+      };
+    }
+    return {
+      ...run,
+      progress: {
+        scheduleId: schedule.planId,
+        planId: schedule.planId,
+        currentProfileIndex: schedule.currentProfileIndex,
+        totalProfiles: schedule.totalProfiles,
+        profiles: schedule.profiles,
+        taskResults: schedule.taskResults,
+        currentStep: schedule.currentStep,
+        totalSteps: schedule.totalSteps,
+        currentTask: schedule.currentTask,
+        shouldStop: schedule.shouldStop,
+        message: schedule.message || '执行计划执行中'
       }
     };
   }

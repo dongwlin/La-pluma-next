@@ -1,5 +1,6 @@
 import { resolveConnection } from './connectionService.ts';
-import { getScheduleStatus, setupSchedule, stopSchedule } from './schedulerService.ts';
+import { getScheduleStatus, setupPlanSchedule, stopSchedule } from './schedulerService.ts';
+import { buildPlanChainSnapshot } from './planChainExecution.ts';
 import type { ExecutionPlan, ExecutionProfilesDocument } from './executionProfileService.ts';
 
 export interface PlanScheduleRegistration {
@@ -49,6 +50,17 @@ async function registerPlan(
     };
   }
 
+  const snapshot = buildPlanChainSnapshot(document, plan);
+  if (!snapshot) {
+    return {
+      planId: plan.id,
+      profileId: profile.id,
+      registered: false,
+      message: '计划引用的配置不存在',
+      times: []
+    };
+  }
+
   let clientType: string | undefined;
   try {
     clientType = (await resolveConnection(profile.id)).clientType;
@@ -56,7 +68,7 @@ async function registerPlan(
     clientType = undefined;
   }
 
-  const result = setupSchedule(plan.id, plan.schedule.times, profile.taskFlow, clientType, profile.id);
+  const result = setupPlanSchedule(plan.id, plan.schedule.times, snapshot, clientType);
   return {
     planId: plan.id,
     profileId: profile.id,

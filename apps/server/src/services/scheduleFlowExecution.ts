@@ -140,6 +140,8 @@ export interface ScheduleFlowExecutionOptions {
   runId?: unknown;
   profileId?: string;
   profileName?: string;
+  completionTaskName?: string;
+  profileNameInTitle?: boolean;
 }
 
 export interface ScheduleExecutionStatus {
@@ -321,6 +323,8 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
   const completionByResult = new WeakMap<object, ScheduleFlowCompletion>();
   let activeProfileId: string | undefined;
   let activeProfileName: string | undefined;
+  let activeCompletionTaskName: string | undefined;
+  let activeProfileNameInTitle = false;
 
   const executeCommandForProfile = (
     command: string,
@@ -1504,7 +1508,8 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       scheduleId,
       ...(activeProfileId ? { profileId: activeProfileId } : {}),
       ...(activeProfileName ? { profileName: activeProfileName } : {}),
-      taskName: `定时任务 ${scheduleId}`,
+      ...(activeProfileNameInTitle ? { profileNameInTitle: true } : {}),
+      taskName: activeCompletionTaskName || `定时任务 ${scheduleId}`,
       totalTasks: enabledTasks.length,
       successTasks: successCount,
       failedTasks: failedCount,
@@ -1564,6 +1569,10 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
     const runId = typeof options.runId === 'string' && options.runId.trim() ? options.runId : null;
     activeProfileId = typeof options.profileId === 'string' && options.profileId ? options.profileId : undefined;
     activeProfileName = typeof options.profileName === 'string' && options.profileName ? options.profileName : undefined;
+    activeCompletionTaskName = typeof options.completionTaskName === 'string' && options.completionTaskName
+      ? options.completionTaskName
+      : undefined;
+    activeProfileNameInTitle = options.profileNameInTitle === true;
     let unexpectedError: unknown = null;
     try {
       return await withExecutionLease({
@@ -1596,6 +1605,8 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
         activeTaskProgress?.finish({ stopped: executionStatus.shouldStop });
         activeProfileId = undefined;
         activeProfileName = undefined;
+        activeCompletionTaskName = undefined;
+        activeProfileNameInTitle = false;
       }
       if (ownsActiveExecution && executionStatus.isRunning) {
         const wasStopped = executionStatus.shouldStop;

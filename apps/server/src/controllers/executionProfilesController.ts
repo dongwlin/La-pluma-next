@@ -13,16 +13,13 @@ import {
 } from '../services/executionProfileService.ts';
 import { registerExecutionPlanSchedules } from '../services/executionPlanScheduleService.ts';
 import type { PlanScheduleRegistrationSummary } from '../services/executionPlanScheduleService.ts';
-import { executeScheduleNow } from '../services/schedulerService.ts';
+import { executePlanChainNow, settlePlanChainRun } from '../services/schedulerService.ts';
+import { createPlanChainSnapshot } from '../services/planChainExecution.ts';
 import {
   beginAgentRun,
-  completeAgentRun,
-  failAgentRun,
   flushAgentRunStore,
-  startAgentRunForExecution,
-  stopAgentRun
+  startAgentRunForExecution
 } from '../services/agentRunService.ts';
-import type { ScheduleFlowExecutionResult } from '../services/scheduleFlowExecution.ts';
 
 export interface ExecutionProfilesRequest extends ReadRequest {
   params?: Record<string, string | undefined>;
@@ -145,30 +142,28 @@ export async function importExecutionProfile(req: ExecutionProfilesRequest, res:
   }
 }
 
-function settleRun(runId: string, results: Array<{ profileId: string; result: ScheduleFlowExecutionResult }>): void {
-  if (results.some(entry => entry.result.success === false)) {
-    const failed = results.find(entry => entry.result.success === false);
-    failAgentRun(runId, agentError('AGENT_EXECUTION_PLAN_FAILED', failed?.result.message || '执行计划失败', {
-      statusCode: 422,
-      details: { results },
-      retryable: false
-    }));
-    return;
-  }
-  if (results.some(entry => entry.result.success && entry.result.stopped)) {
-    stopAgentRun(runId, { results });
-    return;
-  }
-  completeAgentRun(runId, { results });
-}
-
 export async function executeExecutionPlan(req: ExecutionProfilesRequest, res: ApiResponseWriter): Promise<void> {
   const planId = req.params?.planId;
   try {
     const snapshot = await getExecutionPlanSnapshot(planId);
+    const chainSnapshot = createPlanChainSnapshot(snapshot.plan, snapshot.profiles, snapshot.revision);
+    if (!chainSnapshot) {
+      throw agentError('AGENT_EXECUTION_PLAN_NOT_FOUND', '执行计划没有可执行的配置', {
+        statusCode: 409,
+        details: { planId: snapshot.plan.id },
+        retryable: false
+      });
+    }
     const reservation = beginAgentRun({
-      operationId: 'execute_execution_plan',
-      input: { planId: snapshot.plan.id },
+      operationId: 'run_daily_chain',
+      input: {
+        planId: snapshot.plan.id,
+        planRevision: snapshot.revision,
+        profiles: chainSnapshot.profiles.map(profile => ({
+          profileId: profile.profileId,
+          profileName: profile.profileName
+        }))
+      },
       metadata: {
         taskName: `执行计划 ${snapshot.plan.name}`,
         taskType: 'schedule',
@@ -177,34 +172,27 @@ export async function executeExecutionPlan(req: ExecutionProfilesRequest, res: A
       }
     });
     const runId = reservation.run.runId;
-    const results: Array<{ profileId: string; profileName: string; result: ScheduleFlowExecutionResult }> = [];
-    const profileNames = new Map(snapshot.profiles.map(profile => [profile.id, profile.name]));
     try {
-      for (const [index, profile] of snapshot.profiles.entries()) {
-        const result = await executeScheduleNow(
-          snapshot.plan.id,
-          profile.taskFlow,
-          index === 0 ? { onBeforeStart: () => startAgentRunForExecution(runId) } : {},
-          { runId, profileId: profile.id, profileName: profileNames.get(profile.id) }
-        );
-        results.push({ profileId: profile.id, profileName: profile.name, result });
-        if ((result.success && result.stopped) || (!result.success && snapshot.plan.failurePolicy === 'stop')) break;
-      }
-      settleRun(runId, results);
+      const result = await executePlanChainNow(
+        chainSnapshot,
+        { onBeforeStart: () => startAgentRunForExecution(runId) },
+        { runId }
+      );
+      settlePlanChainRun(runId, result);
       await flushAgentRunStore();
+      return sendSuccess(res, req, {
+        runId,
+        planId: snapshot.plan.id,
+        success: result.success,
+        stopped: result.stopped,
+        message: result.message,
+        summary: result.summary
+      }, result.stopped ? '执行计划已停止' : result.success ? '执行计划已完成' : '执行计划执行失败');
     } catch (error) {
-      failAgentRun(runId, error);
+      settlePlanChainRun(runId, null, error);
       await flushAgentRunStore();
       throw error;
     }
-    const stopped = results.some(entry => entry.result.success && entry.result.stopped);
-    return sendSuccess(res, req, {
-      runId,
-      planId: snapshot.plan.id,
-      success: !stopped && results.every(entry => entry.result.success),
-      stopped,
-      results
-    }, stopped ? '执行计划已停止' : '执行计划已完成');
   } catch (error) {
     throw normalizeError(error);
   }

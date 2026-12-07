@@ -13,6 +13,7 @@ import type { CliUpdateChannel, CliUpdateCapabilities, UpdateChannels } from './
 import type { MaaExecutionLease, MaaExecutionLeaseRequest } from './executionCoordinatorService.ts';
 import type { ResourceInfo } from './resourceUpdateService.ts';
 import type { ScheduledTask } from './scheduleFlowPlan.ts';
+import type { PlanChainSnapshot } from './planChainExecution.ts';
 
 // 定时触发源：cron 注册、替换、停止与自动更新作业；触发回调只调用注入的执行入口，
 // 不持有流程状态。cron 与时钟可注入；注册对象在安装时快照任务流程与配置，
@@ -137,6 +138,7 @@ export interface ScheduleTriggerRuntimeOptions {
   now?: () => number;
   runtimeLogger?: ScheduleTriggerLogger;
   runScheduleFlow?: (taskFlow: ScheduledTask[] | null, scheduleId: string, profileId?: string) => unknown;
+  runPlanChain?: (snapshot: PlanChainSnapshot, scheduleId: string) => unknown;
   runAutoUpdate?: (config: AutoUpdateConfig) => unknown;
   isDraining?: () => unknown;
 }
@@ -148,6 +150,12 @@ export interface ScheduleTriggerRuntime {
     taskFlow: unknown,
     clientType?: string,
     profileId?: string
+  ): ScheduleSetupResult;
+  setupPlanSchedule(
+    scheduleId: string,
+    times: unknown,
+    snapshot: PlanChainSnapshot,
+    clientType?: string
   ): ScheduleSetupResult;
   setupAutoUpdate(config?: AutoUpdateConfig): AutoUpdateSetupResult;
   stopSchedule(scheduleId: string): ScheduleSetupResult;
@@ -165,6 +173,7 @@ interface ScheduleRegistration {
   timeZone: string;
   profileId?: string;
   taskFlow: ScheduledTask[] | null;
+  chain: PlanChainSnapshot | null;
   config: AutoUpdateConfig | null;
   jobs: Array<{ time: string; job: CronTaskLike }>;
   registeredAt: number;
@@ -188,6 +197,7 @@ interface BuildRegistrationInput {
   timeZone: string;
   profileId?: string;
   taskFlow?: ScheduledTask[] | null;
+  chain?: PlanChainSnapshot | null;
   config?: AutoUpdateConfig | null;
   makeRun: (registration: ScheduleRegistration, time: string, triggerScheduleId: string) => unknown;
 }
@@ -330,6 +340,7 @@ export function createScheduleTriggerRuntime({
   now = () => Date.now(),
   runtimeLogger = logger,
   runScheduleFlow,
+  runPlanChain,
   runAutoUpdate = runAutoUpdateJob,
   isDraining = () => false
 }: ScheduleTriggerRuntimeOptions = {}): ScheduleTriggerRuntime {
@@ -446,6 +457,7 @@ export function createScheduleTriggerRuntime({
     timeZone,
     profileId,
     taskFlow = null,
+    chain = null,
     config = null,
     makeRun
   }: BuildRegistrationInput) {
@@ -457,6 +469,7 @@ export function createScheduleTriggerRuntime({
       ...(profileId ? { profileId } : {}),
       // 注册时快照配置，之后的请求体或配置对象变动不影响已登记的触发。
       taskFlow: Array.isArray(taskFlow) ? [...taskFlow] : null,
+      chain: chain ? structuredClone(chain) : null,
       config: config && typeof config === 'object' ? { ...config } : config,
       jobs: [],
       registeredAt: now(),
@@ -575,6 +588,74 @@ export function createScheduleTriggerRuntime({
     });
     if (destroyErrors.length > 0) {
       runtimeLogger.error('定时任务已更新，但旧任务销毁失败', {
+        scheduleId,
+        errors: destroyErrors
+      });
+      return {
+        success: false,
+        message: `定时任务已更新，但旧任务销毁失败: ${describeDestroyErrors(destroyErrors)}`,
+        times: [...installed.times],
+        errors: destroyErrors
+      };
+    }
+    return {
+      success: true,
+      message: `已设置 ${installed.jobs.length} 个定时任务`,
+      times: [...installed.times]
+    };
+  }
+
+  function setupPlanSchedule(
+    scheduleId: string,
+    times: unknown,
+    snapshot: PlanChainSnapshot,
+    clientType: string = DEFAULT_CLIENT_TYPE
+  ): ScheduleSetupResult {
+    if (!snapshot || !Array.isArray(snapshot.profiles) || snapshot.profiles.length === 0) {
+      return { success: false, message: '执行计划没有可执行的配置' };
+    }
+    if (typeof runPlanChain !== 'function') {
+      return { success: false, message: '计划链执行入口未配置' };
+    }
+
+    const normalizedTimes = normalizeScheduleTimes(times);
+    if (normalizedTimes.length === 0) {
+      return { success: false, message: '没有设置执行时间' };
+    }
+    if (isRuntimeClosing()) {
+      return { success: false, message: '运行时正在关闭，无法设置定时任务' };
+    }
+
+    const timeZone = gameTimeZoneForClientType(clientType);
+    const { registration, prepared, failures } = buildRegistration({
+      scheduleId,
+      kind: 'schedule',
+      times: normalizedTimes,
+      timeZone,
+      chain: snapshot,
+      makeRun: (current, time, triggerScheduleId) => {
+        runtimeLogger.info('执行计划定时触发', { scheduleId: triggerScheduleId, time });
+        return runPlanChain(current.chain!, current.scheduleId);
+      }
+    });
+    const { installed, destroyErrors } = installRegistration({ registration, prepared, failures });
+    if (!installed) {
+      runtimeLogger.warn('执行计划定时未更新，保留上一份有效注册', {
+        scheduleId,
+        times: normalizedTimes
+      });
+      return { success: false, message: '没有成功设置任何定时任务' };
+    }
+
+    runtimeLogger.info('执行计划定时已设置', {
+      scheduleId,
+      profiles: installed.chain?.profiles.length ?? 0,
+      count: installed.jobs.length,
+      times: installed.times.join(', '),
+      timezone: installed.timeZone
+    });
+    if (destroyErrors.length > 0) {
+      runtimeLogger.error('执行计划定时已更新，但旧任务销毁失败', {
         scheduleId,
         errors: destroyErrors
       });
@@ -762,6 +843,7 @@ export function createScheduleTriggerRuntime({
 
   return {
     setupSchedule,
+    setupPlanSchedule,
     setupAutoUpdate,
     stopSchedule,
     stopAll,

@@ -51,6 +51,7 @@ export interface ExecutionProfilesDocument {
 export interface ExecutionPlanSnapshot {
   plan: ExecutionPlan;
   profiles: ExecutionProfile[];
+  revision: number;
 }
 
 export interface ImportCandidate {
@@ -496,7 +497,7 @@ export async function getExecutionPlanSnapshot(planId: unknown): Promise<Executi
     }
     return { ...profile, taskFlow: structuredClone(profile.taskFlow) };
   });
-  return { plan: structuredClone(plan), profiles };
+  return { plan: structuredClone(plan), profiles, revision: document.revision };
 }
 
 export interface SaveExecutionProfilesInput {

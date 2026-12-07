@@ -171,6 +171,7 @@ export interface TaskCompletionInfo {
   taskName?: string;
   profileId?: string;
   profileName?: string;
+  profileNameInTitle?: boolean;
   totalTasks?: number;
   successTasks?: number;
   failedTasks?: number;
@@ -860,6 +861,10 @@ export function buildTaskCompletionMessage(taskInfo: TaskCompletionInfo = {}): T
   } else if (hasUnconfirmed) {
     level = 'info';
     title = '任务完成（游戏结果未确认）';
+  }
+
+  if (taskInfo.profileNameInTitle === true && typeof profileName === 'string' && profileName) {
+    title = `${title} · ${profileName}`;
   }
 
   let content = `*${taskName}* 执行完成`;

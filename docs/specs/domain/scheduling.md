@@ -8,7 +8,8 @@
 - `scheduleFlowExecution.ts`：流程执行器，按步骤下发命令并持有停止信号与执行状态；设备命令、通知、掉落记录与养成回写全部经端口注入。
 - `scheduleFlowResult.ts`：纯结果聚合，从命令输出解析任务总结与掉落汇报结论，生成完成消息与汇总。
 - `scheduleTaskProgress.ts`：把每个任务的步骤结论投影为轮询快照条目。
-- `scheduleTriggerService.ts`：cron 注册表，注册/替换/停止 cron 与自动更新作业；回调只调用注入的执行入口。
+- `planChainExecution.ts`：执行计划链编排，按注册快照串行执行各配置、落实失败策略与停止语义，并维护链进度投影。
+- `scheduleTriggerService.ts`：cron 注册表，注册/替换/停止 cron、计划链与自动更新作业；回调只调用注入的执行入口。
 - `scheduleSmartTrainingService.ts`：流程结束后的智能养成关卡回写。
 - `scheduleExecutionPorts.ts`：把 MAA/ADB、日志检查点、通知与存储接线到执行端口。
 - `schedulerService.ts`：组装入口，创建进程内唯一执行器与触发注册表，保留公开入口与 Run 结算。
@@ -18,6 +19,8 @@
 执行配置文档固定为 `data/user-configs/execution-profiles.json`（`version: 2`），由 `executionProfileService` 独占读写：`profiles[]` 持有 `{id,name,taskFlow}`，`plans[]` 持有 `{id,name,profileIds,failurePolicy,switchGameBetweenProfiles,schedule,timezoneProfileId}`，顶层 `activeProfileId` 指向当前配置。`id` 是服务端生成的 UUID v4，创建后不可变；`name` 是展示名，忽略大小写全库唯一。文档带单调递增 `revision`，保存与切换都要求调用方携带 `expectedRevision`，不一致返回 409。
 
 `GET /api/agent/execution-profiles` 返回完整文档；`PUT` 保存文档并分别返回文档保存结果与每个计划的定时注册结果，注册失败不回滚文档，已移除计划的 cron 同步停止；`POST /api/agent/execution-profiles/active` 只改 `activeProfileId`；`POST /api/agent/execution-profiles/plans/:planId/execute` 按计划快照顺序执行各配置的任务流，终态由 Run 结算。计划 `id` 同时是 `scheduleId`，cron 注册与手动执行都保留同一身份。
+
+计划定时按计划整体注册：注册时快照 `profileIds`、各配置的 `taskFlow` 与连接身份，之后修改配置文档不影响已触发的执行；保存成功与注册失败在同一响应里分别报告。计划触发走 `run_daily_chain`：一条 Run、一个设备租约，严格按 `profileIds` 顺序串行，前一配置结束后才启动下一配置。`failurePolicy=continue` 记录失败并继续，`stop` 不启动剩余配置；用户停止后当前配置之外的剩余项保持 `pending`，绝不启动下一配置。`switchGameBetweenProfiles=true` 时在启动下一配置前对上一配置 best-effort `closedown`。全部配置成功结算 `succeeded`；任一失败结算 `failed`，终态 `result.summary.profiles[]` 保留每个配置的完整 `FlowExecutionSummary`；用户停止结算 `stopped`。运行中 `GET /api/agent/schedules/execution` 的 `planId`、`currentProfileIndex`、`totalProfiles`、`profiles[]` 给出链进度，顶层 `currentStep`/`currentTask`/`taskResults` 始终属于当前配置；Run 的 `progress` 复用同一投影。每个成功完成的配置各自发送带配置名的通知，失败配置由链汇总与 Run 错误体现；链结束后才统一执行智能养成回写。
 
 `profile.id` 同时是 maa-cli profile 文件名（`$MAA_CONFIG_DIR/profiles/<uuid>.toml`）、账户数据目录（`data/profiles/<uuid>/`）与执行参数。`execMaaCommand` 只对 `run`、`startup`、`closedown`、`fight`、`copilot`、`ssscopilot`、`paradoxcopilot`、`roguelike`、`reclamation` 追加 `--profile <uuid>`，其余诊断/维护命令不受影响。
 
@@ -76,13 +79,13 @@ Infrast 在 `mode=10000` 时读取 `filename` 指向的 Core 排班 JSON，`plan
 
 ## 设备租约与 Run
 
-cron 触发在执行前经 `beginAgentRun` 创建 `run_daily_flow`，`onBeforeStart` 在取得租约后、第一步之前经 `startAgentRunForExecution` 复核身份；流程结束后按实际结果结算终态，不由触发时机推断。HTTP 入口由控制器创建 Run 并把 `runId` 传入 `executeScheduleNow`；不经 Run 包装的调用方（如 Telegram）`runId` 为 `null`，以 `external` 占用出现在快照。租约被占用时流程返回 `busy:true` 与 `owner`，供 HTTP 映射 409。
+cron 触发在执行前经 `beginAgentRun` 创建 `run_daily_flow`（计划触发为 `run_daily_chain`），`onBeforeStart` 在取得租约后、第一步之前经 `startAgentRunForExecution` 复核身份；流程结束后按实际结果结算终态，不由触发时机推断。链式执行只在整条链开始时取得一次租约，各配置的执行器调用复用同一租约上下文；链的 Run `input` 只保存 `planId`、`planRevision`、`scheduleId` 与逐配置 `profileId`/`profileName`，不重复保存完整 `taskFlow`。HTTP 入口由控制器创建 Run 并把 `runId` 传入 `executeScheduleNow` / `executePlanChainNow`；不经 Run 包装的调用方（如 Telegram）`runId` 为 `null`，以 `external` 占用出现在快照。租约被占用时流程返回 `busy:true` 与 `owner`，供 HTTP 映射 409。
 
 ## 完成通知、掉落与养成回写
 
 执行期间每关优先按结构化回调（`StageDrops`/`FightTimes`）写掉落记录；增量日志截断时统计只采信任务内累计回调证据，并按完整 stdout 摘要修正局数与掉落，仍无法确认的理智字段保持缺失；结构化观测缺失时回退 stdout 任务总结（理智按 `times*20` 估算）；两者都无有效掉落信息时记录 `warn` 而不静默跳过。开启图片通知时领取奖励后截图。
 
-完成载荷与 Run 元数据带 `profileId`；通知文案使用配置展示名。流程持有租约期间只把完成载荷挂到结果对象；`dispatchCompletion` 对每个结果只消费一次，在租约释放且 Run 结算落盘之后运行，先刷新智能养成关卡再发送完成通知。副作用错误显式返回、只记日志，不改写已结算终态。cron 路径在 Run 结算后同步执行副作用；HTTP 手动路径放到 `setImmediate` 并先落盘 Run，避免通知占用租约或早于终态落库。
+完成载荷与 Run 元数据带 `profileId`；通知文案使用配置展示名。链式执行按配置各发一条完成通知，标题带该配置名，前端只展示一条链汇总。流程持有租约期间只把完成载荷挂到结果对象；`dispatchCompletion` 对每个结果只消费一次，在租约释放且 Run 结算落盘之后运行，先刷新智能养成关卡再发送完成通知；链式执行在整条链的租约释放、Run 落盘后逐个配置回写。副作用错误显式返回、只记日志，不改写已结算终态。cron 路径在 Run 结算后同步执行副作用；HTTP 手动路径放到 `setImmediate` 并先落盘 Run，避免通知占用租约或早于终态落库。
 
 智能养成回写：
 
@@ -91,10 +94,10 @@ cron 触发在执行前经 `beginAgentRun` 创建 `run_daily_flow`，`onBeforeSt
 3. 按连接 profile 的客户端类型重新生成 `current` 刷取计划；连接解析失败按默认客户端生成，不阻断回写。
 4. 计划为空时按设置自动切换到下一个干员（移出已完成项并重新生成），未开启自动切换或队列只剩一项则移除智能关卡。
 5. 今天没有开放关卡时移除智能关卡；否则用开放的智能关卡替换，保留 `pinned` 与普通关卡。
-6. 回写后重注册引用该配置的计划 cron；注册失败只记录，不改写已保存的流程。
+6. 回写后按最新配置重建引用该配置的计划链快照并重注册 cron；注册失败只记录，不改写已保存的流程。
 
 回写只重新生成自己的计划，不消费客户端待应用的计划；客户端 apply 因游戏日/客户端类型/关卡关闭被拒绝时，不影响已注册 cron 与已有 Run。重建时计划 `openStages` 存在（含空数组）即为权威，只有缺失时才回退到 `stages` 中未标记关闭的条目。写回条目为 `{stage, times, smart:true, trainingOperators}`。
 
 ## 重启恢复
 
-运行时初始化在读取持久配置前先把触发源注册表接入生命周期，保证恢复失败时关闭流程仍能停止之后注册的 cron。恢复先读执行配置文档：`schedule.enabled` 的计划按已保存时间点与 `timezoneProfileId`（缺省取计划首个配置）重新注册，客户端类型取该配置的连接；没有计划时回退到旧 `automation-tasks.schedule`。自动更新同理。恢复只注册触发源、不执行流程，与被中断的 Run 无续跑关系。
+运行时初始化在读取持久配置前先把触发源注册表接入生命周期，保证恢复失败时关闭流程仍能停止之后注册的 cron。恢复先读执行配置文档：`schedule.enabled` 的计划按已保存时间点、`profileIds` 顺序与各配置 `taskFlow` 重建链式快照后重新注册，客户端类型取 `timezoneProfileId`（缺省取计划首个配置）的连接；没有计划时回退到旧 `automation-tasks.schedule`。自动更新同理。恢复只注册触发源、不执行流程；重启时残留的链 Run 由 Run 存储恢复转为 `interrupted`，不会续跑剩余配置。

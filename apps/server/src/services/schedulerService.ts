@@ -1,5 +1,6 @@
 import { resolveConnection } from './connectionService.ts';
 import { getExecutionProfile } from './executionProfileService.ts';
+import { agentError } from '../utils/apiHelper.ts';
 import { withExecutionLogContext } from '../utils/logContext.ts';
 import { createLogger } from '../utils/logger.ts';
 import {
@@ -21,8 +22,14 @@ import type {
   ScheduleFlowExecutor,
   ScheduleFlowLifecycle
 } from './scheduleFlowExecution.ts';
-import type { ScheduleExecutionStatus } from './scheduleFlowExecution.ts';
 import type { FlowExecutionSummary } from './scheduleFlowResult.ts';
+import { createPlanChainRunner, createRejectedPlanChainResult } from './planChainExecution.ts';
+import type {
+  PlanChainExecutionResult,
+  PlanChainRunner,
+  PlanChainSnapshot,
+  ScheduleExecutionStatusView
+} from './planChainExecution.ts';
 import { createScheduleExecutionPorts } from './scheduleExecutionPorts.ts';
 import {
   attachScheduleTriggersToLifecycle as attachScheduleTriggers,
@@ -48,9 +55,14 @@ const scheduleFlowExecutor = createScheduleFlowExecutor({
   ports: createScheduleExecutionPorts()
 });
 
+const planChainRunner: PlanChainRunner = createPlanChainRunner({
+  executor: scheduleFlowExecutor
+});
+
 // 进程内定时触发源注册表（cron 计划与自动更新共用）；工厂可注入 cron 与时钟。
 const scheduleTriggerRuntime = createTriggerRuntime({
-  runScheduleFlow: executeScheduledTaskFromCron
+  runScheduleFlow: executeScheduledTaskFromCron,
+  runPlanChain: executeScheduledPlanFromCron
 });
 
 export { buildScheduledTaskFlowPlan, validateScheduledTaskFlow };
@@ -94,12 +106,35 @@ export async function getScheduledTaskFlowPlan(taskFlow: unknown, profileId?: st
   return buildScheduledTaskFlowPlan(taskFlow, connection);
 }
 
-export function getScheduleExecutionStatus(): ScheduleExecutionStatus {
-  return scheduleFlowExecutor.getStatus();
+export function getScheduleExecutionStatus(): ScheduleExecutionStatusView {
+  const status = scheduleFlowExecutor.getStatus();
+  const chain = planChainRunner.getStatus();
+  if (!chain.isRunning) {
+    return {
+      ...status,
+      planId: null,
+      currentProfileIndex: null,
+      totalProfiles: 0,
+      profiles: []
+    };
+  }
+  return {
+    ...status,
+    isRunning: true,
+    scheduleId: status.scheduleId ?? chain.planId,
+    runId: chain.runId ?? status.runId,
+    shouldStop: status.shouldStop || chain.shouldStop,
+    planId: chain.planId,
+    currentProfileIndex: chain.currentProfileIndex,
+    totalProfiles: chain.totalProfiles,
+    profiles: chain.profiles
+  };
 }
 
 export function stopScheduleExecution(): boolean {
-  return scheduleFlowExecutor.stop();
+  const chainStopped = planChainRunner.requestStop();
+  const flowStopped = scheduleFlowExecutor.stop();
+  return chainStopped || flowStopped;
 }
 
 const ACTIVE_DAILY_FLOW_RUN_STATES = new Set<string>(['accepted', 'running', 'stopping']);
@@ -140,6 +175,60 @@ async function flushDailyFlowRunStore(context: string, runId: string) {
     await flushAgentRunStore();
   } catch (error) {
     logger.error(context, { runId, error: errorMessageOf(error) });
+  }
+}
+
+function planChainRunResultPayload(result: PlanChainExecutionResult): Record<string, unknown> {
+  return {
+    planId: result.summary.planId,
+    planName: result.summary.planName,
+    success: result.success,
+    stopped: result.stopped,
+    message: result.message,
+    summary: result.summary
+  };
+}
+
+export function settlePlanChainRun(
+  runId: string,
+  result: PlanChainExecutionResult | null,
+  error: unknown = null
+): void {
+  try {
+    const run = getAgentRun(runId);
+    if (!run || !ACTIVE_DAILY_FLOW_RUN_STATES.has(run.state)) return;
+
+    if (error) {
+      if (errorFieldOf(error, 'stopped') || run.state === 'stopping') {
+        stopAgentRun(runId, { message: errorFieldOf(error, 'message') || '执行计划已被终止' });
+      } else {
+        failAgentRun(runId, error);
+      }
+      return;
+    }
+    if (!result) return;
+    if (result.stopped || run.state === 'stopping') {
+      stopAgentRun(runId, planChainRunResultPayload(result));
+      return;
+    }
+    if (!result.success) {
+      const error = result.busy
+        ? agentError('AGENT_EXECUTION_BUSY', result.message, {
+          statusCode: 409,
+          details: { owner: result.owner ?? null },
+          retryable: true
+        })
+        : agentError('AGENT_EXECUTION_PLAN_FAILED', result.message, {
+          statusCode: 422,
+          details: { planId: result.summary.planId },
+          retryable: false
+        });
+      failAgentRun(runId, error, planChainRunResultPayload(result));
+      return;
+    }
+    completeAgentRun(runId, planChainRunResultPayload(result));
+  } catch (settleError) {
+    logger.error('执行计划终态写入失败', { runId, error: errorMessageOf(settleError) });
   }
 }
 
@@ -224,14 +313,110 @@ export async function executeScheduledTaskFromCron(
   }
 }
 
+async function dispatchPlanChainCompletions(
+  result: PlanChainExecutionResult,
+  context: string
+): Promise<void> {
+  for (const completion of result.completions) {
+    await dispatchCompletionEffects(scheduleFlowExecutor, completion, context);
+  }
+}
+
+export async function executeScheduledPlanFromCron(
+  snapshot: PlanChainSnapshot,
+  scheduleId: string
+): Promise<PlanChainExecutionResult> {
+  let runId: string | undefined;
+  try {
+    const reservation = beginAgentRun({
+      operationId: 'run_daily_chain',
+      input: {
+        planId: snapshot.planId,
+        planRevision: snapshot.planRevision,
+        scheduleId,
+        profiles: snapshot.profiles.map(profile => ({
+          profileId: profile.profileId,
+          profileName: profile.profileName
+        }))
+      },
+      metadata: {
+        taskName: `执行计划 ${snapshot.planName}`,
+        taskType: 'schedule',
+        planId: snapshot.planId,
+        scheduleId,
+        trigger: 'cron'
+      }
+    });
+    runId = reservation.run.runId;
+    await flushAgentRunStore();
+  } catch (error) {
+    logger.error('执行计划未能获得 Run 身份，已跳过执行', {
+      planId: snapshot.planId,
+      error: errorMessageOf(error)
+    });
+    if (runId) {
+      settlePlanChainRun(runId, null, error);
+      await flushDailyFlowRunStore('执行计划准入失败持久化失败', runId);
+    }
+    return createRejectedPlanChainResult(snapshot, errorMessageOf(error));
+  }
+
+  const chainRunId = runId;
+  try {
+    return await withExecutionLogContext({
+      runId: chainRunId,
+      operationId: 'run_daily_chain',
+      ...(snapshot.profiles[0] ? { profileId: snapshot.profiles[0].profileId } : {})
+    }, async () => {
+      const result = await planChainRunner.execute(snapshot, {
+        onBeforeStart: () => startAgentRunForExecution(chainRunId)
+      }, { runId: chainRunId });
+      settlePlanChainRun(chainRunId, result);
+      await flushDailyFlowRunStore('执行计划终态持久化失败', chainRunId);
+      await dispatchPlanChainCompletions(result, '执行计划完成副作用失败');
+      return result;
+    });
+  } catch (error) {
+    settlePlanChainRun(chainRunId, null, error);
+    await flushDailyFlowRunStore('执行计划失败终态持久化失败', chainRunId);
+    logger.error('执行计划回调执行失败', {
+      planId: snapshot.planId,
+      runId: chainRunId,
+      error: errorMessageOf(error)
+    });
+    return createRejectedPlanChainResult(snapshot, errorMessageOf(error));
+  }
+}
+
+export async function executePlanChainNow(
+  snapshot: PlanChainSnapshot,
+  lifecycle: ScheduleFlowLifecycle = {},
+  options: ScheduleFlowExecutionOptions = {}
+): Promise<PlanChainExecutionResult> {
+  logger.info('手动触发执行计划', {
+    planId: snapshot.planId,
+    runId: options.runId || null
+  });
+  const result = await planChainRunner.execute(snapshot, lifecycle, options);
+  const runId = typeof options.runId === 'string' && options.runId ? options.runId : null;
+  setImmediate(() => {
+    void (async () => {
+      if (runId) await flushDailyFlowRunStore('手动执行计划完成副作用前 Run 落盘失败', runId);
+      await dispatchPlanChainCompletions(result, '手动执行计划完成副作用失败');
+    })();
+  });
+  return result;
+}
+
 /**
- * 创建定时触发源注册表；默认执行入口为日常流程与自动更新，可注入 cron、时钟与执行端口。
+ * 创建定时触发源注册表；默认执行入口为日常流程、执行计划与自动更新，可注入 cron、时钟与执行端口。
  */
 export function createScheduleTriggerRuntime(
   options: ScheduleTriggerRuntimeOptions = {}
 ): ScheduleTriggerRuntime {
   return createTriggerRuntime({
     runScheduleFlow: executeScheduledTaskFromCron,
+    runPlanChain: executeScheduledPlanFromCron,
     ...options
   });
 }
@@ -253,6 +438,15 @@ export function setupSchedule(
   profileId?: string
 ): ScheduleSetupResult {
   return scheduleTriggerRuntime.setupSchedule(scheduleId, times, taskFlow, clientType, profileId);
+}
+
+export function setupPlanSchedule(
+  scheduleId: string,
+  times: unknown,
+  snapshot: PlanChainSnapshot,
+  clientType?: string
+): ScheduleSetupResult {
+  return scheduleTriggerRuntime.setupPlanSchedule(scheduleId, times, snapshot, clientType);
 }
 
 export function stopSchedule(scheduleId: string): ScheduleSetupResult {

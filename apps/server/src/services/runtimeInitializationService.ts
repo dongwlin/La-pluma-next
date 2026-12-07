@@ -5,8 +5,11 @@ import type { NotificationChannelConfig } from './notificationService.ts';
 import {
   attachScheduleTriggersToLifecycle,
   setupAutoUpdate,
+  setupPlanSchedule,
   setupSchedule
 } from './schedulerService.ts';
+import { buildPlanChainSnapshot } from './planChainExecution.ts';
+import type { PlanChainSnapshot } from './planChainExecution.ts';
 import type { AutoUpdateConfig } from './scheduleTriggerService.ts';
 import { initTelegramBot, attachTelegramBotToLifecycle } from './telegramBotService.ts';
 import type { RuntimeLifecycle } from './runtimeLifecycleService.ts';
@@ -76,6 +79,12 @@ export interface RuntimeInitializationPorts {
     taskFlow: unknown,
     clientType?: string,
     profileId?: string
+  ): RuntimeSetupOutcome;
+  registerPlanSchedule(
+    scheduleId: string,
+    times: unknown,
+    snapshot: PlanChainSnapshot,
+    clientType?: string
   ): RuntimeSetupOutcome;
   registerAutoUpdate(config: AutoUpdateConfig): RuntimeSetupOutcome;
   attachScheduleLifecycle(lifecycle: RuntimeLifecycle): unknown;
@@ -152,6 +161,7 @@ export async function initializeRuntimeState(
     cleanupDynamicTaskDirectories: dependencyOverrides.cleanupDynamicTaskDirectories
       ?? (async () => ({ removed: 0 })),
     registerSchedule: dependencyOverrides.registerSchedule ?? setupSchedule,
+    registerPlanSchedule: dependencyOverrides.registerPlanSchedule ?? setupPlanSchedule,
     registerAutoUpdate: dependencyOverrides.registerAutoUpdate ?? setupAutoUpdate,
     attachScheduleLifecycle: dependencyOverrides.attachScheduleLifecycle ?? attachScheduleTriggersToLifecycle,
     attachTelegramLifecycle: dependencyOverrides.attachTelegramLifecycle ?? attachTelegramBotToLifecycle,
@@ -223,7 +233,8 @@ export async function initializeRuntimeState(
     for (const plan of scheduledPlans) {
       const profileId = plan.timezoneProfileId ?? plan.profileIds[0];
       const profile = profileDocument.profiles.find(entry => entry.id === profileId);
-      if (!profile) {
+      const snapshot = profile ? buildPlanChainSnapshot(profileDocument, plan) : null;
+      if (!profile || !snapshot) {
         restored = false;
         messages.push(`${plan.name}: 配置不存在`);
         continue;
@@ -241,12 +252,11 @@ export async function initializeRuntimeState(
             error: readErrorMessage(error)
           });
         }
-        const result = dependencies.registerSchedule(
+        const result = dependencies.registerPlanSchedule(
           plan.id,
           plan.schedule.times,
-          profile.taskFlow,
-          clientType,
-          profile.id
+          snapshot,
+          clientType
         );
         if (!result?.success) {
           restored = false;

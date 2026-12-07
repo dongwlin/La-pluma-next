@@ -876,7 +876,7 @@ export const AGENT_OPERATIONS: readonly RegisteredAgentOperation[] = Object.free
     id: 'execute_execution_plan',
     method: 'POST',
     path: '/api/agent/execution-profiles/plans/{planId}/execute',
-    description: 'Execute an execution plan sequentially with profile-scoped task flows. Completion is decided by the Run terminal state.',
+    description: 'Execute an execution plan as one run_daily_chain Run with a single device lease. Profiles run serially in plan.profileIds order; failurePolicy=continue records the failure and starts the next profile, failurePolicy=stop leaves the rest pending. Stopping the Run never starts the next profile. The terminal summary keeps the full FlowExecutionSummary of every profile under result.summary.profiles; completion is decided by the Run terminal state, not by the HTTP response.',
     tags: ['Profiles', 'Execution'],
     safety: consequential(['run_execution_plan']),
     execution: execution({
@@ -1463,6 +1463,41 @@ export function buildOpenApiSpec(defaults: AgentRuntimeDefaults = {}): OpenApiDo
           type: 'object',
           properties: {
             scheduleId: { type: ['string', 'null'] },
+            planId: { type: ['string', 'null'], description: 'Execution plan id; present for run_daily_chain.' },
+            currentProfileIndex: { type: ['integer', 'null'], minimum: 0 },
+            totalProfiles: { type: 'integer', minimum: 0 },
+            profiles: {
+              type: 'array',
+              description: 'Per-profile chain progress; top-level currentStep/currentTask/taskResults always describe the profile currently executing.',
+              items: {
+                type: 'object',
+                required: ['profileId', 'profileName', 'status'],
+                properties: {
+                  profileId: { type: 'string', format: 'uuid' },
+                  profileName: { type: 'string' },
+                  status: { type: 'string', enum: ['pending', 'running', 'succeeded', 'failed', 'stopped'] },
+                  message: { type: 'string' }
+                },
+                additionalProperties: true
+              }
+            },
+            taskResults: {
+              type: 'array',
+              description: 'Step results of the profile currently executing.',
+              items: {
+                type: 'object',
+                required: ['taskId', 'status'],
+                properties: {
+                  taskId: { type: 'string' },
+                  task: { type: ['string', 'null'] },
+                  status: {
+                    type: 'string',
+                    enum: ['pending', 'running', 'success', 'failed', 'skipped', 'stopped']
+                  }
+                },
+                additionalProperties: true
+              }
+            },
             currentStep: { type: ['integer', 'null'], minimum: -1 },
             totalSteps: { type: ['integer', 'null'], minimum: 0 },
             currentTask: {},
@@ -1563,6 +1598,24 @@ export function buildOpenApiSpec(defaults: AgentRuntimeDefaults = {}): OpenApiDo
             isRunning: { type: 'boolean' },
             scheduleId: { type: ['string', 'null'] },
             runId: { type: ['string', 'null'], format: 'uuid' },
+            planId: { type: ['string', 'null'], description: 'Execution plan id while a run_daily_chain chain owns execution.' },
+            currentProfileIndex: { type: ['integer', 'null'], minimum: 0 },
+            totalProfiles: { type: 'integer', minimum: 0 },
+            profiles: {
+              type: 'array',
+              description: 'Per-profile chain progress; currentStep/currentTask/taskResults at the top level always describe the profile currently executing.',
+              items: {
+                type: 'object',
+                required: ['profileId', 'profileName', 'status'],
+                properties: {
+                  profileId: { type: 'string', format: 'uuid' },
+                  profileName: { type: 'string' },
+                  status: { type: 'string', enum: ['pending', 'running', 'succeeded', 'failed', 'stopped'] },
+                  message: { type: 'string' }
+                },
+                additionalProperties: true
+              }
+            },
             currentStep: { type: ['integer', 'null'], minimum: -1 },
             totalSteps: { type: 'integer', minimum: 0 },
             currentTask: { type: ['string', 'null'] },

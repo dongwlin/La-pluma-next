@@ -1142,9 +1142,9 @@ export function completeAgentRun(runId: string, result: unknown = null): AgentRu
   });
 }
 
-export function failAgentRun(runId: string, error: unknown = null): AgentRunDto {
+export function failAgentRun(runId: string, error: unknown = null, result: unknown = null): AgentRunDto {
   return transition(runId, 'failed', ['accepted', 'waiting', 'running', 'stopping'], {
-    result: null,
+    result: normalizeJson(result, 'result'),
     error: normalizeFailure(error)
   });
 }

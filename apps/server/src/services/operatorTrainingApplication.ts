@@ -252,13 +252,20 @@ async function refreshRegisteredSchedules(
   config: CombatTasksConfig,
   profileId?: string
 ): Promise<ScheduleSyncResult> {
-  const { getScheduleStatus, setupSchedule, stopSchedule } = await import('./schedulerService.ts');
+  const { getScheduleStatus, setupSchedule, setupPlanSchedule, stopSchedule } = await import('./schedulerService.ts');
+  const { buildPlanChainSnapshot } = await import('./planChainExecution.ts');
   const document = await loadExecutionProfiles();
   const targetProfileId = profileId ?? document.activeProfileId;
   const targetProfile = document.profiles.find(profile => profile.id === targetProfileId);
   if (!targetProfile) return { attempted: false, success: true, message: null };
 
   const taskFlow = Array.isArray(config?.taskFlow) ? config.taskFlow : [];
+  const snapshotDocument = {
+    ...document,
+    profiles: document.profiles.map(profile =>
+      profile.id === targetProfile.id ? { ...profile, taskFlow } : profile
+    )
+  };
   const registeredPlans = document.plans.filter(plan =>
     plan.profileIds.includes(targetProfile.id) || plan.timezoneProfileId === targetProfile.id
   );
@@ -302,8 +309,11 @@ async function refreshRegisteredSchedules(
         error: error instanceof Error ? error.message : String(error)
       });
     }
+    const snapshot = buildPlanChainSnapshot(snapshotDocument, plan);
     const summary = summarizeScheduleSync(
-      setupSchedule(plan.id, times, taskFlow, clientType, targetProfile.id),
+      snapshot
+        ? setupPlanSchedule(plan.id, times, snapshot, clientType)
+        : { success: false, message: '计划引用的配置不存在' },
       times
     );
     if (!summary.success) failures.push(summary.message || plan.id);

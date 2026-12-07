@@ -9,7 +9,7 @@
 | 字段 | 含义 | 约束 |
 | --- | --- | --- |
 | `runId` | 单次执行的稳定身份 | 服务端生成 UUID，创建后不变 |
-| `operationId` | 动作类别，如 `run_task`、`run_daily_flow` | 幂等键按它分区 |
+| `operationId` | 动作类别，如 `run_task`、`run_daily_flow`、`run_daily_chain` | 幂等键按它分区 |
 | `idempotencyKey` | 调用方提供的逻辑请求键，可空 | `[A-Za-z0-9][A-Za-z0-9._~:-]{0,127}` |
 | `input` / 指纹 | 归一化请求输入 | 同键不同输入拒绝 |
 | `state` | 生命周期状态 | 见第 3 节 |
@@ -28,7 +28,7 @@ Run 存储是**单实例**语义，不要让多个 Node.js 进程同时读写同
 | 执行身份与状态 | Run 记录；`GET /api/agent/runs/current`、`GET /api/agent/runs/{runId}` | 本次执行处于 accepted/waiting/running/stopping/终态 | 设备是否空闲、页面是否可见 |
 | 活动身份集合与设备占用 | `runs/current` 的 `run`、`activeRuns`、`lastRun`、`occupancy` | 当前活动 run、其余 accepted 意图、最近终态、设备由 run 还是未纳管执行占用 | 执行结果；也不能证明租约之外的直接设备使用 |
 | 当前 MAA 子进程 | `GET /api/agent/tasks/status` | 是否有受管子进程在跑及其 `taskName`/`stopRequested` | 整个流程是否完成；步间等待时它可以是 idle |
-| 流程步骤进度 | `GET /api/agent/schedules/execution` | `isRunning`、`currentStep`、`totalSteps`、`currentTask`、`taskResults` 与流程 `runId` | 看不到进度就推断未运行；`runId` 为空只表示该流程没有 Run 身份 |
+| 流程步骤进度 | `GET /api/agent/schedules/execution` | `isRunning`、`currentStep`、`totalSteps`、`currentTask`、`taskResults` 与流程 `runId`；`run_daily_chain` 另带 `planId`、`currentProfileIndex`、`totalProfiles`、`profiles[]` | 看不到进度就推断未运行；`runId` 为空只表示该流程没有 Run 身份 |
 | 执行租约 | `apps/server/data/maa-execution.lock`；快照 `occupancy.lease` | 哪个协作进程占用设备变更权 | 执行结果；租约释放不代表流程成功 |
 | 连接健康 | 前端 runtime-status 健康探针 | 浏览器能否访问后端 | 执行是否活动、成功或完成 |
 | 全局运行展示 | `useRunStatusProjection` 写入 `statusStore.runStatus` | 当前 Run 快照的 UI 投影 | 后台任务所有权或独立终态 |
@@ -112,7 +112,7 @@ waiting ──stop──> stopped
 | 战斗后停止已受理 | 200 | `stopRequested`、`deviceStopRequested=false`、`pendingStop`，run 仍 `running` |
 | Run 持久化不可用 | 503 | `AGENT_RUN_PERSISTENCE_FAILED`（可重试）或 `AGENT_RUN_STORE_INVALID`（不可重试） |
 
-`enrichAgentRun` 为活动 run 追加 `progress`：日常流程读取自己持有的 schedule 步骤；作业集读取服务端会话的 `setId`、`mode`、`phase`、`currentStep`/`totalSteps`、`nextEntry` 与逐项结果；显式队列读取队列投影；更新类 run 读取受管更新子进程；肉鸽/生息演算额外带结构化进度与 `stopIntent`。终态不追加进度，最终快照并入 `result.summary.progress` 或 `error.details.summary.progress`。
+`enrichAgentRun` 为活动 run 追加 `progress`：日常流程读取自己持有的 schedule 步骤；`run_daily_chain` 读取链投影的 `planId`、`currentProfileIndex`、`totalProfiles`、`profiles[]` 与当前配置的 `taskResults`；作业集读取服务端会话的 `setId`、`mode`、`phase`、`currentStep`/`totalSteps`、`nextEntry` 与逐项结果；显式队列读取队列投影；更新类 run 读取受管更新子进程；肉鸽/生息演算额外带结构化进度与 `stopIntent`。终态不追加进度，最终快照并入 `result.summary.progress` 或 `error.details.summary.progress`。
 
 ### 3.2 幂等与重试
 
@@ -185,6 +185,24 @@ waiting ──stop──> stopped
 - 直接调用 `executeScheduleNow` 的入口（当前为 Telegram）没有 `runId`，以 `occupancy.state=external` 出现。
 - Dashboard 快捷入口以 `waitForCompletion=false` 提交，前端控制器采纳响应 `runId`；全局展示只读 `runs/current`。
 - 旧 `/schedules/{scheduleId}/execute` 的占用仍报 409 `AGENT_SCHEDULE_ALREADY_RUNNING`，校验失败改为 400 `AGENT_DAILY_FLOW_REJECTED`。
+
+#### 4.1.1 执行计划链
+
+`POST /api/agent/execution-profiles/plans/{planId}/execute` 与计划 cron 共用 `run_daily_chain`：一条 Run、一个设备租约，严格按 `plan.profileIds` 顺序串行，前一配置的任务流结束并结算后才会启动下一配置。
+
+| 场景 | 行为 |
+| --- | --- |
+| 计划注册 | 注册时快照 `profileIds`、各配置 `taskFlow` 与连接身份；之后修改文档不影响已触发的触发 |
+| `failurePolicy=continue` | 记录失败配置的 `failed` 状态，继续下一个配置 |
+| `failurePolicy=stop` | 不启动剩余配置，剩余项保持 `pending` |
+| 用户停止 | 当前配置结束后终止，绝不启动下一配置，剩余项保持 `pending`，Run 终态 `stopped` |
+| `switchGameBetweenProfiles=true` | 启动下一配置前对上一配置 best-effort `closedown`，失败只记日志 |
+| 全部成功 | Run `succeeded` |
+| 任一失败 | Run `failed`，`result.summary.profiles[]` 保留每个配置的完整 `FlowExecutionSummary`，`error.details.planId` 指向计划 |
+| 完成副作用 | 每个成功完成的配置各发一条带配置名的通知，失败配置由链汇总与 Run 错误体现；整条链释放租约且 Run 落盘后按配置逐个回写智能养成；前端只展示一条链汇总 |
+| 重启 | 链 Run 由存储恢复转 `interrupted`，不续跑；计划 cron 由启动恢复按文档重建快照重新注册 |
+
+运行中 `scheduleExecutionStatus.planId`/`currentProfileIndex`/`totalProfiles`/`profiles[]` 描述链进度，顶层 `currentStep`/`currentTask`/`taskResults` 始终指向当前配置；Run `progress` 复用同一投影。Run `input` 只存 `planId`、`planRevision`、`scheduleId` 与逐配置 `profileId`/`profileName`，完整 `taskFlow` 只存在注册快照与文档中。
 
 ### 4.2 作业集
 
@@ -278,6 +296,7 @@ Web UI「作业队列」以显式条目提交，创建 `operationId=run_copilot_
 | 单任务/通用任务 | `actions/run-task` | `run_task` | 命令或多任务数组期间 | run 进度 |
 | 日常流程（Agent） | `actions/run-daily-flow` | `run_daily_flow` | 流程全程 | schedule 投影 |
 | 日常流程（Web UI / Dashboard / cron） | `schedules/*/execute`、调度器 | `run_daily_flow` | 流程全程 | schedule 投影 + `schedule.runId` |
+| 执行计划链（HTTP / cron） | `execution-profiles/plans/{planId}/execute`、计划调度 | `run_daily_chain` | 整条链全程（单租约） | schedule 链投影 + `schedule.runId` |
 | 作业集（continuous/manual） | `copilot-sets/{id}/execute`、`continue-copilot-set` | `run_copilot_set` | 全程 / 单项 | run 进度 + `summary` |
 | 显式作业队列（continuous/manual） | `copilot-queues/execute`、`actions/continue-copilot-queue`、`actions/skip-copilot-queue-entry` | `run_copilot_queue` | 全程 / 单项 | run 进度 + `summary` |
 | 逐项 `run-task` | `actions/run-task` | 每项是，集合整体否 | 每项命令期间 | 每项 run |

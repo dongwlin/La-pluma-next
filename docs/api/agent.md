@@ -195,9 +195,11 @@ curl -X POST http://localhost:3000/api/agent/config/resource-source \
 | `DELETE` | `/api/agent/execution-profiles/profiles/{profileId}` | `{expectedRevision,deleteData?,confirmDeleteData?}`；默认保留 TOML 与数据 |
 | `GET` | `/api/agent/execution-profiles/import-candidates` | 列出非 UUID 的既有 maa profile |
 | `POST` | `/api/agent/execution-profiles/import` | `{expectedRevision,profileName,name?}`；显式导入一个既有 profile |
-| `POST` | `/api/agent/execution-profiles/plans/{planId}/execute` | 按计划快照顺序执行；终态由 Run 决定 |
+| `POST` | `/api/agent/execution-profiles/plans/{planId}/execute` | 以 `run_daily_chain` 执行：单 Run、单租约、按 `profileIds` 串行；终态由 Run 决定 |
 
 删除数据必须同时传 `deleteData:true` 与 `confirmDeleteData:true`，否则 400 `AGENT_EXECUTION_PROFILE_DELETE_CONFIRM_REQUIRED`；UUID 不复用。计划 `id` 即 `scheduleId`；`schedule.enabled` 的计划由服务端注册 cron，注册失败只在 `planRegistration` 中报告，不回滚已保存文档。
+
+计划定时注册时快照 `profileIds`、各配置 `taskFlow` 与连接身份，之后修改文档不影响已触发的执行。手动执行响应为 `{runId,planId,success,stopped,message,summary}`，其中 `summary.profiles[]` 为每个配置的 `{profileId,profileName,status,message,summary}`，`summary` 是完整 `FlowExecutionSummary`；失败终态同样在 `result.summary` 保留该摘要，`error.details.planId` 指向计划。`failurePolicy=continue` 继续下一配置，`stop` 不启动剩余配置；用户停止后剩余配置保持 `pending` 且绝不启动，Run 终态 `stopped`。`switchGameBetweenProfiles=true` 时切换前对上一配置 best-effort `closedown`。运行中 `GET /api/agent/schedules/execution` 与 Run `progress` 增加 `planId`、`currentProfileIndex`、`totalProfiles`、`profiles[]`，顶层 `currentStep`/`currentTask`/`taskResults` 仍指向当前配置。每个成功完成的配置各发一条带配置名的通知，失败配置由链汇总与 Run 错误体现；链结束后统一执行养成回写。
 
 账户级数据接口（`/data/depot`、`/data/operbox`、`/drops/*`、`/training/*`）与识别动作（`/actions/depot-recognition`、`/actions/operbox-recognition`）接受可选 `profileId`（query 或 body），缺省使用 `activeProfileId`；识别、读取与解析使用同一 `profileId`。账户数据位于 `data/profiles/<uuid>/`，游戏级数据仍为全局。旧 `automation-tasks.json`、`profiles/default.toml` 与旧账户数据在首次读取配置时迁移，旧文件保留、目标存在不覆盖、文档最后写入，可重复重试。
 
@@ -207,7 +209,7 @@ curl -X POST http://localhost:3000/api/agent/config/resource-source \
 
 请求头 `x-request-id` 可选，合法值为 1–64 位字母、数字与 `.`、`_`、`:`、`-`，首字符必须是字母或数字；合法值原样出现在响应头、`meta.requestId` 与同一请求的 API 错误日志，非法值被替换为新 id 且不回显。执行日志在纳入 Run 时记录 `runId`/`operationId`，未纳入 Run 的直接调用不冒用其他执行；HTTP 请求结束不代表执行完成。4xx 记 WARN、未知 5xx 记 ERROR；日志不输出 Authorization、cookie、token、信令 ticket、密码与签名等凭据。
 
-`runs/current` 返回 `run`、`activeRuns`、`lastRun` 与 `occupancy`，旧字段 `isRunning`、`taskName`、`schedule`、`recentLogs` 保留；`schedule.runId` 为 `null` 表示该流程没有 Run 身份。活动的肉鸽/生息演算 `run_task` 在 `run.progress.roguelike` 暴露实时进度；观察到 `BlackFlow*` 时带 `blackflow` 子投影；`stopping` 期间仍可读取；终态快照在 `result.summary.progress`，失败在 `error.details.summary.progress`，`lastRun` 不追加 `progress`。字段、占用与租约投影、进度语义见[执行身份与生命周期](../architecture/execution.md#21-运行快照)。
+`runs/current` 返回 `run`、`activeRuns`、`lastRun` 与 `occupancy`，旧字段 `isRunning`、`taskName`、`schedule`、`recentLogs` 保留；`schedule.runId` 为 `null` 表示该流程没有 Run 身份。活动的 `run_daily_chain` 在 `run.progress` 带 `planId`、`currentProfileIndex`、`totalProfiles`、`profiles[]`，`currentStep`/`currentTask`/`taskResults` 指向当前配置。活动的肉鸽/生息演算 `run_task` 在 `run.progress.roguelike` 暴露实时进度；观察到 `BlackFlow*` 时带 `blackflow` 子投影；`stopping` 期间仍可读取；终态快照在 `result.summary.progress`，失败在 `error.details.summary.progress`，`lastRun` 不追加 `progress`。字段、占用与租约投影、进度语义见[执行身份与生命周期](../architecture/execution.md#21-运行快照)。
 
 目标停止按 `runId` 保护：未开始的 run 直接取消且不发设备命令，`running` 的当前 run 转 `stopping`，旧终态返回 `alreadyTerminal`，重复停止保持成功。`mode` 可取 `now`（缺省）或 `after-combat`；后者只对正在战斗的肉鸽/生息演算当前 run 延后受理，响应保留 `run.state=running`、返回 `pendingStop` 并在进度中给出同一 `stopIntent`，设备停止在战斗结束或 600 秒上限后下发，其余情况退化为立即停止；重复请求返回同一 `pendingStop` 与 `alreadyPending:true`。`stopRequested` 表示停止意图已记录，`deviceStopRequested` 表示是否真的发出设备停止。完整停止矩阵见[执行身份与生命周期](../architecture/execution.md#4-取消语义)。
 
