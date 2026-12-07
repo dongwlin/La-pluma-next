@@ -7,6 +7,7 @@ import {
   Circle,
   CircleMinus,
   LoaderCircle,
+  MoreVertical,
   Pencil,
   Play,
   Plus,
@@ -17,6 +18,12 @@ import { ConfirmAlertDialog, DialogBody, DialogFrame, DialogFrameFooter, EmptySt
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { Card } from '@/shared/ui/card'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/shared/ui/dropdown-menu'
 import { Input } from '@/shared/ui/input'
 import { Item, ItemActions } from '@/shared/ui/item'
 import { Label } from '@/shared/ui/label'
@@ -371,44 +378,49 @@ export default function AutomationPlanCard({
           <h3><span>运行计划</span></h3>
         </div>
         <div className="automation-side-card-heading-actions">
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            onClick={() => void handleCreatePlan()}
-            disabled={!enabled || creating}
-            aria-label="新建计划"
-            title="新建计划"
-          >
-            <Plus size={16} strokeWidth={2} aria-hidden="true" />
-          </Button>
-          {selectedPlan && (
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              onClick={openRename}
-              disabled={!enabled}
-              aria-label="重命名计划"
-              title="重命名计划"
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label="运行计划操作"
+                  title="运行计划操作"
+                  disabled={!enabled}
+                />
+              }
             >
-              <Pencil size={16} strokeWidth={2} aria-hidden="true" />
-            </Button>
-          )}
-          {selectedPlan && (
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              onClick={() => setDeleteOpen(true)}
-              disabled={!enabled}
-              aria-label="删除计划"
-              title="删除计划"
-              className="hover:text-destructive"
-            >
-              <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
-            </Button>
-          )}
+              <MoreVertical size={16} strokeWidth={2} aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" sideOffset={6} className="w-40">
+              <DropdownMenuItem
+                className="min-h-9 gap-2"
+                disabled={creating}
+                onClick={() => void handleCreatePlan()}
+              >
+                <Plus size={16} strokeWidth={2} aria-hidden="true" />
+                新建计划
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="min-h-9 gap-2"
+                disabled={!selectedPlan}
+                onClick={openRename}
+              >
+                <Pencil size={16} strokeWidth={2} aria-hidden="true" />
+                修改名称
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                variant="destructive"
+                className="min-h-9 gap-2"
+                disabled={!selectedPlan}
+                onClick={() => setDeleteOpen(true)}
+              >
+                <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
+                删除计划
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 

@@ -1,11 +1,17 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { LoaderCircle, Pencil, Plus, Trash2 } from 'lucide-react'
+import { LoaderCircle, MoreVertical, Pencil, Plus, Trash2 } from 'lucide-react'
 import { appTabRoute } from '@/shared/navigation'
 import { notify } from '@/shared/notifications'
 import { Button } from '@/shared/ui/button'
 import { Checkbox } from '@/shared/ui/checkbox'
 import { DialogBody, DialogFrame, DialogFrameFooter } from '@/shared/components'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/shared/ui/dropdown-menu'
 import { Input } from '@/shared/ui/input'
 import { Label } from '@/shared/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/select'
@@ -149,41 +155,46 @@ export default function ExecutionProfileSwitcher() {
         </SelectContent>
       </Select>
       {switching && <LoaderCircle className="size-4 animate-spin text-muted-foreground" aria-hidden="true" />}
-      <Button
-        type="button"
-        size="icon"
-        variant="ghost"
-        className="size-8"
-        aria-label="重命名当前执行配置"
-        title="重命名当前执行配置"
-        disabled={loadState !== 'ready' || !activeProfile}
-        onClick={openRename}
-      >
-        <Pencil className="size-4" aria-hidden="true" />
-      </Button>
-      <Button
-        type="button"
-        size="icon"
-        variant="ghost"
-        className="size-8"
-        aria-label="新建执行配置"
-        disabled={loadState !== 'ready'}
-        onClick={openCreate}
-      >
-        <Plus className="size-4" aria-hidden="true" />
-      </Button>
-      <Button
-        type="button"
-        size="icon"
-        variant="ghost"
-        className="size-8 hover:text-destructive"
-        aria-label="删除当前执行配置"
-        title="删除当前执行配置"
-        disabled={loadState !== 'ready' || !activeProfile || profiles.length <= 1}
-        onClick={openDelete}
-      >
-        <Trash2 className="size-4" aria-hidden="true" />
-      </Button>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-8"
+              aria-label="执行配置操作"
+              title="执行配置操作"
+              disabled={loadState !== 'ready'}
+            />
+          }
+        >
+          <MoreVertical className="size-4" aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" sideOffset={6} className="w-40">
+          <DropdownMenuItem className="min-h-9 gap-2" onClick={openCreate}>
+            <Plus className="size-4" aria-hidden="true" />
+            新建配置
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            className="min-h-9 gap-2"
+            disabled={!activeProfile}
+            onClick={openRename}
+          >
+            <Pencil className="size-4" aria-hidden="true" />
+            修改名称
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            variant="destructive"
+            className="min-h-9 gap-2"
+            disabled={!activeProfile || profiles.length <= 1}
+            onClick={openDelete}
+          >
+            <Trash2 className="size-4" aria-hidden="true" />
+            删除配置
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
 
       <DialogFrame
         open={createOpen}
