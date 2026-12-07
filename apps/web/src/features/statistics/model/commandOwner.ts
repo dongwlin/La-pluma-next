@@ -90,7 +90,10 @@ export interface StatisticsCommandProgressOptions {
    * 在发布识别资源失效前应用权威快照。实现方应先取消在途读取再写缓存，
    * 避免监听器触发的旧 GET 覆盖刚解析出的结果。
    */
-  applyRecognitionSnapshot?: (snapshot: StatisticsRecognitionSnapshot) => void | Promise<void>
+  applyRecognitionSnapshot?: (
+    snapshot: StatisticsRecognitionSnapshot,
+    profileId: string,
+  ) => void | Promise<void>
 }
 
 export interface StatisticsCommandExecutionPort {
@@ -127,6 +130,7 @@ export interface StatisticsCommandOwnerOptions {
 
 interface ResumableCommand {
   readonly kind: StatisticsRecognitionKind
+  readonly profileId: string
   readonly idempotencyKey: string
   readonly runId: string | null
   readonly commandSucceeded: boolean
@@ -384,10 +388,11 @@ export class StatisticsCommandOwner {
     if (this.resumable) this.resumable = null
 
     if (kind === 'materials') return this.runMaterials(options)
-    if (!options.profileId) {
+    const profileId = options.profileId
+    if (!profileId) {
       return { status: 'failed', kind, message: '请先选择执行配置' }
     }
-    return this.runRecognition(kind, options)
+    return this.runRecognition(kind, profileId, options)
   }
 
   async resume(
@@ -404,14 +409,17 @@ export class StatisticsCommandOwner {
     if (!resumable) {
       return { status: 'idle', message: '没有可继续的识别结果。' }
     }
-    if (!options.profileId) {
-      return { status: 'failed', kind: resumable.kind, message: '请先选择执行配置' }
-    }
 
     const operation = this.beginOperation()
     try {
       if (!resumable.commandSucceeded) {
-        return await this.submitRecognition(operation, resumable.kind, resumable.idempotencyKey, options)
+        return await this.submitRecognition(
+          operation,
+          resumable.kind,
+          resumable.profileId,
+          resumable.idempotencyKey,
+          options,
+        )
       }
       return await this.completeRecognition(operation, resumable, null, options)
     } finally {
@@ -421,11 +429,12 @@ export class StatisticsCommandOwner {
 
   private async runRecognition(
     kind: StatisticsRecognitionKind,
+    profileId: string,
     options: StatisticsCommandProgressOptions,
   ): Promise<StatisticsCommandResult> {
     const operation = this.beginOperation()
     try {
-      return await this.submitRecognition(operation, kind, undefined, options)
+      return await this.submitRecognition(operation, kind, profileId, undefined, options)
     } finally {
       this.finishOperation(operation)
     }
@@ -434,6 +443,7 @@ export class StatisticsCommandOwner {
   private async submitRecognition(
     operation: CommandOperation,
     kind: StatisticsRecognitionKind,
+    profileId: string,
     idempotencyKey: string | undefined,
     options: StatisticsCommandProgressOptions,
   ): Promise<StatisticsCommandResult> {
@@ -444,6 +454,7 @@ export class StatisticsCommandOwner {
     const key = intent.idempotencyKey
     this.resumable = {
       kind,
+      profileId,
       idempotencyKey: key,
       runId: this.resumable?.kind === kind ? this.resumable.runId : null,
       commandSucceeded: false,
@@ -482,6 +493,7 @@ export class StatisticsCommandOwner {
       const run = runId ? readSubmittedRun(result.data, runId) : null
       this.resumable = {
         kind,
+        profileId,
         idempotencyKey: key,
         runId,
         commandSucceeded: true,
@@ -510,13 +522,11 @@ export class StatisticsCommandOwner {
     options: StatisticsCommandProgressOptions,
   ): Promise<StatisticsCommandResult> {
     const kind = command.kind
-    const profileId = options.profileId
-    if (!profileId) return this.finishFailure(kind, '请先选择执行配置', null, options)
 
     try {
       const runFailure = await this.waitForRunOutcome(operation, command, submittedRun, options)
       if (runFailure) return runFailure
-      return await this.parseAndFinish(operation, command, profileId, options)
+      return await this.parseAndFinish(operation, command, options)
     } catch (error) {
       const interrupted = this.finishIfInterrupted(operation, kind, options)
       if (interrupted) return interrupted
@@ -582,10 +592,10 @@ export class StatisticsCommandOwner {
   private async parseAndFinish(
     operation: CommandOperation,
     command: ResumableCommand,
-    profileId: string,
     options: StatisticsCommandProgressOptions,
   ): Promise<StatisticsCommandResult> {
     const kind = command.kind
+    const profileId = command.profileId
     operation.arm(this.timeouts.parse)
     this.enter(operation, kind, 'parsing', '识别完成，正在解析数据...', options)
 
@@ -600,7 +610,7 @@ export class StatisticsCommandOwner {
         timestamp: new Date().toISOString(),
       }
       // 先写权威快照再发布失效：监听器读取到的是同一份新数据，不会被旧 GET 覆盖。
-      const snapshotApplied = await this.applyRecognitionSnapshot(options, { kind: 'depot', depot })
+      const snapshotApplied = await this.applyRecognitionSnapshot(options, { kind: 'depot', depot }, profileId)
       this.publishScopes(DEPOT_RECOGNITION_SCOPES, snapshotApplied)
       const message = `识别完成！共识别 ${depot.itemCount} ${label.unit}`
       this.finishSuccess(kind, message, options)
@@ -616,7 +626,7 @@ export class StatisticsCommandOwner {
       ...(payload.recognition ? { recognition: payload.recognition } : {}),
       timestamp: new Date().toISOString(),
     }
-    const snapshotApplied = await this.applyRecognitionSnapshot(options, { kind: 'operbox', operBox })
+    const snapshotApplied = await this.applyRecognitionSnapshot(options, { kind: 'operbox', operBox }, profileId)
     this.publishScopes(OPERBOX_RECOGNITION_SCOPES, snapshotApplied)
     const message = `识别完成！共识别 ${operBox.operCount} ${label.unit}`
     this.finishSuccess(kind, message, options)
@@ -801,10 +811,11 @@ export class StatisticsCommandOwner {
   private async applyRecognitionSnapshot(
     options: StatisticsCommandProgressOptions,
     snapshot: StatisticsRecognitionSnapshot,
+    profileId: string,
   ): Promise<boolean> {
     if (!options.applyRecognitionSnapshot) return false
     try {
-      await options.applyRecognitionSnapshot(snapshot)
+      await options.applyRecognitionSnapshot(snapshot, profileId)
       return true
     } catch (error) {
       console.error('应用识别快照失败', error)

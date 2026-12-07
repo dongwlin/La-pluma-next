@@ -358,7 +358,7 @@ publishResourceInvalidation({
 | 养成 | `depot`、`operbox`、`catalog`、`materials`、`training-queue`、`training-plan` | 计划前提变化时作废本地预览；仓库/材料/外部队列变化时重读队列；共享资源变化时失效 `candidates`/`counts`；队列失效不重取候选；忽略本页自发布 |
 | 自动化 | `automation-config`、`automation-schedule` | 等通道空闲后 `reload({force:true})`；pending 失败草稿保留本地并提示；采用服务端副本时保留本设备独有的禁用时间点 |
 | 总览 | `dashboard-snapshot` | 完整快照刷新（`force`），五项全部有效才提交，单路失败保留旧快照与 `lastUpdate`；当前配置变化时先清空旧 profile 的持久化快照 |
-| 统计 | `depot`、`operbox`、`catalog`、`drops` | 按作用域失效对应资源；识别快照由命令所有者写入当前 profile 的 Query key 并发布 |
+| 统计 | `depot`、`operbox`、`catalog`、`drops` | 按作用域失效对应资源；识别快照由命令所有者写入发起命令时冻结的 profile 的 Query key 并发布，“继续解析”沿用同一 profile |
 | 设置 | `profile` | 连接/实例选项按当前 profile UUID 读取 `<uuid>.toml`；切换后重建对应草稿所有者 |
 
 Activity 隐藏会清理订阅 Effect，恢复时补发一次合成事件；真正卸载后重挂载由首屏读取负责，不重放历史事件。

@@ -37,11 +37,13 @@ export function useStatisticsCommands(): StatisticsCommands {
 
   // 解析结果是权威完整快照：先取消该 key 的在途读取，再写入唯一 Query 缓存。
   // 命令所有者会在这之后才发布失效，监听器看到的是刚写入的新快照。
-  const applyRecognitionSnapshot = async (snapshot: StatisticsRecognitionSnapshot) => {
-    if (!profileId) return
+  const applyRecognitionSnapshot = async (
+    snapshot: StatisticsRecognitionSnapshot,
+    snapshotProfileId: string,
+  ) => {
     const key = snapshot.kind === 'depot'
-      ? gameDataKeys.query('depot', profileId)
-      : gameDataKeys.query('operbox', profileId)
+      ? gameDataKeys.query('depot', snapshotProfileId)
+      : gameDataKeys.query('operbox', snapshotProfileId)
     await queryClient.cancelQueries({ queryKey: key })
     queryClient.setQueryData(
       key,
