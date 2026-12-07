@@ -9,6 +9,7 @@ import {
   executionController as defaultExecutionController,
   isActiveRunState,
   isTerminalRunState,
+  isTrackedProfileMatch,
   readSubmittedRun,
   readSubmittedRunId,
   useExecutionSnapshot,
@@ -38,17 +39,12 @@ import {
 export const AUTOMATION_EXECUTION_SCOPE = 'automation'
 
 /**
- * 今日流程的服务端操作标识。本页“运行当前配置”提交该操作；同一操作的活动
+ * 今日流程的服务端操作标识。本页任务流面板的运行按钮提交该操作；同一操作的活动
  * run 可被本页接管（进度、逐项状态与停止）。
  */
 export const AUTOMATION_FLOW_OPERATION_ID = 'run_daily_flow'
 
 export const AUTOMATION_CHAIN_OPERATION_ID = 'run_daily_chain'
-
-const AUTOMATION_OWNED_OPERATION_IDS: readonly string[] = [
-  AUTOMATION_FLOW_OPERATION_ID,
-  AUTOMATION_CHAIN_OPERATION_ID,
-]
 
 /** 停止请求成功但 run 长期没有离开 running 时，解锁按钮允许重试。 */
 export const AUTOMATION_STOP_CONFIRM_TIMEOUT_MS = 15_000
@@ -137,8 +133,17 @@ export function useAutomationExecution({
   storage,
 }: UseAutomationExecutionOptions): AutomationExecution {
   const execution = useExecutionSnapshot(controller)
-  const owned = execution.trackedOperationId !== null
-    && AUTOMATION_OWNED_OPERATION_IDS.includes(execution.trackedOperationId)
+  // `run_daily_flow` 属于当前配置：切换配置后不再展示、锁定或停止上一配置的 run。
+  // `run_daily_chain` 属于本页的计划卡，按 `plan.profileIds` 串行跨越多个配置，
+  // 提交时的活动配置不是它的归属，因此只按 scope 与操作标识认领。
+  const owned = execution.trackedScope === AUTOMATION_EXECUTION_SCOPE
+    && (
+      execution.trackedOperationId === AUTOMATION_CHAIN_OPERATION_ID
+      || (
+        execution.trackedOperationId === AUTOMATION_FLOW_OPERATION_ID
+        && isTrackedProfileMatch(execution, profileId)
+      )
+    )
   const ownedRunId = owned ? execution.trackedRunId : null
   const trackedRun = owned ? execution.trackedRun : null
   const activeRun = trackedRun && isActiveRunState(trackedRun.state) ? trackedRun : null
@@ -179,13 +184,13 @@ export function useAutomationExecution({
   // 只要快照里存在活动的 run_daily_chain，就接管观察与停止，不重新提交。
   useEffect(() => {
     if (!adoptableChainRun) return
-    if (owned && execution.trackedRunId === adoptableChainRun.runId) return
+    if (execution.trackedRunId === adoptableChainRun.runId) return
     controller.observeRun(
       adoptableChainRun.runId,
       AUTOMATION_CHAIN_OPERATION_ID,
       AUTOMATION_EXECUTION_SCOPE,
     )
-  }, [adoptableChainRun, controller, execution.trackedRunId, owned])
+  }, [adoptableChainRun, controller, execution.trackedRunId])
 
   const announceTerminal = useCallback((run: AgentRun) => {
     announcedRunRef.current = run.runId
@@ -300,6 +305,8 @@ export function useAutomationExecution({
       const result = await controller.submitExecution(
         AUTOMATION_CHAIN_OPERATION_ID,
         ({ idempotencyKey, signal }) => executeExecutionPlan(planId, { idempotencyKey, signal }),
+        // 链的配置来自计划的 `profileIds`，与当前活动配置无关：不带 profile 身份，
+        // 切换活动配置后仍由计划卡继续观察与停止。
         { scope: AUTOMATION_EXECUTION_SCOPE },
       )
 
