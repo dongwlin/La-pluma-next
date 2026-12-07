@@ -135,9 +135,12 @@
   }
 
   .automation-sequence-column {
-    display: grid;
+    position: sticky;
+    top: var(--layout-content-sticky-top);
+    display: flex;
+    max-height: calc(var(--layout-viewport-height, 100dvh) - var(--layout-navbar-height) - 2rem);
+    flex-direction: column;
     grid-area: sequence;
-    align-content: start;
     gap: 1.125rem;
   }
 
@@ -173,13 +176,12 @@
   }
 
   .automation-sequence-panel {
-    position: sticky;
-    top: var(--layout-content-sticky-top);
-    max-height: calc(var(--layout-viewport-height, 100dvh) - var(--layout-navbar-height) - 2rem);
+    flex: 0 1 auto;
+    min-height: 0;
   }
 
   @media (900px <= width < 1024px) {
-    .automation-sequence-panel {
+    .automation-sequence-column {
       max-height: calc(
         var(--layout-viewport-height, 100dvh) -
         var(--layout-content-sticky-top) -
@@ -195,8 +197,13 @@
     flex-direction: column;
   }
 
-  .automation-sequence-surface > .automation-flow-header {
+  :where(.automation-sequence-surface) > .automation-flow-header,
+  :where(.automation-sequence-surface) > .automation-sequence-footer {
     flex: 0 0 auto;
+  }
+
+  :where(.automation-sequence-surface) > .automation-sequence-list {
+    flex: 1 1 auto;
   }
 
   .automation-sequence-empty,
@@ -1324,10 +1331,14 @@
   }
 
   @media (width < 900px) {
-    .automation-sequence-panel,
+    .automation-sequence-column,
     .automation-editor-panel {
       position: static;
       max-height: none;
+    }
+
+    .automation-sequence-panel {
+      flex: 0 0 auto;
     }
 
     .automation-sequence-list {
