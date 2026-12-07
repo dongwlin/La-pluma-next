@@ -93,5 +93,5 @@
 - `createNotificationService` 持有配置、渠道注册表与出站端口；当前只有 `telegram`，其余为预留。`sendNotification` 只发启用渠道，单渠道失败记入 `errors` 不阻断其他渠道；总开关关闭直接返回未启用。图片通知在存在配置完备且支持图片的启用渠道时截图；超过 10MB 或三次重试仍失败时回退纯文本。
 - `botToken` 只存在于运行时配置，不进入发送结果 DTO 或日志；`getConfig` 返回完整配置且不与运行时共享引用；`testChannel` 的覆盖不写回运行时。`buildTaskCompletionMessage` 按 actions/reports 的失败与跳过归一化通知级别与标题，并附游戏任务逐干员结果与本轮未执行的专精目标。
 - Telegram Bot 是进程级默认实例，同一实例同一时刻只有一个轮询会话；`init` 先停止旧会话再按新配置启动，迟到更新不再派发。长轮询、轮询间隔、等待与命令内倒计时绑定同一 AbortController，关闭时中止。
-- 授权优先 `allowedUserIds`，为空时按单 `chatId` 兼容比较 chat 或 user ID；文本按“作业 URI → 关键词 → 带参关键词 → `/命令`”解析。startup、fight、copilot、roguelike 先停止当前任务再执行新任务；`/run` 直接调用 `executeScheduleNow`，不创建 HTTP Run 包装。
+- 授权优先 `allowedUserIds`，为空时按单 `chatId` 兼容比较 chat 或 user ID；文本按“作业 URI → 关键词 → 带参关键词 → `/命令`”解析。startup、fight、copilot、roguelike 与 `/stop` 只停止没有 Run 身份的受管子进程（Bot 启动的任务）与未关联 Run 的流程，不终止其它设备或其它配置正在执行的 Run；`/run` 直接调用 `executeScheduleNow`，不创建 HTTP Run 包装。
 - 启动初始化读取持久化 `notification` 恢复通知服务，再以 `channels.telegram`（叠加当前 profile 的 ADB 路径与地址）启动 Bot；未启用不启动，生命周期接入失败则放弃本次启动。
