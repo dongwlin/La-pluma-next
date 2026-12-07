@@ -1637,7 +1637,11 @@ async function runNativeCopilotGroup({
         buildNativeCopilotCommandArgs(group.entries, options),
         `作业集 ${name}`,
         'copilot',
-        true
+        true,
+        false,
+        undefined,
+        undefined,
+        profileId
       );
     } finally {
       stopObserving();

@@ -20,7 +20,6 @@ export const USER_CONFIG_TYPES = [
   'auto-update',
   'automation-tasks',
   'combat-tasks',
-  'execution-profiles',
   'notification',
   'roguelike-tasks',
   'training-queue'

@@ -292,10 +292,18 @@ async function copyDirectoryExclusive(sourceDir: string, targetDir: string): Pro
 async function copyLegacyAccountData(profileId: string): Promise<void> {
   const appPaths = resolveAppPaths();
   const target = getProfileDataPaths(profileId);
+  const legacyConfigDir = join(appPaths.trainingDataDir, 'user-configs');
   await ensureDir(target.dataDir);
   await copyFileExclusive(join(appPaths.trainingDataDir, 'depot.json'), target.depotPath);
   await copyFileExclusive(join(appPaths.trainingDataDir, 'operbox.json'), target.operboxPath);
-  await copyFileExclusive(join(appPaths.userConfigsDir, 'training-queue.json'), target.trainingQueuePath);
+  if (!(await copyFileExclusive(join(legacyConfigDir, 'training-queue.json'), target.trainingQueuePath))) {
+    await copyFileExclusive(join(appPaths.userConfigsDir, 'training-queue.json'), target.trainingQueuePath);
+  }
+  await copyFileExclusive(join(appPaths.trainingDataDir, 'copilot-progress.json'), target.copilotProgressPath);
+  await copyFileExclusive(
+    join(appPaths.trainingDataDir, 'activity-copilot-progress.json'),
+    target.activityCopilotProgressPath
+  );
   await copyDirectoryExclusive(appPaths.dropRecordsDir, target.dropRecordsDir);
 }
 
@@ -329,7 +337,10 @@ interface LegacyAutomationConfig {
 }
 
 async function readLegacyAutomationConfig(): Promise<LegacyAutomationConfig> {
-  const raw = await readJsonFile(join(resolveAppPaths().userConfigsDir, 'automation-tasks.json'), null);
+  const appPaths = resolveAppPaths();
+  const legacyConfigDir = join(appPaths.trainingDataDir, 'user-configs');
+  const raw = (await readJsonFile(join(legacyConfigDir, 'automation-tasks.json'), null))
+    ?? (await readJsonFile(join(appPaths.userConfigsDir, 'automation-tasks.json'), null));
   if (!isRecord(raw)) return { taskFlow: [], schedule: { enabled: false, times: [], pausedTimes: [] } };
   return {
     taskFlow: normalizeTaskFlow(raw.taskFlow),
@@ -339,8 +350,10 @@ async function readLegacyAutomationConfig(): Promise<LegacyAutomationConfig> {
 
 async function hasLegacyAccountData(): Promise<boolean> {
   const appPaths = resolveAppPaths();
+  const legacyConfigDir = join(appPaths.trainingDataDir, 'user-configs');
   return (await pathExists(join(appPaths.trainingDataDir, 'depot.json')))
     || (await pathExists(join(appPaths.trainingDataDir, 'operbox.json')))
+    || (await pathExists(join(legacyConfigDir, 'training-queue.json')))
     || (await pathExists(join(appPaths.userConfigsDir, 'training-queue.json')))
     || (await pathExists(appPaths.dropRecordsDir));
 }
@@ -431,12 +444,13 @@ export async function resolveActiveProfileId(): Promise<string> {
 }
 
 /**
- * 请求里可选 `profileId` 的兼容解析：非 UUID（旧连接 profile 名，如 `default`）
- * 或空白返回 undefined，由调用方回退到 activeProfileId；UUID 但不存在返回 404。
+ * 请求里可选 `profileId` 的解析：空白返回 undefined，由调用方回退到 activeProfileId；
+ * 显式传入的非 UUID 值直接拒绝，避免旧连接 profile 名被静默当成活动配置。
  */
 export async function resolveProvidedProfileId(value: unknown): Promise<string | undefined> {
-  const normalized = normalizeProfileId(value);
-  if (!normalized) return undefined;
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw) return undefined;
+  const normalized = requireProfileUuid(raw, 'profileId');
   const document = await loadExecutionProfiles();
   if (!document.profiles.some(profile => profile.id === normalized)) {
     throw agentError('AGENT_EXECUTION_PROFILE_NOT_FOUND', '执行配置不存在', {
@@ -517,8 +531,15 @@ export async function saveExecutionProfilesDocument(
       throw revisionConflict(expectedRevision, current.revision);
     }
     const document = normalizeExecutionProfilesDocument(input.document);
+    if (document.profiles.length === 0) {
+      throw invalidDocument('执行配置文档至少需要一个配置');
+    }
+    const activeProfileId = document.profiles.some(profile => profile.id === document.activeProfileId)
+      ? document.activeProfileId
+      : document.profiles[0].id;
     const next: ExecutionProfilesDocument = {
       ...document,
+      activeProfileId,
       revision: current.revision + 1
     };
     await persistDocument(next);
@@ -612,6 +633,13 @@ export async function deleteExecutionProfile(
       });
     }
     const profiles = current.profiles.filter(profile => profile.id !== normalized);
+    if (profiles.length === 0) {
+      throw agentError('AGENT_EXECUTION_PROFILE_LAST_PROFILE', '不能删除最后一个执行配置', {
+        statusCode: 409,
+        details: { profileId: normalized },
+        retryable: false
+      });
+    }
     const plans = current.plans
       .filter(plan => !plan.profileIds.includes(normalized))
       .map(plan => ({

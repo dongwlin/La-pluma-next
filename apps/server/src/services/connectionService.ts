@@ -1,7 +1,6 @@
 import { getConfig, validateMaaProfileName } from './maaConfigService.ts';
 import type { MaaProfileConnection } from './maaConfigService.ts';
 import { resolveProfileId } from './executionProfileService.ts';
-import { isValidProfileId } from './profileDataPathService.ts';
 import { agentError } from '../utils/apiHelper.ts';
 import {
   DEFAULT_ADB_ADDRESS,
@@ -101,6 +100,7 @@ export async function resolveConnectionOrActive(
 /**
  * 先解析 profile，再在允许时应用请求级显式覆盖；空白或缺失的覆盖值保留
  * profile 值。`input` 来自查询参数与请求体合并，按 `unknown` 收窄。
+ * 显式传入的 `profileId` 必须是已存在的 UUID；非 UUID 直接拒绝，不静默回退。
  */
 export async function resolveConnectionInput(
   input: unknown = {},
@@ -109,9 +109,8 @@ export async function resolveConnectionInput(
   const { allowOverrides = false, resolver = resolveConnection } = options;
   const values = isRecord(input) ? input : {};
   const requestedProfileId = typeof values.profileId === 'string' ? values.profileId.trim() : '';
-  // 旧连接 profile 名（如 `default`）不是执行配置 UUID：按未提供处理并回退活动配置。
-  const profileId = isValidProfileId(requestedProfileId)
-    ? requestedProfileId
+  const profileId = requestedProfileId
+    ? await resolveProfileId(requestedProfileId)
     : await resolveProfileId(undefined);
   const base = await resolver(profileId);
   if (!allowOverrides) return base;

@@ -207,7 +207,8 @@ const PROFILE_SCOPED_COMMANDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * 账户级命令必须显式绑定 maa-cli profile；未指定时沿用 maa-cli 的默认 profile。
+ * 账户级命令必须显式绑定 maa-cli profile；未指定时使用活动执行配置。
+ * 配置文档不可读或没有活动配置时直接失败，不退回 maa-cli 全局默认 profile。
  * 同一命令已带 `--profile`/`-p` 时不重复追加。
  */
 async function resolveCommandProfileId(
@@ -216,13 +217,15 @@ async function resolveCommandProfileId(
 ): Promise<string | undefined> {
   if (!PROFILE_SCOPED_COMMANDS.has(command)) return undefined;
   if (profileId) return profileId;
-  try {
-    const document = await loadExecutionProfiles();
-    return document.activeProfileId || undefined;
-  } catch (error) {
-    logger.warn('读取执行配置失败，MAA 命令按默认 profile 执行', { error: errorMessageOf(error) });
-    return undefined;
+  const document = await loadExecutionProfiles();
+  const activeProfileId = document.activeProfileId;
+  if (!activeProfileId) {
+    throw agentError('AGENT_EXECUTION_PROFILE_MISSING', '尚未创建执行配置', {
+      statusCode: 409,
+      retryable: false
+    });
   }
+  return activeProfileId;
 }
 
 export function appendMaaProfileArgument(
