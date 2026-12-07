@@ -926,16 +926,14 @@
 
   .automation-schedule-chip-add {
     align-self: center;
-    height: 2rem;
-    padding: 0 0.625rem;
-    border: 1px dashed var(--border);
+    flex: 0 0 auto;
+    border-style: dashed !important;
     border-radius: var(--radius-lg);
     color: var(--muted-foreground);
-    font-size: 0.75rem;
   }
 
   .automation-schedule-chip-add:hover:not(:disabled) {
-    border-color: var(--primary);
+    border-color: var(--primary) !important;
     color: var(--primary);
   }
 

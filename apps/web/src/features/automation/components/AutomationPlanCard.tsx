@@ -590,15 +590,15 @@ export default function AutomationPlanCard({
                   )}
                   <Button
                     type="button"
-                    variant="ghost"
+                    size="icon"
+                    variant="outline"
                     className="automation-schedule-chip-add"
                     onClick={addScheduleTime}
                     disabled={!enabled || scheduleEntries.length >= MAX_SCHEDULE_ENTRIES}
                     title={scheduleEntries.length >= MAX_SCHEDULE_ENTRIES ? `最多 ${MAX_SCHEDULE_ENTRIES} 个执行时间` : '新增时间'}
                     aria-label="新增执行时间"
                   >
-                    <Plus size={14} aria-hidden="true" />
-                    新增
+                    <Plus aria-hidden="true" />
                   </Button>
                 </div>
               )}
