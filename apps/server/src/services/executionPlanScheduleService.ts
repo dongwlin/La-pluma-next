@@ -5,6 +5,7 @@ import type { ExecutionPlan, ExecutionProfilesDocument } from './executionProfil
 
 export interface PlanScheduleRegistration {
   planId: string;
+  planName: string;
   profileId: string | null;
   registered: boolean;
   message: string;
@@ -16,48 +17,80 @@ export interface PlanScheduleRegistrationSummary {
   plans: PlanScheduleRegistration[];
 }
 
-function isPlanScheduled(plan: ExecutionPlan): boolean {
-  return plan.schedule.enabled && plan.schedule.times.length > 0;
+/**
+ * 单个计划的注册结果：`registered` 表示是否已安装 cron，`skipped` 表示该计划
+ * 本就无需注册（定时关闭），不参与整体成功判定。
+ */
+interface PlanRegistrationOutcome {
+  registration: PlanScheduleRegistration;
+  skipped: boolean;
 }
 
 async function registerPlan(
   plan: ExecutionPlan,
   document: ExecutionProfilesDocument
-): Promise<PlanScheduleRegistration> {
+): Promise<PlanRegistrationOutcome> {
   const timezoneProfileId = plan.timezoneProfileId ?? plan.profileIds[0] ?? null;
   const profile = timezoneProfileId
     ? document.profiles.find(entry => entry.id === timezoneProfileId)
     : undefined;
 
-  if (!isPlanScheduled(plan)) {
+  if (!plan.schedule.enabled) {
     stopSchedule(plan.id);
     return {
-      planId: plan.id,
-      profileId: timezoneProfileId,
-      registered: false,
-      message: '计划定时未启用',
-      times: []
+      registration: {
+        planId: plan.id,
+        planName: plan.name,
+        profileId: timezoneProfileId,
+        registered: false,
+        message: '计划定时未启用',
+        times: []
+      },
+      skipped: true
+    };
+  }
+
+  if (plan.schedule.times.length === 0) {
+    stopSchedule(plan.id);
+    return {
+      registration: {
+        planId: plan.id,
+        planName: plan.name,
+        profileId: timezoneProfileId,
+        registered: false,
+        message: '计划已启用定时但未设置执行时间',
+        times: []
+      },
+      skipped: false
     };
   }
 
   if (!profile) {
     return {
-      planId: plan.id,
-      profileId: timezoneProfileId,
-      registered: false,
-      message: '计划引用的配置不存在',
-      times: []
+      registration: {
+        planId: plan.id,
+        planName: plan.name,
+        profileId: timezoneProfileId,
+        registered: false,
+        message: '计划引用的配置不存在',
+        times: []
+      },
+      skipped: false
     };
   }
 
   const snapshot = buildPlanChainSnapshot(document, plan);
   if (!snapshot) {
     return {
-      planId: plan.id,
-      profileId: profile.id,
-      registered: false,
-      message: '计划引用的配置不存在',
-      times: []
+      registration: {
+        planId: plan.id,
+        planName: plan.name,
+        profileId: profile.id,
+        registered: false,
+        message: '计划引用的配置不存在',
+        times: []
+      },
+      skipped: false
     };
   }
 
@@ -70,11 +103,15 @@ async function registerPlan(
 
   const result = setupPlanSchedule(plan.id, plan.schedule.times, snapshot, clientType);
   return {
-    planId: plan.id,
-    profileId: profile.id,
-    registered: result.success,
-    message: result.message,
-    times: result.times ?? []
+    registration: {
+      planId: plan.id,
+      planName: plan.name,
+      profileId: profile.id,
+      registered: result.success,
+      message: result.message,
+      times: result.times ?? []
+    },
+    skipped: false
   };
 }
 
@@ -87,9 +124,9 @@ export async function registerExecutionPlanSchedules(
   document: ExecutionProfilesDocument,
   { reconcile = false }: RegisterExecutionPlanSchedulesOptions = {}
 ): Promise<PlanScheduleRegistrationSummary> {
-  const plans: PlanScheduleRegistration[] = [];
+  const outcomes: PlanRegistrationOutcome[] = [];
   for (const plan of document.plans) {
-    plans.push(await registerPlan(plan, document));
+    outcomes.push(await registerPlan(plan, document));
   }
   if (reconcile) {
     const activePlanIds = new Set(document.plans.map(plan => plan.id));
@@ -100,8 +137,8 @@ export async function registerExecutionPlanSchedules(
     }
   }
   return {
-    success: plans.every(entry => entry.registered || entry.message === '计划定时未启用'),
-    plans
+    success: outcomes.every(outcome => outcome.skipped || outcome.registration.registered),
+    plans: outcomes.map(outcome => outcome.registration)
   };
 }
 

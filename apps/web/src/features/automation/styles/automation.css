@@ -689,6 +689,12 @@
     font-weight: 500;
   }
 
+  .automation-plan-schedule-hint {
+    color: var(--tertiary-foreground);
+    font-size: 0.75rem;
+    line-height: 1.45;
+  }
+
   .automation-plan-profiles {
     display: grid;
     gap: 0.125rem;

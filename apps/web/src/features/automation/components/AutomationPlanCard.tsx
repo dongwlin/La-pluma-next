@@ -270,8 +270,9 @@ export default function AutomationPlanCard({
 
   const setScheduleEnabled = (nextEnabled: boolean) => {
     if (!selectedPlan) return
-    const entries = nextEnabled && scheduleEntries.length === 0
-      ? createDefaultScheduleEntries()
+    const hasActiveTime = scheduleEntries.some(entry => entry.enabled)
+    const entries = nextEnabled && !hasActiveTime
+      ? [...createDefaultScheduleEntries(), ...scheduleEntries]
       : scheduleEntries
     onChangePlan(selectedPlan.id, {
       schedule: {
@@ -511,11 +512,17 @@ export default function AutomationPlanCard({
                 <Switch
                   checked={selectedPlan.schedule.enabled}
                   onCheckedChange={setScheduleEnabled}
-                  disabled={!enabled}
+                  disabled={!enabled || planProfiles.length === 0}
                   aria-label="启用计划定时执行"
+                  aria-describedby={planProfiles.length === 0 ? 'automation-plan-schedule-requires-profile' : undefined}
                   className="automation-card-switch"
                 />
               </div>
+              {planProfiles.length === 0 && (
+                <p id="automation-plan-schedule-requires-profile" className="automation-plan-schedule-hint">
+                  先在“配置顺序”里至少选择一个配置，才能启用定时执行。
+                </p>
+              )}
               {selectedPlan.schedule.enabled && (
                 <div className="automation-schedule-body p-0!">
                   {scheduleEntries.length === 0 ? (

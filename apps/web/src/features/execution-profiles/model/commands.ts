@@ -290,7 +290,25 @@ function readPlanRegistrationWarning(response: { success: boolean; data?: unknow
   if (!response.success || !isRecord(response.data)) return undefined
   const registration = response.data.planRegistration
   if (!isRecord(registration) || registration.success !== false) return undefined
-  return '计划已保存，但部分定时注册失败，请检查执行时间'
+  const failed = Array.isArray(registration.plans)
+    ? registration.plans.filter((entry): entry is Record<string, unknown> => {
+        if (!isRecord(entry) || entry.registered === true) return false
+        return entry.message !== '计划定时未启用'
+      })
+    : []
+  if (failed.length === 0) return undefined
+  const details = failed
+    .map((entry) => {
+      const planName = typeof entry.planName === 'string' && entry.planName.trim()
+        ? entry.planName.trim()
+        : '未命名计划'
+      const message = typeof entry.message === 'string' && entry.message.trim()
+        ? entry.message.trim()
+        : '定时注册失败'
+      return `${planName}：${message}`
+    })
+    .join('；')
+  return `计划已保存，但定时注册失败（${details}）`
 }
 
 interface PlanMutationOutcome {
