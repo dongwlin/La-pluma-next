@@ -7,7 +7,8 @@
 | 内容 | 所有者 | 约束 |
 | --- | --- | --- |
 | 页面壳与工作区 | `pages/automation/AutomationTasks.tsx`、`AutomationWorkspace` | 页面只组合；工作区持有配置/Run 订阅、选中项、删除撤销、连接测试、失效、排序与加载门控 |
-| 流程列表、页脚与摘要 | `AutomationTaskFlowPanel`、`AutomationExecutionSummary` | 只读 Run 投影与配置回调；页脚空闲只有“开始”，提交中“正在启动”，运行中只“终止”，停止中“正在终止” |
+| 流程列表与页脚 | `AutomationTaskFlowPanel` | 只读 Run 投影与配置回调；页脚空闲只有“开始”，提交中“正在启动”，运行中只“终止”，停止中“正在终止” |
+| 执行结果 | `AutomationRunOutcomeCard`（含 `AutomationExecutionSummary`） | 独立卡片，排在任务流程下方；同一张卡里放“最近执行”摘要与链进度，数据仍来自工作区只读 Run 投影 |
 | 任务编辑 | `AutomationTaskEditor`、`AutomationTaskField` | 只接收显式 props，不读取配置通道或执行控制器；命令专属高级设置与 startup 连接测试各自独立 |
 | 定时编辑 | `AutomationScheduleCard` | 绑定 `model/automationSchedule.ts`，结果经 `onChange` 交给唯一配置 owner |
 | 通知配置 | `NotificationSettings` + `automation/notification-config` Query | 独立卡片；保存成功用 `setQueryData` 回写同一 key，不保留模块级副本 |
@@ -45,7 +46,7 @@ React 接线：`pointerdown` 记录起点并尽量 `setPointerCapture`；`pointe
 
 运行计划的「配置队列」复用同一接线：已加入的配置按 `profileIds` 顺序排成可拖拽行（手柄 + 参与开关），未加入的配置列在后面且手柄隐藏；写入是异步往返，拖拽提交后到响应返回前用待确认顺序覆盖展示，避免列表先回弹到旧顺序。关闭末尾行的开关只表示移出计划，从末尾追加，不保留原位置。
 
-计划卡页脚只有一个操作位：本页正在观察该计划的链 Run 时显示「终止链」（终止确认中为「正在终止」），提交流程在途时显示「正在启动」，其余状态显示「运行计划」。三种状态互斥，切换依据来自只读 Run 投影与本页提交状态，不由点击时机推断。
+计划卡页脚只有一个操作位：本页正在观察该计划的链 Run 时显示「终止链」（终止确认中为「正在终止」），提交流程在途时显示「正在启动」，其余状态显示「运行计划」。三种状态互斥，切换依据来自只读 Run 投影与本页提交状态，不由点击时机推断。链进度不留在计划卡内，见下方执行结果卡。
 
 ### 定时
 
@@ -63,6 +64,10 @@ React 接线：`pointerdown` 记录起点并尽量 `setPointerCapture`；`pointe
 执行期间开关、时间字段、增删与启用项全部禁用；禁用事实来自只读 Run 投影。卡片自动保存，无保存按钮。执行时间按连接 profile 的客户端服务区时区注册 cron（国服/繁中 `Asia/Shanghai`，其它服各自时区），非国服触发的绝对时刻与浏览器本地时间不同；游戏日刷新时刻不在计划卡内重复标注。执行前关卡开放检查与总览、养成计划共用同一游戏日判定；资源收集全开放期间不因周表未开放跳过资源本。
 
 纯模型补充：`parseScheduleTime` 非法回退 `00:00`、越界夹到 `23:59`；`normalizeScheduleEntries` 丢弃非法与重复项，`enabled` 缺省 `true`；旧 `times` 经 `scheduleEntriesFromTimes` 转为全启用 entries，`activeScheduleTimes` 只导出启用项；`createDefaultScheduleEntries` 每次返回新的 `08:00/14:00/20:00`；`setScheduleTimeEntry` 返回 `invalid`/`duplicate`/`missing` 且不修改草稿。
+
+### 执行结果卡
+
+`AutomationRunOutcomeCard` 是任务流程列里的第二张卡片，位于 `AutomationTaskFlowPanel` 之后。它同时承载「最近执行」摘要与链进度：只有链进度、没有摘要时只渲染链进度；两者都为空时整张卡不渲染。`AutomationExecutionSummary` 以 `divider={false}` 嵌入，避免与外层卡片重复顶部分隔线。
 
 ### 执行摘要
 

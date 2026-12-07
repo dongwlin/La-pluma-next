@@ -17,6 +17,7 @@ import { useResourceInvalidation, type ResourceInvalidation } from '@/features/r
 import { testConnection as testAdbConnection } from '@/features/settings'
 import AutomationPlanCard from './AutomationPlanCard'
 import AutomationTaskEditor from './AutomationTaskEditor'
+import AutomationRunOutcomeCard from './AutomationRunOutcomeCard'
 import AutomationTaskFlowPanel from './AutomationTaskFlowPanel'
 import NotificationSettings from './NotificationSettings'
 import { AVAILABLE_TASKS } from './automationTaskCatalog'
@@ -503,36 +504,42 @@ export default function AutomationWorkspace() {
     <DeviceMonitorLayout
         variant="workbench"
         sequence={(
-          <AutomationTaskFlowPanel
-            tasks={displayedTaskFlow}
-            activeTaskId={activeTaskId}
-            execution={{
-              isRunning,
-              isStopping,
-              isSubmitting,
-              automationAvailable,
-              unavailableMessage,
-              taskResults,
-              currentStep,
-              displaySummary,
-              runId: run?.runId ?? null,
-              onExecute: executeTaskFlow,
-              onStop: stopTaskFlow,
-            }}
-            sorting={{
-              draggedIndex: sorting.draggedIndex,
-              announcement: sorting.announcement,
-              disabled: isFlowEditingLocked,
-              registerItem: sorting.registerItem,
-              onPointerDown: sorting.handlePointerDown,
-              onKeyDown: sorting.handleKeyDown,
-            }}
-            executionProfileName={executionChainProgress ? chainProfile?.name ?? null : null}
-            onSelectTask={selectTaskForEditing}
-            onAddTask={addTaskToFlow}
-            onRemoveTask={removeTaskFromFlow}
-            onToggleTask={toggleTaskEnabled}
-          />
+          <div className="automation-sequence-column" data-monitor-area="sequence">
+            <AutomationTaskFlowPanel
+              tasks={displayedTaskFlow}
+              activeTaskId={activeTaskId}
+              execution={{
+                isRunning,
+                isStopping,
+                isSubmitting,
+                automationAvailable,
+                unavailableMessage,
+                taskResults,
+                currentStep,
+                onExecute: executeTaskFlow,
+                onStop: stopTaskFlow,
+              }}
+              sorting={{
+                draggedIndex: sorting.draggedIndex,
+                announcement: sorting.announcement,
+                disabled: isFlowEditingLocked,
+                registerItem: sorting.registerItem,
+                onPointerDown: sorting.handlePointerDown,
+                onKeyDown: sorting.handleKeyDown,
+              }}
+              executionProfileName={executionChainProgress ? chainProfile?.name ?? null : null}
+              onSelectTask={selectTaskForEditing}
+              onAddTask={addTaskToFlow}
+              onRemoveTask={removeTaskFromFlow}
+              onToggleTask={toggleTaskEnabled}
+            />
+            <AutomationRunOutcomeCard
+              summary={displaySummary}
+              runId={run?.runId ?? null}
+              chainProgress={executionChainProgress}
+              chainSummary={executionChainSummary}
+            />
+          </div>
         )}
         editor={(
           <AutomationTaskEditor
@@ -559,7 +566,6 @@ export default function AutomationWorkspace() {
               locked={isFlowEditingLocked}
               saving={planActions.busy}
               chainProgress={executionChainProgress}
-              chainSummary={executionChainSummary}
               onSelectPlan={setSelectedPlanId}
               onCreatePlan={createPlan}
               onDeletePlan={deletePlan}

@@ -135,7 +135,10 @@
   }
 
   .automation-sequence-column {
+    display: grid;
     grid-area: sequence;
+    align-content: start;
+    gap: 1.125rem;
   }
 
   .automation-editor-column {
@@ -783,14 +786,18 @@
     gap: 0.5rem;
   }
 
-  .automation-plan-chain-below {
+  .automation-outcome-card {
+    min-width: 0;
+  }
+
+  .automation-outcome-chain {
     display: grid;
     gap: 0.5rem;
     padding: 0.875rem 1rem;
     border-top: 1px solid var(--automation-hairline);
   }
 
-  .automation-plan-chain-below-heading {
+  .automation-outcome-chain-heading {
     display: flex;
     align-items: center;
     justify-content: space-between;
