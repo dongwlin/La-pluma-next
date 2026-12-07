@@ -20,6 +20,7 @@ export type {
   ConfigPersistenceAdapter,
   ConfigReloadOutcome,
   ConfigReloadReason,
+  ConfigSettleOptions,
   ConfigSettleResult,
   ConfigSyncState,
   UserConfigCoordinatorOptions,

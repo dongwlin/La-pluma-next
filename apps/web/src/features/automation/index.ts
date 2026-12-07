@@ -2,6 +2,10 @@ import './styles/automation.css'
 
 export { default as AutomationWorkspace } from './components/AutomationWorkspace'
 export {
+  AUTOMATION_CHAIN_OPERATION_ID,
+  AUTOMATION_FLOW_OPERATION_ID,
+} from './hooks/useAutomationExecution'
+export {
   executeScheduleNow,
   getActivity,
   getScheduleExecutionStatus,

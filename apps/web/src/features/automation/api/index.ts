@@ -74,6 +74,7 @@ export async function getScheduleExecutionStatus(signal?: AbortSignal): Promise<
 export interface ScheduleExecutionOptions {
   waitForCompletion?: boolean
   idempotencyKey?: string
+  profileId?: string
   signal?: AbortSignal
 }
 
@@ -87,6 +88,7 @@ export async function executeScheduleNow(
 
   const body: Record<string, unknown> = { taskFlow }
   if (options.waitForCompletion !== undefined) body.waitForCompletion = options.waitForCompletion
+  if (options.profileId) body.profileId = options.profileId
 
   const response = await fetchWithAuth(`${API_BASE_URL}/agent/schedules/${scheduleId}/execute`, {
     method: 'POST',

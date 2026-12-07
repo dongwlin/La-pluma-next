@@ -7,26 +7,21 @@ import { DeviceMonitorLayout } from '@/features/device-mirror'
 import { dismissNotice, notify } from '@/shared/notifications'
 import { useAutomationAvailability } from '@/features/runtime-status'
 import { useUserConfig } from '@/features/user-config'
+import { useExecutionProfiles } from '@/features/execution-profiles'
 import { useResourceInvalidation, type ResourceInvalidation } from '@/features/resource-invalidation'
 import { testConnection as testAdbConnection } from '@/features/settings'
 import AutomationTaskEditor from './AutomationTaskEditor'
 import AutomationTaskFlowPanel from './AutomationTaskFlowPanel'
-import AutomationScheduleCard from './AutomationScheduleCard'
 import NotificationSettings from './NotificationSettings'
 import { AVAILABLE_TASKS } from './automationTaskCatalog'
 import { useAutomationExecution } from '../hooks/useAutomationExecution'
 import { useTaskFlowSorting } from '../hooks/useTaskFlowSorting'
 import {
-  automationConfigAdapter,
+  createAutomationConfigAdapter,
   createDefaultAutomationDraft,
   toPersistedTaskFlow,
   toPersistedTaskFlowItem,
 } from '../model/automationConfig'
-import {
-  createDefaultScheduleEntries,
-  normalizeScheduleEntries,
-  type ScheduleTimeEntry,
-} from '../model/automationSchedule'
 import {
   addTaskToFlow as appendTaskToFlow,
   findTaskFlowValidationFailure,
@@ -68,6 +63,11 @@ const isConnectionTestStatus = (value: unknown): value is ConnectionTestStatus =
 export default function AutomationWorkspace() {
   const shouldReduceMotion = useReducedMotion()
   const { isAvailable: automationAvailable, unavailableMessage } = useAutomationAvailability()
+  const { activeProfileId, loadState: profilesLoadState, loadError: profilesLoadError, reload: reloadProfiles } = useExecutionProfiles()
+  const automationConfigAdapter = useMemo(
+    () => createAutomationConfigAdapter(activeProfileId ?? ''),
+    [activeProfileId],
+  )
   const {
     isRunning,
     isStopping,
@@ -78,7 +78,7 @@ export default function AutomationWorkspace() {
     scheduleSummary: executionScheduleSummary,
     submitFlow,
     stop: stopTaskFlow,
-  } = useAutomationExecution({ notify })
+  } = useAutomationExecution({ notify, profileId: activeProfileId })
 
   const showSuccess = (msg: string) => {
     notify(msg, 'success')
@@ -97,9 +97,8 @@ export default function AutomationWorkspace() {
     channel: configChannel,
     retry: retryConfigSave,
     reload: reloadConfig,
-  } = useUserConfig(automationConfigAdapter)
+  } = useUserConfig(automationConfigAdapter, { autoHydrate: Boolean(activeProfileId) })
 
-  // 协调器持有 task flow 与 schedule 的唯一草稿；页面只派生图标/参数表单等展示字段。
   const taskFlow = useMemo<TaskFlowItem[]>(() => (
     (configDraft?.taskFlow ?? []).map(item => {
       const commandId = item.commandId || item.id.split('-')[0]
@@ -110,8 +109,6 @@ export default function AutomationWorkspace() {
       }
     })
   ), [configDraft?.taskFlow])
-  const scheduleEnabled = configDraft?.schedule.enabled ?? false
-  const scheduleEntries = configDraft?.schedule.entries ?? createDefaultScheduleEntries()
   const isRetryingConfigSave = configSyncState === 'saving'
   const isFlowEditingLocked = isSubmitting || isRunning
 
@@ -332,18 +329,11 @@ export default function AutomationWorkspace() {
     }
   }
 
-  const updateSchedule = (next: { enabled?: boolean; entries?: ScheduleTimeEntry[] }) => {
-    const current = currentDraft()
-    updateConfig({
-      ...current,
-      schedule: {
-        enabled: next.enabled ?? current.schedule.enabled,
-        entries: normalizeScheduleEntries(next.entries ?? current.schedule.entries),
-      },
-    })
-  }
-
   const executeTaskFlow = async () => {
+    if (!activeProfileId) {
+      void showError('请先创建并选择执行配置')
+      return
+    }
     if (!automationAvailable) {
       void showError(unavailableMessage)
       return
@@ -400,6 +390,21 @@ export default function AutomationWorkspace() {
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
   }, [reloadConfig])
+
+  if (!activeProfileId) {
+    return (
+      <DeviceMonitorLayout variant="standard">
+        <ConfigLoadCard
+          failed={profilesLoadState === 'failed'}
+          title="自动化配置"
+          loadingMessage="正在读取执行配置…"
+          failedMessage="执行配置暂时不可用"
+          error={profilesLoadError ?? (profilesLoadState === 'ready' ? '尚未创建执行配置，请先在顶部新建配置' : null)}
+          onRetry={reloadProfiles}
+        />
+      </DeviceMonitorLayout>
+    )
+  }
 
   if (configLoadState !== 'ready') {
     return (
@@ -467,17 +472,7 @@ export default function AutomationWorkspace() {
           />
         )}
         support={(
-          <>
-            <AutomationScheduleCard
-              enabled={scheduleEnabled}
-              entries={scheduleEntries}
-              disabled={isRunning}
-              onChange={updateSchedule}
-              onError={showError}
-            />
-
-            <NotificationSettings />
-          </>
+          <NotificationSettings />
         )}
     />
   )

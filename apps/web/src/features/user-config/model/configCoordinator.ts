@@ -633,6 +633,10 @@ export interface ConfigSettleResult {
   readonly pendingKeys: readonly string[]
 }
 
+export interface ConfigSettleOptions {
+  readonly pendingKeys?: Readonly<Record<string, string>>
+}
+
 /**
  * 应用级协调器。按 key 保存通道，因此提交队列、pending 标记与草稿状态
  * 都不依赖某一个页面实例的生命周期。
@@ -683,7 +687,10 @@ export class UserConfigCoordinator {
    * 不触发已失败草稿的自动重试，也不创建尚未挂载的通道；`pendingKeys` 返回
    * 仍未完整提交的 key，调用方据此拒绝继续。
    */
-  async settle(keys: readonly string[]): Promise<ConfigSettleResult> {
+  async settle(
+    keys: readonly string[],
+    options: ConfigSettleOptions = {},
+  ): Promise<ConfigSettleResult> {
     const channels = keys
       .map(key => this.channels.get(key))
       .filter((channel): channel is ConfigKeyState<any, any> => Boolean(channel))
@@ -696,7 +703,8 @@ export class UserConfigCoordinator {
     )
     for (const key of keys) {
       if (pending.has(key)) continue
-      const pendingKey = USER_CONFIG_PENDING_KEYS[key as UserConfigKey]
+      const pendingKey = options.pendingKeys?.[key]
+        ?? USER_CONFIG_PENDING_KEYS[key as UserConfigKey]
       if (pendingKey && this.storage.getItem(pendingKey) !== null) pending.add(key)
     }
     return { pendingKeys: [...pending] }

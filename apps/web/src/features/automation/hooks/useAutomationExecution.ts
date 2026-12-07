@@ -38,6 +38,13 @@ export const AUTOMATION_EXECUTION_SCOPE = 'automation'
  */
 export const AUTOMATION_FLOW_OPERATION_ID = 'run_daily_flow'
 
+export const AUTOMATION_CHAIN_OPERATION_ID = 'run_daily_chain'
+
+const AUTOMATION_OWNED_OPERATION_IDS: readonly string[] = [
+  AUTOMATION_FLOW_OPERATION_ID,
+  AUTOMATION_CHAIN_OPERATION_ID,
+]
+
 /** 停止请求成功但 run 长期没有离开 running 时，解锁按钮允许重试。 */
 export const AUTOMATION_STOP_CONFIRM_TIMEOUT_MS = 15_000
 
@@ -59,6 +66,7 @@ export interface AutomationExecution {
 
 interface UseAutomationExecutionOptions {
   notify: Notify
+  profileId?: string | null
   controller?: ExecutionController
   storage?: LegacyFlowCheckpointStorage | null
 }
@@ -114,11 +122,13 @@ function legacyCheckpointMessage(
 
 export function useAutomationExecution({
   notify,
+  profileId = null,
   controller = defaultExecutionController,
   storage,
 }: UseAutomationExecutionOptions): AutomationExecution {
   const execution = useExecutionSnapshot(controller)
-  const owned = execution.trackedOperationId === AUTOMATION_FLOW_OPERATION_ID
+  const owned = execution.trackedOperationId !== null
+    && AUTOMATION_OWNED_OPERATION_IDS.includes(execution.trackedOperationId)
   const ownedRunId = owned ? execution.trackedRunId : null
   const trackedRun = owned ? execution.trackedRun : null
   const activeRun = trackedRun && isActiveRunState(trackedRun.state) ? trackedRun : null
@@ -214,6 +224,10 @@ export function useAutomationExecution({
 
   const submitFlow = useCallback(async (flow: TaskFlowItem[]) => {
     if (isRunning || controller.getState().submission === 'pending') return false
+    if (!profileId) {
+      notify('请先创建并选择执行配置', 'error', { id: EXECUTION_NOTICE_ID })
+      return false
+    }
 
     try {
       const result = await controller.submitExecution(
@@ -221,6 +235,7 @@ export function useAutomationExecution({
         ({ idempotencyKey, signal }) => executeScheduleNow('manual', cleanFlow(flow), {
           waitForCompletion: false,
           idempotencyKey,
+          profileId,
           signal,
         }),
         { scope: AUTOMATION_EXECUTION_SCOPE },
@@ -246,7 +261,7 @@ export function useAutomationExecution({
       notify(`无法确认执行状态: ${readErrorMessage(error)}`, 'warning', { id: EXECUTION_NOTICE_ID })
       return false
     }
-  }, [announceTerminal, controller, isRunning, notify])
+  }, [announceTerminal, controller, isRunning, notify, profileId])
 
   const stop = useCallback(async () => {
     if (stopRequestRef.current) return

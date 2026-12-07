@@ -25,8 +25,8 @@ const invalidActivityPayloadError = () => new ApiRequestError({
   retryable: false,
 })
 
-export const activityQueryOptions = (clientType?: string) => queryOptions({
-  queryKey: automationKeys.query('activity', clientType ?? 'profile'),
+export const activityQueryOptions = (profileId: string, clientType?: string) => queryOptions({
+  queryKey: automationKeys.query('activity', profileId, clientType ?? 'profile'),
   queryFn: async ({ signal }): Promise<AutomationActivityPayload> => {
     const payload = unwrapApiResponse<unknown>(await getActivity(clientType, signal))
     const activity = normalizeActivityPayload(payload)
@@ -35,8 +35,8 @@ export const activityQueryOptions = (clientType?: string) => queryOptions({
   },
 })
 
-export const scheduleExecutionQueryOptions = () => queryOptions({
-  queryKey: automationKeys.query('schedule-execution'),
+export const scheduleExecutionQueryOptions = (profileId: string) => queryOptions({
+  queryKey: automationKeys.query('schedule-execution', profileId),
   queryFn: async ({ signal }): Promise<AutomationScheduleExecutionPayload> => (
     unwrapApiResponse<AutomationScheduleExecutionPayload>(await getScheduleExecutionStatus(signal))
   ),
