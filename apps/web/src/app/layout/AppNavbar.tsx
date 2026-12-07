@@ -1,4 +1,5 @@
 import ThemeToggle from './ThemeToggle'
+import { ExecutionProfileSwitcher } from '@/features/execution-profiles'
 
 function GitHubMark() {
   return (
@@ -18,6 +19,7 @@ export default function AppNavbar({ pageTitle }: AppNavbarProps) {
       <div className="la-pluma-navbar-inner" data-region="page-header">
         <h1 data-region="page-title" className="la-pluma-navbar-title">{pageTitle}</h1>
         <div className="la-pluma-navbar-actions">
+          <ExecutionProfileSwitcher />
           <ThemeToggle />
           <a
             href="https://github.com/dongwlin/La-pluma-next"
