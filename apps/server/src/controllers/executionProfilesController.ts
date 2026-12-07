@@ -62,7 +62,7 @@ export async function saveExecutionProfiles(req: ExecutionProfilesRequest, res: 
       document: body.document,
       expectedRevision
     });
-    const planRegistration: PlanScheduleRegistrationSummary = await registerExecutionPlanSchedules(document);
+    const planRegistration: PlanScheduleRegistrationSummary = await registerExecutionPlanSchedules(document, { reconcile: true });
     return sendSuccess(res, req, {
       document,
       planRegistration
@@ -91,7 +91,7 @@ export async function createExecutionProfileAction(req: ExecutionProfilesRequest
       { name: body.name, taskFlow: body.taskFlow },
       expectedRevision
     );
-    const planRegistration: PlanScheduleRegistrationSummary = await registerExecutionPlanSchedules(document);
+    const planRegistration: PlanScheduleRegistrationSummary = await registerExecutionPlanSchedules(document, { reconcile: true });
     return sendSuccess(res, req, { document, planRegistration }, '执行配置已创建');
   } catch (error) {
     throw normalizeError(error);
@@ -107,7 +107,7 @@ export async function deleteExecutionProfileAction(req: ExecutionProfilesRequest
       deleteData: body.deleteData === true,
       confirmDeleteData: body.confirmDeleteData === true
     }, expectedRevision);
-    const planRegistration: PlanScheduleRegistrationSummary = await registerExecutionPlanSchedules(document);
+    const planRegistration: PlanScheduleRegistrationSummary = await registerExecutionPlanSchedules(document, { reconcile: true });
     return sendSuccess(res, req, { document, planRegistration },
       body.deleteData === true ? '执行配置及其数据已删除' : '执行配置已删除，数据与 TOML 保留');
   } catch (error) {
@@ -181,19 +181,21 @@ export async function executeExecutionPlan(req: ExecutionProfilesRequest, res: A
           { runId, profileId: profile.id, profileName: profileNames.get(profile.id) }
         );
         results.push({ profileId: profile.id, profileName: profile.name, result });
-        if (!result.success && snapshot.plan.failurePolicy === 'stop') break;
+        if ((result.success && result.stopped) || (!result.success && snapshot.plan.failurePolicy === 'stop')) break;
       }
       settleRun(runId, results);
     } catch (error) {
       failAgentRun(runId, error);
       throw error;
     }
+    const stopped = results.some(entry => entry.result.success && entry.result.stopped);
     return sendSuccess(res, req, {
       runId,
       planId: snapshot.plan.id,
-      success: results.every(entry => entry.result.success),
+      success: !stopped && results.every(entry => entry.result.success),
+      stopped,
       results
-    }, '执行计划已完成');
+    }, stopped ? '执行计划已停止' : '执行计划已完成');
   } catch (error) {
     throw normalizeError(error);
   }

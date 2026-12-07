@@ -341,9 +341,29 @@ async function hasLegacyAccountData(): Promise<boolean> {
     || (await pathExists(appPaths.dropRecordsDir));
 }
 
-async function migrateLegacyDocument(): Promise<ExecutionProfilesDocument> {
-  const profileId = randomUUID();
-  const planId = randomUUID();
+function getMigrationMarkerPath(): string {
+  return join(resolveAppPaths().userConfigsDir, '.execution-profiles-migration.json');
+}
+
+interface PendingMigration {
+  profileId: string;
+  planId: string;
+}
+
+async function readPendingMigration(): Promise<PendingMigration | null> {
+  const raw = await readJsonFile(getMigrationMarkerPath(), null);
+  if (!isRecord(raw)) return null;
+  const profileId = normalizeProfileId(raw.profileId);
+  const planId = normalizeProfileId(raw.planId);
+  return profileId && planId ? { profileId, planId } : null;
+}
+
+async function migrateLegacyDocument(): Promise<{ document: ExecutionProfilesDocument; markerPath: string }> {
+  const markerPath = getMigrationMarkerPath();
+  const pending = await readPendingMigration();
+  const profileId = pending?.profileId ?? randomUUID();
+  const planId = pending?.planId ?? randomUUID();
+  if (!pending) await writeJsonFile(markerPath, { version: 1, profileId, planId });
   const automation = await readLegacyAutomationConfig();
 
   await copyDefaultProfileToml(profileId);
@@ -368,11 +388,14 @@ async function migrateLegacyDocument(): Promise<ExecutionProfilesDocument> {
     : [];
 
   return {
-    version: EXECUTION_PROFILES_DOCUMENT_VERSION,
-    revision: 1,
-    activeProfileId: profileId,
-    profiles,
-    plans
+    document: {
+      version: EXECUTION_PROFILES_DOCUMENT_VERSION,
+      revision: 1,
+      activeProfileId: profileId,
+      profiles,
+      plans
+    },
+    markerPath
   };
 }
 
@@ -384,8 +407,9 @@ async function loadDocumentLocked(): Promise<ExecutionProfilesDocument> {
     return document;
   }
   const migrated = await migrateLegacyDocument();
-  await persistDocument(migrated);
-  return migrated;
+  await persistDocument(migrated.document);
+  await rm(migrated.markerPath, { force: true });
+  return migrated.document;
 }
 
 export function loadExecutionProfiles(): Promise<ExecutionProfilesDocument> {
@@ -401,6 +425,24 @@ export async function resolveActiveProfileId(): Promise<string> {
     });
   }
   return document.activeProfileId;
+}
+
+/**
+ * 请求里可选 `profileId` 的兼容解析：非 UUID（旧连接 profile 名，如 `default`）
+ * 或空白返回 undefined，由调用方回退到 activeProfileId；UUID 但不存在返回 404。
+ */
+export async function resolveProvidedProfileId(value: unknown): Promise<string | undefined> {
+  const normalized = normalizeProfileId(value);
+  if (!normalized) return undefined;
+  const document = await loadExecutionProfiles();
+  if (!document.profiles.some(profile => profile.id === normalized)) {
+    throw agentError('AGENT_EXECUTION_PROFILE_NOT_FOUND', '执行配置不存在', {
+      statusCode: 404,
+      details: { profileId: normalized },
+      retryable: false
+    });
+  }
+  return normalized;
 }
 
 export async function resolveProfileId(profileId?: unknown): Promise<string> {

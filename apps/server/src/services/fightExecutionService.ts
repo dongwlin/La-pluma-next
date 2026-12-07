@@ -60,6 +60,7 @@ export interface ExecuteFightStagesOptions {
   lifecycle?: MaaProcessLifecycle;
   shouldStop?: () => boolean;
   betweenStageDelayMs?: number;
+  profileId?: string;
   ports?: FightExecutionPorts;
 }
 
@@ -257,6 +258,7 @@ export async function executeFightStages({
   lifecycle = {},
   shouldStop = () => false,
   betweenStageDelayMs = 2000,
+  profileId,
   ports = {}
 }: ExecuteFightStagesOptions): Promise<FightExecutionResult> {
   const plans = buildFightStagePlans(stages, options);
@@ -265,7 +267,7 @@ export async function executeFightStages({
   }
   const executeStage: FightStageExecutor = ports.executeStage
     ?? ((args, stageTaskName, stageLifecycle) =>
-      execMaaCommand('fight', args, stageTaskName, 'agent', true, false, stageLifecycle));
+      execMaaCommand('fight', args, stageTaskName, 'agent', true, false, stageLifecycle, undefined, profileId));
   const withExecutionLease = ports.withExecutionLease ?? withMaaExecutionLease;
   const sleep = ports.sleep ?? ((delayMs: number) =>
     new Promise<void>(resolve => { setTimeout(resolve, delayMs); }));

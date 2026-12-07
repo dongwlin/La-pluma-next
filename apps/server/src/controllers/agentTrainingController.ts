@@ -19,18 +19,14 @@ import type {
   TrainingQueueRemoveRequest,
   TrainingRequest
 } from './trainingDto.ts';
-import { resolveRequestConnection } from './requestConnection.ts';
+import { resolveRequestConnection, resolveRequestProfileId } from './requestConnection.ts';
 
-function readProfileId(req: TrainingRequest): string | undefined {
-  const query = typeof req.query === 'object' && req.query !== null ? req.query : {};
-  const body = typeof req.body === 'object' && req.body !== null ? req.body : {};
-  const merged = { ...query, ...body } as Record<string, unknown>;
-  const profileId = merged.profileId;
-  return typeof profileId === 'string' && profileId.trim() ? profileId.trim() : undefined;
+function readProfileId(req: TrainingRequest): Promise<string | undefined> {
+  return resolveRequestProfileId(req);
 }
 
 export async function listCandidates(req: TrainingRequest, res: ApiResponseWriter): Promise<void> {
-  const list: TrainingOperatorList = await operatorTrainingService.getOperatorList(parseCandidateFilters(req.query), readProfileId(req));
+  const list: TrainingOperatorList = await operatorTrainingService.getOperatorList(parseCandidateFilters(req.query), await readProfileId(req));
   const payload: TrainingOperatorListPayload = {
     operators: list.operators,
     count: list.operators.length,
@@ -40,22 +36,22 @@ export async function listCandidates(req: TrainingRequest, res: ApiResponseWrite
 }
 
 export async function readQueue(req: TrainingRequest, res: ApiResponseWriter): Promise<void> {
-  const payload: TrainingQueueSnapshot = await operatorTrainingService.getTrainingQueue(readProfileId(req));
+  const payload: TrainingQueueSnapshot = await operatorTrainingService.getTrainingQueue(await readProfileId(req));
   return sendSuccess(res, req, payload);
 }
 
 export async function addQueueItem(req: TrainingRequest, res: ApiResponseWriter): Promise<void> {
   const { operatorId, options } = parseQueueAddBody(req.body);
-  return sendSuccess(res, req, await operatorTrainingService.addToQueue(operatorId, options, readProfileId(req)), '已添加到养成队列');
+  return sendSuccess(res, req, await operatorTrainingService.addToQueue(operatorId, options, await readProfileId(req)), '已添加到养成队列');
 }
 
 export async function removeQueueItem(req: TrainingQueueRemoveRequest, res: ApiResponseWriter): Promise<void> {
-  const payload: QueueMutationResult = await operatorTrainingService.removeFromQueue(req.params.operatorId, readProfileId(req));
+  const payload: QueueMutationResult = await operatorTrainingService.removeFromQueue(req.params.operatorId, await readProfileId(req));
   return sendSuccess(res, req, payload, '已从养成队列中移除');
 }
 
 export async function updateQueueOrder(req: TrainingRequest, res: ApiResponseWriter): Promise<void> {
-  const payload: QueueMutationResult = await operatorTrainingService.updateQueueOrder(parseQueueOrderBody(req.body), readProfileId(req));
+  const payload: QueueMutationResult = await operatorTrainingService.updateQueueOrder(parseQueueOrderBody(req.body), await readProfileId(req));
   return sendSuccess(res, req, payload, '队列顺序已更新');
 }
 
@@ -64,12 +60,12 @@ export async function updateQueueOrder(req: TrainingRequest, res: ApiResponseWri
  * 同步失败时响应消息仍按失败提示，载荷保留服务的诊断字段。
  */
 export async function syncFlow(req: TrainingRequest, res: ApiResponseWriter): Promise<void> {
-  const result = await operatorTrainingService.syncTrainingFlow(readProfileId(req));
+  const result = await operatorTrainingService.syncTrainingFlow(await readProfileId(req));
   return sendSuccess(res, req, result, result.flowSync.status === 'failed' ? '任务流程同步失败，可重试' : '任务流程同步状态已更新');
 }
 
 export async function updateSettings(req: TrainingRequest, res: ApiResponseWriter): Promise<void> {
-  const payload: TrainingSettings = await operatorTrainingService.updateSettings(parseSettingsBody(req.body), readProfileId(req));
+  const payload: TrainingSettings = await operatorTrainingService.updateSettings(parseSettingsBody(req.body), await readProfileId(req));
   return sendSuccess(res, req, payload, '设置已更新');
 }
 
@@ -77,7 +73,7 @@ export async function generatePlan(req: TrainingRequest, res: ApiResponseWriter)
   // 模式先校验：非法请求不解析连接；关卡开放按连接 profile 的客户端游戏日判定。
   const mode = parsePlanModeBody(req.body);
   const { clientType } = await resolveRequestConnection(req, { allowOverrides: true });
-  const payload: TrainingPlan = await operatorTrainingService.generateTrainingPlan(mode, { clientType, profileId: readProfileId(req) });
+  const payload: TrainingPlan = await operatorTrainingService.generateTrainingPlan(mode, { clientType, profileId: await readProfileId(req) });
   return sendSuccess(res, req, payload);
 }
 
@@ -88,7 +84,7 @@ export async function applyPlan(req: TrainingRequest, res: ApiResponseWriter): P
   const { clientType } = await resolveRequestConnection(req, { allowOverrides: true });
   const payload: ApplyPlanResult = await operatorTrainingService.applyPlanToTasks(plan, settings, {
     clientType,
-    profileId: readProfileId(req),
+    profileId: await readProfileId(req),
     now
   });
   return sendSuccess(res, req, payload, '养成计划已应用到任务流程');

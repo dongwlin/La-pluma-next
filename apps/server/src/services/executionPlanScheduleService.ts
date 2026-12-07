@@ -66,17 +66,25 @@ async function registerPlan(
   };
 }
 
+export interface RegisterExecutionPlanSchedulesOptions {
+  /** 只有完整文档保存才允许按集合对账停止未列出的计划。 */
+  reconcile?: boolean;
+}
+
 export async function registerExecutionPlanSchedules(
-  document: ExecutionProfilesDocument
+  document: ExecutionProfilesDocument,
+  { reconcile = false }: RegisterExecutionPlanSchedulesOptions = {}
 ): Promise<PlanScheduleRegistrationSummary> {
   const plans: PlanScheduleRegistration[] = [];
   for (const plan of document.plans) {
     plans.push(await registerPlan(plan, document));
   }
-  const activePlanIds = new Set(document.plans.map(plan => plan.id));
-  for (const registration of getScheduleStatus()) {
-    if (registration.scheduleId === 'default' || activePlanIds.has(registration.scheduleId)) continue;
-    stopSchedule(registration.scheduleId);
+  if (reconcile) {
+    const activePlanIds = new Set(document.plans.map(plan => plan.id));
+    for (const registration of getScheduleStatus()) {
+      if (registration.scheduleId === 'default' || activePlanIds.has(registration.scheduleId)) continue;
+      stopSchedule(registration.scheduleId);
+    }
   }
   return {
     success: plans.every(entry => entry.registered || entry.message === '计划定时未启用'),

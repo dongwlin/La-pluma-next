@@ -99,7 +99,7 @@ import {
 import type { RoguelikeStopIntent } from '../services/roguelikeStopIntentService.ts';
 import { createLogger } from '../utils/logger.ts'
 import { withExecutionLogContext } from '../utils/logContext.ts'
-import { resolveRequestConnection } from './requestConnection.ts';
+import { resolveRequestConnection, resolveRequestProfileId } from './requestConnection.ts';
 import {
   isRecord,
   isStopped,
@@ -1469,6 +1469,7 @@ interface StartFightBackgroundOptions {
   runId: string;
   stages: readonly FightStageEntry[];
   options: FightRequestOptions;
+  profileId?: string;
   lifecycle: TrackedExecutionLifecycle;
   plan: unknown;
   acceptedResult: unknown;
@@ -1478,6 +1479,7 @@ function startFightBackground({
   runId,
   stages,
   options,
+  profileId,
   lifecycle,
   plan,
   acceptedResult
@@ -1500,6 +1502,7 @@ function startFightBackground({
     const task = executeFightStages({
       stages,
       options,
+      profileId,
       taskName: 'Agent: 理智作战',
       lifecycle: {
         onBeforeStart: () => lifecycle.onBeforeStart?.(),
@@ -1537,9 +1540,8 @@ async function loadAutomationTaskFlow(overrideTaskFlow: unknown = null, profileI
   return Array.isArray(profile.taskFlow) ? profile.taskFlow : [];
 }
 
-function readRequestProfileId(input: unknown): string | undefined {
-  const profileId = isRecord(input) ? input.profileId : undefined;
-  return typeof profileId === 'string' && profileId.trim() ? profileId.trim() : undefined;
+function readRequestProfileId(input: unknown): Promise<string | undefined> {
+  return resolveRequestProfileId({ body: input });
 }
 
 function sendStopSuccess(
@@ -1822,7 +1824,7 @@ export async function executeSchedule(
     return sendError(res, req, agentError('AGENT_VALIDATION_TASK_FLOW_INVALID', '任务流程格式无效', { statusCode: 400 }));
   }
   const waitForCompletion = parseWaitForCompletion(requestBody.waitForCompletion);
-  const profileId = readRequestProfileId(requestBody);
+  const profileId = await readRequestProfileId(requestBody);
   return executeTrackedDailyFlow(req, res, {
     scheduleId,
     taskFlow,
@@ -1845,12 +1847,13 @@ export async function startGame(
   res: ExecutionResponseWriter
 ): Promise<unknown> {
   const waitForCompletion = parseWaitForCompletion(readField(req.body, 'waitForCompletion'));
-  const { clientType, address, profileId } = await resolveRequestConnection(req, { allowOverrides: true })
+  const { clientType, address } = await resolveRequestConnection(req, { allowOverrides: true })
+  const profileId = await resolveRequestProfileId(req);
   return executeTrackedAgentAction(req, res, {
     operationId: 'start_game',
-    input: { profileId, clientType, address, waitForCompletion },
+    input: { ...(profileId ? { profileId } : {}), clientType, address, waitForCompletion },
     waitForCompletion,
-    metadata: { taskName: '启动游戏', taskType: 'agent', profileId },
+    metadata: { taskName: '启动游戏', taskType: 'agent', ...(profileId ? { profileId } : {}) },
     execute: lifecycle => execMaaCommand(
       'startup',
       [clientType, '-a', address],
@@ -1877,7 +1880,7 @@ export async function runDailyFlow(
     taskFlow: overrideTaskFlow,
     waitForCompletion
   } = normalizeDailyFlowRequest(req.body || {});
-  const profileId = readRequestProfileId(req.body);
+  const profileId = await readRequestProfileId(req.body);
   const taskFlow = await loadAutomationTaskFlow(overrideTaskFlow, profileId);
   const planResult = await getScheduledTaskFlowPlan(taskFlow, profileId);
   if (!planResult.success) {
@@ -1977,17 +1980,19 @@ export async function runFight(
     return sendDryRun(res, req, plan);
   }
 
+  const profileId = await resolveRequestProfileId(req);
   return executeTrackedAgentAction(req, res, {
     operationId: 'fight',
-    input: { ...plan.semantic, waitForCompletion },
+    input: { ...plan.semantic, ...(profileId ? { profileId } : {}), waitForCompletion },
     waitForCompletion,
-    metadata: { taskName: 'Agent: 理智作战', taskType: 'agent', plan },
+    metadata: { taskName: 'Agent: 理智作战', taskType: 'agent', plan, ...(profileId ? { profileId } : {}) },
     execute: async (lifecycle, { runId }) => {
       if (!waitForCompletion) {
         return startFightBackground({
           runId,
           stages,
           options: stageOptions,
+          profileId,
           lifecycle,
           plan,
           acceptedResult: {
@@ -2005,6 +2010,7 @@ export async function runFight(
       const result = await executeFightStages({
         stages,
         options: stageOptions,
+        profileId,
         taskName: 'Agent: 理智作战',
         lifecycle,
         shouldStop: () => isAgentRunStopRequested(runId)
