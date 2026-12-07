@@ -17,7 +17,7 @@
 
 ## 执行租约与动态任务
 
-- `maaExecutionService` 维护固定的设备变更命令集合，`requiresMaaExecutionLease` 据此决定是否先取租约。取得租约后先跑 `onBeforeStart` 再 spawn；后台执行的租约在子进程实际退出后释放，“已启动”响应不等于完成。非设备变更命令不申请租约；租约的占用、回收与快照语义见[执行身份与生命周期](execution.md#52-外部占用)。
+- `maaExecutionService` 维护固定的设备变更命令集合，`requiresMaaExecutionLease` 据此决定是否先取租约。取得租约后先跑 `onBeforeStart` 再 spawn；后台执行的租约在子进程实际退出后释放，“已启动”响应不等于完成。非设备变更命令不申请租约；动态多任务在最外层取一次租约并携带 `profileId`/`deviceKey`，内层步骤复用该租约而不是各自加锁。基础锁与设备锁双向校验：维护命令、无配置入口与任意设备执行互斥，不同设备之间可并发。租约的占用、回收与快照语义见[执行身份与生命周期](execution.md#52-外部占用)。
 - 动态任务在 MAA 配置目录 `tasks/` 下为每次执行创建独立临时目录，内含 `task.toml` 与记录 PID/开始时间的 `owner.json`；顶层 `client_type` 依次取运行时显式覆盖、任务 `params.client_type` 与连接 profile。执行配置存在时，`run` 与设备动作命令追加 `--profile <uuid>`；未携带配置的调用在命令执行前解析当前活动配置，没有活动配置时不追加参数。
 - 设备执行按 profile 解析出的连接地址派生 `deviceKey`：租约按设备分片，子进程环境覆盖 `MAA_STATE_DIR=<data>/maa-state/<deviceKey>`，因此 `asst.log`、`asst.bak.log` 与 `debug/` 截图按设备隔离；同一设备上的不同配置共享同一状态目录并继续串行。日志检查点创建时绑定发起执行的 `profileId`，同一进程内并发执行不会把其它设备的日志读成本次结果。
 - 动态任务目录与租约在失败和完成时都清理；启动时只删除“持有 PID 不存活且 `owner.json` 超过 24 小时”的固定前缀目录，缺失或损坏的归属标记保留。`MAA_EXECUTION_BUSY` 与 `stopped` 原样抛出，其余错误重建字段后抛出。

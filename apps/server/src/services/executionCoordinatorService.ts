@@ -16,7 +16,10 @@ import type { FileHandle } from 'fs/promises';
 import { basename, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { isDeviceKey } from '../config/deviceScope.ts';
+import { createLogger } from '../utils/logger.ts';
 import { assertExecutionAdmissionOpen } from './executionAdmissionService.ts';
+
+const logger = createLogger('ExecutionCoordinator');
 
 const serviceDir = dirname(fileURLToPath(import.meta.url));
 const defaultLockPath = join(serviceDir, '../../data/maa-execution.lock');
@@ -180,16 +183,19 @@ function stringField(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-async function listLeaseLockPaths(): Promise<string[]> {
+async function listDeviceLockPaths(): Promise<string[]> {
   const baseLockPath = getBaseLockPath();
   const dir = dirname(baseLockPath);
   const prefix = getScopedLockPrefix();
   const baseName = basename(baseLockPath);
   const names = await readdir(dir).catch(() => [] as string[]);
-  const scoped = names
+  return names
     .filter(name => name !== baseName && name.startsWith(prefix) && name.endsWith('.lock'))
     .map(name => join(dir, name));
-  return [baseLockPath, ...scoped];
+}
+
+async function listLeaseLockPaths(): Promise<string[]> {
+  return [getBaseLockPath(), ...await listDeviceLockPaths()];
 }
 
 /**
@@ -233,10 +239,60 @@ async function reclaimLockIfStale(lockPath: string): Promise<MaaExecutionOwner |
     throw new MaaExecutionBusyError(null);
   }
   if (isProcessAlive(read.owner.pid)) return read.owner;
+  await unlinkLock(lockPath);
+  return null;
+}
+
+async function unlinkLock(lockPath: string): Promise<void> {
   await unlink(lockPath).catch(error => {
     if (errorCodeOf(error) !== 'ENOENT') throw error;
   });
-  return null;
+}
+
+function isLockHeldInCurrentFlow(lockPath: string): boolean {
+  return Boolean(executionContext.getStore()?.get(lockPath));
+}
+
+/**
+ * 设备锁持有者要求基础锁空闲：基础锁是维护动作与无配置入口的独占开关，
+ * 先持有设备锁再检查基础锁，可与维护方「先持有基础锁再扫描设备锁」形成闭环。
+ * 同一异步流已持有基础锁时允许嵌套，保持既有重入语义。
+ */
+async function assertBaseLockClear(): Promise<void> {
+  const baseLockPath = getLockPath(null);
+  if (isLockHeldInCurrentFlow(baseLockPath)) return;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const read = await readLeaseFile(baseLockPath);
+    if (read.state === 'missing') return;
+    if (read.state === 'unreadable' || read.state === 'invalid') {
+      throw new MaaExecutionBusyError(null);
+    }
+    if (isProcessAlive(read.owner.pid)) throw new MaaExecutionBusyError(read.owner);
+    await unlinkLock(baseLockPath);
+  }
+  throw new MaaExecutionBusyError(null);
+}
+
+/**
+ * 基础锁持有者要求所有设备锁空闲；同一异步流内已持有的设备锁视为自身嵌套，
+ * 其它设备的存活或无法解析的锁都拒绝获取。
+ */
+async function assertDeviceLocksClear(): Promise<void> {
+  let unknown = false;
+  for (const lockPath of await listDeviceLockPaths()) {
+    const read = await readLeaseFile(lockPath);
+    if (read.state === 'missing') continue;
+    if (read.state === 'present') {
+      if (isProcessAlive(read.owner.pid)) {
+        if (isLockHeldInCurrentFlow(lockPath)) continue;
+        throw new MaaExecutionBusyError(read.owner);
+      }
+      await unlinkLock(lockPath);
+      continue;
+    }
+    unknown = true;
+  }
+  if (unknown) throw new MaaExecutionBusyError(null);
 }
 
 /**
@@ -308,6 +364,18 @@ async function acquireLeaseForScope(
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       await publishLockFile(lockPath, metadata);
+      try {
+        if (deviceKey) await assertBaseLockClear();
+        else await assertDeviceLocksClear();
+      } catch (error) {
+        await unlinkLock(lockPath).catch(cleanupError => {
+          logger.warn('清理冲突租约失败', {
+            lockPath,
+            error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
+          });
+        });
+        throw error;
+      }
       let released = false;
       return {
         owner: metadata,

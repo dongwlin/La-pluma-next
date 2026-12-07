@@ -1008,14 +1008,19 @@ export async function execDynamicTasks(
   const baseTaskName = (taskName || configs[0].name || String(taskId || 'dynamic-task')).trim();
   const steps = configs.map((config, index) => dynamicTaskStepOf(config, index));
   const stepName = (index: number): string => `${baseTaskName} (${index + 1}/${configs.length})`;
+  const resolvedProfileId = runtime.profileId ?? await resolveCommandProfileId('run');
+  const deviceScope = await resolveExecutionDeviceScope(resolvedProfileId);
 
   const lease = await acquireExecutionLease({
     source: taskType || 'dynamic-task',
     taskName: baseTaskName,
-    command: 'run'
+    command: 'run',
+    profileId: resolvedProfileId ?? null,
+    deviceKey: deviceScope.deviceKey
   });
   const noLeaseRuntime: MaaDynamicTaskRuntime = {
     ...runtime,
+    ...(resolvedProfileId ? { profileId: resolvedProfileId } : {}),
     acquireExecutionLease: async () => ({ release: async () => {} })
   };
 
