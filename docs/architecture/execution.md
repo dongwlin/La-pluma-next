@@ -48,7 +48,7 @@ Run 存储是**单实例**语义，不要让多个 Node.js 进程同时读写同
 | 字段 | 含义 |
 | --- | --- |
 | `run` | 当前活动 run：`running`/`stopping` 的设备持有者优先并按开始时间取最新；无持有者时 `accepted` 优先于 `waiting` |
-| `activeRuns` | 全部活动 run，同一顺序；长度大于 1 表示还有额外 accepted/waiting 意图，不能当作同一个执行 |
+| `activeRuns` | 全部活动 run，同一顺序；长度大于 1 表示还有额外 accepted/waiting 意图，不能当作同一个执行。Run DTO 的 `profileId` 来自提交元数据，用于区分并发执行所属配置；链式执行只标记发起配置，逐配置进度仍读 `progress.profiles[]` |
 | `lastRun` | 按 `finishedAt` 的最近终态，只用于展示，不是调用方身份 |
 | `occupancy` | 设备占用投影：`state`、`runId`、`runState`、`sources`、`lease`、`task`、`schedule` |
 | `isRunning`/`taskName`/`startTime`/`taskType`/`stopRequested`/`logs` | 旧客户端任务进程字段，原样保留 |

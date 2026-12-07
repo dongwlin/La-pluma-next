@@ -43,6 +43,8 @@
 - `training` 持有队列、候选、状态计数、设置、计划与材料命令；`statistics` 持有掉落、开放关卡与识别命令编排。
 - 账户级 Query（仓库、持有干员、目录、掉落、队列、候选/计数、活动、schedule 投影与总览快照）的 key 带当前 `profileId`；请求同时把该 `profileId` 传给服务端，切换配置后以新 key 读取，不展示上一配置的缓存。`placeholderData` 只复用同一 profile 的旧值。
 - 账户级命令（识别解析、队列增删排序与设置、计划生成/应用/同步、训练候选读取）同样绑定当前 `profileId`；没有当前配置时不提交写入。掉落、材料与干员报价等游戏级读取保持全局。
+- 执行提交同时把当前 `profileId` 写入请求体与执行身份；作业集、作业队列、通用任务与肉鸽按该配置解析连接与账户进度。执行身份记录的 `profileId` 参与页面归属判断：战斗、肉鸽与 Dashboard 只观察、继续和停止当前配置发起的 run，切换配置后上一配置的 run 不再出现在本页执行投影中。
+- Dashboard 从 Run 快照的 `activeRuns` 读取全部活动 run，并按 Run 的 `profileId`（链式执行回退到 `progress.profiles[].profileName`）展示各配置的并发状态与进度；当前配置的 run 单独标记，其它配置的 run 不阻止当前配置启动，设备冲突由服务端按设备租约拒绝。
 - `automation` 持有活动与 schedule 执行投影；Dashboard 经领域 Query 并发读取活动、schedule 执行、队列、今日掉落、今日开放关卡，协调读取强制新鲜且不叠加重试。
 - `settings` 持有连接、版本与配置目录；连接与实例选项草稿按当前 profile UUID 分所有者，写入 `<uuid>.toml`；`device-mirror` 持有预览会话、截图采样、基础设施操作与设备采样。
 

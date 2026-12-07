@@ -205,6 +205,8 @@ curl -X POST http://localhost:3000/api/agent/config/resource-source \
 
 ## 响应、错误与 Run
 
+Run DTO 在元数据记录了执行配置时返回 `profileId`（UUID）；链式执行的 `profileId` 属于发起请求的配置，逐配置进度仍以 `progress.profiles[]` 为准，旧记录缺省该字段。
+
 所有标准响应含 `success`、`message`、`meta`；真实执行响应还含 `runId`、`run`、`pollUrl`、`stopUrl`，后台接受返回 202。`dryRun` 设 `meta.dryRun:true`；失败响应 `error` 含 `code`、`details`、`retryable`；执行器忙碌返回 409。`/api` 未匹配路径 404 `AGENT_ROUTE_NOT_FOUND`；JSON 解析失败 400 `AGENT_REQUEST_BODY_INVALID`，超限 413 `AGENT_REQUEST_BODY_TOO_LARGE`，字符集不支持 415 `AGENT_REQUEST_CHARSET_UNSUPPORTED`；路径参数解码失败 400 `AGENT_REQUEST_PATH_INVALID`；用户配置写接口（`POST /api/agent/config/user/{configType}` 与 `POST /api/agent/notifications/config`）请求体必须是 JSON 对象，否则 400 `AGENT_CONFIG_DATA_INVALID`。错误状态限制 400–599；业务错误保留公开 `code`/`message`/`details`/`retryable`，`retryable` 只来自错误本身；未知内部错误 500 `AGENT_INTERNAL_ERROR`，不泄露 message、details 或堆栈。错误响应与日志不回显查询串。
 
 请求头 `x-request-id` 可选，合法值为 1–64 位字母、数字与 `.`、`_`、`:`、`-`，首字符必须是字母或数字；合法值原样出现在响应头、`meta.requestId` 与同一请求的 API 错误日志，非法值被替换为新 id 且不回显。执行日志在纳入 Run 时记录 `runId`/`operationId`，未纳入 Run 的直接调用不冒用其他执行；HTTP 请求结束不代表执行完成。4xx 记 WARN、未知 5xx 记 ERROR；日志不输出 Authorization、cookie、token、信令 ticket、密码与签名等凭据。
