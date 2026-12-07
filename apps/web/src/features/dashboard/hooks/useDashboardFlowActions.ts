@@ -1,6 +1,10 @@
 import { useCallback, useRef, useState } from 'react'
 import { EXECUTION_NOTICE_ID, notify } from '@/shared/notifications'
-import { getExecutionProfiles, readExecutionProfilesDocument } from '@/features/execution-profiles'
+import {
+  getExecutionProfiles,
+  readExecutionProfilesDocument,
+  useCurrentExecutionProfileId,
+} from '@/features/execution-profiles'
 import { useDashboardExecution } from './useDashboardExecution'
 import { useDashboardServiceStatus } from './useDashboardServiceStatus'
 
@@ -12,12 +16,15 @@ export interface DashboardFlowActionsOptions {
 export function useDashboardFlowActions({ refreshDashboard, onMissingFlow }: DashboardFlowActionsOptions) {
   const { serviceStatus, isAvailable } = useDashboardServiceStatus()
   const connectionChecking = serviceStatus === 'unknown' || serviceStatus === 'checking'
+  const profileId = useCurrentExecutionProfileId()
   const {
     status,
     isBusy,
+    ownedRun,
+    activeRuns,
     observationError,
     startFlow,
-  } = useDashboardExecution({ notify })
+  } = useDashboardExecution({ notify, profileId })
 
   const [quickStartLoading, setQuickStartLoading] = useState(false)
   // 点击可能在重渲染前重复触发：执行意图只允许一个在途，避免第二个提交或提前解锁。
@@ -69,6 +76,8 @@ export function useDashboardFlowActions({ refreshDashboard, onMissingFlow }: Das
   return {
     status,
     isBusy,
+    ownedRun,
+    activeRuns,
     observationError,
     isAvailable,
     connectionChecking,

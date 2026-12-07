@@ -75,6 +75,7 @@ import {
   invalidateCopilotSetPlan,
   loadCopilotPreview as loadCopilotPreviewData,
 } from '../model/queries'
+import { combatKeys } from '../model/queryKeys'
 import { normalizeCopilotInput, parseCopilotUri, splitCopilotInputToArgs } from '../utils/copilotUri'
 import type {
   CombatMode,
@@ -238,6 +239,16 @@ export default function CombatWorkspace() {
   const [dismissedRunId, setDismissedRunId] = useState<string | null>(null)
   const [isDiscoveryOpen, setIsDiscoveryOpen] = useState(false)
   const profileId = useCurrentExecutionProfileId()
+  // 切换执行配置后，预览与逐项进度属于上一配置：取消在途读取、清空预览并丢弃计划缓存，
+  // 下次预览按新 profileId 重新读取，不沿用另一配置的作业进度。
+  const previousProfileIdRef = useRef<string | null | undefined>(undefined)
+  useEffect(() => {
+    const previous = previousProfileIdRef.current
+    previousProfileIdRef.current = profileId
+    if (previous === undefined || previous === profileId) return
+    clearCopilotPreview()
+    queryClient.removeQueries({ queryKey: combatKeys.query('copilot-set-plan') })
+  }, [clearCopilotPreview, profileId, queryClient])
   const stagesQuery = useQuery({
     ...copilotStageCatalogQueryOptions(),
     enabled: isDiscoveryOpen,
@@ -289,6 +300,7 @@ export default function CombatWorkspace() {
     stop,
   } = useCombatExecution({
     notify,
+    profileId,
     stopOnFailure: advancedParams.copilot?.executionStrategy === 'stop',
   })
 
@@ -322,7 +334,7 @@ export default function CombatWorkspace() {
 
     setIsResettingProgress(true)
     try {
-      const result = await resetCopilotSetProgressRequest(preview.id)
+      const result = await resetCopilotSetProgressRequest(preview.id, profileId ?? undefined)
       if (!result.success) {
         throw new Error(getErrorMessage(result))
       }

@@ -13,6 +13,7 @@ export type { AgentRequestOptions, TaskConfig } from './api'
 export {
   ExecutionController,
   executionController,
+  isTrackedProfileMatch,
 } from './controller/executionController'
 export type {
   ExecutionControllerApi,

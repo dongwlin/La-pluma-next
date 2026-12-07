@@ -268,7 +268,7 @@ export function useAutomationExecution({
           profileId,
           signal,
         }),
-        { scope: AUTOMATION_EXECUTION_SCOPE },
+        { scope: AUTOMATION_EXECUTION_SCOPE, profileId },
       )
 
       if (!result.success) {

@@ -5,6 +5,7 @@ import {
   executionController as defaultExecutionController,
   isActiveRunState,
   isTerminalRunState,
+  isTrackedProfileMatch,
   readSubmittedRun,
   readSubmittedRunId,
   summarizeRunStatus,
@@ -14,10 +15,11 @@ import {
   type GlobalRunStatus,
 } from '@/features/task-execution'
 import { EXECUTION_NOTICE_ID, type Notify, type NoticeType } from '@/shared/notifications'
-import { isRunStatusBusy } from '@/features/runtime-status'
 import { describeDashboardRunTerminal } from '../model/runNotice'
 
 export const DASHBOARD_EXECUTION_SCOPE = 'dashboard'
+
+const EMPTY_ACTIVE_RUNS: readonly AgentRun[] = []
 
 export interface DashboardFlowStartOutcome {
   /** 服务端是否接受了本次提交；传输失败时不能当作失败或完成。 */
@@ -29,10 +31,12 @@ export interface DashboardFlowStartOutcome {
 export interface DashboardExecution {
   /** 唯一快照的运行状态投影，与执行控制器同源。 */
   status: GlobalRunStatus
-  /** 设备忙：有活动 run（含等待继续）或被未纳管执行占用。 */
+  /** 当前配置已有活动 run，或设备被未纳管执行/未知占用；其它配置的 run 不在此列。 */
   isBusy: boolean
-  /** 本页发起的 run（scope=dashboard）；其它域或外部占用为 null。 */
+  /** 本页发起且属于当前配置的 run（scope=dashboard）；其它域、其它配置或外部占用为 null。 */
   ownedRun: AgentRun | null
+  /** 快照中的全部活动 run；用于展示多设备/多配置并发状态。 */
+  activeRuns: readonly AgentRun[]
   /** 观察最后失败的原因，仅用于“无法确认”时的说明。 */
   observationError: string | null
   startFlow: (planId: string) => Promise<DashboardFlowStartOutcome>
@@ -40,18 +44,28 @@ export interface DashboardExecution {
 
 interface UseDashboardExecutionOptions {
   notify: Notify
+  /** 当前执行配置；本页只把该配置发起的 run 视为自己的执行。 */
+  profileId: string | null
   controller?: ExecutionController
 }
 
 export function useDashboardExecution({
   notify,
+  profileId,
   controller = defaultExecutionController,
 }: UseDashboardExecutionOptions): DashboardExecution {
   const execution = useExecutionSnapshot(controller)
   const status = summarizeRunStatus(execution)
   const owned = execution.trackedScope === DASHBOARD_EXECUTION_SCOPE
+    && isTrackedProfileMatch(execution, profileId)
   const ownedRun = owned ? execution.trackedRun : null
-  const isBusy = isRunStatusBusy(status)
+  const ownedActive = Boolean(
+    execution.trackedRun && isActiveRunState(execution.trackedRun.state)
+      && isTrackedProfileMatch(execution, profileId),
+  )
+  // 其它配置的 run 不再拦下当前配置的启动：设备冲突由服务端按设备租约拒绝。
+  const isBusy = ownedActive || status.phase === 'occupied' || status.phase === 'unknown'
+  const activeRuns = execution.snapshot?.activeRuns ?? EMPTY_ACTIVE_RUNS
 
   const observedActiveRunRef = useRef<string | null>(null)
   const announcedRunRef = useRef<string | null>(null)
@@ -88,7 +102,7 @@ export function useDashboardExecution({
       const result = await controller.submitExecution(
         'run_daily_chain',
         ({ idempotencyKey, signal }) => executeExecutionPlan(planId, { idempotencyKey, signal }),
-        { scope: DASHBOARD_EXECUTION_SCOPE },
+        { scope: DASHBOARD_EXECUTION_SCOPE, profileId },
       )
 
       if (!result.success) {
@@ -126,12 +140,13 @@ export function useDashboardExecution({
         type: 'warning',
       }
     }
-  }, [controller, isBusy, notify])
+  }, [controller, isBusy, notify, profileId])
 
   return {
     status,
     isBusy,
     ownedRun,
+    activeRuns,
     observationError: execution.lastError,
     startFlow,
   }

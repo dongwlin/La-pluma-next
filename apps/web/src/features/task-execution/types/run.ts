@@ -122,6 +122,8 @@ export interface RunRecovery {
 export interface AgentRun {
   runId: string
   operationId: string
+  /** 提交该 run 的执行配置；旧记录或未记录配置的入口缺省。 */
+  profileId?: string
   state: RunState
   acceptedAt?: string
   startedAt?: string | null

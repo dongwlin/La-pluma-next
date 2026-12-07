@@ -2,6 +2,7 @@ import { LoaderCircle } from 'lucide-react'
 import { Button } from '@/shared/ui/button'
 import { Card } from '@/shared/ui/card'
 import { Separator } from '@/shared/ui/separator'
+import DashboardConcurrentRuns from './DashboardConcurrentRuns'
 import { useDashboardStore } from '../store/dashboardStore'
 import { useDashboardFlowActions } from '../hooks/useDashboardFlowActions'
 import { buildDashboardFlowView } from '../model/flowView'
@@ -26,6 +27,7 @@ export default function DashboardFlowPanel({ refreshDashboard, onMissingFlow }: 
   const {
     status,
     isBusy,
+    activeRuns,
     observationError,
     isAvailable,
     connectionChecking,
@@ -78,6 +80,15 @@ export default function DashboardFlowPanel({ refreshDashboard, onMissingFlow }: 
           </Button>
         </div>
       </div>
+
+      {activeRuns.length > 0 && (
+        <div className="dashboard-flow-concurrent mt-3" data-dashboard-flow-concurrent>
+          <span className="text-xs font-semibold text-foreground">并发执行</span>
+          <div className="mt-2">
+            <DashboardConcurrentRuns runs={activeRuns} />
+          </div>
+        </div>
+      )}
 
       <Separator />
 
