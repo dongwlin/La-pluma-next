@@ -34,6 +34,8 @@ export interface AutomationTaskFlowPanelProps {
   activeTaskId: string | null
   execution: AutomationFlowExecutionProjection
   sorting: AutomationFlowSortingProjection
+  /** 链式执行时当前配置的展示名；普通流程为空。 */
+  executionProfileName?: string | null
   onSelectTask: (taskId: string) => void
   onAddTask: (task: AutomationAvailableTask) => void
   onRemoveTask: (index: number) => void

@@ -1,7 +1,12 @@
 import {
   isActiveRunState,
   isTerminalRunState,
+  readRunChainProgress,
+  readRunChainResultMessage,
+  readRunChainSummary,
   type AgentRun,
+  type RunChainProfileProgress,
+  type RunChainSummary,
   type RunSnapshot,
 } from '@/features/task-execution'
 import type { TaskExecutionResult, TaskExecutionState } from '../utils/automationTaskProgress'
@@ -99,6 +104,37 @@ export interface AutomationFlowProgress {
   shouldStop: boolean
 }
 
+export interface AutomationChainProgress {
+  planId: string
+  currentProfileIndex: number | null
+  totalProfiles: number
+  profiles: RunChainProfileProgress[]
+  currentStep: number | null
+  taskResults: TaskExecutionResult[]
+  message: string | null
+  shouldStop: boolean
+}
+
+export interface AutomationChainProfileSummary {
+  profileId: string
+  profileName: string
+  status: RunChainProfileProgress['status']
+  message: string | null
+  summary: AutomationExecutionSummary | null
+}
+
+export interface AutomationChainSummary {
+  planId: string
+  planName: string
+  totalProfiles: number
+  succeededProfiles: number
+  failedProfiles: number
+  pendingProfiles: number
+  stopped: boolean
+  message: string | null
+  profiles: AutomationChainProfileSummary[]
+}
+
 const TASK_EXECUTION_STATES: ReadonlySet<string> = new Set([
   'pending',
   'running',
@@ -151,6 +187,7 @@ export function isAutomationExecutionSummary(value: unknown): value is Automatio
  * 缺失的明细列表归一为空数组，但必须带齐四项计数，否则不当作摘要。
  */
 export function readAutomationScheduleSummary(snapshot: RunSnapshot | null): AutomationExecutionSummary | null {
+  if (snapshot?.schedule?.planId) return null
   const value = snapshot?.schedule?.lastResult
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
 
@@ -220,10 +257,90 @@ export function readAutomationFlowProgress(
       : null,
     currentTask: (matchedSchedule ? matchedSchedule.currentTask : progress.currentTask) ?? null,
     totalSteps: progress.totalSteps ?? (matchedSchedule ? matchedSchedule.totalSteps ?? null : null),
-    taskResults: matchedSchedule ? readScheduleTaskResults(matchedSchedule.taskResults) : [],
+    taskResults: matchedSchedule
+      ? readScheduleTaskResults(matchedSchedule.taskResults)
+      : readScheduleTaskResults(progress.taskResults),
     message: progress.message
       || (matchedSchedule ? matchedSchedule.message ?? null : null),
     shouldStop: Boolean(progress.shouldStop || (matchedSchedule && matchedSchedule.shouldStop)),
+  }
+}
+
+/** 活动链的逐配置进度；只有 Run 自己的投影带 `profiles[]`，空链返回 null。 */
+export function readAutomationChainProgress(run: AgentRun | null): AutomationChainProgress | null {
+  const profiles = readRunChainProgress(run)
+  if (!run || !profiles) return null
+  const progress = run.progress ?? {}
+  return {
+    planId: typeof progress.planId === 'string' ? progress.planId : '',
+    currentProfileIndex: typeof progress.currentProfileIndex === 'number'
+      ? progress.currentProfileIndex
+      : null,
+    totalProfiles: typeof progress.totalProfiles === 'number' ? progress.totalProfiles : profiles.length,
+    profiles,
+    currentStep: typeof progress.currentStep === 'number' ? progress.currentStep : null,
+    taskResults: readScheduleTaskResults(progress.taskResults),
+    message: typeof progress.message === 'string' && progress.message.trim() ? progress.message : null,
+    shouldStop: progress.shouldStop === true,
+  }
+}
+
+/**
+ * 链终态摘要。每个配置的 `summary` 是该配置自己的 FlowExecutionSummary；
+ * 失败的 Run 同样保留，因此不能只在 succeeded 时读取。
+ */
+export function readAutomationChainSummary(run: AgentRun | null): AutomationChainSummary | null {
+  const chain: RunChainSummary | null = readRunChainSummary(run)
+  if (!chain) return null
+  return {
+    planId: chain.planId,
+    planName: chain.planName,
+    totalProfiles: chain.totalProfiles,
+    succeededProfiles: chain.succeededProfiles,
+    failedProfiles: chain.failedProfiles,
+    pendingProfiles: chain.pendingProfiles,
+    stopped: chain.stopped,
+    message: readRunChainResultMessage(run),
+    profiles: chain.profiles.map(profile => ({
+      profileId: profile.profileId,
+      profileName: profile.profileName,
+      status: profile.status,
+      message: typeof profile.message === 'string' ? profile.message : null,
+      summary: isAutomationExecutionSummary(profile.summary) ? profile.summary : null,
+    })),
+  }
+}
+
+function chainTerminalMessage(
+  run: AgentRun,
+  chain: AutomationChainSummary,
+): { message: string; type: 'success' | 'warning' | 'error' } {
+  const detail = chain.message
+  const prefix = `计划「${chain.planName}」`
+  if (run.state === 'succeeded') {
+    const failureDetail = chain.failedProfiles > 0
+      ? `，${chain.failedProfiles} 个配置失败`
+      : ''
+    return {
+      message: detail || `${prefix}执行完成：${chain.succeededProfiles}/${chain.totalProfiles} 个配置完成${failureDetail}`,
+      type: chain.failedProfiles > 0 ? 'warning' : 'success',
+    }
+  }
+  if (run.state === 'stopped') {
+    return {
+      message: detail ? `${prefix}${detail}` : `${prefix}已终止`,
+      type: 'warning',
+    }
+  }
+  if (run.state === 'failed') {
+    return {
+      message: `${prefix}执行失败：${detail || run.error?.message || '计划未能完成'}`,
+      type: 'error',
+    }
+  }
+  return {
+    message: `${prefix}已中断：${run.error?.message || '服务重启后无法确认执行结果'}`,
+    type: 'warning',
   }
 }
 
@@ -231,6 +348,9 @@ export function describeAutomationRunTerminal(
   run: AgentRun,
   summary: AutomationExecutionSummary | null,
 ): { message: string; type: 'success' | 'warning' | 'error' } {
+  const chain = readAutomationChainSummary(run)
+  if (chain) return chainTerminalMessage(run, chain)
+
   const resultMessage = readAutomationRunMessage(run)
 
   if (run.state === 'succeeded') {

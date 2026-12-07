@@ -27,6 +27,7 @@ export default function AutomationTaskFlowPanel({
   activeTaskId,
   execution,
   sorting,
+  executionProfileName = null,
   onSelectTask,
   onAddTask,
   onRemoveTask,
@@ -66,6 +67,11 @@ export default function AutomationTaskFlowPanel({
             <Badge variant="secondary" className="tabular-nums">
               {enabledCount}/{tasks.length}
             </Badge>
+            {executionProfileName && (
+              <Badge variant="outline" className="max-w-32 truncate" title={executionProfileName}>
+                {executionProfileName}
+              </Badge>
+            )}
           </div>
           <AutomationTaskPicker
             flow={tasks}

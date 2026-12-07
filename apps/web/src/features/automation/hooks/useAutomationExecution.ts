@@ -15,13 +15,18 @@ import {
   type AgentRun,
   type ExecutionController,
 } from '@/features/task-execution'
+import { executeExecutionPlan } from '@/features/execution-profiles'
 import { executeScheduleNow } from '../api'
 import type { TaskFlowItem, TaskFlowWireItem } from '../types'
 import {
   describeAutomationRunTerminal,
+  readAutomationChainProgress,
+  readAutomationChainSummary,
   readAutomationExecutionSummary,
   readAutomationFlowProgress,
   readAutomationScheduleSummary,
+  type AutomationChainProgress,
+  type AutomationChainSummary,
   type AutomationExecutionSummary,
   type AutomationFlowProgress,
 } from '../model/automationRun'
@@ -33,8 +38,8 @@ import {
 export const AUTOMATION_EXECUTION_SCOPE = 'automation'
 
 /**
- * 今日流程的服务端操作标识。概览快捷入口与本页提交的是同一个操作，
- * 因此谁先发起都能被本页接管（进度、逐项状态与停止）。
+ * 今日流程的服务端操作标识。本页“运行当前配置”提交该操作；同一操作的活动
+ * run 可被本页接管（进度、逐项状态与停止）。
  */
 export const AUTOMATION_FLOW_OPERATION_ID = 'run_daily_flow'
 
@@ -57,10 +62,15 @@ export interface AutomationExecution {
   isSubmitting: boolean
   run: AgentRun | null
   progress: AutomationFlowProgress | null
+  /** 活动链的逐配置进度；计划执行时提供。 */
+  chainProgress: AutomationChainProgress | null
   summary: AutomationExecutionSummary | null
+  /** 链终态摘要；每个配置带自己的执行摘要。 */
+  chainSummary: AutomationChainSummary | null
   /** 服务端流程投影的最近执行结果，仅用于空闲时展示，不代表本页身份。 */
   scheduleSummary: AutomationExecutionSummary | null
   submitFlow: (flow: TaskFlowItem[]) => Promise<boolean>
+  submitPlan: (planId: string) => Promise<boolean>
   stop: () => Promise<void>
 }
 
@@ -137,8 +147,16 @@ export function useAutomationExecution({
   const isRunning = Boolean(activeRun) || unresolved
   const isSubmitting = execution.submission === 'pending'
   const progress = activeRun ? readAutomationFlowProgress(activeRun, execution.snapshot) : null
+  const chainProgress = activeRun ? readAutomationChainProgress(activeRun) : null
   const summary = readAutomationExecutionSummary(trackedRun)
-  const scheduleSummary = readAutomationScheduleSummary(execution.snapshot)
+  const chainSummary = readAutomationChainSummary(trackedRun)
+  const scheduleSummary = chainSummary ? null : readAutomationScheduleSummary(execution.snapshot)
+  const adoptableChainRun = activeRun
+    ? null
+    : [
+        execution.snapshot?.run ?? null,
+        ...(execution.snapshot?.activeRuns ?? []),
+      ].find(run => run?.operationId === AUTOMATION_CHAIN_OPERATION_ID && isActiveRunState(run.state)) ?? null
 
   const [stopRequestPending, setStopRequestPending] = useState(false)
   const [stopAcknowledged, setStopAcknowledged] = useState(false)
@@ -156,6 +174,18 @@ export function useAutomationExecution({
     setStopAcknowledged(false)
     stopRequestRef.current = false
   }, [ownedRunId])
+
+  // 计划执行端点可能在整条链结束后才响应；刷新页面也会丢失本机身份。
+  // 只要快照里存在活动的 run_daily_chain，就接管观察与停止，不重新提交。
+  useEffect(() => {
+    if (!adoptableChainRun) return
+    if (owned && execution.trackedRunId === adoptableChainRun.runId) return
+    controller.observeRun(
+      adoptableChainRun.runId,
+      AUTOMATION_CHAIN_OPERATION_ID,
+      AUTOMATION_EXECUTION_SCOPE,
+    )
+  }, [adoptableChainRun, controller, execution.trackedRunId, owned])
 
   const announceTerminal = useCallback((run: AgentRun) => {
     announcedRunRef.current = run.runId
@@ -263,6 +293,36 @@ export function useAutomationExecution({
     }
   }, [announceTerminal, controller, isRunning, notify, profileId])
 
+  const submitPlan = useCallback(async (planId: string) => {
+    if (isRunning || controller.getState().submission === 'pending') return false
+
+    try {
+      const result = await controller.submitExecution(
+        AUTOMATION_CHAIN_OPERATION_ID,
+        ({ idempotencyKey, signal }) => executeExecutionPlan(planId, { idempotencyKey, signal }),
+        { scope: AUTOMATION_EXECUTION_SCOPE },
+      )
+
+      if (!result.success) {
+        notify(`执行计划启动失败: ${getErrorMessage(result)}`, 'error', { id: EXECUTION_NOTICE_ID })
+        return false
+      }
+
+      const runId = readSubmittedRunId(result.data)
+      const submittedRun = runId ? readSubmittedRun(result.data, runId) : null
+      if (runId) observedActiveRunRef.current = runId
+      if (submittedRun && isTerminalRunState(submittedRun.state)) announceTerminal(submittedRun)
+      if (!runId) {
+        notify('服务端未返回运行身份，无法确认本次执行状态', 'warning', { id: EXECUTION_NOTICE_ID })
+        return false
+      }
+      return true
+    } catch (error) {
+      notify(`无法确认执行状态: ${readErrorMessage(error)}`, 'warning', { id: EXECUTION_NOTICE_ID })
+      return false
+    }
+  }, [announceTerminal, controller, isRunning, notify])
+
   const stop = useCallback(async () => {
     if (stopRequestRef.current) return
     const trackedRunId = controller.getState().trackedRunId
@@ -303,9 +363,12 @@ export function useAutomationExecution({
     isSubmitting,
     run: trackedRun,
     progress,
+    chainProgress,
     summary,
+    chainSummary,
     scheduleSummary,
     submitFlow,
+    submitPlan,
     stop,
   }
 }

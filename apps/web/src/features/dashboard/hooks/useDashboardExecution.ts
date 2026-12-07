@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { getErrorMessage } from '@/shared/api'
-import { executeScheduleNow, type TaskFlowWireItem } from '@/features/automation'
+import { executeExecutionPlan } from '@/features/execution-profiles'
 import {
   executionController as defaultExecutionController,
   isActiveRunState,
@@ -35,7 +35,7 @@ export interface DashboardExecution {
   ownedRun: AgentRun | null
   /** 观察最后失败的原因，仅用于“无法确认”时的说明。 */
   observationError: string | null
-  startFlow: (flow: TaskFlowWireItem[]) => Promise<DashboardFlowStartOutcome>
+  startFlow: (planId: string) => Promise<DashboardFlowStartOutcome>
 }
 
 interface UseDashboardExecutionOptions {
@@ -76,7 +76,7 @@ export function useDashboardExecution({
     if (notice) notify(notice.message, notice.type, { id: EXECUTION_NOTICE_ID })
   }, [notify, ownedRun])
 
-  const startFlow = useCallback(async (flow: TaskFlowWireItem[]): Promise<DashboardFlowStartOutcome> => {
+  const startFlow = useCallback(async (planId: string): Promise<DashboardFlowStartOutcome> => {
     if (controller.getState().submission === 'pending') {
       return { ok: false, message: '正在提交上一次执行，请稍候。', type: 'info' }
     }
@@ -86,19 +86,15 @@ export function useDashboardExecution({
 
     try {
       const result = await controller.submitExecution(
-        'run_daily_flow',
-        ({ idempotencyKey, signal }) => executeScheduleNow('dashboard-quick-start', flow, {
-          waitForCompletion: false,
-          idempotencyKey,
-          signal,
-        }),
+        'run_daily_chain',
+        ({ idempotencyKey, signal }) => executeExecutionPlan(planId, { idempotencyKey, signal }),
         { scope: DASHBOARD_EXECUTION_SCOPE },
       )
 
       if (!result.success) {
         return {
           ok: false,
-          message: `今日流程启动失败: ${getErrorMessage(result)}`,
+          message: `运行计划启动失败: ${getErrorMessage(result)}`,
           type: 'error',
         }
       }
@@ -121,7 +117,7 @@ export function useDashboardExecution({
         announcedRunRef.current = submittedRun?.runId ?? null
         notify(notice.message, notice.type, { id: EXECUTION_NOTICE_ID })
       }
-      return { ok: true, message: '今日流程已开始执行', type: 'success' }
+      return { ok: true, message: '计划已开始执行', type: 'success' }
     } catch (error) {
       // 传输失败时服务端可能已经接受执行，不能宣称失败或自动重提。
       return {

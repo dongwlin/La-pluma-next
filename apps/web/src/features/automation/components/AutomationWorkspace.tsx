@@ -7,9 +7,14 @@ import { DeviceMonitorLayout } from '@/features/device-mirror'
 import { dismissNotice, notify } from '@/shared/notifications'
 import { useAutomationAvailability } from '@/features/runtime-status'
 import { useUserConfig } from '@/features/user-config'
-import { useExecutionProfiles } from '@/features/execution-profiles'
+import {
+  useExecutionPlanActions,
+  useExecutionProfiles,
+  type ExecutionPlanPatch,
+} from '@/features/execution-profiles'
 import { useResourceInvalidation, type ResourceInvalidation } from '@/features/resource-invalidation'
 import { testConnection as testAdbConnection } from '@/features/settings'
+import AutomationPlanCard from './AutomationPlanCard'
 import AutomationTaskEditor from './AutomationTaskEditor'
 import AutomationTaskFlowPanel from './AutomationTaskFlowPanel'
 import NotificationSettings from './NotificationSettings'
@@ -21,6 +26,7 @@ import {
   createDefaultAutomationDraft,
   toPersistedTaskFlow,
   toPersistedTaskFlowItem,
+  type AutomationTaskFlowItem,
 } from '../model/automationConfig'
 import {
   addTaskToFlow as appendTaskToFlow,
@@ -50,6 +56,7 @@ const AUTOMATION_CONFIG_NOTICE_ID = 'automation-config-save'
 const AUTOMATION_CONNECTION_NOTICE_ID = 'automation-connection-test'
 const AUTOMATION_DELETED_TASK_NOTICE_ID = 'automation-deleted-task'
 const AUTOMATION_RESTORE_BLOCKED_NOTICE_ID = 'automation-restore-blocked'
+const EMPTY_PLANS = [] as const
 
 interface DeletedTaskSnapshot {
   task: TaskFlowItem
@@ -63,7 +70,21 @@ const isConnectionTestStatus = (value: unknown): value is ConnectionTestStatus =
 export default function AutomationWorkspace() {
   const shouldReduceMotion = useReducedMotion()
   const { isAvailable: automationAvailable, unavailableMessage } = useAutomationAvailability()
-  const { activeProfileId, loadState: profilesLoadState, loadError: profilesLoadError, reload: reloadProfiles } = useExecutionProfiles()
+  const {
+    document: profilesDocument,
+    profiles,
+    activeProfileId,
+    loadState: profilesLoadState,
+    loadError: profilesLoadError,
+    reload: reloadProfiles,
+  } = useExecutionProfiles()
+  const planActions = useExecutionPlanActions()
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null)
+  const plans = profilesDocument?.plans ?? EMPTY_PLANS
+  useEffect(() => {
+    if (!selectedPlanId) return
+    if (!plans.some(plan => plan.id === selectedPlanId)) setSelectedPlanId(null)
+  }, [plans, selectedPlanId])
   const automationConfigAdapter = useMemo(
     () => createAutomationConfigAdapter(activeProfileId ?? ''),
     [activeProfileId],
@@ -74,9 +95,12 @@ export default function AutomationWorkspace() {
     isSubmitting,
     run,
     progress: executionProgress,
+    chainProgress: executionChainProgress,
     summary: executionSummary,
+    chainSummary: executionChainSummary,
     scheduleSummary: executionScheduleSummary,
     submitFlow,
+    submitPlan,
     stop: stopTaskFlow,
   } = useAutomationExecution({ notify, profileId: activeProfileId })
 
@@ -99,16 +123,27 @@ export default function AutomationWorkspace() {
     reload: reloadConfig,
   } = useUserConfig(automationConfigAdapter, { autoHydrate: Boolean(activeProfileId) })
 
+  const chainProfileIndex = executionChainProgress?.currentProfileIndex ?? null
+  const chainProfile = executionChainProgress && chainProfileIndex !== null
+    ? profiles.find(profile => (
+        profile.id === executionChainProgress.profiles[chainProfileIndex]?.profileId
+      )) ?? null
+    : null
+  const activeFlow: readonly AutomationTaskFlowItem[] | undefined = chainProfile
+    ? chainProfile.taskFlow as readonly AutomationTaskFlowItem[]
+    : configDraft?.taskFlow
   const taskFlow = useMemo<TaskFlowItem[]>(() => (
-    (configDraft?.taskFlow ?? []).map(item => {
+    (activeFlow ?? []).flatMap(rawItem => {
+      if (!isRecord(rawItem) || typeof rawItem.id !== 'string') return []
+      const item = rawItem as unknown as AutomationTaskFlowItem
       const commandId = item.commandId || item.id.split('-')[0]
       const originalTask = AVAILABLE_TASKS.find(task => task.id === item.commandId || task.id === commandId)
-      return {
+      return [{
         ...item,
         paramFields: originalTask?.paramFields ?? [],
-      }
+      }]
     })
-  ), [configDraft?.taskFlow])
+  ), [activeFlow])
   const isRetryingConfigSave = configSyncState === 'saving'
   const isFlowEditingLocked = isSubmitting || isRunning
 
@@ -349,6 +384,52 @@ export default function AutomationWorkspace() {
     await submitFlow(displayedTaskFlow)
   }
 
+  const applyPlanChange = (planId: string, patch: ExecutionPlanPatch) => {
+    void planActions.updatePlan(planId, patch).then(result => {
+      if (!result.ok) showError(result.message)
+      else if (result.warning) notify(result.warning, 'warning')
+    })
+  }
+
+  const createPlan = async () => {
+    const usedNames = new Set(plans.map(plan => plan.name.trim().toLowerCase()))
+    let index = 1
+    while (usedNames.has(`计划 ${index}`.toLowerCase())) index += 1
+    const result = await planActions.createPlan({
+      name: `计划 ${index}`,
+      profileIds: activeProfileId ? [activeProfileId] : [],
+      failurePolicy: 'stop',
+      switchGameBetweenProfiles: false,
+      schedule: { enabled: false, times: [] },
+      timezoneProfileId: activeProfileId ?? null,
+    })
+    if (!result.ok) {
+      showError(result.message)
+      return
+    }
+    setSelectedPlanId(result.planId)
+    showSuccess('计划已创建')
+  }
+
+  const deletePlan = async (planId: string): Promise<boolean> => {
+    const result = await planActions.deletePlan(planId)
+    if (!result.ok) {
+      showError(result.message)
+      return false
+    }
+    if (selectedPlanId === planId) setSelectedPlanId(null)
+    showSuccess('计划已删除')
+    return true
+  }
+
+  const runPlan = (planId: string) => {
+    if (!automationAvailable) {
+      showError(unavailableMessage)
+      return
+    }
+    void submitPlan(planId)
+  }
+
   // 养成计划或队列同步成功后，经资源失效端口通知本页。应用计划前 training 已
   // 通过同一配置协调协议排空本页的在途保存；这里再等到通道空闲后强制重读，
   // 以免外部写入早于本页仍在途的旧保存。仍有 pending 失败草稿时保留本地并提示。
@@ -449,6 +530,7 @@ export default function AutomationWorkspace() {
               onPointerDown: sorting.handlePointerDown,
               onKeyDown: sorting.handleKeyDown,
             }}
+            executionProfileName={executionChainProgress ? chainProfile?.name ?? null : null}
             onSelectTask={selectTaskForEditing}
             onAddTask={addTaskToFlow}
             onRemoveTask={removeTaskFromFlow}
@@ -472,7 +554,26 @@ export default function AutomationWorkspace() {
           />
         )}
         support={(
-          <NotificationSettings />
+          <>
+            <AutomationPlanCard
+              plans={plans}
+              profiles={profiles}
+              activeProfileId={activeProfileId}
+              selectedPlanId={selectedPlanId}
+              locked={isFlowEditingLocked}
+              saving={planActions.busy}
+              chainProgress={executionChainProgress}
+              chainSummary={executionChainSummary}
+              onSelectPlan={setSelectedPlanId}
+              onCreatePlan={createPlan}
+              onDeletePlan={deletePlan}
+              onChangePlan={applyPlanChange}
+              onRunProfile={() => { void executeTaskFlow() }}
+              onRunPlan={runPlan}
+              onError={showError}
+            />
+            <NotificationSettings />
+          </>
         )}
     />
   )

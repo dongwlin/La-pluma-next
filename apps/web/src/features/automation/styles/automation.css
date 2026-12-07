@@ -653,6 +653,219 @@
     border-top: 1px solid var(--border);
   }
 
+  .automation-plan-body {
+    display: grid;
+    gap: 0.875rem;
+    padding: 0.875rem 1rem;
+  }
+
+  .automation-plan-section {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .automation-plan-section + .automation-plan-section {
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .automation-plan-section-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .automation-plan-section-count {
+    color: var(--tertiary-foreground);
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+  }
+
+  .automation-plan-profiles {
+    display: grid;
+    gap: 0.125rem;
+  }
+
+  .automation-plan-profile-row {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .automation-plan-profile-row > :first-child {
+    min-width: 0;
+  }
+
+  .automation-plan-profile-order {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 1.375rem;
+    height: 1.375rem;
+    border-radius: 9999px;
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-size: 0.6875rem;
+    font-weight: 700;
+  }
+
+  .automation-plan-profile-empty {
+    flex: 0 0 auto;
+    color: var(--tertiary-foreground);
+    font-size: 0.6875rem;
+  }
+
+  .automation-plan-profile-actions {
+    display: flex;
+    margin-left: auto;
+    align-items: center;
+  }
+
+  .automation-plan-toggle-row {
+    display: flex;
+    min-height: 2.75rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    color: var(--foreground);
+    font-size: 0.8125rem;
+  }
+
+  .automation-plan-footer {
+    justify-content: stretch;
+  }
+
+  .automation-plan-empty {
+    display: grid;
+    gap: 0.75rem;
+    padding: 1rem;
+  }
+
+  .automation-plan-chain {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .automation-plan-chain-item {
+    display: grid;
+    gap: 0.25rem;
+    padding: 0.5rem 0.625rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+  }
+
+  .automation-plan-chain-item.is-current {
+    border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+    background: color-mix(in srgb, var(--primary) 4%, transparent);
+  }
+
+  .automation-plan-chain-heading {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.375rem;
+    color: var(--foreground);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  .automation-plan-chain-name {
+    min-width: 0;
+    overflow: hidden;
+    flex: 1;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .automation-plan-chain-current {
+    flex: 0 0 auto;
+    color: var(--primary);
+    font-size: 0.6875rem;
+    font-weight: 600;
+  }
+
+  .automation-plan-status-icon {
+    flex: 0 0 auto;
+    color: var(--tertiary-foreground);
+  }
+
+  .automation-plan-chain-item[data-chain-status="succeeded"] .automation-plan-status-icon {
+    color: var(--success-text);
+  }
+
+  .automation-plan-chain-item[data-chain-status="failed"] .automation-plan-status-icon {
+    color: var(--destructive-text);
+  }
+
+  .automation-plan-chain-counts,
+  .automation-plan-chain-message {
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    line-height: 1.45;
+  }
+
+  .automation-plan-chain-error {
+    color: var(--destructive-text);
+    font-size: 0.75rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  .automation-plan-steps {
+    display: grid;
+    gap: 0.125rem;
+    margin-top: 0.125rem;
+  }
+
+  .automation-plan-steps > li {
+    display: flex;
+    min-width: 0;
+    align-items: baseline;
+    gap: 0.375rem;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    line-height: 1.5;
+  }
+
+  .automation-plan-step-dot {
+    flex: 0 0 auto;
+    width: 0.3125rem;
+    height: 0.3125rem;
+    border-radius: 9999px;
+    background: var(--border);
+  }
+
+  .automation-plan-steps > li[data-status="success"] .automation-plan-step-dot {
+    background: var(--success);
+  }
+
+  .automation-plan-steps > li[data-status="failed"] .automation-plan-step-dot {
+    background: var(--destructive);
+  }
+
+  .automation-plan-step-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--foreground);
+  }
+
+  .automation-plan-step-status {
+    margin-left: auto;
+    flex: 0 0 auto;
+  }
+
+  .automation-plan-steps > li[data-status="failed"] .automation-plan-step-status {
+    color: var(--destructive-text);
+  }
+
   .automation-schedule-body {
     display: grid;
     gap: 0.625rem;

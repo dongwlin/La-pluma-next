@@ -35,28 +35,6 @@ export async function getActivity(clientType?: string, signal?: AbortSignal): Pr
   })
 }
 
-export async function setupSchedule(
-  scheduleId: string = 'default',
-  times: string[],
-  taskFlow: TaskFlowWireItem[]
-): Promise<ApiResponse> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/agent/schedules`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ scheduleId, times, taskFlow }),
-  })
-  return parseJsonResponse(response)
-}
-
-export async function stopSchedule(scheduleId: string = 'default'): Promise<ApiResponse> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/agent/schedules/${scheduleId}`, {
-    method: 'DELETE',
-  })
-  return parseJsonResponse(response)
-}
-
 export async function getScheduleExecutionStatus(signal?: AbortSignal): Promise<ApiResponse> {
   return readApiResponse(`${API_BASE_URL}/agent/schedules/execution`, {
     signal,
@@ -79,7 +57,7 @@ export interface ScheduleExecutionOptions {
 }
 
 export async function executeScheduleNow(
-  scheduleId: string = 'default',
+  scheduleId: string,
   taskFlow: TaskFlowWireItem[],
   options: ScheduleExecutionOptions = {},
 ): Promise<ApiResponse> {

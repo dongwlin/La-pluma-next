@@ -57,7 +57,7 @@ export function scheduleEntriesFromTimes(times: string[]): ScheduleTimeEntry[] {
   )
 }
 
-/** wire 与 setupSchedule 使用的时间点：只包含启用项。 */
+/** 计划定时保存使用的时间点：只包含启用项。 */
 export function activeScheduleTimes(entries: ScheduleTimeEntry[]): string[] {
   return entries.filter(entry => entry.enabled).map(entry => entry.time)
 }
