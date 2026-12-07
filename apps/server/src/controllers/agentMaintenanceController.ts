@@ -174,7 +174,7 @@ function activityStatusMessage(activity: MaaActivitySnapshot): string {
 export async function readActivity(req: MaintenanceRequest, res: ApiResponseWriter): Promise<void> {
   const { clientType } = await resolveMaintenanceConnection(req);
   const activityInfo = await getCurrentActivity(clientType);
-  const completion = await getActivityCompletion(activityInfo);
+  const completion = await getActivityCompletion(activityInfo, await resolveMaintenanceProfileId(req));
   const payload: MaintenanceActivityPayload = {
     code: activityInfo.code,
     name: activityInfo.name,
@@ -293,7 +293,11 @@ export async function readCopilotSet(req: MaintenanceCopilotRequest, res: ApiRes
 
 export async function readCopilotSetPlan(req: MaintenanceCopilotRequest, res: ApiResponseWriter): Promise<void> {
   const { raid } = parseCopilotPlanQuery(req.query);
-  return sendSuccess(res, req, await buildCopilotPlan(req.params.id, raid));
+  return sendSuccess(
+    res,
+    req,
+    await buildCopilotPlan(req.params.id, raid, await resolveMaintenanceProfileId(req)),
+  );
 }
 
 export async function resetCopilotSetProgress(req: MaintenanceCopilotRequest, res: ApiResponseWriter): Promise<void> {

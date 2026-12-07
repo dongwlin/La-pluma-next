@@ -62,6 +62,9 @@ export function summarizeActivityCompletion(
   };
 }
 
-export async function getActivityCompletion(activity: unknown = {}): Promise<ActivityCompletionSummary> {
-  return summarizeActivityCompletion(activity, await activityProgressStore.load());
+export async function getActivityCompletion(
+  activity: unknown = {},
+  profileId?: string,
+): Promise<ActivityCompletionSummary> {
+  return summarizeActivityCompletion(activity, await activityProgressStore.load(profileId));
 }

@@ -19,7 +19,7 @@ export interface CopilotProgressStoreOptions {
 
 export interface CopilotProgressStore {
   path: string;
-  load(): Promise<unknown>;
+  load(profileId?: string): Promise<unknown>;
   update<T>(updateFn: (current: unknown) => T | Promise<T>): Promise<T>;
 }
 
@@ -28,12 +28,13 @@ export function createCopilotProgressStore({ progressPath }: CopilotProgressStor
     throw new TypeError('progressPath 必须是非空字符串');
   }
   const resolvedPath = progressPath;
+  const resolveReadPath = (_profileId?: string): string => resolvedPath;
 
   return {
     path: resolvedPath,
     // 缺失文件按空进度处理；损坏文件抛出“读取 JSON 文件失败”的可识别错误，
     // 不再静默降级为空对象，避免后续写入把已有进度清零。
-    load: () => readJsonFile(resolvedPath, {}),
+    load: (profileId?: string) => readJsonFile(resolveReadPath(profileId), {}),
     // 读改写整体在同一排队单元内执行：并发更新不同键互不丢失，
     // 写回为临时文件加原子替换，失败时保留原文件内容。
     update: updateFn => updateJsonFile(resolvedPath, updateFn, {})

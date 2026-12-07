@@ -584,7 +584,11 @@ function expandCopilotModes(raid: unknown): CopilotRaidMode[] {
   return [raid === 'raid' ? 'raid' : 'normal'];
 }
 
-export async function buildCopilotPlan(setId: string | number, raid: unknown = 'normal'): Promise<CopilotPlan> {
+export async function buildCopilotPlan(
+  setId: string | number,
+  raid: unknown = 'normal',
+  profileId?: string,
+): Promise<CopilotPlan> {
   const setPayload = await fetchJson(`https://prts.maa.plus/set/get?id=${encodeURIComponent(String(setId))}`);
   const setRecord = isRecord(setPayload) ? setPayload : {};
   const ids = Array.isArray(setRecord.copilot_ids) ? setRecord.copilot_ids : [];
@@ -617,7 +621,7 @@ export async function buildCopilotPlan(setId: string | number, raid: unknown = '
       });
     }
   }
-  const progress = await progressStore.load();
+  const progress = await progressStore.load(profileId);
   const completed = new Set<string>(readCompletedEntryKeys(progress, setId));
   return {
     setId: String(setId),
