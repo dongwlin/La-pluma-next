@@ -1,5 +1,5 @@
-import { getConfig, validateMaaProfileName } from './maaConfigService.ts';
-import type { MaaProfileConnection } from './maaConfigService.ts';
+import { getConfig, normalizeMaaConnectionPreset, validateMaaProfileName } from './maaConfigService.ts';
+import type { MaaConnectionPreset, MaaProfileConnection } from './maaConfigService.ts';
 import { resolveProfileId } from './executionProfileService.ts';
 import { agentError } from '../utils/apiHelper.ts';
 import {
@@ -13,6 +13,8 @@ export interface ConnectionProfile {
   adbPath: string;
   address: string;
   clientType: string;
+  /** maa-cli `[connection].preset`；缺省时 maa-cli 按 `ADB` 处理。 */
+  preset: MaaConnectionPreset | null;
 }
 
 export type ConnectionConfigReader = (profileId: string) => Promise<MaaProfileConnection>;
@@ -78,7 +80,8 @@ export async function resolveConnection(
     profileId: normalizedProfileId,
     adbPath: readProfileValue(config, ['adb_path', 'adbPath']) ?? DEFAULT_ADB_PATH,
     address: readProfileValue(config, ['address']) ?? DEFAULT_ADB_ADDRESS,
-    clientType: readProfileValue(config, ['client_type', 'clientType']) ?? DEFAULT_CLIENT_TYPE
+    clientType: readProfileValue(config, ['client_type', 'clientType']) ?? DEFAULT_CLIENT_TYPE,
+    preset: normalizeMaaConnectionPreset(config.preset)
   };
 }
 

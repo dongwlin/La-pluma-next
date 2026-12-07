@@ -29,6 +29,7 @@ import type { MaaLogCheckpoint, MaaLogIncrement } from './maaLogFileService.ts';
 import type { MaaExecutionLeaseRequest } from './executionCoordinatorService.ts';
 import type { DropRecordInput } from './dropRecordService.ts';
 import type { StageOpenState, TaskCompletionInfo } from './notificationService.ts';
+import { isSelfManagedConnectionPreset } from './maaConfigService.ts';
 import { DEFAULT_CLIENT_TYPE } from '../config/connectionDefaults.ts';
 import { createLogger } from '../utils/logger.ts';
 
@@ -41,11 +42,14 @@ import { createLogger } from '../utils/logger.ts';
 /**
  * 执行只需要连接地址、ADB 路径与客户端类型；profile 解析仍由连接服务负责。
  * `clientType` 可选：任务参数或连接 profile 未提供时按连接默认值判定游戏日。
+ * `preset` 是 maa-cli 的连接预设；`Waydroid`/`PlayCover` 由 maa-cli 自己拉起外部运行时，
+ * 启动前的 ADB 预检对它们不成立（见 `isSelfManagedConnectionPreset`）。
  */
 export interface ScheduleConnection {
   adbPath: string;
   address: string;
   clientType?: string;
+  preset?: string | null;
 }
 
 export interface ScheduleCommandOutput {
@@ -809,19 +813,32 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       }
 
       if (commandId === 'startup') {
+        // `Waydroid`/`PlayCover` 由 maa-cli 自己在启动阶段拉起外部运行时：
+        // 会话没跑时此刻探测必然失败，阻断会抢在 maa-cli 的恢复逻辑之前判死。
+        // 这两类预设只把探测结果记为 warning，是否连得上交给 maa-cli 判定。
         const connectionCheck = await testConnection(adbConfig.adbPath, adbConfig.address);
         if (!connectionCheck.success) {
-          const errorMessage = connectionCheck.message || '模拟器连接失败';
-          failedCount++;
-          errors.push({ task: task.name, error: errorMessage });
-          actionResults.push({
-            task: task.name,
-            action: 'startup',
-            status: 'failed',
-            message: errorMessage
-          });
-          logger.error('启动游戏前连接检查失败', { scheduleId, error: errorMessage });
-          continue;
+          if (isSelfManagedConnectionPreset(sharedConnection.preset)) {
+            const warning = connectionCheck.message || '模拟器连接检查未通过';
+            executionWarnings.add(`启动前连接检查未通过，交由 maa-cli 恢复运行时：${warning}`);
+            logger.info('启动前连接检查未通过，跳过阻断', {
+              scheduleId,
+              preset: sharedConnection.preset,
+              warning
+            });
+          } else {
+            const errorMessage = connectionCheck.message || '模拟器连接失败';
+            failedCount++;
+            errors.push({ task: task.name, error: errorMessage });
+            actionResults.push({
+              task: task.name,
+              action: 'startup',
+              status: 'failed',
+              message: errorMessage
+            });
+            logger.error('启动游戏前连接检查失败', { scheduleId, error: errorMessage });
+            continue;
+          }
         }
 
         const maxRetries = 2;

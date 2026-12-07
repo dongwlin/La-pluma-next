@@ -34,7 +34,8 @@ export function createScheduleExecutionPorts(
       return {
         adbPath: String(connection.adbPath),
         address: String(connection.address),
-        clientType: String(connection.clientType)
+        clientType: String(connection.clientType),
+        preset: connection.preset
       };
     },
     testConnection: testAdbConnection,

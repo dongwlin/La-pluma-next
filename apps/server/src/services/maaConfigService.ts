@@ -99,6 +99,23 @@ function normalizePreset(value: unknown): MaaConnectionPreset | undefined {
   return typeof value === 'string' ? CONNECTION_PRESET_ALIASES[value.trim().toLowerCase()] : undefined;
 }
 
+/** 执行侧读取 `[connection].preset`：只认已知预设名，其它值按未设置处理。 */
+export function normalizeMaaConnectionPreset(value: unknown): MaaConnectionPreset | null {
+  return normalizePreset(value) ?? null;
+}
+
+/**
+ * 由 maa-cli 自己管理设备运行时的预设。maa-cli 只为这两个预设创建外部应用，
+ * 启动前先 `open()`（必要时拉起会话或 App）再连接，结束时由 `close()` 停掉它。
+ * 因此对它们做 ADB 预检会在 maa-cli 的恢复逻辑之前误判为不可用。
+ */
+const SELF_MANAGED_CONNECTION_PRESETS: ReadonlySet<MaaConnectionPreset> = new Set(['Waydroid', 'PlayCover']);
+
+export function isSelfManagedConnectionPreset(preset: unknown): boolean {
+  const normalized = normalizePreset(preset);
+  return normalized !== undefined && SELF_MANAGED_CONNECTION_PRESETS.has(normalized);
+}
+
 function normalizeTouchMode(value: unknown): MaaTouchMode | undefined {
   return typeof value === 'string' ? TOUCH_MODE_ALIASES[value.trim().toLowerCase()] : undefined;
 }
