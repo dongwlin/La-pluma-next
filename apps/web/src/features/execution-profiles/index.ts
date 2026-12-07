@@ -21,6 +21,7 @@ export {
   normalizeExecutionProfilesDocument,
   readExecutionProfilesDocument,
 } from './model/document'
+export { nextDefaultName } from './model/defaultNames'
 export {
   commitExecutionProfileTaskFlow,
   createExecutionPlan,

@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { DialogBody, DialogFrame, DialogFrameFooter } from '@/shared/components'
 import { useExecutionProfileActions } from '../hooks/useExecutionProfileActions'
 import { useExecutionProfiles } from '../hooks/useExecutionProfiles'
+import { nextDefaultName } from '../model/defaultNames'
 
 const PROFILE_NOTICE_ID = 'execution-profile'
 
@@ -31,6 +32,11 @@ export default function ExecutionProfileSwitcher() {
   const handleSwitch = async (profileId: string) => {
     const result = await switchProfile(profileId)
     if (!result.ok) notify(result.message, 'error', { id: PROFILE_NOTICE_ID })
+  }
+
+  const openCreate = () => {
+    setName(nextDefaultName('默认配置', profiles.map(profile => profile.name)))
+    setCreateOpen(true)
   }
 
   const handleCreate = async () => {
@@ -133,7 +139,7 @@ export default function ExecutionProfileSwitcher() {
         className="size-8"
         aria-label="新建执行配置"
         disabled={loadState !== 'ready'}
-        onClick={() => setCreateOpen(true)}
+        onClick={openCreate}
       >
         <Plus className="size-4" aria-hidden="true" />
       </Button>

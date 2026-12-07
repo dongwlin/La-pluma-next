@@ -8,6 +8,7 @@ import { dismissNotice, notify } from '@/shared/notifications'
 import { useAutomationAvailability } from '@/features/runtime-status'
 import { useUserConfig } from '@/features/user-config'
 import {
+  nextDefaultName,
   useExecutionPlanActions,
   useExecutionProfiles,
   type ExecutionPlanPatch,
@@ -392,11 +393,8 @@ export default function AutomationWorkspace() {
   }
 
   const createPlan = async () => {
-    const usedNames = new Set(plans.map(plan => plan.name.trim().toLowerCase()))
-    let index = 1
-    while (usedNames.has(`计划 ${index}`.toLowerCase())) index += 1
     const result = await planActions.createPlan({
-      name: `计划 ${index}`,
+      name: nextDefaultName('默认计划', plans.map(plan => plan.name)),
       profileIds: activeProfileId ? [activeProfileId] : [],
       failurePolicy: 'stop',
       schedule: { enabled: false, times: [], pausedTimes: [] },
