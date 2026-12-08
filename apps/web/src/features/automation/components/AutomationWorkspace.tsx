@@ -536,7 +536,6 @@ export default function AutomationWorkspace() {
             <AutomationRunOutcomeCard
               summary={displaySummary}
               runId={run?.runId ?? null}
-              chainProgress={executionChainProgress}
               chainSummary={executionChainSummary}
             />
           </div>

@@ -1,69 +1,28 @@
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Circle,
-  CircleMinus,
-  LoaderCircle,
-} from 'lucide-react'
 import { Card } from '@/shared/ui/card'
 import type {
   AutomationChainProfileSummary,
-  AutomationChainProgress,
   AutomationChainSummary,
   AutomationExecutionSummary as AutomationExecutionSummaryData,
 } from '../model/automationRun'
+import AutomationChainStatusIcon from './AutomationChainStatusIcon'
 import AutomationExecutionSummary from './AutomationExecutionSummary'
+import { chainProfileStatusLabels } from '../model/chainProfileStatus'
 
 interface AutomationRunOutcomeCardProps {
   summary: AutomationExecutionSummaryData | null
   runId: string | null
-  chainProgress: AutomationChainProgress | null
   chainSummary: AutomationChainSummary | null
 }
 
-const planStatusLabels: Record<AutomationChainProfileSummary['status'], string> = {
-  pending: '待执行',
-  running: '执行中',
-  succeeded: '已完成',
-  failed: '失败',
-  stopped: '已停止',
-}
-
-function ChainStatusIcon({ status }: { status: AutomationChainProfileSummary['status'] }) {
-  if (status === 'running') {
-    return <LoaderCircle className="automation-plan-status-icon animate-spin" size={14} strokeWidth={2} aria-hidden="true" />
-  }
-  if (status === 'succeeded') {
-    return <CheckCircle2 className="automation-plan-status-icon" size={14} strokeWidth={2} aria-hidden="true" />
-  }
-  if (status === 'failed') {
-    return <AlertTriangle className="automation-plan-status-icon" size={14} strokeWidth={2} aria-hidden="true" />
-  }
-  if (status === 'stopped') {
-    return <CircleMinus className="automation-plan-status-icon" size={14} strokeWidth={2} aria-hidden="true" />
-  }
-  return <Circle className="automation-plan-status-icon" size={12} strokeWidth={2} aria-hidden="true" />
-}
-
-function ChainProfileRow({
-  profile,
-  isCurrent,
-}: {
-  profile: AutomationChainProfileSummary
-  isCurrent: boolean
-}) {
+function ChainProfileRow({ profile }: { profile: AutomationChainProfileSummary }) {
   const summary = profile.summary
   const failures = summary?.errors?.slice(0, 2) ?? []
   return (
-    <li
-      className={`automation-plan-chain-item${isCurrent ? ' is-current' : ''}`}
-      data-chain-status={profile.status}
-      aria-current={isCurrent ? 'step' : undefined}
-    >
+    <li className="automation-plan-chain-item" data-chain-status={profile.status}>
       <div className="automation-plan-chain-heading">
-        <ChainStatusIcon status={profile.status} />
+        <AutomationChainStatusIcon status={profile.status} />
         <span className="automation-plan-chain-name">{profile.profileName}</span>
-        <span className="sr-only">{planStatusLabels[profile.status]}</span>
+        <span className="sr-only">{chainProfileStatusLabels[profile.status]}</span>
       </div>
       {summary && (
         <p className="automation-plan-chain-counts">
@@ -81,36 +40,12 @@ function ChainProfileRow({
   )
 }
 
-function currentRunProfileId(chainProgress: AutomationChainProgress | null): string | null {
-  const index = chainProgress?.currentProfileIndex
-  if (index === null || index === undefined) return null
-  return chainProgress?.profiles[index]?.profileId ?? null
-}
-
-function chainProfileRows(
-  chainProgress: AutomationChainProgress | null,
-  chainSummary: AutomationChainSummary | null,
-): AutomationChainProfileSummary[] {
-  if (chainProgress) {
-    return chainProgress.profiles.map(profile => ({
-      profileId: profile.profileId,
-      profileName: profile.profileName,
-      status: profile.status,
-      message: profile.message ?? null,
-      summary: null,
-    }))
-  }
-  return chainSummary?.profiles ?? []
-}
-
 export default function AutomationRunOutcomeCard({
   summary,
   runId,
-  chainProgress,
   chainSummary,
 }: AutomationRunOutcomeCardProps) {
-  const runningProfileId = currentRunProfileId(chainProgress)
-  const chainRows = chainProfileRows(chainProgress, chainSummary)
+  const chainRows = chainSummary?.profiles ?? []
 
   if (!summary && chainRows.length === 0) return null
 
@@ -121,19 +56,14 @@ export default function AutomationRunOutcomeCard({
         <section className="automation-outcome-chain" aria-label="链进度">
           <div className="automation-outcome-chain-heading">
             <span>链进度</span>
-            {chainProgress?.currentProfileIndex !== null && chainProgress?.currentProfileIndex !== undefined && (
+            {chainSummary && (
               <span className="automation-plan-section-count">
-                {chainProgress.currentProfileIndex + 1}/{chainProgress.profiles.length}
+                {chainSummary.succeededProfiles + chainSummary.failedProfiles}/{chainSummary.totalProfiles}
               </span>
             )}
-          </div>
-          <ul className="automation-plan-chain">
+          </div>          <ul className="automation-plan-chain">
             {chainRows.map(profile => (
-              <ChainProfileRow
-                key={profile.profileId}
-                profile={profile}
-                isCurrent={profile.profileId === runningProfileId}
-              />
+              <ChainProfileRow key={profile.profileId} profile={profile} />
             ))}
           </ul>
         </section>

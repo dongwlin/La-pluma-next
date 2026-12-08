@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import {
+  Circle,
   GripVertical,
   LoaderCircle,
   MoreVertical,
@@ -25,6 +26,8 @@ import type {
   ExecutionProfile,
 } from '@/features/execution-profiles'
 import { useListSorting } from '../hooks/useListSorting'
+import { chainProfileStatusLabels } from '../model/chainProfileStatus'
+import AutomationChainStatusIcon from './AutomationChainStatusIcon'
 import AutomationScheduleTimeField from './AutomationScheduleTimeField'
 import AutomationSelectField from './AutomationSelectField'
 import {
@@ -114,6 +117,10 @@ export default function AutomationPlanCard({
     describeItem: profile => profile.name,
   })
   const chainForPlan = selectedPlan && chainProgress?.planId === selectedPlan.id ? chainProgress : null
+  const chainProfiles = chainForPlan?.profiles ?? []
+  const chainProfileStatus = (profileId: string) => (
+    chainForPlan ? chainProfiles.find(profile => profile.profileId === profileId) ?? null : null
+  )
   const scheduleEntries: ScheduleTimeEntry[] = selectedPlan
     ? [
         ...selectedPlan.schedule.times.map(time => ({ time, enabled: true })),
@@ -310,49 +317,73 @@ export default function AutomationPlanCard({
                 <>
                   <span className="sr-only" aria-live="polite">{profileSorting.announcement}</span>
                   <ul className="automation-plan-profiles">
-                    {profileSorting.displayedItems.map((profile, index) => (
-                      <motion.li
-                        key={profile.id}
-                        layout={!shouldReduceMotion}
-                        ref={(node) => {
-                          profileSorting.registerItem(profile.id, node)
-                        }}
-                        className={`automation-plan-profile-row${profileSorting.draggedIndex === index ? ' is-dragging' : ''}`}
-                      >
-                        <button
-                          type="button"
-                          onPointerDown={(event) => profileSorting.handlePointerDown(event, profile.id)}
-                          onKeyDown={(event) => profileSorting.handleKeyDown(event, profile.id)}
-                          className="automation-plan-profile-drag touch-none"
-                          title={enabled ? '拖动排序，或使用上下方向键调整' : '保存期间不能排序'}
-                          aria-label={`调整${profile.name}顺序，当前第 ${index + 1} 位`}
-                          disabled={!enabled}
+                    {profileSorting.displayedItems.map((profile, index) => {
+                      const progress = chainProfileStatus(profile.id)
+                      return (
+                        <motion.li
+                          key={profile.id}
+                          layout={!shouldReduceMotion}
+                          ref={(node) => {
+                            profileSorting.registerItem(profile.id, node)
+                          }}
+                          className={[
+                            'automation-plan-profile-row',
+                            profileSorting.draggedIndex === index ? 'is-dragging' : '',
+                            progress ? 'is-chain-active' : '',
+                          ].filter(Boolean).join(' ')}
+                          data-chain-status={progress?.status}
                         >
-                          <GripVertical size={16} strokeWidth={1.8} aria-hidden="true" />
-                        </button>
-                        <span className="automation-plan-profile-name">{profile.name}</span>
-                        <Switch
-                          size="sm"
-                          checked
-                          onCheckedChange={() => toggleProfile(profile.id, false)}
-                          disabled={!enabled}
-                          aria-label={`${profile.name}参与计划`}
-                        />
-                      </motion.li>
-                    ))}
+                          {progress ? (
+                            <span className="automation-plan-profile-chain" aria-hidden="true">
+                              <AutomationChainStatusIcon status={progress.status} />
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onPointerDown={(event) => profileSorting.handlePointerDown(event, profile.id)}
+                              onKeyDown={(event) => profileSorting.handleKeyDown(event, profile.id)}
+                              className="automation-plan-profile-drag touch-none"
+                              title={enabled ? '拖动排序，或使用上下方向键调整' : '保存期间不能排序'}
+                              aria-label={`调整${profile.name}顺序，当前第 ${index + 1} 位`}
+                              disabled={!enabled}
+                            >
+                              <GripVertical size={16} strokeWidth={1.8} aria-hidden="true" />
+                            </button>
+                          )}
+                          <span className="automation-plan-profile-name">{profile.name}</span>
+                          {progress && <span className="sr-only">{chainProfileStatusLabels[progress.status]}</span>}
+                          <Switch
+                            size="sm"
+                            checked
+                            onCheckedChange={() => toggleProfile(profile.id, false)}
+                            disabled={!enabled}
+                            aria-label={`${profile.name}参与计划`}
+                          />
+                        </motion.li>
+                      )
+                    })}
                     {otherProfiles.map(profile => (
-                      <li key={profile.id} className="automation-plan-profile-row is-excluded">
+                      <li
+                        key={profile.id}
+                        className={`automation-plan-profile-row is-excluded${chainForPlan ? ' is-chain-inactive' : ''}`}
+                      >
                         <span className="automation-plan-profile-drag" aria-hidden="true">
-                          <GripVertical size={16} strokeWidth={1.8} />
+                          {chainForPlan
+                            ? <Circle size={12} strokeWidth={2} />
+                            : <GripVertical size={16} strokeWidth={1.8} />}
                         </span>
                         <span className="automation-plan-profile-name">{profile.name}</span>
-                        <Switch
-                          size="sm"
-                          checked={false}
-                          onCheckedChange={() => toggleProfile(profile.id, true)}
-                          disabled={!enabled}
-                          aria-label={`${profile.name}参与计划`}
-                        />
+                        {chainForPlan ? (
+                          <span className="sr-only">未参与计划</span>
+                        ) : (
+                          <Switch
+                            size="sm"
+                            checked={false}
+                            onCheckedChange={() => toggleProfile(profile.id, true)}
+                            disabled={!enabled}
+                            aria-label={`${profile.name}参与计划`}
+                          />
+                        )}
                       </li>
                     ))}
                   </ul>

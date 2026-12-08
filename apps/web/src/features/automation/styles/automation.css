@@ -757,12 +757,12 @@
     cursor: default;
   }
 
-  .automation-plan-profile-row.is-excluded .automation-plan-profile-drag {
-    visibility: hidden;
-  }
-
-  .automation-plan-profile-row.is-dragging {
-    opacity: 0.42;
+  .automation-plan-profile-chain {
+    display: inline-flex;
+    width: 1.375rem;
+    height: 2rem;
+    align-items: center;
+    justify-content: center;
   }
 
   .automation-plan-profile-name {
@@ -774,8 +774,33 @@
     white-space: nowrap;
   }
 
+  .automation-plan-profile-row[data-chain-status="running"] .automation-plan-profile-name {
+    color: var(--primary-strong);
+    font-weight: 600;
+  }
+
+  .automation-plan-profile-row[data-chain-status="pending"] .automation-plan-profile-name {
+    color: var(--muted-foreground);
+  }
+
+  .automation-plan-profile-row.is-chain-inactive .automation-plan-profile-name {
+    color: var(--tertiary-foreground);
+  }
+
   .automation-plan-profile-row.is-excluded .automation-plan-profile-name {
     color: var(--tertiary-foreground);
+  }
+
+  .automation-plan-profile-row.is-excluded .automation-plan-profile-drag {
+    visibility: hidden;
+  }
+
+  .automation-plan-profile-row.is-chain-inactive .automation-plan-profile-drag {
+    visibility: visible;
+  }
+
+  .automation-plan-profile-row.is-dragging {
+    opacity: 0.42;
   }
 
   .automation-plan-footer {
@@ -851,15 +876,18 @@
     color: var(--tertiary-foreground);
   }
 
-  .automation-plan-chain-item[data-chain-status="running"] .automation-plan-status-icon {
+  .automation-plan-chain-item[data-chain-status="running"] .automation-plan-status-icon,
+  .automation-plan-profile-row[data-chain-status="running"] .automation-plan-status-icon {
     color: var(--primary);
   }
 
-  .automation-plan-chain-item[data-chain-status="succeeded"] .automation-plan-status-icon {
+  .automation-plan-chain-item[data-chain-status="succeeded"] .automation-plan-status-icon,
+  .automation-plan-profile-row[data-chain-status="succeeded"] .automation-plan-status-icon {
     color: var(--success-text);
   }
 
-  .automation-plan-chain-item[data-chain-status="failed"] .automation-plan-status-icon {
+  .automation-plan-chain-item[data-chain-status="failed"] .automation-plan-status-icon,
+  .automation-plan-profile-row[data-chain-status="failed"] .automation-plan-status-icon {
     color: var(--destructive-text);
   }
 
