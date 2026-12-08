@@ -461,7 +461,7 @@ export default function AutomationPlanCard({
               >
                 {isStoppingPlan
                   ? <><LoaderCircle className="animate-spin" aria-hidden="true" />正在终止</>
-                  : '终止链'}
+                  : '终止'}
               </Button>
             ) : submittingPlanId ? (
               <Button
@@ -480,7 +480,7 @@ export default function AutomationPlanCard({
                 disabled={!enabled || planProfiles.length === 0}
                 className="flex-1 justify-center whitespace-nowrap"
               >
-                运行计划
+                开始
               </Button>
             )}
           </div>
