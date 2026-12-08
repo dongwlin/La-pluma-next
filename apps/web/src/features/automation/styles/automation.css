@@ -793,14 +793,9 @@
     gap: 0.5rem;
   }
 
-  /* 结果卡在列高不足时收缩；Card 生成物自带 overflow: hidden 会裁掉超出的链进度，
-     page 层只有用 !important 才能改成可滚动的内部滚动容器。 */
   .automation-outcome-card {
     min-width: 0;
-    flex: 0 1 auto;
-    min-height: 0;
-    overflow-y: auto !important;
-    overscroll-behavior: contain;
+    flex: 0 0 auto;
   }
 
   .automation-outcome-chain {
@@ -851,13 +846,6 @@
     white-space: nowrap;
   }
 
-  .automation-plan-chain-current {
-    flex: 0 0 auto;
-    color: var(--primary);
-    font-size: 0.6875rem;
-    font-weight: 600;
-  }
-
   .automation-plan-status-icon {
     flex: 0 0 auto;
     color: var(--tertiary-foreground);
@@ -871,8 +859,7 @@
     color: var(--destructive-text);
   }
 
-  .automation-plan-chain-counts,
-  .automation-plan-chain-message {
+  .automation-plan-chain-counts {
     color: var(--muted-foreground);
     font-size: 0.75rem;
     line-height: 1.45;
@@ -883,55 +870,6 @@
     font-size: 0.75rem;
     line-height: 1.45;
     overflow-wrap: anywhere;
-  }
-
-  .automation-plan-steps {
-    display: grid;
-    gap: 0.125rem;
-    margin-top: 0.125rem;
-  }
-
-  .automation-plan-steps > li {
-    display: flex;
-    min-width: 0;
-    align-items: baseline;
-    gap: 0.375rem;
-    color: var(--muted-foreground);
-    font-size: 0.75rem;
-    line-height: 1.5;
-  }
-
-  .automation-plan-step-dot {
-    flex: 0 0 auto;
-    width: 0.3125rem;
-    height: 0.3125rem;
-    border-radius: 9999px;
-    background: var(--border);
-  }
-
-  .automation-plan-steps > li[data-status="success"] .automation-plan-step-dot {
-    background: var(--success);
-  }
-
-  .automation-plan-steps > li[data-status="failed"] .automation-plan-step-dot {
-    background: var(--destructive);
-  }
-
-  .automation-plan-step-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--foreground);
-  }
-
-  .automation-plan-step-status {
-    margin-left: auto;
-    flex: 0 0 auto;
-  }
-
-  .automation-plan-steps > li[data-status="failed"] .automation-plan-step-status {
-    color: var(--destructive-text);
   }
 
   .automation-schedule-chips {
