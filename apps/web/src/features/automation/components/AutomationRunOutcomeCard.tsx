@@ -5,7 +5,6 @@ import {
   CircleMinus,
   LoaderCircle,
 } from 'lucide-react'
-import { Badge } from '@/shared/ui/badge'
 import { Card } from '@/shared/ui/card'
 import type {
   AutomationChainProfileSummary,
@@ -64,7 +63,7 @@ function ChainProfileRow({
       <div className="automation-plan-chain-heading">
         <ChainStatusIcon status={profile.status} />
         <span className="automation-plan-chain-name">{profile.profileName}</span>
-        <Badge variant="secondary" className="shrink-0">{planStatusLabels[profile.status]}</Badge>
+        <span className="sr-only">{planStatusLabels[profile.status]}</span>
       </div>
       {summary && (
         <p className="automation-plan-chain-counts">

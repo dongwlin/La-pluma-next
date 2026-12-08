@@ -851,6 +851,10 @@
     color: var(--tertiary-foreground);
   }
 
+  .automation-plan-chain-item[data-chain-status="running"] .automation-plan-status-icon {
+    color: var(--primary);
+  }
+
   .automation-plan-chain-item[data-chain-status="succeeded"] .automation-plan-status-icon {
     color: var(--success-text);
   }
