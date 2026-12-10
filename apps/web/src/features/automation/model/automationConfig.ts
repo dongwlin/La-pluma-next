@@ -258,7 +258,9 @@ function migrateLegacyLocalStore(storage: Storage, profileId: string): boolean {
       )
     }
     storage.removeItem(LEGACY_AUTOMATION_TASK_FLOW_KEY)
-    storage.removeItem(LEGACY_AUTOMATION_SCHEDULE_KEY)
+    // 旧 `maa-schedule` 还承载本机暂停的时间点，新模型把它放在计划级的
+    // pausedTimes；本迁移没有可安全落点，保留旧 key 以便后续按计划归属迁移，
+    // 不能随任务流一起删除。
     storage.removeItem(LEGACY_AUTOMATION_PENDING_KEY)
     return true
   } catch {
