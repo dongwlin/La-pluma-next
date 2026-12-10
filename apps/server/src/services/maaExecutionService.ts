@@ -257,7 +257,10 @@ interface ExecutionDeviceScope {
 /**
  * 执行侧的设备作用域：租约按设备分片，子进程 MAA_STATE_DIR 指向该设备的
  * 状态目录，使 asst.log 与调试产物不会在并发设备间互相覆盖。
- * 解析失败时退回全局租约与默认状态目录，保持执行可用但串行。
+ *
+ * 解析失败必须 fail loud：退回基础锁会让并发退化为全局串行，不设
+ * MAA_STATE_DIR 则让日志写到进程默认目录，而读取侧始终按设备目录查找，
+ * 识别结果与日志会静默丢失。两者都比直接报错更难排查。
  */
 async function resolveExecutionDeviceScope(profileId?: string): Promise<ExecutionDeviceScope> {
   if (!profileId) return { deviceKey: null, env: {} };
@@ -266,11 +269,15 @@ async function resolveExecutionDeviceScope(profileId?: string): Promise<Executio
     await mkdir(scope.logDir, { recursive: true });
     return { deviceKey: scope.deviceKey, env: { MAA_STATE_DIR: scope.stateDir } };
   } catch (error) {
-    logger.warn('无法解析执行配置的设备作用域，退回全局设备租约', {
+    logger.error('无法解析执行配置的设备作用域，拒绝执行', {
       profileId,
       error: errorMessageOf(error)
     });
-    return { deviceKey: null, env: {} };
+    throw agentError('AGENT_EXECUTION_DEVICE_SCOPE_UNAVAILABLE', '无法解析执行配置的设备作用域', {
+      statusCode: 503,
+      details: { profileId },
+      retryable: true
+    });
   }
 }
 
