@@ -458,15 +458,17 @@ export async function resolveProfileId(profileId?: unknown): Promise<string> {
   const document = await loadExecutionProfiles();
   const requested = typeof profileId === 'string' ? profileId.trim() : '';
   if (!requested) return document.activeProfileId;
-  requireProfileUuid(requested, 'profileId');
-  if (!document.profiles.some(profile => profile.id === requested)) {
+  // 以归一化后的 UUID 比较：requireProfileUuid 会统一小写，用原始输入比较会
+  // 把大写形式的同一 id 判成不存在。
+  const normalized = requireProfileUuid(requested, 'profileId');
+  if (!document.profiles.some(profile => profile.id === normalized)) {
     throw agentError('AGENT_EXECUTION_PROFILE_NOT_FOUND', '执行配置不存在', {
       statusCode: 404,
-      details: { profileId: requested },
+      details: { profileId: normalized },
       retryable: false
     });
   }
-  return requested;
+  return normalized;
 }
 
 export async function getExecutionProfile(profileId: unknown): Promise<ExecutionProfile> {
