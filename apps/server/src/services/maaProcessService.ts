@@ -1317,7 +1317,6 @@ function requestManagedTaskStop(
     if (task.stopRequested) {
       return { success: true, message: '终止请求已发送，正在等待任务退出' };
     }
-    task.stopRequested = true;
     const sendSignal = (signal: NodeJS.Signals): void => {
       if (stopPorts.platform !== 'win32' && task.process.pid) {
         try {
@@ -1333,18 +1332,27 @@ function requestManagedTaskStop(
     logger.warn('使用 SIGTERM 请求任务正常退出');
     addLog('WARN', '正在请求任务正常退出');
     sendSignal('SIGTERM');
+    // 信号发出后才置位：置位早于信号时，后续任何一步抛错都会在 catch 里复位，
+    // 让已被 SIGTERM 结束的进程被当成普通失败，而不是按请求停止。
+    task.stopRequested = true;
 
-    task.forceKillTimer = stopPorts.setTimeout(() => {
-      if (managedTasks.get(task.process) !== task || task.process.exitCode !== null) return;
-      try {
-        logger.warn('任务未及时退出，升级为 SIGKILL');
-        addLog('WARN', '任务未及时退出，正在强制终止');
-        sendSignal('SIGKILL');
-      } catch (error) {
-        logger.error('强制终止任务失败', { error: errorMessageOf(error) });
-      }
-    }, forceKillDelayMs);
-    task.forceKillTimer.unref?.();
+    // 计时器安装失败不应把已发出的信号当作未发送：此时 SIGTERM 已交付，
+    // 进程会按停止路径退出；只记录缺少强制终止兜底。
+    try {
+      task.forceKillTimer = stopPorts.setTimeout(() => {
+        if (managedTasks.get(task.process) !== task || task.process.exitCode !== null) return;
+        try {
+          logger.warn('任务未及时退出，升级为 SIGKILL');
+          addLog('WARN', '任务未及时退出，正在强制终止');
+          sendSignal('SIGKILL');
+        } catch (error) {
+          logger.error('强制终止任务失败', { error: errorMessageOf(error) });
+        }
+      }, forceKillDelayMs);
+      task.forceKillTimer.unref?.();
+    } catch (error) {
+      logger.warn('无法安装强制终止计时器', { error: errorMessageOf(error) });
+    }
 
     return { success: true, message: '已发送终止请求' };
   } catch (error) {
