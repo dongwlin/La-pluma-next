@@ -68,6 +68,14 @@ export function getSettingsConnectionOwner(profileId: string): ConnectionConfigO
   return owner
 }
 
+/** 配置删除后释放对应 owner，避免会话内持续累积已不存在的配置草稿。 */
+export function releaseSettingsConnectionOwner(profileId: string): void {
+  const owner = connectionOwners.get(profileId)
+  if (!owner) return
+  owner.reset()
+  connectionOwners.delete(profileId)
+}
+
 /** 服务端 profile 载荷在 update 前保持 unknown；缺 `connection` 键时兼容旧扁平形状。 */
 const readProfileConnection = (payload: unknown): unknown => (
   isRecord(payload) && isRecord(payload.connection) ? payload.connection : payload

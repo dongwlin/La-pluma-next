@@ -57,6 +57,14 @@ export function getSettingsInstanceOptionsOwner(profileId: string): InstanceOpti
   return owner
 }
 
+/** 配置删除后释放对应 owner，避免会话内累积已删除配置的实例选项草稿。 */
+export function releaseSettingsInstanceOptionsOwner(profileId: string): void {
+  const owner = instanceOptionsOwners.get(profileId)
+  if (!owner) return
+  owner.reset()
+  instanceOptionsOwners.delete(profileId)
+}
+
 /** 服务端 profile 载荷：缺失 instance_options 段按空段处理，使用 MaaCore 默认值。 */
 const readProfileInstanceOptions = (payload: unknown): unknown => {
   if (!isRecord(payload)) return payload

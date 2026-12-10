@@ -531,3 +531,11 @@ export function getSettingsDeviceConnectionOwner(profileId: string): DeviceConne
   deviceConnectionOwners.set(profileId, owner)
   return owner
 }
+
+/** 配置删除后释放对应 owner，避免会话内保留已删除配置的设备连接草稿。 */
+export function releaseSettingsDeviceConnectionOwner(profileId: string): void {
+  const owner = deviceConnectionOwners.get(profileId)
+  if (!owner) return
+  owner.reset()
+  deviceConnectionOwners.delete(profileId)
+}
