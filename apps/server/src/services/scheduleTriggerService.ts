@@ -257,7 +257,7 @@ export async function runAutoUpdateJob(
   logger.info('自动更新触发执行', { time });
 
   try {
-    await withLease({ source: 'auto-update', taskName: '自动更新 MAA', command: 'update' }, async () => {
+    await withLease({ source: 'auto-update', taskName: '自动更新 MAA', command: 'update', deviceKey: null }, async () => {
       if (updateCore) {
         logger.info('开始更新 MaaCore 与资源');
         let coreUpdated = false;

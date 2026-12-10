@@ -178,7 +178,8 @@ export async function runCoreUpdate({
     return await withMaaExecutionLease({
       source: 'core-update',
       taskName: CORE_UPDATE_TASK_NAME,
-      command: 'update'
+      command: 'update',
+      deviceKey: null
     }, async () => {
       // Core 安装/更新是大包下载：走维护专用长超时，并在子进程产生前经过
       // lifecycle.onBeforeStart 的 Run 门禁。
@@ -245,7 +246,8 @@ export async function runCliUpdate({
     return await withMaaExecutionLease({
       source: 'cli-update',
       taskName: CLI_UPDATE_TASK_NAME,
-      command: 'update-cli'
+      command: 'update-cli',
+      deviceKey: null
     }, async () => {
       const { stdout, stderr } = await runCliUpdater(updater, { lifecycle });
       if (explicitChannel) {

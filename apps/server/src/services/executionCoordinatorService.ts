@@ -114,10 +114,12 @@ async function resolveLeaseDeviceKey(request: MaaExecutionLeaseRequest): Promise
     if (!isDeviceKey(request.deviceKey)) throw new TypeError('设备标识不合法');
     return request.deviceKey;
   }
-  if (!request.profileId) return null;
+  // 显式 null 表示维护动作的基础锁；缺省则与内层命令使用同一 profile 回落规则。
+  if (request.deviceKey === null) return null;
   // 动态导入断开 设备作用域解析 → 连接配置 → MAA 进程 → 租约 的静态环。
+  const { resolveProfileId } = await import('./executionProfileService.ts');
   const { resolveDeviceScope } = await import('./deviceScopeService.ts');
-  return (await resolveDeviceScope(request.profileId)).deviceKey;
+  return (await resolveDeviceScope(await resolveProfileId(request.profileId ?? undefined))).deviceKey;
 }
 
 function isProcessAlive(pid: number | null): boolean {

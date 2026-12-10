@@ -264,7 +264,7 @@ function buildSourceTable(input: ResourceSourceSaveInput, existing: ExistingSour
  */
 export async function saveResourceSourceConfig(input: unknown): Promise<ResourceSourceConfig> {
   const parsed = parseResourceSourceSaveInput(input);
-  return withMaaExecutionLease({ source: 'resource-source-config', taskName: '保存资源源配置' }, async () => {
+  return withMaaExecutionLease({ source: 'resource-source-config', taskName: '保存资源源配置', deviceKey: null }, async () => {
     await updateCliConfigDocument(document => {
       const resource = { ...readResourceSection(document) };
       const existing = readExistingSourceRaw(resource);
