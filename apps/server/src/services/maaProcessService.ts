@@ -405,8 +405,9 @@ function projectTaskStatus(tasks: MaaManagedTaskState[]): MaaTaskStatus {
     startTime: latest?.startTime ?? null,
     taskType: latest?.taskType ?? null,
     stopRequested: tasks.some(task => task.stopRequested),
-    // 返回拷贝：调用方序列化期间子进程仍可能 push，不能暴露可变缓冲引用。
-    logs: realtimeLogs.slice()
+    // 这是轮询接口的旧兼容字段，只给最近的窗口而不是整份缓冲：完整缓冲最多
+    // 5000 条，逐次序列化会拖慢每次 /runs/current 与 /tasks/status。
+    logs: realtimeLogs.slice(-MAX_REALTIME_LOG_LINES)
   };
 }
 
