@@ -383,8 +383,13 @@ export class StatisticsCommandOwner {
       }
     }
 
-    if (this.resumable?.kind === kind) return this.resume(options)
-    // 另一类识别留下的中断结果不影响用户主动开始新命令；旧结果由后续日志仍可解析。
+    const requestedProfileId = kind === 'materials' ? null : options.profileId ?? null
+    // 同类识别只有在配置未变时才续跑：否则会在当前配置上提交，却用旧配置的
+    // 日志解析并写回旧配置的快照，界面却提示识别完成。
+    if (this.resumable?.kind === kind && this.resumable.profileId === requestedProfileId) {
+      return this.resume(options)
+    }
+    // 另一类识别或另一配置留下的中断结果不影响用户主动开始新命令；旧结果由后续日志仍可解析。
     if (this.resumable) this.resumable = null
 
     if (kind === 'materials') return this.runMaterials(options)
@@ -408,6 +413,15 @@ export class StatisticsCommandOwner {
     const resumable = this.resumable
     if (!resumable) {
       return { status: 'idle', message: '没有可继续的识别结果。' }
+    }
+    if (options.profileId && options.profileId !== resumable.profileId) {
+      // 直接调用 resume 时同样不能跨配置续跑：命令已在旧配置上提交，结果也只
+      // 属于旧配置。
+      return {
+        status: 'failed',
+        kind: resumable.kind,
+        message: '上次识别属于其它执行配置，请重新开始识别',
+      }
     }
 
     const operation = this.beginOperation()
@@ -473,7 +487,7 @@ export class StatisticsCommandOwner {
         label.name,
         STATISTICS_COMMAND_SCOPE,
         true,
-        { idempotencyKey: key },
+        { idempotencyKey: key, profileId },
       )
       this.execution.settleExecutionIntent(intent, result)
 
