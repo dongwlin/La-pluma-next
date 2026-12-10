@@ -922,12 +922,18 @@
     transition: box-shadow 160ms ease;
   }
 
+  /* 输入框自身的焦点环被压掉后，芯片环是唯一的焦点指示：2px 实色满足
+     非文本对比要求（WCAG 2.4.11），并在聚焦时不降低透明度。 */
   .automation-schedule-chip:focus-within {
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 55%, transparent);
+    box-shadow: inset 0 0 0 2px var(--primary);
   }
 
   .automation-schedule-chip.is-off {
     opacity: 0.5;
+  }
+
+  .automation-schedule-chip.is-off:focus-within {
+    opacity: 1;
   }
 
   .automation-time-input {
