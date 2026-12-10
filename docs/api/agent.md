@@ -197,7 +197,7 @@ curl -X POST http://localhost:3000/api/agent/config/resource-source \
 | `POST` | `/api/agent/execution-profiles/import` | `{expectedRevision,profileName,name?}`；显式导入一个既有 profile |
 | `POST` | `/api/agent/execution-profiles/plans/{planId}/execute` | 以 `run_daily_chain` 执行：单 Run、单租约、按 `profileIds` 串行；终态由 Run 决定 |
 
-删除数据必须同时传 `deleteData:true` 与 `confirmDeleteData:true`，否则 400 `AGENT_EXECUTION_PROFILE_DELETE_CONFIRM_REQUIRED`；UUID 不复用。计划 `id` 即 `scheduleId`；`schedule.enabled` 的计划由服务端注册 cron，注册失败只在 `planRegistration` 中报告，不回滚已保存文档。
+删除数据必须同时传 `deleteData:true` 与 `confirmDeleteData:true`，否则 400 `AGENT_EXECUTION_PROFILE_DELETE_CONFIRM_REQUIRED`；UUID 不复用。计划必须引用存在的配置，因此删除配置会连带删除引用它的计划：响应的 `removedPlans` 列出这些计划，调用方应显式提示用户。配置文档 JSON 损坏时返回 500 `AGENT_EXECUTION_PROFILES_DOCUMENT_CORRUPT`，原文件改名为 `*.corrupt-<timestamp>` 保留，不会被空文档覆盖。计划 `id` 即 `scheduleId`；`schedule.enabled` 的计划由服务端注册 cron，注册失败只在 `planRegistration` 中报告，不回滚已保存文档。
 
 计划定时注册时快照 `profileIds`、各配置 `taskFlow` 与连接身份，之后修改文档不影响已触发的执行。手动执行响应为 `{runId,planId,success,stopped,message,summary}`，其中 `summary.profiles[]` 为每个配置的 `{profileId,profileName,status,message,summary}`，`summary` 是完整 `FlowExecutionSummary`；失败终态同样在 `result.summary` 保留该摘要，`error.details.planId` 指向计划。`failurePolicy=continue` 继续下一配置，`stop` 不启动剩余配置；用户停止后剩余配置保持 `pending` 且绝不启动，Run 终态 `stopped`。配置之间的客户端切换由各配置自己的 `taskFlow`（如 `closedown`/`startup` 任务）负责，链不注入额外步骤。运行中 `GET /api/agent/schedules/execution` 与 Run `progress` 增加 `planId`、`currentProfileIndex`、`totalProfiles`、`profiles[]`，顶层 `currentStep`/`currentTask`/`taskResults` 仍指向当前配置。每个成功完成的配置各发一条带配置名的通知，失败配置由链汇总与 Run 错误体现；链结束后统一执行养成回写。
 

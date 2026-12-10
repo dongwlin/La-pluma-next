@@ -22,7 +22,9 @@
 
 计划定时按计划整体注册：注册时快照 `profileIds`、各配置的 `taskFlow` 与连接身份，之后修改配置文档不影响已触发的执行；保存成功与注册失败在同一响应里分别报告。计划触发走 `run_daily_chain`：一条 Run、一个设备租约，严格按 `profileIds` 顺序串行，前一配置结束后才启动下一配置。`failurePolicy=continue` 记录失败并继续，`stop` 不启动剩余配置；用户停止后当前配置之外的剩余项保持 `pending`，绝不启动下一配置。配置之间的客户端切换完全由各配置自己的 `taskFlow` 负责（例如 `closedown`/`startup` 任务），链不注入额外步骤。**配置成功不取决于流程自身的 `success`**（那只表示未被停止）：`flowSummaryHasFailure` 命中 `failedCount`、`errors`、失败动作或掉落汇报失败就把该配置结算为 `failed`，跳过与 warning 不算。全部配置成功结算 `succeeded`；任一失败结算 `failed`，终态 `result.summary.profiles[]` 保留每个配置的完整 `FlowExecutionSummary`；用户停止结算 `stopped`。运行中 `GET /api/agent/schedules/execution` 的 `planId`、`currentProfileIndex`、`totalProfiles`、`profiles[]` 给出链进度，顶层 `currentStep`/`currentTask`/`taskResults` 始终属于当前配置；Run 的 `progress` 复用同一投影。每个完成执行的配置各自发送带配置名的通知（含跑完但判为 `failed` 的配置，其成功任务仍回写智能养成），失败配置由链汇总与 Run 错误体现；链结束后才统一执行智能养成回写。
 
-`profile.id` 同时是 maa-cli profile 文件名（`$MAA_CONFIG_DIR/profiles/<uuid>.toml`）、账户数据目录（`data/profiles/<uuid>/`）与执行参数。`execMaaCommand` 只对 `run`、`startup`、`closedown`、`fight`、`copilot`、`ssscopilot`、`paradoxcopilot`、`roguelike`、`reclamation` 追加 `--profile <uuid>`，其余诊断/维护命令不受影响。
+`profile.id` 同时是 maa-cli profile 文件名（`$MAA_CONFIG_DIR/profiles/<uuid>.toml`）、账户数据目录（`data/profiles/<uuid>/`）与执行参数。`execMaaCommand` 只对 `run`、`startup`、`closedown`、`fight`、`copilot`、`ssscopilot`、`paradoxcopilot`、`roguelike`、`reclamation` 追加 `--profile <uuid>`，其余诊断/维护命令不受影响。账户级 Core 任务（`Award`/`Infrast`/`Recruit`/`Mall`/`Depot`/`OperBox`/`OperProgress`/`SwitchTheme`）没有同名 maa-cli 子命令，只能经 `run` + 动态任务执行；任务流条目缺少 `taskType` 时按 `commandId` 推导该类型，不再退化成裸命令。
+
+设备租约与命令使用同一个 profile 解析结果：租约请求缺省 `profileId` 时同样回落到活动配置，不会退化成全局基础锁；维护类命令显式传 `deviceKey: null` 继续使用基础锁。设备作用域（租约分片、`MAA_STATE_DIR`、日志目录）解析失败时直接拒绝执行，不再静默降级到默认设备。
 
 ## 任务流模型与命令构建
 
@@ -58,7 +60,7 @@ Infrast 在 `mode=10000` 时读取 `filename` 指向的 Core 排班 JSON，`plan
 
 ## 进度与结果
 
-`ScheduleExecutionStatus` 是轮询投影：`isRunning`、`scheduleId`、`runId`、`currentStep`/`totalSteps`、`currentTask`、`message`、`lastResult` 与逐任务 `taskResults`。逐任务条目以 `taskId` 为身份，同名任务不互相覆盖；状态 `pending`/`running`/`success`/`failed`/`skipped`/`stopped`，完成判定停止优先于失败。日常流程 Run 只有持有自己的 `schedule.runId` 时才投影步骤，未获得执行权时显示等待。
+`ScheduleExecutionStatus` 是进程级轮询投影：`isRunning`、`scheduleId`、`runId`、`currentStep`/`totalSteps`、`currentTask`、`message`、`lastResult` 与逐任务 `taskResults`。`lastResult` 是全局最近一次流程摘要，带执行时的 `profileId`；前端只在它与当前执行配置一致时展示，避免切换配置后显示上一配置的结果。逐任务条目以 `taskId` 为身份，同名任务不互相覆盖；状态 `pending`/`running`/`success`/`failed`/`skipped`/`stopped`，完成判定停止优先于失败。日常流程 Run 只有持有自己的 `schedule.runId` 时才投影步骤，未获得执行权时显示等待。
 
 结果聚合：
 

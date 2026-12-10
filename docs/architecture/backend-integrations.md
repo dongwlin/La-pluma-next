@@ -5,7 +5,7 @@
 ## MAA CLI 子进程与实时日志
 
 - `maaProcessService` 是唯一持有可写子进程状态与实时日志缓冲的模块。受管子进程按子进程对象登记并记录执行上下文里的 `runId`，因此不同设备的并发执行各自可停：按 `runId` 停止只作用于该 run 的登记，旧式停止只处理无 Run 的进程与当前 run。`getTaskStatus` 只回答“是否有受管子进程、任务名与停止请求”（并发时取最近登记的投影），不能当流程或 Run 终态；`getRunTaskStatus(runId)` 给出单个 run 的进程投影。
-- 实时日志按 UTF-8 行采集；单行超过 64 KB 时省略内容并标记截断。条目携带执行上下文 `runId`/`operationId`、进程实例身份与递增 `sequence`；内存上限 `LA_PLUMA_MAX_REALTIME_LOGS`（默认 5000），单次返回最多 500 行。实时缓冲不提供游标、按 Run 回读或持久归档。
+- 实时日志按 UTF-8 行采集；单行超过 64 KB 时省略内容并标记截断。条目携带执行上下文 `runId`/`operationId`、进程实例身份与递增 `sequence`；内存上限 `LA_PLUMA_MAX_REALTIME_LOGS`（默认 5000），单次返回最多 500 行。实时缓冲不提供游标、完整回读或持久归档；`GET /logs/recent` 可选 `runId`/`profileId` 过滤当前窗口，且缓冲按整进程共享、跨设备淘汰，不带条件时读到的仍是全局窗口。旧 `/tasks/status` 与 `/runs/current` 的 `logs` 字段只带最近 500 条窗口拷贝，不再序列化整份缓冲。
 - 停止先按进程组 SIGTERM，未退出升级 SIGKILL；重复停止只返回等待中。按 `runId` 的停止使用 `stopRunTask`，旧式无 `runId` 停止对无主进程使用 `stopUnownedTasks`，关闭流程使用 `stopAllTasks`。只有该子进程的 `stopRequested` 置位的退出算 `stopped`，外部信号属于失败。`onSettled` 只在子进程真实退出或启动失败时运行。
 
 ### 资源目录与更新
