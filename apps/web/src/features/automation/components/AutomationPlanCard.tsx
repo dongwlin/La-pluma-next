@@ -64,6 +64,22 @@ const failurePolicyItems = [
   { value: 'continue', label: '失败后继续' },
 ]
 
+/**
+ * 补齐默认候选项：已存在的时间点不重复加入（暂停项也算已存在），并且不超过
+ * 界面上限。否则打开定时的操作会溢出上限，或在暂停项与默认项之间产生重复芯片。
+ */
+function mergeDefaultScheduleEntries(entries: readonly ScheduleTimeEntry[]): ScheduleTimeEntry[] {
+  const occupied = new Set(entries.map(entry => entry.time))
+  const merged = [...entries]
+  for (const candidate of createDefaultScheduleEntries()) {
+    if (merged.length >= MAX_SCHEDULE_ENTRIES) break
+    if (occupied.has(candidate.time)) continue
+    occupied.add(candidate.time)
+    merged.push(candidate)
+  }
+  return merged
+}
+
 export default function AutomationPlanCard({
   plans,
   profiles,
@@ -143,7 +159,7 @@ export default function AutomationPlanCard({
     if (!selectedPlan) return
     const hasActiveTime = scheduleEntries.some(entry => entry.enabled)
     const entries = nextEnabled && !hasActiveTime
-      ? [...createDefaultScheduleEntries(), ...scheduleEntries]
+      ? mergeDefaultScheduleEntries(scheduleEntries)
       : scheduleEntries
     void onChangePlan(selectedPlan.id, {
       schedule: {
