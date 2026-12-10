@@ -118,9 +118,12 @@ async function resolveLeaseDeviceKey(request: MaaExecutionLeaseRequest): Promise
   // 显式 null 表示维护动作的基础锁；缺省则与内层命令使用同一 profile 回落规则。
   if (request.deviceKey === null) return null;
   // 动态导入断开 设备作用域解析 → 连接配置 → MAA 进程 → 租约 的静态环。
-  const { resolveProfileId } = await import('./executionProfileService.ts');
+  const { resolveActiveProfileId } = await import('./executionProfileService.ts');
   const { resolveDeviceScope } = await import('./deviceScopeService.ts');
-  return (await resolveDeviceScope(await resolveProfileId(request.profileId ?? undefined))).deviceKey;
+  // 与内层 resolveCommandProfileId 保持同一错误语义：没有活动配置时，内层命令
+  // 抛 AGENT_EXECUTION_PROFILE_MISSING（409），这里不能先以 400/作用域错误拒绝。
+  const profileId = request.profileId ?? await resolveActiveProfileId();
+  return (await resolveDeviceScope(profileId)).deviceKey;
 }
 
 function isProcessAlive(pid: number | null): boolean {
