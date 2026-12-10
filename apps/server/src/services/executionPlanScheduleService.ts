@@ -1,7 +1,10 @@
 import { resolveConnection } from './connectionService.ts';
 import { getPlanScheduleStatus, setupPlanSchedule, stopSchedule } from './schedulerService.ts';
 import { buildPlanChainSnapshot } from './planChainExecution.ts';
+import { createLogger } from '../utils/logger.ts';
 import type { ExecutionPlan, ExecutionProfilesDocument } from './executionProfileService.ts';
+
+const logger = createLogger('PlanSchedule');
 
 export interface PlanScheduleRegistration {
   planId: string;
@@ -10,6 +13,8 @@ export interface PlanScheduleRegistration {
   registered: boolean;
   message: string;
   times: string[];
+  /** 读取连接失败、按默认客户端类型注册了时区；触发时间可能偏移。 */
+  clientTypeFallback?: boolean;
 }
 
 export interface PlanScheduleRegistrationSummary {
@@ -95,10 +100,17 @@ async function registerPlan(
   }
 
   let clientType: string | undefined;
+  let clientTypeFallback = false;
   try {
     clientType = (await resolveConnection(profile.id)).clientType;
-  } catch {
-    clientType = undefined;
+  } catch (error) {
+    // 静默用默认时区会让触发时间整体偏移，必须把降级原因带回注册结果。
+    clientTypeFallback = true;
+    logger.warn('读取计划时区配置失败，按默认客户端类型注册', {
+      planId: plan.id,
+      profileId: profile.id,
+      error: error instanceof Error ? error.message : String(error)
+    });
   }
 
   const result = setupPlanSchedule(plan.id, plan.schedule.times, snapshot, clientType);
@@ -108,8 +120,11 @@ async function registerPlan(
       planName: plan.name,
       profileId: profile.id,
       registered: result.success,
-      message: result.message,
-      times: result.times ?? []
+      message: clientTypeFallback
+        ? `${result.message}（未能读取连接配置，按默认时区注册）`
+        : result.message,
+      times: result.times ?? [],
+      ...(clientTypeFallback ? { clientTypeFallback: true } : {})
     },
     skipped: false
   };
