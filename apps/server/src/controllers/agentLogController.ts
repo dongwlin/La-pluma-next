@@ -21,6 +21,7 @@ import type { ReadRequest } from './readDto.ts';
 import { parseLogCleanupBody } from './logDto.ts';
 import type { LogFileRequest } from './logDto.ts';
 import type { MaaRealtimeLogFilter } from '../services/maaProcessService.ts';
+import { resolveRequestProfileId } from './requestConnection.ts';
 
 /** 实时日志范围：只接受字符串 query，空白按未提供处理，交给服务层解释。 */
 function readRealtimeLogFilter(query: unknown): MaaRealtimeLogFilter {
@@ -54,12 +55,13 @@ export async function clearRecentLogs(req: ReadRequest, res: ApiResponseWriter):
 }
 
 export async function readDebugScreenshots(req: ReadRequest, res: ApiResponseWriter): Promise<void> {
-  const payload: MaaDebugScreenshot[] = await getDebugScreenshots();
+  // 日志与调试产物按设备作用域存放；不带 profileId 只能看到活动配置对应设备。
+  const payload: MaaDebugScreenshot[] = await getDebugScreenshots(await resolveRequestProfileId(req));
   return sendSuccess(res, req, payload);
 }
 
 export async function readLogFiles(req: ReadRequest, res: ApiResponseWriter): Promise<void> {
-  const payload: MaaLogFileEntry[] = await getLogFiles();
+  const payload: MaaLogFileEntry[] = await getLogFiles(await resolveRequestProfileId(req));
   return sendSuccess(res, req, payload);
 }
 
@@ -74,7 +76,7 @@ export async function readLogFileByPath(req: LogFileRequest, res: ApiResponseWri
   });
   // Express 已对路径参数完成一次 URL 解码；这里不再二次解码，
   // 否则字面 %20 文件名会被错误转换，结尾为 % 的名字（如 100%.log）会抛 URIError。
-  const payload: MaaLogFileContent = await readLogFile(filePath, lines);
+  const payload: MaaLogFileContent = await readLogFile(filePath, lines, await resolveRequestProfileId(req));
   return sendSuccess(res, req, payload);
 }
 
@@ -94,6 +96,8 @@ export async function cleanupLogFiles(req: ReadRequest, res: ApiResponseWriter):
       { statusCode: 400, details: { maxSizeMB: requestedSize } }
     ));
   }
-  const result: MaaLogCleanupResult = await cleanupLogs(maxSizeMB);
+  const result: MaaLogCleanupResult = await cleanupLogs(maxSizeMB, {
+    profileId: await resolveRequestProfileId(req)
+  });
   return sendSuccess(res, req, result, `已清理 ${result.deletedCount} 个日志文件，释放 ${(result.freedSpace / 1024 / 1024).toFixed(2)} MB 空间`);
 }
