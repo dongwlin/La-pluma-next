@@ -14,18 +14,22 @@ services:
       # 持久化用户配置和数据
       - ./docker-data/server:/app/server/data
       # 持久化 MAA 配置目录（任务、profiles 等）
-      - ./docker-data/maa-config:/root/.config/maa
+      - ./docker-data/maa-config:/app/config/maa
       # 持久化 MAA 数据目录（MaaCore、资源文件等）
-      - ./docker-data/maa-core:/root/.local/share/maa
-      # 持久化 MAA 状态目录（日志、缓存等，Linux 默认 ~/.local/state/maa）
-      - ./docker-data/maa-state:/root/.local/state/maa
+      - ./docker-data/maa-core:/app/data/maa
+      # 持久化 MAA 状态目录（日志、缓存等）
+      - ./docker-data/maa-state:/app/state/maa
       # 持久化 ScrcpyOverWebRTC 工作目录（源码构建、设备 Agent 与日志）
-      - ./docker-data/webrtc:/root/ScrcpyOverWebRTC
+      - ./docker-data/webrtc:/app/data/webrtc
       # 可选：HTTPS 证书目录，只读挂载
       # - ./certs:/app/certs:ro
     environment:
       - NODE_ENV=production
       - PORT=3000  # 容器内监听 3000 端口
+      # 容器以 root 启动只为修复挂载卷属主，应用随后降权为 PUID:PGID 运行。
+      # 设为宿主机运行 compose 的用户即可（id -u / id -g），默认 1000。
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
       # 自定义镜像若使用 VITE_BASE_PATH 构建，运行路径会自动匹配；手动覆盖时两者需一致
       # - LA_PLUMA_BASE_PATH=/la-pluma-next/
       # ADB 设备地址（bridge 模式下使用宿主机 IP，按实际环境修改）
@@ -37,7 +41,7 @@ services:
       # 可选：设为 1/true/on/yes/enable/enabled 时启用原生 copilot 委托（灰度，默认关闭，走现有流程）
       - LA_PLUMA_COPILOT_NATIVE_DELEGATION=${LA_PLUMA_COPILOT_NATIVE_DELEGATION:-}
       # 可选：本地图标/头像根目录，需含 item/（物品 id）与 avatar/（干员 id，可带 _1/_2 变体）子目录；
-      # 留空时读取 MAA 数据目录（容器内 /root/.local/share/maa）下的 resource/template（items/ 与 avatar/）
+      # 留空时读取 MAA 数据目录（容器内 /app/data/maa）下的 resource/template（items/ 与 avatar/）
       - LA_PLUMA_GAME_ASSET_DIR=${LA_PLUMA_GAME_ASSET_DIR:-}
       # 可选：实时日志内存缓存上限，默认 5000 行
       # - LA_PLUMA_MAX_REALTIME_LOGS=5000

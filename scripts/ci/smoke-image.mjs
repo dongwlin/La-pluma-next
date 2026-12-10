@@ -96,13 +96,27 @@ function assertRuntimeContents() {
   console.log(`Runtime image: Node ${facts.node}, no compiler, no dev type packages`)
 }
 
+/** 容器以 root 启动后降权到 PUID:PGID；冒烟用宿主机用户，bind mount 产物才可回收。 */
+function resolveRuntimeIdentity() {
+  if (typeof process.getuid !== 'function' || typeof process.getgid !== 'function') {
+    throw new Error('Smoke requires a POSIX host to mirror the container user')
+  }
+  return { uid: process.getuid(), gid: process.getgid() }
+}
+
+const runtimeIdentity = resolveRuntimeIdentity()
+
 function startContainer(name, { dataDirectory, certificateDirectory } = {}) {
   const args = ['run', '--detach', '--name', name, '--network=none']
   if (dataDirectory) args.push('--mount', `type=bind,source=${dataDirectory},target=/app/server/data`)
   else args.push('--tmpfs', '/app/server/data')
-  args.push('--tmpfs', '/root/.config/maa', '--tmpfs', '/root/.local/share/maa')
+  // 镜像把可变状态放在 /app 下；挂 tmpfs 保证每个冒烟容器从空目录开始。
+  for (const path of ['/app/config/maa', '/app/data/maa', '/app/state/maa', '/app/data/webrtc', '/app/home']) {
+    args.push('--tmpfs', path)
+  }
   args.push('--mount', `type=bind,source=${maaFixture},target=/opt/maa-cli/bin/maa,readonly`)
   args.push('--env', `LA_PLUMA_TOKEN=${token}`)
+  args.push('--env', `PUID=${runtimeIdentity.uid}`, '--env', `PGID=${runtimeIdentity.gid}`)
   if (certificateDirectory) {
     args.push('--mount', `type=bind,source=${certificateDirectory},target=/app/certs,readonly`)
     args.push(
@@ -112,6 +126,15 @@ function startContainer(name, { dataDirectory, certificateDirectory } = {}) {
   }
   args.push(image)
   checked(args)
+}
+
+/** 主进程必须已经降权：读 PID 1 的 /proc 状态，避免把 exec 的 root 身份当成应用身份。 */
+function assertRunsAsHostUser(name) {
+  const status = checked(['exec', name, 'cat', '/proc/1/status'])
+  const uidLine = /^Uid:\s+(\d+)\s+(\d+)/m.exec(status)
+  if (!uidLine) throw new Error('Cannot read Uid from /proc/1/status')
+  assert.equal(Number(uidLine[1]), runtimeIdentity.uid, 'container process still runs as root')
+  assert.notEqual(Number(uidLine[1]), 0, 'container process must not run as root')
 }
 
 /** 存活与会话分离：先等到 /health，再等到 /readiness 报告可服务。 */
@@ -326,10 +349,17 @@ assert.equal(automation.data.taskFlow[0].id, 'startup-legacy');
 const queue = await (await get('/api/agent/config/user/training-queue')).json();
 assert.equal(queue.success, true);
 assert.equal(queue.data.queue[0].operatorId, 'char_2027_wang');
+
+// 首次读取会从旧 automation-tasks 迁移出执行配置文档；文档版本与数量是迁移成功的证据。
+const profiles = await (await get('/api/agent/execution-profiles')).json();
+assert.equal(profiles.success, true);
+assert.equal(profiles.data.version, 2);
+assert.equal(profiles.data.profiles.length, 1);
+assert.equal(profiles.data.profiles[0].taskFlow[0].id, 'startup-legacy');
 console.log('legacy user configuration loaded unchanged');
 `
 
-/** 容器内以 root 读取数据卷文件；宿主机用户对 0600 的 Run 存储没有读权限。 */
+/** 容器与宿主机用户一致，数据卷文件可直接由宿主机读取；不再需要特权读取容器。 */
 function readDataFile(name, path) {
   return checked(['exec', name, 'cat', `/app/server/data/${path}`])
 }
@@ -350,14 +380,14 @@ function assertDataVolumeIntact() {
   for (const path of Object.keys(legacyFiles)) {
     assert(existsSync(join(legacyData, path)), `${path} was removed from the data volume`)
   }
-  // Run 存储由容器内 root 以 0600 落盘，宿主机用户读不了；用一次性容器只读挂载读取。
-  const stored = JSON.parse(checked([
-    'run', '--rm', '--network=none', '--entrypoint', 'cat',
-    '--mount', `type=bind,source=${legacyData},target=/data,readonly`,
-    image, '/data/agent-runs.json'
-  ]))
+  // 容器与宿主机同 uid，Run 存储直接由宿主机读取即可。
+  const stored = JSON.parse(readFileSync(join(legacyData, 'agent-runs.json'), 'utf8'))
   assert.equal(stored.version, 1, 'run store version changed after shutdown')
   assert(Array.isArray(stored.runs), 'run store lost its runs array after shutdown')
+  // 迁移产物也必须落在数据卷里，且属主与宿主机用户一致，清理阶段才能删除。
+  const executionProfiles = JSON.parse(readFileSync(join(legacyData, 'user-configs/execution-profiles.json'), 'utf8'))
+  assert.equal(executionProfiles.version, 2, 'execution profiles document version changed')
+  assert.equal(executionProfiles.profiles.length, 1, 'execution profiles migration did not run')
 }
 
 async function withContainer(label, options, run) {
@@ -366,6 +396,7 @@ async function withContainer(label, options, run) {
   try {
     startContainer(name, options)
     await waitUntilReady(name, scheme)
+    assertRunsAsHostUser(name)
     await run(name, scheme)
     console.log(`Smoke passed: ${label}`)
   } catch (error) {

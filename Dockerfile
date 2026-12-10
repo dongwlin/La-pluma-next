@@ -78,8 +78,6 @@ RUN set -eux; \
     ln -s /opt/maa-cli/bin/maa /usr/local/bin/maa; \
     maa --version
 
-RUN mkdir -p /root/.config/maa
-
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/web/package.json ./apps/web/
 COPY apps/server/package.json ./apps/server/
@@ -96,6 +94,13 @@ RUN mkdir -p /app/apps/server/data/user-configs /app/server \
     && mv /app/apps/server/data /app/server/data \
     && ln -s /app/server/data /app/apps/server/data
 
+# 运行期可写目录全部在 /app 下并归应用用户所有；容器以 root 启动只为修复挂载卷
+# 属主，随后由 entrypoint 用 setpriv 降权，应用进程始终以 PUID:PGID 运行。
+# 默认 1000:1000 对齐基础镜像内置的 node 用户；PUID/PGID 可在启动时覆盖。
+# /app/server/data 是应用数据根，其余三类是 MAA 配置、资源与状态目录。
+RUN mkdir -p /app/config/maa /app/data/maa /app/state/maa /app/data/webrtc /app/home \
+    && chown -R 1000:1000 /app/server/data /app/config /app/data /app/state /app/home
+
 COPY docker-entrypoint.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
@@ -104,7 +109,11 @@ EXPOSE 3000
 ENV NODE_ENV=production \
     PORT=3000 \
     LA_PLUMA_BASE_PATH=${VITE_BASE_PATH} \
-    MAA_CONFIG_DIR=/root/.config/maa \
+    HOME=/app/home \
+    MAA_CONFIG_DIR=/app/config/maa \
+    MAA_DATA_DIR=/app/data/maa \
+    MAA_STATE_DIR=/app/state/maa \
+    LA_PLUMA_WEBRTC_DIR=/app/data/webrtc \
     DOCKER_ENV=true
 
 # 健康检查：首次启动由 entrypoint 执行 maa install --force，可能持续 5-10 分钟，
