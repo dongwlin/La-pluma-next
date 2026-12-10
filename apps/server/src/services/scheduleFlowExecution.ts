@@ -1,6 +1,11 @@
 import { createScheduleTaskProgress } from './scheduleTaskProgress.ts';
 import type { ScheduleTaskProgress, ScheduleTaskProgressResult } from './scheduleTaskProgress.ts';
-import { buildScheduledTaskCommand, validateScheduledTaskFlow } from './scheduleFlowPlan.ts';
+import {
+  buildScheduledTaskCommand,
+  explicitClientTypeOf,
+  resolveScheduledTaskFlowClientType,
+  validateScheduledTaskFlow
+} from './scheduleFlowPlan.ts';
 import type { ScheduledTask, ScheduledTaskParams } from './scheduleFlowPlan.ts';
 import {
   buildFlowExecutionOutcome,
@@ -265,11 +270,6 @@ function configuredStageOf(params: ScheduledTaskParams | undefined): string {
   return String(stage || params?.stage || '');
 }
 
-function explicitClientTypeOf(value: unknown): string | undefined {
-  const clientType = typeof value === 'string' ? value.trim() : '';
-  return clientType || undefined;
-}
-
 /**
  * 从检查点增量日志解析 fight 统计：增量被截断（只拿到尾部）时，逐批累加的
  * 理智与每局增量掉落不再是整次执行的总量，统计层只保留累计证据，再用可核对的
@@ -466,6 +466,9 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
     if (!validation.success) return validation;
 
     const tasks = taskFlow as ScheduledTask[];
+    // 本流程自己声明的客户端类型（启动任务优先、其次关闭任务）：链上每个配置
+    // 共用一台设备，后续任务必须跟随该类型，不能沿用连接 profile 的缺省值。
+    const flowClientType = resolveScheduledTaskFlowClientType(tasks);
     const { runId, abortController } = scope;
     const executeCommandForProfile = (
       command: string,
@@ -482,7 +485,15 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       taskType: string | null,
       waitForCompletion: boolean,
       clientType?: string
-    ) => executeDynamicTask(taskId, taskConfig, taskName, taskType, waitForCompletion, clientType, scope.profileId);
+    ) => executeDynamicTask(
+      taskId,
+      taskConfig,
+      taskName,
+      taskType,
+      waitForCompletion,
+      clientType ?? flowClientType,
+      scope.profileId
+    );
 
     logger.info('开始执行任务流程', { scheduleId, runId });
     activeExecutionToken = scope.token;
@@ -548,6 +559,9 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       adbPath: sharedConnection.adbPath,
       address: sharedConnection.address
     };
+    const effectiveClientType = flowClientType
+      ?? explicitClientTypeOf(sharedConnection.clientType)
+      ?? DEFAULT_CLIENT_TYPE;
 
     for (let i = 0; i < enabledTasks.length; i++) {
       taskProgress.finish({ stopped: executionStatus.shouldStop });
@@ -579,7 +593,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
 
       if (commandId === 'award') {
         try {
-          const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
+          const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig, flowClientType);
           const enabledAwardItems = getEnabledAwardItems(task.params);
 
           if (enabledAwardItems.length === 0) {
@@ -857,7 +871,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
               if (!(await waitForDelay(3000, scope))) break;
             }
 
-            const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
+            const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig, flowClientType);
             const startupClientType = explicitClientTypeOf(task.params.clientType);
             if (taskConfig) {
               await executeDynamicTaskForProfile(params, taskConfig, task.name, null, true, startupClientType);
@@ -874,7 +888,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
               const gameState = await getGameClientState(
                 adbConfig.adbPath,
                 adbConfig.address,
-                startupClientType || sharedConnection.clientType || DEFAULT_CLIENT_TYPE
+                startupClientType ?? effectiveClientType
               );
               if (!gameState.running) {
                 throw new Error(`游戏未在前台，当前应用：${gameState.foregroundPackage || '未知'}`);
@@ -931,7 +945,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
 
       if (commandId === 'recruit') {
         try {
-          const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
+          const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig, flowClientType);
           const logCheckpoint = await createLogCheckpoint(scope.profileId);
           let result: ScheduleCommandOutput;
 
@@ -993,7 +1007,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             continue;
           }
 
-          const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
+          const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig, flowClientType);
           const logCheckpoint = await createLogCheckpoint(scope.profileId);
           let result: ScheduleCommandOutput;
 
@@ -1056,7 +1070,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             continue;
           }
 
-          const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
+          const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig, flowClientType);
           const logCheckpoint = await createLogCheckpoint(scope.profileId);
           let result: ScheduleCommandOutput;
 
@@ -1110,7 +1124,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       if (task.taskType === 'OperProgress' || task.taskType === 'SwitchTheme') {
         let action: GameTaskExecutionAction;
         try {
-          const { params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
+          const { params, taskConfig } = buildScheduledTaskCommand(task, adbConfig, flowClientType);
           const result = await executeDynamicTaskForProfile(params, taskConfig || '', task.name, null, true);
           if (executionStatus.shouldStop) break;
           action = result.actions?.[0]
@@ -1145,7 +1159,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       }
 
       try {
-        const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
+        const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig, flowClientType);
 
         if (taskConfig) {
           const taskId = params;
@@ -1163,9 +1177,9 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
 
           if (command === 'fight' && args.length > 0) {
             const stageInput = args[0];
-            const clientType = task.params.clientType || DEFAULT_CLIENT_TYPE;
-            // 关卡开放按连接 profile 的客户端游戏日判定；任务显式指定的类型优先。
-            const gameClientType = task.params.clientType || sharedConnection.clientType || DEFAULT_CLIENT_TYPE;
+            const clientType = explicitClientTypeOf(task.params.clientType) ?? effectiveClientType;
+            // 关卡开放与活动代号按本流程的客户端游戏日判定；任务显式指定的类型优先。
+            const gameClientType = clientType;
 
             const stageEntries = stageInput.split(',').map(s => {
               const parts = s.trim().split(':');

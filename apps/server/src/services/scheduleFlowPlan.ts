@@ -148,6 +148,30 @@ function errorMessageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+export function explicitClientTypeOf(value: unknown): string | undefined {
+  const clientType = typeof value === 'string' ? value.trim() : '';
+  return clientType || undefined;
+}
+
+/**
+ * 任务流声明的客户端类型：启用的启动任务优先，其次关闭任务；未声明时返回 undefined。
+ * 链上每个配置共用同一台设备，后续任务必须跟随本配置声明的类型运行，
+ * 不能回落到连接 profile 的缺省值。
+ */
+export function resolveScheduledTaskFlowClientType(taskFlow: readonly ScheduledTask[]): string | undefined {
+  let closedownClientType: string | undefined;
+  for (const task of taskFlow) {
+    if (task.enabled === false) continue;
+    const commandId = task.commandId || String(task.id || '').split('-')[0];
+    if (commandId !== 'startup' && commandId !== 'closedown') continue;
+    const clientType = explicitClientTypeOf(task.params?.clientType);
+    if (!clientType) continue;
+    if (commandId === 'startup') return clientType;
+    closedownClientType ??= clientType;
+  }
+  return closedownClientType;
+}
+
 export function parseDropTargetEntries(value: unknown): string[] | null {
   if (value === undefined || value === null || value === '') return [];
 
@@ -209,7 +233,8 @@ function normalizeStartUpParams(params: ScheduledTaskParams): Record<string, unk
 
 export function buildScheduledTaskCommand(
   task: ScheduledTask,
-  connectionDefaults: ScheduleConnectionDefaults = {}
+  connectionDefaults: ScheduleConnectionDefaults = {},
+  flowClientType?: string
 ): ScheduledTaskCommand {
   const validationType = resolveTaskValidationType(task);
   const normalizedParams = normalizeGameTaskParams(validationType ?? '', task.params || {});
@@ -298,7 +323,9 @@ export function buildScheduledTaskCommand(
   const extraArgs: string[] = [];
 
   if (commandId === 'startup' || commandId === 'closedown') {
-    params = task.params.clientType || DEFAULT_CLIENT_TYPE;
+    params = explicitClientTypeOf(task.params.clientType)
+      || explicitClientTypeOf(flowClientType)
+      || DEFAULT_CLIENT_TYPE;
     const address = connectionDefaults.address;
     if (address) {
       extraArgs.push(`-a ${address}`);
@@ -309,6 +336,8 @@ export function buildScheduledTaskCommand(
   } else if (commandId === 'fight') {
     const stages: ScheduledTaskStageEntry[] = task.params.stages
       || [{ stage: task.params.stage || '', times: task.params.times || '' }];
+    const fightClientType = explicitClientTypeOf(task.params.clientType)
+      ?? explicitClientTypeOf(flowClientType);
 
     const stageList = stages
       .map(normalizeStageEntry)
@@ -346,8 +375,8 @@ export function buildScheduledTaskCommand(
     dropTargets.forEach(target => {
       params += ` -D${target}`;
     });
-    if (task.params.clientType) {
-      params += ` --client-type ${task.params.clientType}`;
+    if (fightClientType) {
+      params += ` --client-type ${fightClientType}`;
     }
     if (task.params.DrGrandet) {
       params += ' --dr-grandet';
@@ -443,10 +472,11 @@ export function buildScheduledTaskFlowPlan(
 
   try {
     const flow = taskFlow as ScheduledTask[];
+    const flowClientType = resolveScheduledTaskFlowClientType(flow);
     const steps = flow
       .filter(task => task.enabled)
       .map((task, index): ScheduledTaskPlanStep => {
-        const { command, params, taskConfig } = buildScheduledTaskCommand(task, connectionDefaults);
+        const { command, params, taskConfig } = buildScheduledTaskCommand(task, connectionDefaults, flowClientType);
         const args = params ? params.split(' ').filter(Boolean) : [];
         const preActions = command === 'closedown' ? buildClosedownPreActions(task.params) : [];
         return {

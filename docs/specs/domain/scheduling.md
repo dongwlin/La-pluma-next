@@ -33,6 +33,8 @@
 - 带 `taskType` 的 MaaCore 动态任务生成 `run` + 序列化 `taskConfig`；Recruit 把 `skip_robot` 归一为 `preserve_tags:['支援机械']`、招募时间转数字，`force_refresh` 与 `level3_recruitment_permit_reserve` 原样保留；StartUp 把 `clientType`/`accountName` 映射为 `client_type`/`account_name`；`mode=10000` 的基建缺文件路径直接抛错，`plan_index` 缺省 0。
 - 预定义命令取 `commandId` 或 `id` 首段：`startup`/`closedown` 携带客户端类型与连接地址（启动时含账号切换），`start_game_enabled=false` 时 startup 改走动态 StartUp，只连接运行中的游戏；`fight` 把多关卡折叠为 `stage1:times1,stage2:times2`，追加理智药、`--medicine-expire-days`、源石、连战倍率（负数统一用 `=` 连接）、掉落目标与企鹅物流/一图流汇报开关，旧 `expiringMedicine` 仍回退为 `--expiring-medicine`。
 
+**客户端类型归属**：任务流启用条目里 `startup` 声明的 `clientType` 优先，其次 `closedown`；该值覆盖连接 profile 的客户端类型，供本流程其余任务共用（动态任务的 Run 顶层 `client_type`、关卡开放与活动代号判定、启动后的前台包名核验）。`fight` 的 `--client-type` 取该任务自己的 `clientType`，缺省时取流程声明的类型。流程未声明时回落到连接 profile，再回落到 `Official`。链式执行中每个配置按自己的任务流取值，不继承上一个配置，因此 B 服/海外服配置的后续任务不会以官服的 MaaCore 客户端类型运行。
+
 `buildScheduledTaskFlowPlan` 把启用条目映射为纯数据步骤（`index`/`command`/`args`/`taskConfig`/`preActions`），执行器与确认接口共用；连接默认值由调用方解析，`getScheduledTaskFlowPlan` 仅在流程启用 `startup`/`closedown` 时解析连接。Agent `run-daily-flow` 的 dry run 返回的 `plan` 即该计划。
 
 ### 自定义基建排班
