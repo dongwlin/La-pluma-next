@@ -36,7 +36,7 @@ export async function readDashboardSnapshot(
 ): Promise<DashboardBusinessSnapshot> {
   const results = await Promise.allSettled([
     client.fetchQuery({ ...activityQueryOptions(profileId), ...SNAPSHOT_READ_OPTIONS }),
-    client.fetchQuery({ ...scheduleExecutionQueryOptions(profileId), ...SNAPSHOT_READ_OPTIONS }),
+    client.fetchQuery({ ...scheduleExecutionQueryOptions(), ...SNAPSHOT_READ_OPTIONS }),
     client.fetchQuery({ ...trainingQueueQueryOptions(profileId), ...SNAPSHOT_READ_OPTIONS }),
     client.fetchQuery({ ...todayDropsQueryOptions(profileId), ...SNAPSHOT_READ_OPTIONS }),
     client.fetchQuery({ ...openTodayStagesQueryOptions(profileId), ...SNAPSHOT_READ_OPTIONS }),

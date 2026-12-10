@@ -35,8 +35,13 @@ export const activityQueryOptions = (profileId: string, clientType?: string) => 
   },
 })
 
-export const scheduleExecutionQueryOptions = (profileId: string) => queryOptions({
-  queryKey: automationKeys.query('schedule-execution', profileId),
+/**
+ * 流程执行状态是进程级全局投影，请求不带 profileId；key 也不再带配置，
+ * 避免为同一份全局数据制造 N 份缓存、让读者误以为它按配置隔离。
+ * 需要区分配置的字段（如 `lastResult`）由消费方按自身 profileId 过滤。
+ */
+export const scheduleExecutionQueryOptions = () => queryOptions({
+  queryKey: automationKeys.resource('schedule-execution'),
   queryFn: async ({ signal }): Promise<AutomationScheduleExecutionPayload> => (
     unwrapApiResponse<AutomationScheduleExecutionPayload>(await getScheduleExecutionStatus(signal))
   ),
