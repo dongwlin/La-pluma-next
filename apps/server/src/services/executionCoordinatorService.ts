@@ -242,6 +242,10 @@ type ReclaimOutcome =
  * 回收先把锁文件 rename 到本次调用独有的名字：同一个源文件只能被一次 rename
  * 移走，因此两个进程不会都认为自己回收了同一份陈旧锁。rename 后核对内容，
  * 若移走的其实是别人刚发布的锁，用 link 放回原名（已有更新的锁时不覆盖）。
+ *
+ * 放回失败（原名已有别的锁，EEXIST）时不能删除 claim：claim 可能是某人唯一的
+ * 活锁，删掉它等于放行一个仍在执行的持有者。此时保留 claim 作为可诊断证据，
+ * 并返回 `replaced` 让调用方失败关闭。
  */
 async function reclaimLockIfStale(lockPath: string): Promise<ReclaimOutcome> {
   const read = await readLeaseFile(lockPath);
@@ -259,17 +263,33 @@ async function reclaimLockIfStale(lockPath: string): Promise<ReclaimOutcome> {
     if (errorCodeOf(error) === 'ENOENT') return { status: 'missing' };
     throw error;
   }
+
   const claimed = await readLeaseFile(claimPath);
   const claimedSameOwner = claimed.state === 'present'
     && claimed.owner.pid === read.owner.pid
     && claimed.owner.startedAt === read.owner.startedAt;
-  if (!claimedSameOwner) {
-    await link(claimPath, lockPath).catch(error => {
-      if (errorCodeOf(error) !== 'EEXIST') throw error;
-    });
+  if (claimedSameOwner) {
+    await unlinkLock(claimPath);
+    return { status: 'reclaimed' };
+  }
+
+  try {
+    await link(claimPath, lockPath);
+  } catch (error) {
+    if (errorCodeOf(error) === 'EEXIST') {
+      // 原位置已有更新的锁：claim 不是重复副本，不能删。保留它并失败关闭，
+      // 由人工核对哪一份才是真实持有者。
+      logger.error('回收陈旧锁时发现被替换的锁，已保留待人工核对', {
+        lockPath,
+        claimPath,
+        claimedState: claimed.state
+      });
+      return { status: 'replaced' };
+    }
+    throw error;
   }
   await unlinkLock(claimPath);
-  return claimedSameOwner ? { status: 'reclaimed' } : { status: 'replaced' };
+  return { status: 'replaced' };
 }
 
 async function unlinkLock(lockPath: string): Promise<void> {
@@ -279,7 +299,10 @@ async function unlinkLock(lockPath: string): Promise<void> {
 }
 
 function isLockHeldInCurrentFlow(lockPath: string): boolean {
-  return Boolean(executionContext.getStore()?.get(lockPath));
+  const entry = executionContext.getStore()?.get(lockPath);
+  // 上下文条目只在回调结束后摘除；迟到的异步资源仍能看到它，但已释放的租约
+  // 不代表当前仍持有锁，不能据此跳过双向校验。
+  return Boolean(entry && !entry.lease.released);
 }
 
 /**
