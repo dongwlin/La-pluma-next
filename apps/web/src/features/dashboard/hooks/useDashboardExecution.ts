@@ -75,6 +75,25 @@ export function useDashboardExecution({
   const observedActiveRunRef = useRef<string | null>(null)
   const announcedRunRef = useRef<string | null>(null)
 
+  // 计划端点同步等待整条链结束，刷新页面会丢失本机身份。本页没有活动 run 时，
+  // 只要快照里还有活动的 run_daily_chain 就接管观察与停止，不重新提交。
+  const adoptableChainRun = ownedActive
+    ? null
+    : [
+        execution.snapshot?.run ?? null,
+        ...(execution.snapshot?.activeRuns ?? []),
+      ].find(run => run?.operationId === DASHBOARD_CHAIN_OPERATION_ID && isActiveRunState(run.state)) ?? null
+
+  useEffect(() => {
+    if (!adoptableChainRun) return
+    if (execution.trackedRunId === adoptableChainRun.runId) return
+    controller.observeRun(
+      adoptableChainRun.runId,
+      DASHBOARD_CHAIN_OPERATION_ID,
+      DASHBOARD_EXECUTION_SCOPE,
+    )
+  }, [adoptableChainRun, controller, execution.trackedRunId])
+
   useEffect(() => {
     if (!ownedRun) {
       observedActiveRunRef.current = null
