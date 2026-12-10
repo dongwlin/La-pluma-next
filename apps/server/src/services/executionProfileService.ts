@@ -536,6 +536,14 @@ export async function saveExecutionProfilesDocument(
       activeProfileId,
       revision: current.revision + 1
     };
+    // 整份保存也可能新增配置（文档允许客户端提交新 UUID），必须像创建入口一样
+    // 物化 TOML 与账户数据目录；否则执行时按该 UUID 找不到 profile 文件。
+    const currentIds = new Set(current.profiles.map(profile => profile.id));
+    for (const profile of next.profiles) {
+      if (currentIds.has(profile.id)) continue;
+      await copyDefaultProfileToml(profile.id);
+      await ensureDir(getProfileDataDir(profile.id));
+    }
     await persistDocument(next);
     return next;
   });
