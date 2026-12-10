@@ -49,7 +49,7 @@ export async function readDashboardSnapshot(
     trainingQueue: unwrapSettled(trainingQueue),
     todayDrops: unwrapSettled(todayDrops),
     openTodayStages: unwrapSettled(openTodayStages),
-  })
+  }, profileId)
 
   if (!snapshot) throw invalidSnapshotError()
   return snapshot
