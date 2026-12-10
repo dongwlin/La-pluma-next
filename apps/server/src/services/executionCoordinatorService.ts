@@ -68,7 +68,6 @@ export interface MaaExecutionLease {
 
 interface ExecutionContextEntry {
   lease: MaaExecutionLease;
-  depth: number;
 }
 
 const executionContext = new AsyncLocalStorage<Map<string, ExecutionContextEntry>>();
@@ -350,14 +349,9 @@ async function acquireLeaseForScope(
   const lockPath = getLockPath(deviceKey);
   const active = executionContext.getStore()?.get(lockPath);
   if (active) {
-    active.depth += 1;
-    return {
-      ...active.lease,
-      reentrant: true,
-      release: async () => {
-        active.depth = Math.max(1, active.depth - 1);
-      }
-    };
+    // 重入不写锁、也不改变上下文里的条目：释放责任只属于取得租约的调用方，
+    // 嵌套执行的 release 是空操作。
+    return { ...active.lease, reentrant: true, release: async () => undefined };
   }
 
   // 关闭开始后不再授予新的设备变更权。已经持有租约的执行（流程步、重入调用）
@@ -445,6 +439,13 @@ export async function withMaaExecutionLease<T>(
  */
 export function runWithMaaExecutionLeaseContext<T>(lease: MaaExecutionLease, callback: () => T): T {
   const store = new Map(executionContext.getStore() ?? []);
-  store.set(lease.lockPath, { lease, depth: 1 });
-  return executionContext.run(store, callback);
+  store.set(lease.lockPath, { lease });
+  try {
+    return executionContext.run(store, callback);
+  } finally {
+    // 租约上下文只覆盖本次回调：回调期内创建的异步资源会一直携带这份 store，
+    // 若它们晚于租约释放才运行，残留条目会让真实的新申请被误判为重入并跳过
+    // 加锁。显式摘除，使这类迟到回调至少不再持有“已释放的租约”。
+    store.delete(lease.lockPath);
+  }
 }
