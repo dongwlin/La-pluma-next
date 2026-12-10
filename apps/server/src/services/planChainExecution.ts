@@ -284,6 +284,8 @@ export function createPlanChainRunner(options: PlanChainRunnerOptions): PlanChai
     }));
     const completions: ScheduleFlowExecutionResult[] = [];
     let stopped = false;
+    let busyMessage: string | null = null;
+    let busyOwner: unknown = null;
 
     try {
       await withLease({
@@ -359,6 +361,13 @@ export function createPlanChainRunner(options: PlanChainRunnerOptions): PlanChai
           if (!result.success) {
             outcomes[index] = settleFailureOutcome(outcomes[index], result.message);
             updateProfile(index, { status: 'failed', message: result.message });
+            // 配置因设备被其它执行占用而无法开始时，整条链的失败原因就是占用，
+            // 不能降级成普通配置失败：调用方需要 409 busy 才能正确提示与重试。
+            if (result.busy === true) {
+              busyOwner = result.owner ?? null;
+              busyMessage = result.message;
+              break;
+            }
             if (snapshot.failurePolicy === 'stop' || stopRequested) {
               stopped = stopRequested;
               break;
@@ -421,6 +430,17 @@ export function createPlanChainRunner(options: PlanChainRunnerOptions): PlanChai
     }
 
     const summary = buildSummary(snapshot, outcomes, stopped);
+    if (busyMessage !== null) {
+      return {
+        success: false,
+        stopped: false,
+        busy: true,
+        owner: busyOwner,
+        message: busyMessage,
+        summary,
+        completions
+      };
+    }
     const message = stopped
       ? '执行计划已停止，未开始的配置保持待执行'
       : summary.failedProfiles > 0
