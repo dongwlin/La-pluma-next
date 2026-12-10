@@ -52,6 +52,8 @@ export interface ScheduleSyncResult {
   success: boolean;
   message: string | null;
   missingTimes?: string[];
+  /** 注册时未能读取连接配置，按默认客户端时区注册；触发时间可能偏移。 */
+  clientTypeFallback?: boolean;
 }
 
 export interface FlowTarget {
@@ -274,6 +276,7 @@ async function refreshRegisteredSchedules(
   const registeredIds = new Set(getPlanScheduleStatus().map(entry => entry.scheduleId));
   const failures: string[] = [];
   let attempted = false;
+  let clientTypeFallbackUsed = false;
   for (const plan of registeredPlans) {
     if (!registeredIds.has(plan.id)) continue;
     attempted = true;
@@ -283,9 +286,13 @@ async function refreshRegisteredSchedules(
       continue;
     }
     let clientType: string | undefined;
+    let clientTypeFallback = false;
     try {
       clientType = (await resolveConnection(plan.timezoneProfileId ?? targetProfile.id)).clientType;
     } catch (error) {
+      // 降级用默认客户端时区会让触发时间整体偏移，必须把原因带回同步结果。
+      clientTypeFallback = true;
+      clientTypeFallbackUsed = true;
       logger.warn('读取连接配置失败，计划定时按默认客户端时区重新注册', {
         planId: plan.id,
         error: error instanceof Error ? error.message : String(error)
@@ -298,12 +305,36 @@ async function refreshRegisteredSchedules(
         : { success: false, message: '计划引用的配置不存在' },
       times
     );
-    if (!summary.success) failures.push(summary.message || plan.id);
+    // 降级不会让注册失败，但会让触发时间整体偏移，需要让调用方看见。
+    const reportedSummary = clientTypeFallback
+      ? {
+          ...summary,
+          message: summary.message
+            ? `${summary.message}（未能读取连接配置，按默认时区注册）`
+            : '未能读取连接配置，按默认时区注册'
+        }
+      : summary;
+    if (!reportedSummary.success) failures.push(reportedSummary.message || plan.id);
   }
   if (!attempted) return { attempted: false, success: true, message: null };
-  return failures.length === 0
-    ? { attempted: true, success: true, message: null }
-    : { attempted: true, success: false, message: failures.join('; ') };
+  const fallbackNote = clientTypeFallbackUsed
+    ? '未能读取连接配置，按默认时区注册（触发时间可能偏移）'
+    : null;
+  if (failures.length === 0) {
+    return {
+      attempted: true,
+      success: true,
+      message: fallbackNote,
+      ...(clientTypeFallbackUsed ? { clientTypeFallback: true } : {})
+    };
+  }
+  const message = failures.join('; ');
+  return {
+    attempted: true,
+    success: false,
+    message: fallbackNote ? `${message}；${fallbackNote}` : message,
+    ...(clientTypeFallbackUsed ? { clientTypeFallback: true } : {})
+  };
 }
 
 function readPlanOperatorNames(planRecord: Record<string, unknown>): string[] {
