@@ -41,6 +41,8 @@ export interface HistoryLogSessionOptions {
   readonly listFiles?: ListLogFilesRequest
   readonly readFile?: ReadLogFileRequest
   readonly lines?: number
+  /** 历史文件按设备作用域存放；缺省时服务端使用活动配置。 */
+  readonly profileId?: string
 }
 
 const DEFAULT_LIST_FALLBACK = '暂时无法获取历史日志'
@@ -80,8 +82,10 @@ export class HistoryLogSession {
   private readRequestId = 0
 
   constructor(options: HistoryLogSessionOptions = {}) {
-    this.listFiles = options.listFiles ?? defaultGetLogFiles
-    this.readFile = options.readFile ?? defaultReadLogFile
+    const profileId = options.profileId
+    this.listFiles = options.listFiles ?? (signal => defaultGetLogFiles(profileId, signal))
+    this.readFile = options.readFile
+      ?? ((filePath, lines, signal) => defaultReadLogFile(filePath, lines, profileId, signal))
     this.lines = options.lines ?? HISTORY_LOG_LINES
   }
 

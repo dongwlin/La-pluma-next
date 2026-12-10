@@ -41,7 +41,7 @@ const caughtMessage = (error: unknown, fallback: string): string => (
  */
 export async function cleanupHistoryLogsCommand(
   history: HistoryLogCommandPort,
-  request: CleanupRequest = defaultCleanupLogs,
+  request: CleanupRequest = (maxSizeMB, signal) => defaultCleanupLogs(maxSizeMB, undefined, signal),
   signal?: AbortSignal,
 ): Promise<LogCommandOutcome> {
   if (signal?.aborted) return { status: 'cancelled' }

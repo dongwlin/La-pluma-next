@@ -7,6 +7,7 @@ import {
   cleanupHistoryLogsCommand,
   type LogCommandOutcome,
 } from '../model/logCommands'
+import { cleanupLogs as defaultCleanupLogs } from '../api'
 import type { LogFile } from '../types'
 import { useHistoryLogs, type UseHistoryLogsResult } from './useHistoryLogs'
 import { useRealtimeLogs, type UseRealtimeLogsResult } from './useRealtimeLogs'
@@ -22,8 +23,13 @@ export interface UseLogsSessionResult {
   readonly cleanupHistoryLogs: () => Promise<LogCommandOutcome>
 }
 
-export function useLogsSession(): UseLogsSessionResult {
-  const history = useHistoryLogs()
+export interface UseLogsSessionOptions {
+  /** 当前执行配置；日志历史文件按它的设备目录读取与清理。 */
+  readonly profileId?: string
+}
+
+export function useLogsSession({ profileId }: UseLogsSessionOptions = {}): UseLogsSessionResult {
+  const history = useHistoryLogs({ profileId })
   const realtime = useRealtimeLogs({ enabled: !history.viewing })
   const [commandPending, setCommandPending] = useState<LogsCommandKind | null>(null)
   const commandRef = useRef<LogsCommandKind | null>(null)
@@ -63,7 +69,7 @@ export function useLogsSession(): UseLogsSessionResult {
           reloadFiles: history.reloadFiles,
           reconcileSelection: history.reconcileSelection,
         },
-        undefined,
+        (maxSizeMB, signal) => defaultCleanupLogs(maxSizeMB, profileId, signal),
         controller.signal,
       )
     } finally {
@@ -71,7 +77,7 @@ export function useLogsSession(): UseLogsSessionResult {
       commandRef.current = null
       setCommandPending(null)
     }
-  }, [history.reconcileSelection, history.reloadFiles])
+  }, [history.reconcileSelection, history.reloadFiles, profileId])
 
   return {
     realtime,
