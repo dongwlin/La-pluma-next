@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, stat, unlink, realpath, open } from 'node:fs/promises';
+import { readdir, stat, unlink, realpath, open } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createLogger } from '../utils/logger.ts';
 import { resolveBoundedInteger } from '../utils/numericQueryHelper.ts';
@@ -157,11 +157,14 @@ async function getCliLogDir(): Promise<string> {
   return logDirPromise;
 }
 
+/**
+ * 设备日志目录的只读解析。目录由执行侧（`execMaaExecution` 的设备作用域）
+ * 创建；读接口不再 mkdir，避免把「查看日志」变成写操作，也让缺失目录如实
+ * 表现为空列表或读取失败。
+ */
 async function resolveProfileLogDir(profileId: string): Promise<string> {
   const connection = await resolveConnection(await resolveProfileId(profileId));
-  const logDir = getDeviceLogDir(normalizeDeviceKey(connection.address) ?? 'unknown-device');
-  await mkdir(logDir, { recursive: true });
-  return logDir;
+  return getDeviceLogDir(normalizeDeviceKey(connection.address) ?? 'unknown-device');
 }
 
 /**
