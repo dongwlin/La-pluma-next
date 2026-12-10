@@ -348,16 +348,6 @@ async function readLegacyAutomationConfig(): Promise<LegacyAutomationConfig> {
   };
 }
 
-async function hasLegacyAccountData(): Promise<boolean> {
-  const appPaths = resolveAppPaths();
-  const legacyConfigDir = join(appPaths.trainingDataDir, 'user-configs');
-  return (await pathExists(join(appPaths.trainingDataDir, 'depot.json')))
-    || (await pathExists(join(appPaths.trainingDataDir, 'operbox.json')))
-    || (await pathExists(join(legacyConfigDir, 'training-queue.json')))
-    || (await pathExists(join(appPaths.userConfigsDir, 'training-queue.json')))
-    || (await pathExists(appPaths.dropRecordsDir));
-}
-
 function getMigrationMarkerPath(): string {
   return join(resolveAppPaths().userConfigsDir, '.execution-profiles-migration.json');
 }
@@ -384,7 +374,9 @@ async function migrateLegacyDocument(): Promise<{ document: ExecutionProfilesDoc
   const automation = await readLegacyAutomationConfig();
 
   await copyDefaultProfileToml(profileId);
-  if (await hasLegacyAccountData()) await copyLegacyAccountData(profileId);
+  // 复制本身对缺失文件是无操作，不再用文件名清单做闸门：清单漏项会让整段
+  // 迁移被跳过，新增账户文件时还要同步两处。
+  await copyLegacyAccountData(profileId);
 
   const profiles: ExecutionProfile[] = [{
     id: profileId,
