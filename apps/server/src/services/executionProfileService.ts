@@ -670,6 +670,8 @@ export interface DeleteExecutionProfileResult {
   document: ExecutionProfilesDocument;
   /** 因引用被删配置而一并删除的计划；调用方需要显式提示用户。 */
   removedPlans: Array<{ id: string; name: string }>;
+  /** 文档已删除但磁盘清理失败的文件；调用方应提示用户手动清理。 */
+  pendingCleanup: string[];
 }
 
 export async function deleteExecutionProfile(
@@ -727,14 +729,29 @@ export async function deleteExecutionProfile(
       revision: current.revision + 1
     };
     await persistDocument(next);
+    // 文档已经提交，磁盘清理失败不能回滚文档（否则会留下「配置仍存在但其数据
+    // 已删」的中间态），也不能让整个请求失败跳过计划定时对账。按 best-effort
+    // 清理并把失败项交回调用方。
+    const pendingCleanup: string[] = [];
     if (options.deleteData) {
+      const cleanup = async (path: string): Promise<void> => {
+        try {
+          await rm(path, { recursive: true, force: true });
+        } catch (error) {
+          pendingCleanup.push(path);
+          logger.warn('删除执行配置数据失败，需要手动清理', {
+            profileId: normalized,
+            path,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        }
+      };
       const profilesDir = await resolveMaaProfilesDir();
-      if (profilesDir) {
-        await rm(join(profilesDir, `${normalized}.toml`), { force: true });
-      }
-      await rm(getProfileDataDir(normalized), { recursive: true, force: true });
+      if (profilesDir) await cleanup(join(profilesDir, `${normalized}.toml`));
+      else pendingCleanup.push(`<maa-config>/profiles/${normalized}.toml`);
+      await cleanup(getProfileDataDir(normalized));
     }
-    return { document: next, removedPlans };
+    return { document: next, removedPlans, pendingCleanup };
   });
 }
 

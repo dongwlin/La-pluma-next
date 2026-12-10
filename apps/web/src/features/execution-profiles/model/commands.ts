@@ -19,6 +19,8 @@ export type ExecutionProfileCommandResult =
       readonly activated: boolean
       /** 删除配置时被连带删除的计划数量；调用方应提示用户。 */
       readonly removedPlanCount?: number
+      /** 文档已删除但磁盘清理失败的项数；调用方应提示用户手动清理。 */
+      readonly pendingCleanupCount?: number
     }
   | { readonly ok: false; readonly message: string; readonly revisionConflict?: boolean }
 
@@ -29,6 +31,11 @@ export type ExecutionProfileTaskFlowResult =
 function readRemovedPlanCount(data: unknown): number {
   if (!isRecord(data) || !Array.isArray(data.removedPlans)) return 0
   return data.removedPlans.length
+}
+
+function readPendingCleanupCount(data: unknown): number {
+  if (!isRecord(data) || !Array.isArray(data.pendingCleanup)) return 0
+  return data.pendingCleanup.length
 }
 
 export interface DeleteExecutionProfileCommandOptions {
@@ -216,13 +223,14 @@ export async function deleteExecutionProfileForId(
         cause: 'profile-delete',
         detail: { profileId },
       })
+      const removedPlanCount = readRemovedPlanCount(response.data)
+      const pendingCleanupCount = readPendingCleanupCount(response.data)
       return {
         ok: true,
         profileId,
         activated: false,
-        ...(readRemovedPlanCount(response.data) > 0
-          ? { removedPlanCount: readRemovedPlanCount(response.data) }
-          : {}),
+        ...(removedPlanCount > 0 ? { removedPlanCount } : {}),
+        ...(pendingCleanupCount > 0 ? { pendingCleanupCount } : {}),
       }
     } catch (error) {
       return { ok: false, message: describeError(error) }
