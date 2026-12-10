@@ -287,6 +287,10 @@ async function copyFileExclusive(source: string, target: string): Promise<boolea
   }
 }
 
+/**
+ * 递归复制目录，目标存在则跳过。只跟随真实目录与文件，符号链接一律跳过：
+ * 迁移是内部数据搬运，不能把链接指向的内容带进新配置目录。
+ */
 async function copyDirectoryExclusive(sourceDir: string, targetDir: string): Promise<void> {
   let entries;
   try {
@@ -297,8 +301,13 @@ async function copyDirectoryExclusive(sourceDir: string, targetDir: string): Pro
   }
   await ensureDir(targetDir);
   for (const entry of entries) {
-    if (!entry.isFile()) continue;
-    await copyFileExclusive(join(sourceDir, entry.name), join(targetDir, entry.name));
+    const source = join(sourceDir, entry.name);
+    const target = join(targetDir, entry.name);
+    if (entry.isDirectory()) {
+      await copyDirectoryExclusive(source, target);
+      continue;
+    }
+    if (entry.isFile()) await copyFileExclusive(source, target);
   }
 }
 
