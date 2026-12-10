@@ -338,26 +338,29 @@ function normalizePlan(
 function readPlanRegistrationWarning(response: { success: boolean; data?: unknown }): string | undefined {
   if (!response.success || !isRecord(response.data)) return undefined
   const registration = response.data.planRegistration
-  if (!isRecord(registration) || registration.success !== false) return undefined
-  const failed = Array.isArray(registration.plans)
-    ? registration.plans.filter((entry): entry is Record<string, unknown> => {
-        if (!isRecord(entry) || entry.registered === true) return false
-        return entry.message !== '计划定时未启用'
-      })
-    : []
-  if (failed.length === 0) return undefined
-  const details = failed
-    .map((entry) => {
-      const planName = typeof entry.planName === 'string' && entry.planName.trim()
-        ? entry.planName.trim()
-        : '未命名计划'
-      const message = typeof entry.message === 'string' && entry.message.trim()
-        ? entry.message.trim()
-        : '定时注册失败'
-      return `${planName}：${message}`
-    })
-    .join('；')
-  return `计划已保存，但定时注册失败（${details}）`
+  if (!isRecord(registration) || !Array.isArray(registration.plans)) return undefined
+  const entries = registration.plans.filter((entry): entry is Record<string, unknown> => isRecord(entry))
+  const planNameOf = (entry: Record<string, unknown>): string => (
+    typeof entry.planName === 'string' && entry.planName.trim() ? entry.planName.trim() : '未命名计划'
+  )
+  const messageOf = (entry: Record<string, unknown>, fallback: string): string => (
+    typeof entry.message === 'string' && entry.message.trim() ? entry.message.trim() : fallback
+  )
+
+  // 时区降级不会让注册失败，但会让触发时间整体偏移，同样必须提示。
+  const fallbackPlans = entries
+    .filter(entry => entry.clientTypeFallback === true)
+    .map(entry => `${planNameOf(entry)}：${messageOf(entry, '按默认时区注册')}`)
+  const fallbackWarning = fallbackPlans.length > 0
+    ? `计划已保存，但以下计划未能读取连接配置，按默认时区注册（触发时间可能偏移）：${fallbackPlans.join('；')}`
+    : undefined
+
+  if (registration.success !== false) return fallbackWarning
+  const failed = entries.filter(entry => entry.registered !== true && entry.message !== '计划定时未启用')
+  if (failed.length === 0) return fallbackWarning
+  const details = failed.map(entry => `${planNameOf(entry)}：${messageOf(entry, '定时注册失败')}`).join('；')
+  const failureWarning = `计划已保存，但定时注册失败（${details}）`
+  return fallbackWarning ? `${failureWarning}；${fallbackWarning}` : failureWarning
 }
 
 interface PlanMutationOutcome {
