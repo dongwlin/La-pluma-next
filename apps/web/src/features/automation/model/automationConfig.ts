@@ -244,21 +244,28 @@ function normalizeLocalStore(value: unknown): LocalDraftStore | null {
   return { version: LOCAL_DRAFTS_VERSION, drafts }
 }
 
-function migrateLegacyLocalStore(storage: Storage, profileId: string): void {
+function migrateLegacyLocalStore(storage: Storage, profileId: string): boolean {
   const legacyTaskFlow = readLegacyTaskFlow(storage)
-  if (legacyTaskFlow === null) return
-  const store = createEmptyLocalStore()
-  store.drafts[profileId] = { taskFlow: legacyTaskFlow }
-  storage.setItem(EXECUTION_PROFILES_LOCAL_STORAGE_KEY, JSON.stringify(store))
-  if (storage.getItem(LEGACY_AUTOMATION_PENDING_KEY) !== null) {
-    storage.setItem(
-      executionProfileTaskFlowPendingKey(profileId),
-      `${Date.now()}-legacy-${profileId}`,
-    )
+  if (legacyTaskFlow === null) return false
+  try {
+    const store = createEmptyLocalStore()
+    store.drafts[profileId] = { taskFlow: legacyTaskFlow }
+    storage.setItem(EXECUTION_PROFILES_LOCAL_STORAGE_KEY, JSON.stringify(store))
+    if (storage.getItem(LEGACY_AUTOMATION_PENDING_KEY) !== null) {
+      storage.setItem(
+        executionProfileTaskFlowPendingKey(profileId),
+        `${Date.now()}-legacy-${profileId}`,
+      )
+    }
+    storage.removeItem(LEGACY_AUTOMATION_TASK_FLOW_KEY)
+    storage.removeItem(LEGACY_AUTOMATION_SCHEDULE_KEY)
+    storage.removeItem(LEGACY_AUTOMATION_PENDING_KEY)
+    return true
+  } catch {
+    // 迁移在渲染期同步执行：quota 超限或隐私模式抛错时只放弃本次迁移，
+    // 不能让整个页面渲染失败。
+    return false
   }
-  storage.removeItem(LEGACY_AUTOMATION_TASK_FLOW_KEY)
-  storage.removeItem(LEGACY_AUTOMATION_SCHEDULE_KEY)
-  storage.removeItem(LEGACY_AUTOMATION_PENDING_KEY)
 }
 
 const migratedProfiles = new Set<string>()
@@ -268,8 +275,8 @@ function ensureLegacyDraftMigrated(profileId: string): void {
   const storage = readStorage()
   if (!storage) return
   if (storage.getItem(EXECUTION_PROFILES_LOCAL_STORAGE_KEY) !== null) return
-  migratedProfiles.add(profileId)
-  migrateLegacyLocalStore(storage, profileId)
+  // 只有迁移成功才标记完成：失败后保留重试机会，否则旧数据永远不会被迁移。
+  if (migrateLegacyLocalStore(storage, profileId)) migratedProfiles.add(profileId)
 }
 
 type LocalStoreRead =
