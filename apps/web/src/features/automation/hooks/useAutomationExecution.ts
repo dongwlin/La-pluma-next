@@ -16,7 +16,7 @@ import {
   type AgentRun,
   type ExecutionController,
 } from '@/features/task-execution'
-import { executeExecutionPlan } from '@/features/execution-profiles'
+import { executeExecutionPlan, readExecutionPlanRejection } from '@/features/execution-profiles'
 import { executeScheduleNow } from '../api'
 import type { TaskFlowItem, TaskFlowWireItem } from '../types'
 import {
@@ -312,6 +312,12 @@ export function useAutomationExecution({
 
       if (!result.success) {
         notify(`执行计划启动失败: ${getErrorMessage(result)}`, 'error', { id: EXECUTION_NOTICE_ID })
+        return false
+      }
+      // 端点在被其它计划占用时仍返回 200，拒绝结论在 data.success。
+      const rejection = readExecutionPlanRejection(result.data)
+      if (rejection) {
+        notify(`执行计划启动失败: ${rejection}`, 'warning', { id: EXECUTION_NOTICE_ID })
         return false
       }
 

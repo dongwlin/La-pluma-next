@@ -4,6 +4,7 @@ export {
   deleteExecutionProfile,
   executeExecutionPlan,
   getExecutionProfiles,
+  readExecutionPlanRejection,
   saveExecutionProfiles,
   setActiveExecutionProfile,
 } from './api'

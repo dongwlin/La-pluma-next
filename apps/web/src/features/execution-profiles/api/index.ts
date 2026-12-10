@@ -100,3 +100,15 @@ export async function executeExecutionPlan(
   )
   return parseJsonResponse(response)
 }
+
+/**
+ * 计划执行端点在执行被拒绝时仍返回 200，结论在 `data.success` 与 `data.message`；
+ * 只有明确 `success: false` 才算拒绝，缺字段的旧服务端不改变既有处理。
+ */
+export function readExecutionPlanRejection(data: unknown): string | null {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+  const record = data as Record<string, unknown>
+  if (record.success !== false) return null
+  const message = typeof record.message === 'string' ? record.message.trim() : ''
+  return message || '执行计划未能开始'
+}

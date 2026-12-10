@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { getErrorMessage } from '@/shared/api'
-import { executeExecutionPlan } from '@/features/execution-profiles'
+import { executeExecutionPlan, readExecutionPlanRejection } from '@/features/execution-profiles'
 import {
   executionController as defaultExecutionController,
   isActiveRunState,
@@ -118,6 +118,10 @@ export function useDashboardExecution({
           type: 'error',
         }
       }
+      // 计划端点即使执行被拒绝也返回 200，真实结论在 data.success；
+      // 不看这一层会把「已有计划正在执行」误报成已开始。
+      const rejection = readExecutionPlanRejection(result.data)
+      if (rejection) return { ok: false, message: rejection, type: 'warning' }
 
       const runId = readSubmittedRunId(result.data)
       if (!runId) {
