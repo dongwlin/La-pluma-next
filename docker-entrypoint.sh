@@ -10,6 +10,22 @@ PGID="${PGID:-1000}"
 
 case "$PUID" in *[!0-9]*|'') echo "❌ PUID 必须是数字：$PUID" >&2; exit 1 ;; esac
 case "$PGID" in *[!0-9]*|'') echo "❌ PGID 必须是数字：$PGID" >&2; exit 1 ;; esac
+# setpriv 会把超出 uid_t 的数值截断成 0，PUID=0 也等于不降权；两者都会让容器
+# 以 root 运行，与镜像声明不符，因此只在需要降权时拒绝这些值。
+if [ "$(id -u)" = "0" ]; then
+    if [ "$PUID" -eq 0 ]; then
+        echo "❌ PUID 不能为 0：容器以非 root 身份运行应用，0 等于不降权" >&2
+        exit 1
+    fi
+    if [ "$PGID" -eq 0 ]; then
+        echo "❌ PGID 不能为 0" >&2
+        exit 1
+    fi
+    if [ "$PUID" -gt 4294967294 ] || [ "$PGID" -gt 4294967294 ]; then
+        echo "❌ PUID/PGID 超出 uid_t 范围：PUID=$PUID PGID=$PGID" >&2
+        exit 1
+    fi
+fi
 
 # 旧版镜像把可变状态放在 /root 下并以 root 运行。新镜像不再写入这些路径，
 # 检测到旧数据时直接失败，避免应用在空目录上启动后看起来“配置全部丢失”。
