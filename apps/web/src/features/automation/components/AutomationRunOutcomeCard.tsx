@@ -14,9 +14,12 @@ interface AutomationRunOutcomeCardProps {
   chainSummary: AutomationChainSummary | null
 }
 
+const MAX_VISIBLE_FAILURES = 2
+
 function ChainProfileRow({ profile }: { profile: AutomationChainProfileSummary }) {
   const summary = profile.summary
-  const failures = summary?.errors?.slice(0, 2) ?? []
+  const failures = summary?.errors?.slice(0, MAX_VISIBLE_FAILURES) ?? []
+  const hiddenFailures = (summary?.errors?.length ?? 0) - failures.length
   return (
     <li className="automation-plan-chain-item" data-chain-status={profile.status}>
       <div className="automation-plan-chain-heading">
@@ -36,6 +39,9 @@ function ChainProfileRow({ profile }: { profile: AutomationChainProfileSummary }
           {typeof error === 'string' ? error : `${error.task}：${error.error}`}
         </p>
       ))}
+      {hiddenFailures > 0 && (
+        <p className="automation-plan-chain-error">还有 {hiddenFailures} 条失败原因</p>
+      )}
     </li>
   )
 }
@@ -53,9 +59,9 @@ export default function AutomationRunOutcomeCard({
     <Card className="automation-outcome-card gap-0 p-0!">
       <AutomationExecutionSummary summary={summary} runId={runId} divider={false} />
       {chainRows.length > 0 && (
-        <section className="automation-outcome-chain" aria-label="链进度">
+        <section className="automation-outcome-chain" aria-label="链结果">
           <div className="automation-outcome-chain-heading">
-            <span>链进度</span>
+            <span>链结果</span>
             {chainSummary && (
               <span className="automation-plan-section-count">
                 {chainSummary.succeededProfiles + chainSummary.failedProfiles}/{chainSummary.totalProfiles}
