@@ -678,12 +678,14 @@ export const AGENT_OPERATIONS: readonly RegisteredAgentOperation[] = Object.free
     id: 'recent_logs',
     method: 'GET',
     path: '/api/agent/logs/recent',
-    description: 'Return recent in-memory MAA logs with optional line count.',
+    description: 'Return recent in-memory MAA logs with optional line count and run/profile filter.',
     tags: ['Logs'],
     query_schema: {
       type: 'object',
       properties: {
-        lines: { type: 'integer', minimum: 1, maximum: 500, default: 80, description: 'Maximum number of log lines to return.' }
+        lines: { type: 'integer', minimum: 1, maximum: 500, default: 80, description: 'Maximum number of log lines to return.' },
+        runId: { type: 'string', minLength: 1, maxLength: 128, description: 'Only return entries produced by this run.' },
+        profileId: profileIdProperty
       }
     }
   }),
