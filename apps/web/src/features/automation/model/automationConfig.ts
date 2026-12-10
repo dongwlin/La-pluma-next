@@ -272,17 +272,26 @@ function ensureLegacyDraftMigrated(profileId: string): void {
   migrateLegacyLocalStore(storage, profileId)
 }
 
-function readLocalStore(storage: Storage, profileId: string): LocalDraftStore {
+type LocalStoreRead =
+  | { status: 'ok'; store: LocalDraftStore }
+  | { status: 'unreadable' }
+
+/**
+ * 读整份草稿存储。无法识别的值（JSON 损坏、版本不符、`drafts` 形状异常）不能
+ * 当成空 store：那样下一次写入会把其它配置无法识别的草稿整体覆盖掉。此类读
+ * 返回 `unreadable`，调用方既不展示也不回写，保留原值等待人工或后续版本处理。
+ */
+function readLocalStore(storage: Storage, profileId: string): LocalStoreRead {
   ensureLegacyDraftMigrated(profileId)
   const stored = storage.getItem(EXECUTION_PROFILES_LOCAL_STORAGE_KEY)
-  if (stored === null) return createEmptyLocalStore()
+  if (stored === null) return { status: 'ok', store: createEmptyLocalStore() }
   try {
     const store = normalizeLocalStore(JSON.parse(stored))
-    if (store) return store
+    if (store) return { status: 'ok', store }
   } catch {
-    return createEmptyLocalStore()
+    return { status: 'unreadable' }
   }
-  return createEmptyLocalStore()
+  return { status: 'unreadable' }
 }
 
 function writeLocalStore(storage: Storage, store: LocalDraftStore): void {
@@ -319,7 +328,9 @@ export function createAutomationConfigAdapter(
     readLocalDraft() {
       const storage = readStorage()
       if (!storage) return null
-      const entry = readLocalStore(storage, profileId).drafts[profileId]
+      const read = readLocalStore(storage, profileId)
+      if (read.status === 'unreadable') return null
+      const entry = read.store.drafts[profileId]
       if (!entry) return null
       return { taskFlow: entry.taskFlow }
     },
@@ -327,9 +338,11 @@ export function createAutomationConfigAdapter(
     writeLocalDraft(draft) {
       const storage = readStorage()
       if (!storage) return
-      const store = readLocalStore(storage, profileId)
-      store.drafts[profileId] = { taskFlow: toPersistedTaskFlow(draft.taskFlow) }
-      writeLocalStore(storage, store)
+      const read = readLocalStore(storage, profileId)
+      // 无法识别时放弃本次回写：用空 store 覆盖会丢掉其它配置的草稿。
+      if (read.status === 'unreadable') return
+      read.store.drafts[profileId] = { taskFlow: toPersistedTaskFlow(draft.taskFlow) }
+      writeLocalStore(storage, read.store)
     },
 
     async commit(wire): Promise<ConfigCommitResult> {
