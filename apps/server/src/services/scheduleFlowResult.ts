@@ -104,6 +104,8 @@ export interface FlowExecutionSummary {
   errors: FlowTaskError[];
   warnings: string[];
   taskResults: ScheduleTaskProgressResult[];
+  /** 本次流程所属执行配置；旧调用方不读该字段，跨配置展示必须按它过滤。 */
+  profileId?: string;
 }
 
 export interface FlowExecutionOutcomeInput {
@@ -118,6 +120,7 @@ export interface FlowExecutionOutcomeInput {
   errors: FlowTaskError[];
   warnings: string[];
   taskResults: ScheduleTaskProgressResult[];
+  profileId?: string;
 }
 
 export interface FlowExecutionOutcome {
@@ -468,7 +471,8 @@ export function buildFlowExecutionOutcome({
   actions,
   errors,
   warnings,
-  taskResults
+  taskResults,
+  profileId
 }: FlowExecutionOutcomeInput): FlowExecutionOutcome {
   const reportFailureCount = reports.filter(report => report.status === 'failed').length;
   const completionMessage = wasStopped
@@ -491,7 +495,8 @@ export function buildFlowExecutionOutcome({
       actions,
       errors,
       warnings,
-      taskResults
+      taskResults,
+      profileId
     }
   };
 }

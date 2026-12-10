@@ -1510,7 +1510,8 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       actions: actionResults,
       errors,
       warnings: [...executionWarnings],
-      taskResults: taskProgress.results
+      taskResults: taskProgress.results,
+      ...(scope.profileId ? { profileId: scope.profileId } : {})
     });
     logger.info(completionMessage, {
       scheduleId,

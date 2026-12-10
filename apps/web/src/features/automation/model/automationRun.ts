@@ -185,8 +185,15 @@ export function isAutomationExecutionSummary(value: unknown): value is Automatio
 /**
  * 旧 `schedules/execution.lastResult` 只用于“最近执行”展示，字段可能不完整。
  * 缺失的明细列表归一为空数组，但必须带齐四项计数，否则不当作摘要。
+ *
+ * 该投影由服务端在进程内共享，切换配置后仍保留上一配置的结果；因此只有投影
+ * 声明的配置与当前配置一致才展示。旧服务端的投影没有 `profileId`，此时同样
+ * 不展示：宁可空缺，也不把其它配置的执行结果当成当前配置的最近执行。
  */
-export function readAutomationScheduleSummary(snapshot: RunSnapshot | null): AutomationExecutionSummary | null {
+export function readAutomationScheduleSummary(
+  snapshot: RunSnapshot | null,
+  profileId: string | null,
+): AutomationExecutionSummary | null {
   if (snapshot?.schedule?.planId) return null
   const value = snapshot?.schedule?.lastResult
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
@@ -196,6 +203,7 @@ export function readAutomationScheduleSummary(snapshot: RunSnapshot | null): Aut
     || typeof record.failedCount !== 'number'
     || typeof record.skippedCount !== 'number'
     || typeof record.durationMs !== 'number') return null
+  if (!profileId || record.profileId !== profileId) return null
 
   const arrayOf = <T,>(key: string): T[] => Array.isArray(record[key]) ? record[key] as T[] : []
   return {

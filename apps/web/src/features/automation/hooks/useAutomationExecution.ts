@@ -155,7 +155,7 @@ export function useAutomationExecution({
   const chainProgress = activeRun ? readAutomationChainProgress(activeRun) : null
   const summary = readAutomationExecutionSummary(trackedRun)
   const chainSummary = readAutomationChainSummary(trackedRun)
-  const scheduleSummary = chainSummary ? null : readAutomationScheduleSummary(execution.snapshot)
+  const scheduleSummary = chainSummary ? null : readAutomationScheduleSummary(execution.snapshot, profileId)
   const adoptableChainRun = activeRun
     ? null
     : [
