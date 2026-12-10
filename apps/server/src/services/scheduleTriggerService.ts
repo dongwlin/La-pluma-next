@@ -814,8 +814,14 @@ export function createScheduleTriggerRuntime({
     };
   }
 
+  /**
+   * 旧 `/schedules` 状态的默认视图：执行计划注册（kind=plan）由
+   * `getPlanStatus` 单独读取，返回给旧入口会与文档对账相互混淆。
+   */
   function getStatus(): ScheduleRegistrationStatus[] {
-    return [...registrations.values()].map(toStatus);
+    return [...registrations.values()]
+      .filter(registration => registration.kind !== 'plan')
+      .map(toStatus);
   }
 
   function getPlanStatus(): ScheduleRegistrationStatus[] {

@@ -252,7 +252,7 @@ async function refreshRegisteredSchedules(
   config: CombatTasksConfig,
   profileId?: string
 ): Promise<ScheduleSyncResult> {
-  const { getScheduleStatus, setupSchedule, setupPlanSchedule, stopSchedule } = await import('./schedulerService.ts');
+  const { getPlanScheduleStatus, setupSchedule, setupPlanSchedule, stopSchedule } = await import('./schedulerService.ts');
   const { buildPlanChainSnapshot } = await import('./planChainExecution.ts');
   const document = await loadExecutionProfiles();
   const targetProfileId = profileId ?? document.activeProfileId;
@@ -271,7 +271,7 @@ async function refreshRegisteredSchedules(
   );
   if (registeredPlans.length === 0) return { attempted: false, success: true, message: null };
 
-  const registeredIds = new Set(getScheduleStatus().map(entry => entry.scheduleId));
+  const registeredIds = new Set(getPlanScheduleStatus().map(entry => entry.scheduleId));
   const failures: string[] = [];
   let attempted = false;
   for (const plan of registeredPlans) {
