@@ -885,7 +885,7 @@ export const AGENT_OPERATIONS: readonly RegisteredAgentOperation[] = Object.free
     id: 'execute_execution_plan',
     method: 'POST',
     path: '/api/agent/execution-profiles/plans/{planId}/execute',
-    description: 'Execute an execution plan as one run_daily_chain Run with a single device lease. Profiles run serially in plan.profileIds order; failurePolicy=continue records the failure and starts the next profile, failurePolicy=stop leaves the rest pending. Stopping the Run never starts the next profile. The terminal summary keeps the full FlowExecutionSummary of every profile under result.summary.profiles; completion is decided by the Run terminal state, not by the HTTP response.',
+    description: 'Execute an execution plan as one run_daily_chain Run. The chain holds the first profile device lease for its whole duration and each step additionally takes its own device lease. Profiles run serially in plan.profileIds order; failurePolicy=continue records the failure and starts the next profile, failurePolicy=stop leaves the rest pending. Stopping the Run never starts the next profile. The terminal summary keeps the full FlowExecutionSummary of every profile under result.summary.profiles; completion is decided by the Run terminal state, not by the HTTP response.',
     tags: ['Profiles', 'Execution'],
     safety: consequential(['run_execution_plan']),
     execution: execution({

@@ -299,7 +299,7 @@ Web UI「作业队列」以显式条目提交，创建 `operationId=run_copilot_
 | 单任务/通用任务 | `actions/run-task` | `run_task` | 命令或多任务数组期间 | run 进度 |
 | 日常流程（Agent） | `actions/run-daily-flow` | `run_daily_flow` | 流程全程 | schedule 投影 |
 | 日常流程（Web UI / Dashboard / cron） | `schedules/*/execute`、调度器 | `run_daily_flow` | 流程全程 | schedule 投影 + `schedule.runId` |
-| 执行计划链（HTTP / cron） | `execution-profiles/plans/{planId}/execute`、计划调度 | `run_daily_chain` | 整条链全程（单租约） | schedule 链投影 + `schedule.runId` |
+| 执行计划链（HTTP / cron） | `execution-profiles/plans/{planId}/execute`、计划调度 | `run_daily_chain` | 整条链全程持有首配置设备租约，各配置另取自身设备租约 | schedule 链投影 + `schedule.runId` |
 | 作业集（continuous/manual） | `copilot-sets/{id}/execute`、`continue-copilot-set` | `run_copilot_set` | 全程 / 单项 | run 进度 + `summary` |
 | 显式作业队列（continuous/manual） | `copilot-queues/execute`、`actions/continue-copilot-queue`、`actions/skip-copilot-queue-entry` | `run_copilot_queue` | 全程 / 单项 | run 进度 + `summary` |
 | 逐项 `run-task` | `actions/run-task` | 每项是，集合整体否 | 每项命令期间 | 每项 run |
