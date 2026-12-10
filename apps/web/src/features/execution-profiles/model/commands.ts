@@ -14,7 +14,7 @@ import type { ExecutionPlan, ExecutionProfilesDocument } from './types'
 
 export type ExecutionProfileCommandResult =
   | { readonly ok: true; readonly profileId: string; readonly activated: boolean }
-  | { readonly ok: false; readonly message: string }
+  | { readonly ok: false; readonly message: string; readonly revisionConflict?: boolean }
 
 export type ExecutionProfileTaskFlowResult =
   | { readonly ok: true }
@@ -48,7 +48,15 @@ async function activateProfile(
     return { ok: true, profileId, activated: true }
   }
   const response = await setActiveExecutionProfile(profileId, document.revision)
-  if (!response.success) return { ok: false, message: getErrorMessage(response) }
+  if (!response.success) {
+    return {
+      ok: false,
+      message: getErrorMessage(response),
+      ...(response.errorInfo?.code === 'AGENT_EXECUTION_PROFILES_REVISION_CONFLICT'
+        ? { revisionConflict: true }
+        : {}),
+    }
+  }
   const next = readDocument(response) ?? {
     ...document,
     activeProfileId: profileId,
@@ -63,16 +71,34 @@ async function activateProfile(
   return { ok: true, profileId, activated: true }
 }
 
+/**
+ * 切换活动配置。计划自动保存等写入会推进 revision，切换请求可能因此过期；
+ * 与改名/删除一致地重读一次再重试，避免「执行配置已被修改」的误报。
+ */
 export async function switchExecutionProfile(
   client: QueryClient,
   profileId: string,
 ): Promise<ExecutionProfileCommandResult> {
-  try {
-    const document = await loadCurrentDocument(client)
-    return await activateProfile(client, profileId, document)
-  } catch (error) {
-    return { ok: false, message: describeError(error) }
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let document: ExecutionProfilesDocument
+    try {
+      document = await loadCurrentDocument(client)
+    } catch (error) {
+      return { ok: false, message: describeError(error) }
+    }
+    if (!document.profiles.some(profile => profile.id === profileId)) {
+      return { ok: false, message: '执行配置不存在' }
+    }
+    try {
+      const result = await activateProfile(client, profileId, document)
+      if (result.ok) return result
+      if (result.revisionConflict && attempt === 0) continue
+      return { ok: false, message: result.message }
+    } catch (error) {
+      return { ok: false, message: describeError(error) }
+    }
   }
+  return { ok: false, message: '执行配置已被修改，请稍后重试' }
 }
 
 export async function createExecutionProfileForName(
