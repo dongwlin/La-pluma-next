@@ -138,6 +138,7 @@
     position: sticky;
     top: var(--layout-content-sticky-top);
     display: flex;
+    min-height: 0;
     max-height: calc(var(--layout-viewport-height, 100dvh) - var(--layout-navbar-height) - 2rem);
     flex-direction: column;
     grid-area: sequence;
@@ -818,9 +819,14 @@
     gap: 0.5rem;
   }
 
+  /* 结果卡在列高不足时收缩并内部滚动：链结果与失败原因随配置数增长，
+    不可收缩会顶出粘性列。 */
   .automation-outcome-card {
     min-width: 0;
-    flex: 0 0 auto;
+    min-height: 0;
+    flex: 0 1 auto;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
   }
 
   .automation-outcome-chain {
