@@ -177,7 +177,7 @@ function normalizeProfile(value: unknown, index: number): ExecutionProfile {
 
 function normalizePlan(value: unknown, index: number): ExecutionPlan {
   if (!isRecord(value)) throw invalidDocument('plan 必须是对象', { index });
-  const id = requireProfileUuid(value.id, `profiles[${index}].id`);
+  const id = requireProfileUuid(value.id, `plans[${index}].id`);
   const profileIds = Array.isArray(value.profileIds)
     ? value.profileIds.map((entry, profileIndex) => requireProfileUuid(entry, `plans[${index}].profileIds[${profileIndex}]`))
     : [];
