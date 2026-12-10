@@ -260,6 +260,7 @@ Web UI「作业队列」以显式条目提交，创建 `operationId=run_copilot_
 
 - 协作占用通过锁文件表达。租约不可用返回 409：通用执行 `MAA_EXECUTION_BUSY`，日常流程 `AGENT_EXECUTION_BUSY`，旧定时接口 `AGENT_SCHEDULE_ALREADY_RUNNING`；`details.owner` 给出占用者。锁文件先写临时文件再用 `link()` 原子发布，可见即完整；空文件、无法解析或缺 PID 的锁按 `unknown` 拒绝获取，不能当 `stale` 回收。
 - 设备执行按连接地址派生的 `deviceKey` 分片：同一设备（含指向同一模拟器地址的多个配置）共用一把锁保持串行，不同设备使用不同锁文件，可真正并发。基础锁与设备锁双向校验：设备执行先发布设备锁再要求基础锁空闲；维护命令与无配置入口先发布基础锁再要求所有设备锁空闲。任一侧都先创建自己的锁再检查对侧，因此同设备执行与 Core/资源更新不会并发，不同设备之间不互相阻塞。`resolveConnection` 只接受显式配置 id；需要“当前配置”语义的入口使用 `resolveActiveConnection`，没有活动配置时直接报错，不回退固定 profile。
+- 租约层的并发不等于流程层的并发：**日常流程与计划链执行器仍是进程内单实例**，`executionStatus`、停止信号与进度为共享状态，第二个流程即使拿到另一台设备的租约，也会被 `runTaskFlow` 的「已有任务流程正在执行」拒绝；当前真正能跨设备并发的是 `run_task`、理智作战、作业集/队列与识别类命令。
 - 租约快照不带 `deviceKey` 时聚合全局锁与全部设备锁：任一存活持有者优先报 `held`，其次是 `unknown` 与 `stale`，因此 `occupancy.lease` 不会把有设备正在执行的实例显示为空闲。
 - 对纳入 Run 的入口，占用属于执行前拒绝：run 为 `failed`，幂等键释放，可用同键重试。
 - 未纳入 Run 的执行（Telegram、自动更新定时任务、直接调用 `run-task` 的旧调用方）也持有租约：此时 `run=null`、`activeRuns` 为空，但 `occupancy.state=external`，`sources` 含 `task`/`schedule`/`lease`。不能因 Run 为空就认为设备空闲。维护类动作没有配置上下文时使用基础锁，并经双向校验与全部设备执行互斥。
