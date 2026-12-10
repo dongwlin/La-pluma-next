@@ -1,11 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, readdir, rm, stat } from 'node:fs/promises';
+import { copyFile, readdir, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { agentError } from '../utils/apiHelper.ts';
 import { createLogger } from '../utils/logger.ts';
-import { ensureDir, readJsonFile, writeJsonFile } from '../utils/fileHelper.ts';
+import { JsonFileParseError, ensureDir, readJsonFile, writeJsonFile } from '../utils/fileHelper.ts';
 import { resolveAppPaths } from '../config/runtimeConfig.ts';
 import { getMaaConfigDir, getProfile, saveProfile, validateMaaProfileName } from './maaConfigService.ts';
 import {
@@ -420,8 +420,43 @@ async function migrateLegacyDocument(): Promise<{ document: ExecutionProfilesDoc
   };
 }
 
+/**
+ * 文档损坏时把原文件改名保留，并抛出可诊断错误。
+ *
+ * 不能用空文档或迁移结果覆盖：那会静默丢弃用户全部配置与计划，且原内容无法
+ * 恢复。改名后留在原目录，人工或后续工具仍可取回。
+ */
+async function quarantineCorruptDocument(error: unknown, path: string): Promise<never> {
+  const backupPath = `${path}.corrupt-${Date.now()}`;
+  try {
+    await rename(path, backupPath);
+  } catch (renameError) {
+    logger.error('备份损坏的执行配置文档失败', {
+      path,
+      error: renameError instanceof Error ? renameError.message : String(renameError)
+    });
+  }
+  logger.error('执行配置文档损坏，已备份等待人工修复', {
+    path,
+    backupPath,
+    error: error instanceof Error ? error.message : String(error)
+  });
+  throw agentError('AGENT_EXECUTION_PROFILES_DOCUMENT_CORRUPT', '执行配置文档已损坏，需要人工修复', {
+    statusCode: 500,
+    details: { path, backupPath },
+    retryable: false
+  });
+}
+
 async function loadDocumentLocked(): Promise<ExecutionProfilesDocument> {
-  const raw = await readDocumentFile();
+  const path = getExecutionProfilesPath();
+  let raw: unknown | null;
+  try {
+    raw = await readDocumentFile();
+  } catch (error) {
+    if (error instanceof JsonFileParseError) return quarantineCorruptDocument(error, path);
+    throw error;
+  }
   if (raw !== null) {
     const document = normalizeExecutionProfilesDocument(raw);
     if (JSON.stringify(document) !== JSON.stringify(raw)) await persistDocument(document);
