@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { promisify } from 'node:util';
 import { createLogger } from '../utils/logger.ts';
-import { getLogContext } from '../utils/logContext.ts';
+import { getLogContext, withExecutionLogContext } from '../utils/logContext.ts';
 import { redactLogText } from '../utils/logRedaction.ts';
 import { resolveBoundedInteger } from '../utils/numericQueryHelper.ts';
 import { normalizeCopilotCommandArgs } from './copilotUri.ts';
@@ -1307,6 +1307,25 @@ function resolveForceKillDelayMs(options: MaaStopOptions): number {
  * 重复请求只返回等待中；每份登记的计时器互相独立。
  */
 function requestManagedTaskStop(
+  task: MaaManagedTaskState,
+  forceKillDelayMs: number,
+  stopPorts: Required<MaaStopPorts>
+): MaaStopResult {
+  // 停止动作由另一个请求或页面触发，日志上下文属于发起方；只有显式切到被停
+  // 任务的身份，这些记录才会留在它的实时日志视图里。forceKillTimer 的升级
+  // 日志也在创建时继承同一上下文。
+  return task.ownerRunId
+    ? withExecutionLogContext(
+        {
+          runId: task.ownerRunId,
+          ...(task.ownerProfileId ? { profileId: task.ownerProfileId } : {})
+        },
+        () => stopManagedTask(task, forceKillDelayMs, stopPorts)
+      )
+    : stopManagedTask(task, forceKillDelayMs, stopPorts);
+}
+
+function stopManagedTask(
   task: MaaManagedTaskState,
   forceKillDelayMs: number,
   stopPorts: Required<MaaStopPorts>
