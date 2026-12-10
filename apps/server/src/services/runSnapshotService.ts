@@ -335,12 +335,15 @@ export async function buildAgentRunSnapshot({ lines = 80 }: AgentRunSnapshotOpti
   // 受管子进程与流程投影，不再只 enrich 全局排序里的第一个 run。
   const enrichedRuns: AgentRunSnapshotEntry[] = activeRuns.map(run => enrichAgentRun(run));
   const lease = await getMaaExecutionLeaseSnapshot();
+  // 最近日志按主 run 归属读取：并发设备下不能把 A 设备的日志当作所有 run 的
+  // recentLogs；没有活动 run 时保留全局投影供旧客户端使用。
+  const primaryRun = enrichedRuns[0] || null;
 
   return {
     ...task,
     schedule,
-    recentLogs: getRealtimeLogs(normalizeLineCount(lines)),
-    run: enrichedRuns[0] || null,
+    recentLogs: getRealtimeLogs(normalizeLineCount(lines), primaryRun ? { runId: primaryRun.runId } : {}),
+    run: primaryRun,
     activeRuns: enrichedRuns,
     lastRun: getLatestTerminalAgentRun(),
     occupancy: describeOccupancy({ activeRuns, task, schedule, lease })

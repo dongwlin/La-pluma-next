@@ -20,6 +20,21 @@ import { readNumericQuery } from './readDto.ts';
 import type { ReadRequest } from './readDto.ts';
 import { parseLogCleanupBody } from './logDto.ts';
 import type { LogFileRequest } from './logDto.ts';
+import type { MaaRealtimeLogFilter } from '../services/maaProcessService.ts';
+
+/** 实时日志范围：只接受字符串 query，空白按未提供处理，交给服务层解释。 */
+function readRealtimeLogFilter(query: unknown): MaaRealtimeLogFilter {
+  if (typeof query !== 'object' || query === null) return {};
+  const values = query as Record<string, unknown>;
+  const textOf = (value: unknown): string | null =>
+    typeof value === 'string' && value.trim() ? value.trim() : null;
+  const runId = textOf(values.runId);
+  const profileId = textOf(values.profileId);
+  return {
+    ...(runId ? { runId } : {}),
+    ...(profileId ? { profileId } : {})
+  };
+}
 
 export async function readRecentLogs(req: ReadRequest, res: ApiResponseWriter): Promise<void> {
   const lines = resolveBoundedInteger(readNumericQuery(req.query, 'lines'), {
@@ -27,12 +42,14 @@ export async function readRecentLogs(req: ReadRequest, res: ApiResponseWriter): 
     min: 1,
     max: MAX_REALTIME_LOG_LINES
   });
-  const payload: MaaRealtimeLogEntry[] = getRealtimeLogs(lines);
+  const payload: MaaRealtimeLogEntry[] = getRealtimeLogs(lines, readRealtimeLogFilter(req.query));
   return sendSuccess(res, req, payload);
 }
 
 export async function clearRecentLogs(req: ReadRequest, res: ApiResponseWriter): Promise<void> {
-  clearRealtimeLogs();
+  // 带 runId/profileId 时只清该范围，避免多设备并发时清掉其它执行；
+  // 不带条件保持旧的整缓冲清空语义。
+  clearRealtimeLogs(readRealtimeLogFilter(req.query));
   return sendSuccess(res, req, null, '实时日志已清空');
 }
 

@@ -405,7 +405,8 @@ function projectTaskStatus(tasks: MaaManagedTaskState[]): MaaTaskStatus {
     startTime: latest?.startTime ?? null,
     taskType: latest?.taskType ?? null,
     stopRequested: tasks.some(task => task.stopRequested),
-    logs: realtimeLogs
+    // 返回拷贝：调用方序列化期间子进程仍可能 push，不能暴露可变缓冲引用。
+    logs: realtimeLogs.slice()
   };
 }
 
@@ -447,19 +448,45 @@ export function getRunTaskProfileId(runId: string): string | null {
   return getRunTaskStatus(runId).profileId;
 }
 
-export function getRealtimeLogs(lines: unknown = 100): MaaRealtimeLogEntry[] {
+export interface MaaRealtimeLogFilter {
+  runId?: string | null;
+  profileId?: string | null;
+}
+
+export function getRealtimeLogs(
+  lines: unknown = 100,
+  filter: MaaRealtimeLogFilter = {}
+): MaaRealtimeLogEntry[] {
   // 直接调用也受限：非法输入回落默认值，有限值截断并夹取到公开行数上限。
   const lineCount = resolveBoundedInteger(lines, {
     defaultValue: 100,
     min: 1,
     max: MAX_REALTIME_LOG_LINES
   });
-  const startIndex = Math.max(0, realtimeLogs.length - lineCount);
-  return realtimeLogs.slice(startIndex);
+  const runId = typeof filter.runId === 'string' && filter.runId ? filter.runId : null;
+  const profileId = typeof filter.profileId === 'string' && filter.profileId ? filter.profileId : null;
+  const source = runId || profileId
+    ? realtimeLogs.filter(entry =>
+      (!runId || entry.runId === runId) && (!profileId || entry.profileId === profileId))
+    : realtimeLogs;
+  const startIndex = Math.max(0, source.length - lineCount);
+  return source.slice(startIndex);
 }
 
-export function clearRealtimeLogs(): void {
-  realtimeLogs.length = 0;
+/** 清空实时日志；带过滤条件时只移除匹配条目，不带条件保持旧的整缓冲清空语义。 */
+export function clearRealtimeLogs(filter: MaaRealtimeLogFilter = {}): void {
+  const runId = typeof filter.runId === 'string' && filter.runId ? filter.runId : null;
+  const profileId = typeof filter.profileId === 'string' && filter.profileId ? filter.profileId : null;
+  if (!runId && !profileId) {
+    realtimeLogs.length = 0;
+    return;
+  }
+  for (let index = realtimeLogs.length - 1; index >= 0; index -= 1) {
+    const entry = realtimeLogs[index]!;
+    if ((!runId || entry.runId === runId) && (!profileId || entry.profileId === profileId)) {
+      realtimeLogs.splice(index, 1);
+    }
+  }
 }
 
 function trimRealtimeLogs(): void {
