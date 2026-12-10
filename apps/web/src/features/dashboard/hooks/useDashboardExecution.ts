@@ -19,6 +19,8 @@ import { describeDashboardRunTerminal } from '../model/runNotice'
 
 export const DASHBOARD_EXECUTION_SCOPE = 'dashboard'
 
+const DASHBOARD_CHAIN_OPERATION_ID = 'run_daily_chain'
+
 const EMPTY_ACTIVE_RUNS: readonly AgentRun[] = []
 
 export interface DashboardFlowStartOutcome {
@@ -56,12 +58,15 @@ export function useDashboardExecution({
 }: UseDashboardExecutionOptions): DashboardExecution {
   const execution = useExecutionSnapshot(controller)
   const status = summarizeRunStatus(execution)
+  // 链按 plan.profileIds 串行跨越多个配置，提交时的活动配置不是它的归属；
+  // 只按 scope 与操作标识认领，切换配置后仍由本页继续观察与提示终态。
+  const isChain = execution.trackedOperationId === DASHBOARD_CHAIN_OPERATION_ID
   const owned = execution.trackedScope === DASHBOARD_EXECUTION_SCOPE
-    && isTrackedProfileMatch(execution, profileId)
+    && (isChain || isTrackedProfileMatch(execution, profileId))
   const ownedRun = owned ? execution.trackedRun : null
   const ownedActive = Boolean(
     execution.trackedRun && isActiveRunState(execution.trackedRun.state)
-      && isTrackedProfileMatch(execution, profileId),
+      && (isChain || isTrackedProfileMatch(execution, profileId)),
   )
   // 其它配置的 run 不再拦下当前配置的启动：设备冲突由服务端按设备租约拒绝。
   const isBusy = ownedActive || status.phase === 'occupied' || status.phase === 'unknown'
@@ -102,7 +107,8 @@ export function useDashboardExecution({
       const result = await controller.submitExecution(
         'run_daily_chain',
         ({ idempotencyKey, signal }) => executeExecutionPlan(planId, { idempotencyKey, signal }),
-        { scope: DASHBOARD_EXECUTION_SCOPE, profileId },
+        // 链的配置来自计划的 profileIds，与当前活动配置无关：不带 profile 身份。
+        { scope: DASHBOARD_EXECUTION_SCOPE },
       )
 
       if (!result.success) {
@@ -140,7 +146,7 @@ export function useDashboardExecution({
         type: 'warning',
       }
     }
-  }, [controller, isBusy, notify, profileId])
+  }, [controller, isBusy, notify])
 
   return {
     status,
