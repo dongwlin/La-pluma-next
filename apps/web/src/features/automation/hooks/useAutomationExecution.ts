@@ -337,8 +337,10 @@ export function useAutomationExecution({
   }, [announceTerminal, controller, isRunning, notify])
 
   const stop = useCallback(async () => {
+    // 只停止本页认领的 run：身份可能已被另一页面或后来提交的 run 覆盖。
+    if (!owned) return
     if (stopRequestRef.current) return
-    const trackedRunId = controller.getState().trackedRunId
+    const trackedRunId = ownedRunId
     if (!trackedRunId) return
 
     observedActiveRunRef.current = trackedRunId
@@ -365,7 +367,7 @@ export function useAutomationExecution({
       stopRequestRef.current = false
       setStopRequestPending(false)
     }
-  }, [controller, notify])
+  }, [controller, notify, owned, ownedRunId])
 
   const isStopping = isRunning
     && (trackedRun?.state === 'stopping' || stopRequestPending || stopAcknowledged)
