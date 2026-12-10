@@ -280,10 +280,8 @@ function readLocalStore(storage: Storage, profileId: string): LocalDraftStore {
     const store = normalizeLocalStore(JSON.parse(stored))
     if (store) return store
   } catch {
-    storage.removeItem(EXECUTION_PROFILES_LOCAL_STORAGE_KEY)
     return createEmptyLocalStore()
   }
-  storage.removeItem(EXECUTION_PROFILES_LOCAL_STORAGE_KEY)
   return createEmptyLocalStore()
 }
 
