@@ -71,11 +71,14 @@ export default function ExecutionProfileSwitcher() {
     // 计划必须引用存在的配置，删除配置会连带删除引用它的计划；这里必须明说，
     // 不能让用户以为计划还在。
     const removedPlanCount = result.removedPlanCount ?? 0
+    const pendingCleanupCount = result.pendingCleanupCount ?? 0
+    const notes = [
+      ...(removedPlanCount > 0 ? [`同时删除了 ${removedPlanCount} 个引用该配置的计划`] : []),
+      ...(pendingCleanupCount > 0 ? [`${pendingCleanupCount} 项数据未能删除，需要手动清理`] : []),
+    ]
     notify(
-      removedPlanCount > 0
-        ? `${baseMessage}；同时删除了 ${removedPlanCount} 个引用该配置的计划`
-        : baseMessage,
-      removedPlanCount > 0 ? 'warning' : 'success',
+      notes.length > 0 ? `${baseMessage}；${notes.join('；')}` : baseMessage,
+      notes.length > 0 ? 'warning' : 'success',
       { id: PROFILE_NOTICE_ID },
     )
   }
