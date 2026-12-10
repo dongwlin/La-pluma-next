@@ -26,7 +26,8 @@ import { getEnabledAwardItems, parseAwardExecutionActions } from './awardResultS
 import { parseRecruitExecutionAction } from './recruitResultService.ts';
 import { parseInfrastExecutionAction } from './infrastResultService.ts';
 import { parseMallExecutionAction } from './mallResultService.ts';
-import { createFightExecutionAction, isFightSanityDepleted } from './fightResultService.ts';
+import { createFightExecutionAction } from './fightResultService.ts';
+import { normalizeStageTimes } from './fightStageTimes.ts';
 import { parseGameTaskExecutionAction, readOperProgressPlans } from './gameTaskResultService.ts';
 import type { GameTaskExecutionAction } from './gameTaskResultService.ts';
 import type { FightExecutionAction, FightStructuredStatistics } from './fightResultService.ts';
@@ -1185,7 +1186,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
               const parts = s.trim().split(':');
               return {
                 stage: parts[0],
-                times: parts[1] || ''
+                times: normalizeStageTimes(parts[1] || '')
               };
             }).filter(s => s.stage);
 
@@ -1260,7 +1261,6 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
                   reportResults.push(...reportSummary.reportResults);
                   reportSummary.diagnostics.forEach(diagnostic => executionWarnings.add(diagnostic.message));
 
-                  // 检查理智状态（传入关卡名称用于排除剿灭）
                   const output = (result.stdout || '') + (result.stderr || '');
                   logger.debug('检查理智状态', {
                     scheduleId,
@@ -1271,13 +1271,6 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
                     scheduleId,
                     preview: output.substring(0, 200)
                   });
-
-                  if (isFightSanityDepleted(output, stage)) {
-                    logger.info('检测到理智已耗尽', { scheduleId, stage });
-                    sanityDepleted = true;
-                  } else {
-                    logger.debug('未检测到理智耗尽', { scheduleId, stage });
-                  }
 
                   const summary = result.stdout
                     ? parseTaskSummary(`${task.name} (${stage})`, result.stdout, logger)
@@ -1296,11 +1289,18 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
                     scope.profileId,
                     stage
                   );
-                  addFightAction(createFightExecutionAction(`${task.name} (${stage})`, stage, {
+                  const fightAction = createFightExecutionAction(`${task.name} (${stage})`, stage, {
                     summary,
                     output,
                     statistics: fightStatistics
-                  }));
+                  });
+                  if (fightAction.sanityDepleted) {
+                    logger.info('检测到理智已耗尽', { scheduleId, stage });
+                    sanityDepleted = true;
+                  } else {
+                    logger.debug('未检测到理智耗尽', { scheduleId, stage });
+                  }
+                  addFightAction(fightAction);
                 } catch (error) {
                   if (executionStatus.shouldStop || abortController.signal.aborted) {
                     logger.warn('当前关卡已被终止，不再执行后续关卡', { scheduleId, stage });

@@ -1,6 +1,7 @@
 import { execMaaCommand } from './maaExecutionService.ts';
 import { withMaaExecutionLease } from './executionCoordinatorService.ts';
 import { createFightExecutionAction } from './fightResultService.ts';
+import { normalizeStageTimes } from './fightStageTimes.ts';
 import type { MaaCommandOutput, MaaProcessLifecycle } from './maaProcessService.ts';
 import type { MaaExecutionLeaseRequest } from './executionCoordinatorService.ts';
 import type { FightExecutionAction } from './fightResultService.ts';
@@ -79,7 +80,7 @@ function parseStageText(value: string): FightStageEntry {
   if (separator <= 0) return { stage: value.trim(), times: '' };
   return {
     stage: value.slice(0, separator).trim(),
-    times: value.slice(separator + 1).trim()
+    times: normalizeStageTimes(value.slice(separator + 1))
   };
 }
 
@@ -108,7 +109,7 @@ export function normalizeFightStages(
     if (typeof item !== 'object' || item === null) continue;
     const parsedEntries = parseStageList(textOf(readRecordField(item, 'stage')));
     if (!parsedEntries.length) continue;
-    const explicitTimes = textOf(readRecordField(item, 'times')).trim();
+    const explicitTimes = normalizeStageTimes(readRecordField(item, 'times'));
     for (const parsed of parsedEntries) {
       entries.push({
         stage: parsed.stage,

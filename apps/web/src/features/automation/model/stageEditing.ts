@@ -85,6 +85,14 @@ export function setStageName(stages: StageList, index: number, stage: string): S
   return nextStages
 }
 
+/** 关卡次数：正数才是上限，空值与 0 都表示不限制局数。 */
+export function normalizeStageTimes(times: string | undefined): string {
+  const text = (times ?? '').trim()
+  if (!text) return ''
+  const parsed = Number(text)
+  return Number.isFinite(parsed) && parsed <= 0 ? '' : text
+}
+
 /** 修改执行次数；字符串行升级为对象形状。缺失索引返回原数组引用。 */
 export function setStageTimes(stages: StageList, index: number, times: string): StageList {
   const currentStage = stages[index]
@@ -92,12 +100,12 @@ export function setStageTimes(stages: StageList, index: number, times: string): 
 
   const nextStages = [...stages]
   nextStages[index] = typeof currentStage === 'string'
-    ? { stage: currentStage, times }
-    : { ...currentStage, times }
+    ? { stage: currentStage, times: normalizeStageTimes(times) }
+    : { ...currentStage, times: normalizeStageTimes(times) }
   return nextStages
 }
 
-/** 按步进调整次数，最低为 0；智能关卡不参与次数编辑。 */
+/** 按步进调整次数，非正数即不设上限；智能关卡不参与次数编辑。 */
 export function stepStageTimes(stages: StageList, index: number, delta: number): StageList {
   const currentStage = stages[index]
   if (!currentStage || isSmartStage(currentStage)) return stages

@@ -57,12 +57,12 @@ function getErrorText(error: unknown): string {
   return [record.message, record.stdout, record.stderr].filter(Boolean).join('\n');
 }
 
-export function isFightSanityDepleted(output: string | null | undefined, stage: string | null | undefined = ''): boolean {
+export function isFightSanityDepleted(
+  output: string | null | undefined,
+  statistics: FightStructuredStatistics | null = null
+): boolean {
   const text = String(output || '');
-  if (!text) return false;
-
   const lowerOutput = text.toLowerCase();
-  const lowerStage = String(stage || '').toLowerCase();
   const sanityPatterns = [
     'sanity is not enough',
     '理智不足',
@@ -74,14 +74,23 @@ export function isFightSanityDepleted(output: string | null | undefined, stage: 
   ];
 
   if (sanityPatterns.some(pattern => lowerOutput.includes(pattern))) return true;
-  if (/fight\s+(?:[a-z0-9-]+\s+)?0\s+times?/i.test(text)) return true;
+  return statistics !== null && statistics.battles === 0 && statistics.sanityBeforeStage === 0;
+}
 
+/** 结构化摘要与回调都没有记录任何一局作战时，判定为未真正开战。 */
+function observedNoBattle(
+  output: string | null | undefined,
+  stage: string,
+  statistics: FightStructuredStatistics | null
+): boolean {
+  if (statistics) return statistics.battles === 0;
+  const text = String(output || '');
+  if (!text) return false;
   if (text.includes('Summary') && text.includes('[Fight]') && text.includes('Completed')) {
     const hasFightRecord = /Fight\s+[A-Z0-9-]+\s+[1-9]\d*\s+times?/i.test(text);
-    const isAnnihilation = lowerStage.includes('annihilation') || lowerStage.includes('剿灭');
-    if (!hasFightRecord && !isAnnihilation) return true;
+    const isAnnihilation = stage.toLowerCase().includes('annihilation') || stage.includes('剿灭');
+    return !hasFightRecord && !isAnnihilation;
   }
-
   return false;
 }
 
@@ -102,7 +111,8 @@ export function createFightExecutionAction(
   const output = String(options.output || '');
   const errorText = getErrorText(options.error);
   const combinedOutput = [output, errorText].filter(Boolean).join('\n');
-  const sanityDepleted = isFightSanityDepleted(combinedOutput, stage);
+  const sanityDepleted = isFightSanityDepleted(combinedOutput, statistics);
+  const noBattle = times === 0 && observedNoBattle(combinedOutput, stage, statistics);
   const baseAction: Omit<FightExecutionAction, 'status' | 'message'> = {
     task: taskName,
     action: 'fight',
@@ -156,11 +166,11 @@ export function createFightExecutionAction(
     };
   }
 
-  if (times === 0 && sanityDepleted) {
+  if (noBattle) {
     return {
       ...baseAction,
       status: 'skipped',
-      message: `${stage || '当前关卡'}未开始作战：理智已耗尽`
+      message: `${stage || '当前关卡'}未执行作战：${sanityDepleted ? '理智已耗尽' : '未观察到作战记录'}`
     };
   }
 

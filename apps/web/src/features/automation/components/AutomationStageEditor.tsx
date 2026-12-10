@@ -11,6 +11,7 @@ import {
   findTrainingOperators,
   insertSmartStages,
   isSmartStage,
+  normalizeStageTimes,
   removeSmartStages,
   removeStageAt,
   resolveStageList,
@@ -152,7 +153,7 @@ export default function AutomationStageEditor({
           const isSmartStageRow = isSmartStage(stageItem)
           const isPinnedStage = typeof stageItem === 'object' && stageItem.pinned === true
           const stageName = typeof stageItem === 'string' ? stageItem : stageItem.stage
-          const stageTimes = typeof stageItem === 'string' ? '' : (stageItem.times || '')
+          const stageTimes = typeof stageItem === 'string' ? '' : normalizeStageTimes(stageItem.times)
           const canDeleteStage = stages.length > 1 && !isSmartStageRow
           const suggestionsId = `${fieldId}-${stageIndex}-suggestions`
 
@@ -206,7 +207,7 @@ export default function AutomationStageEditor({
                     label={`${field.label} ${stageIndex + 1} 执行次数`}
                     value={stageTimes}
                     onValueChange={value => updateStageTimes(stageIndex, value)}
-                    placeholder="0"
+                    placeholder="不限"
                     disabled={stageControlsDisabled || isSmartStageRow}
                     min="0"
                     autoComplete="off"

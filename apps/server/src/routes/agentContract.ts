@@ -483,7 +483,7 @@ export const AGENT_OPERATIONS: readonly RegisteredAgentOperation[] = Object.free
                 required: ['stage'],
                 properties: {
                   stage: { type: 'string', examples: ['CE-6'] },
-                  times: { type: ['integer', 'string'], description: 'Optional per-stage run count, passed as --times to that stage command.' }
+                  times: { type: ['integer', 'string'], description: 'Optional per-stage run count, passed as --times to that stage command. Omit it or pass 0 to fight without a run limit.' }
                 }
               }
             ]

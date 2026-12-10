@@ -18,6 +18,7 @@ import type { TaskFlowItem } from '../types'
 import { findAutomationTaskDefaults } from './automationTaskDefaults'
 import { placeClosedownLast } from './taskFlowSort'
 import { normalizeInfrastTaskParams } from './infrastScheduleEditing'
+import { normalizeStageTimes } from './stageEditing'
 
 export const LEGACY_AUTOMATION_TASK_FLOW_KEY = 'maa-task-flow'
 export const LEGACY_AUTOMATION_SCHEDULE_KEY = 'maa-schedule'
@@ -67,6 +68,13 @@ export function migrateTaskParams<T extends Record<string, unknown>>(task: T): T
     }
     delete params.expiringMedicine
     params.medicineExpireDays ??= 0
+    if (Array.isArray(params.stages)) {
+      params.stages = params.stages.map(stage => (
+        isRecord(stage) ? { ...stage, times: normalizeStageTimes(String(stage.times ?? '')) } : stage
+      ))
+    } else if (params.times !== undefined) {
+      params.stages = [{ stage: String(params.stage ?? ''), times: normalizeStageTimes(String(params.times ?? '')) }]
+    }
     params.drops ??= ''
     params.clientType ??= ''
     params.DrGrandet ??= false

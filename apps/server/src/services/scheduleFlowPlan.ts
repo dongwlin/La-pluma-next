@@ -1,5 +1,6 @@
 import { DEFAULT_CLIENT_TYPE } from '../config/connectionDefaults.ts';
 import { normalizeGameTaskParams, validateGameTaskParams } from './gameTaskConfigService.ts';
+import { normalizeStageTimes } from './fightStageTimes.ts';
 
 // 流程计划与命令构建：只处理任务流程数据，不读取设备连接、用户配置或通知状态。
 // 公开入口保持 `unknown`，只校验到“对象数组”，字段级结构按调度任务契约在执行期读取，
@@ -197,7 +198,7 @@ function normalizeStageEntry(entry: ScheduledTaskStageEntry): NormalizedStageEnt
   if (typeof entry === 'string') return { stage: entry, times: '' };
   // 与既有构建一致：对象条目读取 stage；null 等无效条目按属性访问失败处理。
   if (typeof entry === 'object' && entry.stage) {
-    return { stage: entry.stage, times: entry.times ?? '' };
+    return { stage: entry.stage, times: normalizeStageTimes(entry.times) };
   }
   return { stage: '', times: '' };
 }
@@ -335,7 +336,7 @@ export function buildScheduledTaskCommand(
     }
   } else if (commandId === 'fight') {
     const stages: ScheduledTaskStageEntry[] = task.params.stages
-      || [{ stage: task.params.stage || '', times: task.params.times || '' }];
+      || [{ stage: task.params.stage || '', times: normalizeStageTimes(task.params.times) }];
     const fightClientType = explicitClientTypeOf(task.params.clientType)
       ?? explicitClientTypeOf(flowClientType);
 
