@@ -11,7 +11,7 @@
 
 import { AsyncLocalStorage } from 'async_hooks';
 import { randomUUID } from 'crypto';
-import { link, mkdir, open, readdir, readFile, unlink } from 'fs/promises';
+import { link, mkdir, open, readdir, readFile, rename, unlink } from 'fs/promises';
 import type { FileHandle } from 'fs/promises';
 import { basename, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
@@ -229,20 +229,46 @@ export async function getMaaExecutionLeaseSnapshot(
   return { state: 'free', owner: null };
 }
 
+type ReclaimOutcome =
+  | { status: 'missing' }
+  | { status: 'live'; owner: MaaExecutionOwner }
+  | { status: 'reclaimed' }
+  | { status: 'replaced' };
+
 /**
  * 回收一个确认已失效的锁；未知内容一律视为仍被占用并拒绝获取。
- * 返回值只用于 live owner：null 表示可以继续尝试创建，owner 表示锁仍被活进程持有。
+ *
+ * 回收先把锁文件 rename 到本次调用独有的名字：同一个源文件只能被一次 rename
+ * 移走，因此两个进程不会都认为自己回收了同一份陈旧锁。rename 后核对内容，
+ * 若移走的其实是别人刚发布的锁，用 link 放回原名（已有更新的锁时不覆盖）。
  */
-async function reclaimLockIfStale(lockPath: string): Promise<MaaExecutionOwner | null> {
+async function reclaimLockIfStale(lockPath: string): Promise<ReclaimOutcome> {
   const read = await readLeaseFile(lockPath);
-  if (read.state === 'missing') return null;
+  if (read.state === 'missing') return { status: 'missing' };
   if (read.state === 'unreadable' || read.state === 'invalid') {
     // 无法核实的锁不能当作 stale：内容损坏也可能是另一个进程正在写入或持有。
     throw new MaaExecutionBusyError(null);
   }
-  if (isProcessAlive(read.owner.pid)) return read.owner;
-  await unlinkLock(lockPath);
-  return null;
+  if (isProcessAlive(read.owner.pid)) return { status: 'live', owner: read.owner };
+
+  const claimPath = `${lockPath}.${process.pid}.${randomUUID()}.reclaim`;
+  try {
+    await rename(lockPath, claimPath);
+  } catch (error) {
+    if (errorCodeOf(error) === 'ENOENT') return { status: 'missing' };
+    throw error;
+  }
+  const claimed = await readLeaseFile(claimPath);
+  const claimedSameOwner = claimed.state === 'present'
+    && claimed.owner.pid === read.owner.pid
+    && claimed.owner.startedAt === read.owner.startedAt;
+  if (!claimedSameOwner) {
+    await link(claimPath, lockPath).catch(error => {
+      if (errorCodeOf(error) !== 'EEXIST') throw error;
+    });
+  }
+  await unlinkLock(claimPath);
+  return claimedSameOwner ? { status: 'reclaimed' } : { status: 'replaced' };
 }
 
 async function unlinkLock(lockPath: string): Promise<void> {
@@ -263,16 +289,12 @@ function isLockHeldInCurrentFlow(lockPath: string): boolean {
 async function assertBaseLockClear(): Promise<void> {
   const baseLockPath = getLockPath(null);
   if (isLockHeldInCurrentFlow(baseLockPath)) return;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const read = await readLeaseFile(baseLockPath);
-    if (read.state === 'missing') return;
-    if (read.state === 'unreadable' || read.state === 'invalid') {
-      throw new MaaExecutionBusyError(null);
-    }
-    if (isProcessAlive(read.owner.pid)) throw new MaaExecutionBusyError(read.owner);
-    await unlinkLock(baseLockPath);
+  const outcome = await reclaimLockIfStale(baseLockPath);
+  if (outcome.status === 'live') throw new MaaExecutionBusyError(outcome.owner);
+  if (outcome.status === 'replaced') {
+    // 回收时发现锁已被别人替换：不能证明现在空闲，交给下一次获取判断。
+    throw new MaaExecutionBusyError(null);
   }
-  throw new MaaExecutionBusyError(null);
 }
 
 /**
@@ -280,21 +302,13 @@ async function assertBaseLockClear(): Promise<void> {
  * 其它设备的存活或无法解析的锁都拒绝获取。
  */
 async function assertDeviceLocksClear(): Promise<void> {
-  let unknown = false;
   for (const lockPath of await listDeviceLockPaths()) {
-    const read = await readLeaseFile(lockPath);
-    if (read.state === 'missing') continue;
-    if (read.state === 'present') {
-      if (isProcessAlive(read.owner.pid)) {
-        if (isLockHeldInCurrentFlow(lockPath)) continue;
-        throw new MaaExecutionBusyError(read.owner);
-      }
-      await unlinkLock(lockPath);
-      continue;
+    const outcome = await reclaimLockIfStale(lockPath);
+    if (outcome.status === 'live' && !isLockHeldInCurrentFlow(lockPath)) {
+      throw new MaaExecutionBusyError(outcome.owner);
     }
-    unknown = true;
+    if (outcome.status === 'replaced') throw new MaaExecutionBusyError(null);
   }
-  if (unknown) throw new MaaExecutionBusyError(null);
 }
 
 /**
@@ -399,8 +413,8 @@ async function acquireLeaseForScope(
       };
     } catch (error) {
       if (errorCodeOf(error) !== 'EEXIST') throw error;
-      const liveOwner = await reclaimLockIfStale(lockPath);
-      if (liveOwner) throw new MaaExecutionBusyError(liveOwner);
+      const outcome = await reclaimLockIfStale(lockPath);
+      if (outcome.status === 'live') throw new MaaExecutionBusyError(outcome.owner);
     }
   }
 
