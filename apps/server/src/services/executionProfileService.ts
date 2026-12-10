@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { copyFile, readdir, rm, stat } from 'node:fs/promises';
@@ -67,9 +68,21 @@ const SCHEDULE_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const MAX_PROFILE_NAME_LENGTH = 64;
 
 let documentQueue: Promise<unknown> = Promise.resolve();
+const documentLockScope = new AsyncLocalStorage<boolean>();
 
+/**
+ * 串行化执行配置文档的读改写。
+ *
+ * 队列不可重入：持锁回调里再次调用任何加锁入口都会永久等待自己。这里显式
+ * 检测重入并抛出可诊断错误，避免把这种误用变成整个进程的静默挂起。
+ */
 function withDocumentLock<T>(operation: () => Promise<T>): Promise<T> {
-  const current = documentQueue.catch(() => undefined).then(operation);
+  if (documentLockScope.getStore()) {
+    throw new TypeError('执行配置文档锁不可重入：持锁回调内不能再次读写文档');
+  }
+  const current = documentQueue
+    .catch(() => undefined)
+    .then(() => documentLockScope.run(true, operation));
   documentQueue = current;
   return current;
 }
