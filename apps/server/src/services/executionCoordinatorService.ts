@@ -61,8 +61,10 @@ export interface MaaExecutionLease {
   owner: MaaExecutionOwner;
   lockPath: string;
   deviceKey: string | null;
-  /** true 表示同一异步流内的重入租约，release 只减少深度。 */
+  /** true 表示同一异步流内复用已持有租约的重入句柄。 */
   reentrant: boolean;
+  /** 租约是否已释放；上下文里残留的条目据此失效，不再算作重入。 */
+  readonly released: boolean;
   release(): Promise<void>;
 }
 
@@ -348,10 +350,14 @@ async function acquireLeaseForScope(
 ): Promise<MaaExecutionLease> {
   const lockPath = getLockPath(deviceKey);
   const active = executionContext.getStore()?.get(lockPath);
-  if (active) {
+  if (active && !active.lease.released) {
     // 重入不写锁、也不改变上下文里的条目：释放责任只属于取得租约的调用方，
     // 嵌套执行的 release 是空操作。
-    return { ...active.lease, reentrant: true, release: async () => undefined };
+    return {
+      ...active.lease,
+      reentrant: true,
+      release: async () => undefined
+    };
   }
 
   // 关闭开始后不再授予新的设备变更权。已经持有租约的执行（流程步、重入调用）
@@ -387,11 +393,14 @@ async function acquireLeaseForScope(
         throw error;
       }
       let released = false;
-      return {
+      const lease: MaaExecutionLease = {
         owner: metadata,
         lockPath,
         deviceKey,
         reentrant: false,
+        get released() {
+          return released;
+        },
         release: async () => {
           if (released) return;
           released = true;
@@ -405,6 +414,7 @@ async function acquireLeaseForScope(
           }
         }
       };
+      return lease;
     } catch (error) {
       if (errorCodeOf(error) !== 'EEXIST') throw error;
       const outcome = await reclaimLockIfStale(lockPath);
@@ -436,16 +446,29 @@ export async function withMaaExecutionLease<T>(
  * 在已经取得的租约上下文中运行回调：嵌套执行器复用同一份租约，不再尝试加锁。
  * 释放责任属于取得租约的调用方；后台执行需要跨 HTTP 返回继续持锁时使用，
  * 使执行结束后的日志摘要仍在租约内采集。
+ *
+ * 回调可能是 async：`executionContext.run` 在第一个 await 处就会返回 Promise，
+ * 因此不能在调用返回时立即清理 store，否则回调后半段的嵌套租约获取会被当成
+ * 非重入并对同一把锁重复 publish（EEXIST → 409）。这里等回调真正结束后再摘除
+ * 条目；迟到的异步资源仍会看到条目，但条目里的租约已带 `released` 标记，
+ * `acquireLeaseForScope` 会据此重新走加锁流程，不会跳过互斥。
  */
 export function runWithMaaExecutionLeaseContext<T>(lease: MaaExecutionLease, callback: () => T): T {
   const store = new Map(executionContext.getStore() ?? []);
-  store.set(lease.lockPath, { lease });
-  try {
-    return executionContext.run(store, callback);
-  } finally {
-    // 租约上下文只覆盖本次回调：回调期内创建的异步资源会一直携带这份 store，
-    // 若它们晚于租约释放才运行，残留条目会让真实的新申请被误判为重入并跳过
-    // 加锁。显式摘除，使这类迟到回调至少不再持有“已释放的租约”。
-    store.delete(lease.lockPath);
+  const entry: ExecutionContextEntry = { lease };
+  store.set(lease.lockPath, entry);
+
+  const cleanup = (): void => {
+    // 只移除本次写入的条目：回调内可能已经用同名锁替换过条目（新租约），
+    // 不能误删后来者的上下文。
+    if (store.get(lease.lockPath) === entry) store.delete(lease.lockPath);
+  };
+
+  const run = (): T => executionContext.run(store, callback);
+  const result = run();
+  if (result instanceof Promise) {
+    return result.finally(cleanup) as T;
   }
+  cleanup();
+  return result;
 }
