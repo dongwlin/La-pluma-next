@@ -209,6 +209,18 @@ interface TaskTypeSource {
   id?: unknown;
 }
 
+/** 账户级 Core 任务：只能经 `run` + 动态任务执行，maa-cli 没有同名子命令。 */
+const DYNAMIC_TASK_TYPES_BY_COMMAND: Readonly<Record<string, string>> = Object.freeze({
+  award: 'Award',
+  infrast: 'Infrast',
+  recruit: 'Recruit',
+  mall: 'Mall',
+  depot: 'Depot',
+  operbox: 'OperBox',
+  operprogress: 'OperProgress',
+  switchtheme: 'SwitchTheme'
+});
+
 /** 预定义命令对应的 Core 任务类型；只有这些类型有可复用的参数约束。 */
 function resolveTaskValidationType(task: TaskTypeSource): string | null {
   if (typeof task.taskType === 'string' && task.taskType) return task.taskType;
@@ -217,7 +229,8 @@ function resolveTaskValidationType(task: TaskTypeSource): string | null {
     : String(task.id || '').split('-')[0];
   if (commandId === 'fight') return 'Fight';
   if (commandId === 'startup') return 'StartUp';
-  return null;
+  // 旧持久化或 API 写入的账户级条目可能没有 taskType，按命令补齐同一校验类型。
+  return DYNAMIC_TASK_TYPES_BY_COMMAND[commandId] ?? null;
 }
 
 function isPresent(value: unknown): boolean {
@@ -232,11 +245,18 @@ function normalizeStartUpParams(params: ScheduledTaskParams): Record<string, unk
   return dynamicParams;
 }
 
+function resolveDynamicTaskType(task: ScheduledTask, commandId: string): string | null {
+  if (typeof task.taskType === 'string' && task.taskType) return task.taskType;
+  return DYNAMIC_TASK_TYPES_BY_COMMAND[commandId] ?? null;
+}
+
 export function buildScheduledTaskCommand(
   task: ScheduledTask,
   connectionDefaults: ScheduleConnectionDefaults = {},
   flowClientType?: string
 ): ScheduledTaskCommand {
+  const commandId = task.commandId || task.id.split('-')[0];
+  const dynamicTaskType = resolveDynamicTaskType(task, commandId);
   const validationType = resolveTaskValidationType(task);
   const normalizedParams = normalizeGameTaskParams(validationType ?? '', task.params || {});
   if (normalizedParams.error) throw new Error(normalizedParams.error);
@@ -245,9 +265,9 @@ export function buildScheduledTaskCommand(
     if (validationMessage) throw new Error(validationMessage);
   }
 
-  if (task.taskType) {
+  if (dynamicTaskType) {
     const params: ScheduledTaskParams = { ...normalizedParams.params };
-    if (task.taskType === 'Recruit') {
+    if (dynamicTaskType === 'Recruit') {
       if (params.preserve_tags === undefined && params.skip_robot === true) {
         params.preserve_tags = ['支援机械'];
       }
@@ -258,20 +278,20 @@ export function buildScheduledTaskCommand(
       }
       delete params.skip_robot;
     }
-    if (task.taskType === 'Infrast' && Number(params.mode) === 10000 && !String(params.filename || '').trim()) {
+    if (dynamicTaskType === 'Infrast' && Number(params.mode) === 10000 && !String(params.filename || '').trim()) {
       throw new Error('自定义换班需要填写排班文件路径');
     }
-    if (task.taskType === 'Infrast' && Number(params.mode) === 10000 && params.plan_index === undefined) {
+    if (dynamicTaskType === 'Infrast' && Number(params.mode) === 10000 && params.plan_index === undefined) {
       params.plan_index = 0;
     }
     const taskConfigParams: Record<string, unknown> = {};
     const taskConfig = {
       name: task.name,
-      type: task.taskType,
+      type: dynamicTaskType,
       params: taskConfigParams
     };
 
-    if (task.taskType === 'StartUp') {
+    if (dynamicTaskType === 'StartUp') {
       Object.assign(taskConfigParams, normalizeStartUpParams(params));
     } else {
       Object.keys(params).forEach(key => {
@@ -281,7 +301,7 @@ export function buildScheduledTaskCommand(
         if (typeof value === 'boolean') {
           taskConfigParams[key] = value;
         } else if (Array.isArray(value)) {
-          if (value.length > 0 || keepsEmptyArray(task.taskType, key)) {
+          if (value.length > 0 || keepsEmptyArray(dynamicTaskType, key)) {
             taskConfigParams[key] = value;
           }
         } else if (typeof value === 'string' && value.trim().startsWith('[') && value.trim().endsWith(']')) {
@@ -304,8 +324,6 @@ export function buildScheduledTaskCommand(
       taskConfig: JSON.stringify(taskConfig)
     };
   }
-
-  const commandId = task.commandId || task.id.split('-')[0];
 
   // `maa startup` 只能启动游戏；关闭启动开关时改走 MaaCore StartUp 动态任务。
   if (commandId === 'startup' && task.params.start_game_enabled === false) {
