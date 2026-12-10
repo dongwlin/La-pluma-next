@@ -572,6 +572,11 @@ export async function readMaaLogChunk(
   return readMaaLogChunkInternal(checkpoint, resolveLogChunkBudget(maxBytes), readPorts, true);
 }
 
+function isMissingPathError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error
+    && (error as { code?: unknown }).code === 'ENOENT';
+}
+
 export async function getLogFiles(profileId?: string): Promise<MaaLogFileEntry[]> {
   try {
     const logDir = await getMaaLogDir(profileId);
@@ -580,6 +585,8 @@ export async function getLogFiles(profileId?: string): Promise<MaaLogFileEntry[]
 
     return files;
   } catch (error) {
+    // 设备尚未执行过就没有目录，这是「没有日志」而不是失败。
+    if (isMissingPathError(error)) return [];
     logger.error('获取日志文件列表失败', { error: error instanceof Error ? error.message : String(error) });
     return [];
   }
@@ -786,6 +793,7 @@ export async function getDebugScreenshots(profileId?: string): Promise<MaaDebugS
 
     return screenshots;
   } catch (error) {
+    if (isMissingPathError(error)) return [];
     logger.error('获取调试截图失败', { error: error instanceof Error ? error.message : String(error) });
     return [];
   }
