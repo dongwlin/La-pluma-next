@@ -601,11 +601,17 @@ export interface DeleteExecutionProfileOptions {
   confirmDeleteData?: boolean;
 }
 
+export interface DeleteExecutionProfileResult {
+  document: ExecutionProfilesDocument;
+  /** 因引用被删配置而一并删除的计划；调用方需要显式提示用户。 */
+  removedPlans: Array<{ id: string; name: string }>;
+}
+
 export async function deleteExecutionProfile(
   profileId: unknown,
   options: DeleteExecutionProfileOptions = {},
   expectedRevision?: unknown
-): Promise<ExecutionProfilesDocument> {
+): Promise<DeleteExecutionProfileResult> {
   const normalized = requireProfileUuid(profileId, 'profileId');
   if (options.deleteData && options.confirmDeleteData !== true) {
     throw agentError('AGENT_EXECUTION_PROFILE_DELETE_CONFIRM_REQUIRED', '删除配置数据需要二次确认', {
@@ -634,6 +640,11 @@ export async function deleteExecutionProfile(
         retryable: false
       });
     }
+    // 文档校验要求计划引用的配置必须存在，因此引用该配置的计划只能整体删除。
+    // 级联删除是唯一可行语义，但必须把被删计划交回调用方，不能静默丢弃。
+    const removedPlans = current.plans
+      .filter(plan => plan.profileIds.includes(normalized))
+      .map(plan => ({ id: plan.id, name: plan.name }));
     const plans = current.plans
       .filter(plan => !plan.profileIds.includes(normalized))
       .map(plan => ({
@@ -658,7 +669,7 @@ export async function deleteExecutionProfile(
       }
       await rm(getProfileDataDir(normalized), { recursive: true, force: true });
     }
-    return next;
+    return { document: next, removedPlans };
   });
 }
 

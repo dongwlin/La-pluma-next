@@ -107,13 +107,16 @@ export async function deleteExecutionProfileAction(req: ExecutionProfilesRequest
   const profileId = req.params?.profileId;
   try {
     const expectedRevision = readExpectedRevision(body);
-    const document = await deleteExecutionProfile(profileId, {
+    const { document, removedPlans } = await deleteExecutionProfile(profileId, {
       deleteData: body.deleteData === true,
       confirmDeleteData: body.confirmDeleteData === true
     }, expectedRevision);
     const planRegistration: PlanScheduleRegistrationSummary = await registerExecutionPlanSchedules(document, { reconcile: true });
-    return sendSuccess(res, req, { document, planRegistration },
-      body.deleteData === true ? '执行配置及其数据已删除' : '执行配置已删除，数据与 TOML 保留');
+    const baseMessage = body.deleteData === true ? '执行配置及其数据已删除' : '执行配置已删除，数据与 TOML 保留';
+    return sendSuccess(res, req, { document, planRegistration, removedPlans },
+      removedPlans.length === 0
+        ? baseMessage
+        : `${baseMessage}；同时删除了引用该配置的 ${removedPlans.length} 个计划`);
   } catch (error) {
     throw normalizeError(error);
   }

@@ -13,12 +13,23 @@ import { executionProfilesQueryKey } from './queryKeys'
 import type { ExecutionPlan, ExecutionProfilesDocument } from './types'
 
 export type ExecutionProfileCommandResult =
-  | { readonly ok: true; readonly profileId: string; readonly activated: boolean }
+  | {
+      readonly ok: true
+      readonly profileId: string
+      readonly activated: boolean
+      /** 删除配置时被连带删除的计划数量；调用方应提示用户。 */
+      readonly removedPlanCount?: number
+    }
   | { readonly ok: false; readonly message: string; readonly revisionConflict?: boolean }
 
 export type ExecutionProfileTaskFlowResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly message: string }
+
+function readRemovedPlanCount(data: unknown): number {
+  if (!isRecord(data) || !Array.isArray(data.removedPlans)) return 0
+  return data.removedPlans.length
+}
 
 export interface DeleteExecutionProfileCommandOptions {
   /** 同时删除 TOML 与 data/profiles/<uuid>/；必须配合 confirmDeleteData。 */
@@ -205,7 +216,14 @@ export async function deleteExecutionProfileForId(
         cause: 'profile-delete',
         detail: { profileId },
       })
-      return { ok: true, profileId, activated: false }
+      return {
+        ok: true,
+        profileId,
+        activated: false,
+        ...(readRemovedPlanCount(response.data) > 0
+          ? { removedPlanCount: readRemovedPlanCount(response.data) }
+          : {}),
+      }
     } catch (error) {
       return { ok: false, message: describeError(error) }
     }
