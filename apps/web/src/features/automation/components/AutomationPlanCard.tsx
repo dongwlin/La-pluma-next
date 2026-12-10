@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'framer-motion'
 import {
   Circle,
@@ -104,7 +104,12 @@ export default function AutomationPlanCard({
   const [submittingPlanId, setSubmittingPlanId] = useState<string | null>(null)
   const selectedPlan = plans.find(plan => plan.id === selectedPlanId) ?? plans[0] ?? null
   const enabled = !locked && !saving
-  const [pendingOrder, setPendingOrder] = useState<{ planId: string; profileIds: readonly string[] } | null>(null)
+  const [pendingOrder, setPendingOrder] = useState<{
+    planId: string
+    profileIds: readonly string[]
+    sequence: number
+  } | null>(null)
+  const orderSequenceRef = useRef(0)
   const serverProfileIds = selectedPlan?.profileIds ?? []
   const displayedProfileIds = pendingOrder && pendingOrder.planId === selectedPlan?.id
     ? pendingOrder.profileIds
@@ -122,9 +127,12 @@ export default function AutomationPlanCard({
     if (!selectedPlan) return
     const planId = selectedPlan.id
     const profileIds = orderedProfiles.map(profile => profile.id)
-    setPendingOrder({ planId, profileIds })
+    // 同一计划可能连续提交两次排序；只有本次提交仍是最后一次时才清除乐观顺序，
+    // 否则较早的完成会把较新的待确认顺序提前丢掉。
+    const sequence = ++orderSequenceRef.current
+    setPendingOrder({ planId, profileIds, sequence })
     await onChangePlan(planId, { profileIds })
-    setPendingOrder(current => (current?.planId === planId ? null : current))
+    setPendingOrder(current => (current?.sequence === sequence ? null : current))
   }, [onChangePlan, selectedPlan])
   const profileSorting = useListSorting({
     items: planProfiles,
