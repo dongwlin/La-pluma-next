@@ -266,11 +266,11 @@
     display: grid;
     min-width: 0;
     min-height: 2.25rem;
-    grid-template-columns: 1.375rem minmax(0, 1fr) auto 1.75rem;
+    grid-template-columns: 1.375rem minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.5rem;
     border-radius: var(--radius-md);
-    padding: 0;
+    padding: 0.125rem 0.625rem;
     color: var(--muted-foreground);
     box-shadow: none;
     isolation: isolate;
@@ -289,7 +289,7 @@
     transition: background 160ms ease;
   }
 
-  .automation-sequence-item:not(.is-selected, .is-current):hover::before {
+  .automation-sequence-item:not(.is-selected, .is-current, .is-checked):hover::before {
     background: color-mix(in srgb, var(--foreground) 4%, transparent);
   }
 
@@ -299,6 +299,11 @@
 
   .automation-sequence-item.is-selected::before {
     background: color-mix(in srgb, var(--foreground) 6%, transparent);
+  }
+
+  /* 多选勾选与单选高亮互斥：勾选只表达“待删除”，不抢编辑选中态。 */
+  .automation-sequence-item.is-checked::before {
+    background: color-mix(in srgb, var(--primary) 10%, transparent);
   }
 
   .automation-sequence-item.is-current:not(.is-selected) {
@@ -326,18 +331,14 @@
     opacity: 0.42;
   }
 
-  .automation-sequence-drag,
-  .automation-sequence-delete {
+  .automation-sequence-drag {
     display: inline-flex;
+    width: 1.375rem;
+    height: 2rem;
     align-items: center;
     justify-content: center;
     border-radius: var(--radius-md);
     color: var(--tertiary-foreground);
-  }
-
-  .automation-sequence-drag {
-    width: 1.375rem;
-    height: 2rem;
     cursor: grab;
   }
 
@@ -370,23 +371,6 @@
     color: var(--destructive-text);
   }
 
-  .automation-sequence-delete {
-    width: 1.75rem;
-    height: 1.75rem;
-    transition: background 160ms ease, color 160ms ease, opacity 160ms ease, transform 160ms ease;
-  }
-
-  .automation-sequence-delete.is-execution-hidden {
-    opacity: 0;
-    transform: scale(0.82);
-    pointer-events: none;
-  }
-
-  .automation-sequence-delete:hover {
-    background: rgb(239 68 68 / 9%);
-    color: rgb(239 68 68);
-  }
-
   .automation-sequence-select {
     display: flex;
     min-width: 0;
@@ -395,8 +379,7 @@
     text-align: left;
   }
 
-  .automation-sequence-select:focus-visible,
-  .automation-sequence-delete:focus-visible {
+  .automation-sequence-select:focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
@@ -413,10 +396,6 @@
   @media (prefers-reduced-motion: reduce) {
     .automation-sequence-progress {
       animation: none;
-    }
-
-    .automation-sequence-delete {
-      transition: none;
     }
   }
 

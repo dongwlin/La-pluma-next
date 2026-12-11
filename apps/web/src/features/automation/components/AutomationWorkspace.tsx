@@ -175,6 +175,8 @@ export default function AutomationWorkspace() {
   }, [configSyncError])
 
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
+  const [selectingTasks, setSelectingTasks] = useState(false)
+  const [checkedTaskIds, setCheckedTaskIds] = useState<readonly string[]>([])
   const [connectionStatus, setConnectionStatus] = useState<Record<string, ConnectionTestStatus>>({})
   const [testingConnectionTaskId, setTestingConnectionTaskId] = useState<string | null>(null)
   const connectionTestInFlightRef = useRef(false)
@@ -294,11 +296,69 @@ export default function AutomationWorkspace() {
     dismissNotice(AUTOMATION_DELETED_TASK_NOTICE_ID)
   }
 
+  const removeTasksFromFlow = (indexes: readonly number[]) => {
+    if (isFlowEditingLocked || indexes.length === 0) return
+    const current = currentDraft()
+    const removedIds = new Set(
+      indexes.map(index => current.taskFlow[index]?.id).filter((id): id is string => Boolean(id)),
+    )
+    if (removedIds.size === 0) return
+    const nextFlow = current.taskFlow.filter((_, index) => !indexes.includes(index))
+    if (removedIds.has(activeTaskId ?? '')) {
+      const firstRemovedIndex = Math.min(...indexes)
+      setSelectedTaskId(nextFlow[Math.min(firstRemovedIndex, nextFlow.length - 1)]?.id ?? null)
+    }
+    notify(`已删除 ${removedIds.size} 个任务`, 'info', { id: AUTOMATION_DELETED_TASK_NOTICE_ID })
+    updateConfig({ ...current, taskFlow: nextFlow })
+  }
+
   const toggleTaskEnabled = (index: number) => {
     if (isFlowEditingLocked) return
     const current = currentDraft()
     if (!current.taskFlow[index]) return
     updateConfig({ ...current, taskFlow: toggleTaskFlowItemEnabled(current.taskFlow, index) })
+  }
+
+  const exitTaskSelection = () => {
+    setSelectingTasks(false)
+    setCheckedTaskIds([])
+  }
+
+  const startTaskSelection = (taskIndex: number) => {
+    if (isFlowEditingLocked) return
+    const task = taskFlow[taskIndex]
+    setSelectingTasks(true)
+    setCheckedTaskIds(task ? [task.id] : [])
+  }
+
+  // 多选态里再次长按只切换该行的勾选，不退出多选。
+  const longPressTask = (taskId: string) => {
+    if (isFlowEditingLocked) return
+    if (selectingTasks) {
+      toggleTaskChecked(taskId)
+      return
+    }
+    setSelectingTasks(true)
+    setCheckedTaskIds([taskId])
+  }
+
+  const toggleTaskChecked = (taskId: string) => {
+    setCheckedTaskIds(current => (
+      current.includes(taskId)
+        ? current.filter(id => id !== taskId)
+        : [...current, taskId]
+    ))
+  }
+
+  const deleteCheckedTasks = () => {
+    if (isFlowEditingLocked) return
+    const current = currentDraft()
+    const indexes = current.taskFlow
+      .map((task, index) => (checkedTaskIds.includes(task.id) ? index : -1))
+      .filter(index => index >= 0)
+    if (indexes.length === 0) return
+    removeTasksFromFlow(indexes)
+    exitTaskSelection()
   }
 
   const updateTaskParam = (index: number, key: TaskParamKey, value: TaskParamValue) => {
@@ -528,10 +588,17 @@ export default function AutomationWorkspace() {
                 onKeyDown: sorting.handleKeyDown,
               }}
               executionProfileName={executionChainProgress ? chainProfile?.name ?? null : null}
+              selecting={selectingTasks}
+              checkedTaskIds={checkedTaskIds}
               onSelectTask={selectTaskForEditing}
               onAddTask={addTaskToFlow}
               onRemoveTask={removeTaskFromFlow}
               onToggleTask={toggleTaskEnabled}
+              onLongPressTask={longPressTask}
+              onStartSelection={startTaskSelection}
+              onToggleTaskChecked={toggleTaskChecked}
+              onExitSelection={exitTaskSelection}
+              onDeleteChecked={deleteCheckedTasks}
             />
             <AutomationRunOutcomeCard
               summary={displaySummary}
