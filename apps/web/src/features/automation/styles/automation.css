@@ -401,6 +401,11 @@
     outline-offset: 2px;
   }
 
+  /* 行本身已用 ::before 表达选中与悬停；名称按钮不再叠一层 hover 底色。 */
+  .automation-sequence-item .automation-sequence-select:is(:hover, :active) {
+    background: transparent !important;
+  }
+
   .automation-sequence-progress {
     animation: automation-progress-spin 0.9s linear infinite;
   }
