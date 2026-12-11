@@ -124,9 +124,12 @@ export async function getCopilotSet(copilotId: string, signal?: AbortSignal): Pr
 export async function getCopilotSetPlan(
   copilotId: string,
   raid: CopilotRaid = 'normal',
+  profileId?: string,
   signal?: AbortSignal,
 ): Promise<ApiResponse> {
-  return readApiResponse(`${API_BASE_URL}/agent/copilot-sets/${encodeURIComponent(copilotId)}/plan?raid=${raid}`, {
+  const params = new URLSearchParams({ raid })
+  if (profileId) params.set('profileId', profileId)
+  return readApiResponse(`${API_BASE_URL}/agent/copilot-sets/${encodeURIComponent(copilotId)}/plan?${params}`, {
     signal,
     validate: isCopilotSetPlanPayload,
     invalidPayloadMessage: '作业集计划格式不正确',
@@ -144,6 +147,8 @@ export interface CopilotSetExecutePayload {
   selectedIndexes: number[]
   options?: Record<string, unknown>
   mode?: CopilotSetRunMode
+  /** 执行配置 id；作业进度与设备租约按该配置解析。 */
+  profileId?: string
   /** 传 false 时在取得执行权后返回 202，由 Run 快照观察进度。 */
   waitForCompletion?: boolean
 }
@@ -183,11 +188,20 @@ export async function continueCopilotSet(
   return parseJsonResponse(response)
 }
 
-export async function resetCopilotSetProgress(copilotId: string): Promise<ApiResponse> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/agent/copilot-sets/${encodeURIComponent(copilotId)}/reset-progress`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' }
-  })
+export async function resetCopilotSetProgress(
+  copilotId: string,
+  profileId?: string,
+): Promise<ApiResponse> {
+  const params = new URLSearchParams()
+  if (profileId) params.set('profileId', profileId)
+  const query = params.toString()
+  const response = await fetchWithAuth(
+    `${API_BASE_URL}/agent/copilot-sets/${encodeURIComponent(copilotId)}/reset-progress${query ? `?${query}` : ''}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' }
+    }
+  )
   return parseJsonResponse(response)
 }
 
@@ -221,6 +235,8 @@ export interface CopilotQueueExecutePayload {
   failurePolicy?: CopilotQueueFailurePolicy
   entries: CopilotQueueRunEntry[]
   options?: Record<string, unknown>
+  /** 执行配置 id；作业进度与设备租约按该配置解析。 */
+  profileId?: string
   waitForCompletion?: boolean
 }
 

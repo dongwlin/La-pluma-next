@@ -9,7 +9,7 @@ import type { DailyOpenStage } from './notificationService.ts';
 import { isResourceCollectionOpen } from './maaActivityService.ts';
 import type { CachedResourceCollectionWindow, ResourceCollectionWindow } from './maaActivityService.ts';
 import { getGameDay, resolveGameZone } from './gameCalendar.ts';
-import { resolveConnection } from './connectionService.ts';
+import { resolveConnectionOrActive } from './connectionService.ts';
 import { findBestFarmStage, getStageEstimate, loadPenguinDropData } from './dropDataService.ts';
 import type { PenguinDropData, PenguinDropMetadata, StageDropEstimate } from './dropDataService.ts';
 import {
@@ -432,14 +432,15 @@ interface StagePlan {
 /** 计划生成的查询选项：客户端类型决定关卡开放所依据的游戏日。 */
 export interface TrainingPlanOptions {
   clientType?: string;
+  profileId?: string;
   /** 资源收集全开放活动；缺省按客户端服务区的活动窗口解析。 */
   allResourceStagesOpen?: boolean;
 }
 
 /** 读取连接 profile 的客户端类型；读取失败按连接默认客户端继续，不阻断计划生成。 */
-async function resolveDefaultClientType(): Promise<string | undefined> {
+async function resolveDefaultClientType(profileId?: string): Promise<string | undefined> {
   try {
-    return (await resolveConnection()).clientType;
+    return (await resolveConnectionOrActive(profileId)).clientType;
   } catch (error) {
     logger.warn('读取连接配置失败，养成计划按默认客户端时区生成', {
       error: error instanceof Error ? error.message : String(error)
@@ -459,8 +460,8 @@ export async function generateTrainingPlan(
   if (mode !== 'current' && mode !== 'all') throw trainingError('计划模式必须为 current 或 all');
   const now = new Date();
   const planMode: TrainingFlowMode = mode;
-  const queueData = await loadTrainingQueue();
-  const depot = await loadDepot();
+  const queueData = await loadTrainingQueue(options.profileId);
+  const depot = await loadDepot(options.profileId);
   const operatorMaterialsData = await loadOperatorMaterials();
   const materialsDb = await loadMaterialsDatabase();
 
@@ -620,7 +621,7 @@ export async function generateTrainingPlan(
 
   // 关卡开放按连接 profile 的服务区游戏日判定；未显式指定客户端类型时补解析，
   // 避免内部同步入口（队列变更、POST /training/sync）退回连接默认时区。
-  const clientType = options.clientType ?? await resolveDefaultClientType();
+  const clientType = options.clientType ?? await resolveDefaultClientType(options.profileId);
   const allResourceStagesOpen = options.allResourceStagesOpen
     ?? await isResourceCollectionOpen(clientType);
 

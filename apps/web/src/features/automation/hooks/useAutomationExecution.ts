@@ -9,19 +9,25 @@ import {
   executionController as defaultExecutionController,
   isActiveRunState,
   isTerminalRunState,
+  isTrackedProfileMatch,
   readSubmittedRun,
   readSubmittedRunId,
   useExecutionSnapshot,
   type AgentRun,
   type ExecutionController,
 } from '@/features/task-execution'
+import { executeExecutionPlan, readExecutionPlanRejection } from '@/features/execution-profiles'
 import { executeScheduleNow } from '../api'
 import type { TaskFlowItem, TaskFlowWireItem } from '../types'
 import {
   describeAutomationRunTerminal,
+  readAutomationChainProgress,
+  readAutomationChainSummary,
   readAutomationExecutionSummary,
   readAutomationFlowProgress,
   readAutomationScheduleSummary,
+  type AutomationChainProgress,
+  type AutomationChainSummary,
   type AutomationExecutionSummary,
   type AutomationFlowProgress,
 } from '../model/automationRun'
@@ -33,10 +39,12 @@ import {
 export const AUTOMATION_EXECUTION_SCOPE = 'automation'
 
 /**
- * 今日流程的服务端操作标识。概览快捷入口与本页提交的是同一个操作，
- * 因此谁先发起都能被本页接管（进度、逐项状态与停止）。
+ * 今日流程的服务端操作标识。本页任务流面板的运行按钮提交该操作；同一操作的活动
+ * run 可被本页接管（进度、逐项状态与停止）。
  */
 export const AUTOMATION_FLOW_OPERATION_ID = 'run_daily_flow'
+
+export const AUTOMATION_CHAIN_OPERATION_ID = 'run_daily_chain'
 
 /** 停止请求成功但 run 长期没有离开 running 时，解锁按钮允许重试。 */
 export const AUTOMATION_STOP_CONFIRM_TIMEOUT_MS = 15_000
@@ -50,15 +58,21 @@ export interface AutomationExecution {
   isSubmitting: boolean
   run: AgentRun | null
   progress: AutomationFlowProgress | null
+  /** 活动链的逐配置进度；计划执行时提供。 */
+  chainProgress: AutomationChainProgress | null
   summary: AutomationExecutionSummary | null
+  /** 链终态摘要；每个配置带自己的执行摘要。 */
+  chainSummary: AutomationChainSummary | null
   /** 服务端流程投影的最近执行结果，仅用于空闲时展示，不代表本页身份。 */
   scheduleSummary: AutomationExecutionSummary | null
   submitFlow: (flow: TaskFlowItem[]) => Promise<boolean>
+  submitPlan: (planId: string) => Promise<boolean>
   stop: () => Promise<void>
 }
 
 interface UseAutomationExecutionOptions {
   notify: Notify
+  profileId?: string | null
   controller?: ExecutionController
   storage?: LegacyFlowCheckpointStorage | null
 }
@@ -114,11 +128,22 @@ function legacyCheckpointMessage(
 
 export function useAutomationExecution({
   notify,
+  profileId = null,
   controller = defaultExecutionController,
   storage,
 }: UseAutomationExecutionOptions): AutomationExecution {
   const execution = useExecutionSnapshot(controller)
-  const owned = execution.trackedOperationId === AUTOMATION_FLOW_OPERATION_ID
+  // `run_daily_flow` 属于当前配置：切换配置后不再展示、锁定或停止上一配置的 run。
+  // `run_daily_chain` 属于本页的计划卡，按 `plan.profileIds` 串行跨越多个配置，
+  // 提交时的活动配置不是它的归属，因此只按 scope 与操作标识认领。
+  const owned = execution.trackedScope === AUTOMATION_EXECUTION_SCOPE
+    && (
+      execution.trackedOperationId === AUTOMATION_CHAIN_OPERATION_ID
+      || (
+        execution.trackedOperationId === AUTOMATION_FLOW_OPERATION_ID
+        && isTrackedProfileMatch(execution, profileId)
+      )
+    )
   const ownedRunId = owned ? execution.trackedRunId : null
   const trackedRun = owned ? execution.trackedRun : null
   const activeRun = trackedRun && isActiveRunState(trackedRun.state) ? trackedRun : null
@@ -127,8 +152,16 @@ export function useAutomationExecution({
   const isRunning = Boolean(activeRun) || unresolved
   const isSubmitting = execution.submission === 'pending'
   const progress = activeRun ? readAutomationFlowProgress(activeRun, execution.snapshot) : null
+  const chainProgress = activeRun ? readAutomationChainProgress(activeRun) : null
   const summary = readAutomationExecutionSummary(trackedRun)
-  const scheduleSummary = readAutomationScheduleSummary(execution.snapshot)
+  const chainSummary = readAutomationChainSummary(trackedRun)
+  const scheduleSummary = chainSummary ? null : readAutomationScheduleSummary(execution.snapshot, profileId)
+  const adoptableChainRun = activeRun
+    ? null
+    : [
+        execution.snapshot?.run ?? null,
+        ...(execution.snapshot?.activeRuns ?? []),
+      ].find(run => run?.operationId === AUTOMATION_CHAIN_OPERATION_ID && isActiveRunState(run.state)) ?? null
 
   const [stopRequestPending, setStopRequestPending] = useState(false)
   const [stopAcknowledged, setStopAcknowledged] = useState(false)
@@ -146,6 +179,18 @@ export function useAutomationExecution({
     setStopAcknowledged(false)
     stopRequestRef.current = false
   }, [ownedRunId])
+
+  // 计划执行端点可能在整条链结束后才响应；刷新页面也会丢失本机身份。
+  // 只要快照里存在活动的 run_daily_chain，就接管观察与停止，不重新提交。
+  useEffect(() => {
+    if (!adoptableChainRun) return
+    if (execution.trackedRunId === adoptableChainRun.runId) return
+    controller.observeRun(
+      adoptableChainRun.runId,
+      AUTOMATION_CHAIN_OPERATION_ID,
+      AUTOMATION_EXECUTION_SCOPE,
+    )
+  }, [adoptableChainRun, controller, execution.trackedRunId])
 
   const announceTerminal = useCallback((run: AgentRun) => {
     announcedRunRef.current = run.runId
@@ -214,6 +259,10 @@ export function useAutomationExecution({
 
   const submitFlow = useCallback(async (flow: TaskFlowItem[]) => {
     if (isRunning || controller.getState().submission === 'pending') return false
+    if (!profileId) {
+      notify('请先创建并选择执行配置', 'error', { id: EXECUTION_NOTICE_ID })
+      return false
+    }
 
     try {
       const result = await controller.submitExecution(
@@ -221,9 +270,10 @@ export function useAutomationExecution({
         ({ idempotencyKey, signal }) => executeScheduleNow('manual', cleanFlow(flow), {
           waitForCompletion: false,
           idempotencyKey,
+          profileId,
           signal,
         }),
-        { scope: AUTOMATION_EXECUTION_SCOPE },
+        { scope: AUTOMATION_EXECUTION_SCOPE, profileId },
       )
 
       if (!result.success) {
@@ -246,11 +296,51 @@ export function useAutomationExecution({
       notify(`无法确认执行状态: ${readErrorMessage(error)}`, 'warning', { id: EXECUTION_NOTICE_ID })
       return false
     }
+  }, [announceTerminal, controller, isRunning, notify, profileId])
+
+  const submitPlan = useCallback(async (planId: string) => {
+    if (isRunning || controller.getState().submission === 'pending') return false
+
+    try {
+      const result = await controller.submitExecution(
+        AUTOMATION_CHAIN_OPERATION_ID,
+        ({ idempotencyKey, signal }) => executeExecutionPlan(planId, { idempotencyKey, signal }),
+        // 链的配置来自计划的 `profileIds`，与当前活动配置无关：不带 profile 身份，
+        // 切换活动配置后仍由计划卡继续观察与停止。
+        { scope: AUTOMATION_EXECUTION_SCOPE },
+      )
+
+      if (!result.success) {
+        notify(`执行计划启动失败: ${getErrorMessage(result)}`, 'error', { id: EXECUTION_NOTICE_ID })
+        return false
+      }
+      // 端点在被其它计划占用时仍返回 200，拒绝结论在 data.success。
+      const rejection = readExecutionPlanRejection(result.data)
+      if (rejection) {
+        notify(`执行计划启动失败: ${rejection}`, 'warning', { id: EXECUTION_NOTICE_ID })
+        return false
+      }
+
+      const runId = readSubmittedRunId(result.data)
+      const submittedRun = runId ? readSubmittedRun(result.data, runId) : null
+      if (runId) observedActiveRunRef.current = runId
+      if (submittedRun && isTerminalRunState(submittedRun.state)) announceTerminal(submittedRun)
+      if (!runId) {
+        notify('服务端未返回运行身份，无法确认本次执行状态', 'warning', { id: EXECUTION_NOTICE_ID })
+        return false
+      }
+      return true
+    } catch (error) {
+      notify(`无法确认执行状态: ${readErrorMessage(error)}`, 'warning', { id: EXECUTION_NOTICE_ID })
+      return false
+    }
   }, [announceTerminal, controller, isRunning, notify])
 
   const stop = useCallback(async () => {
+    // 只停止本页认领的 run：身份可能已被另一页面或后来提交的 run 覆盖。
+    if (!owned) return
     if (stopRequestRef.current) return
-    const trackedRunId = controller.getState().trackedRunId
+    const trackedRunId = ownedRunId
     if (!trackedRunId) return
 
     observedActiveRunRef.current = trackedRunId
@@ -277,7 +367,7 @@ export function useAutomationExecution({
       stopRequestRef.current = false
       setStopRequestPending(false)
     }
-  }, [controller, notify])
+  }, [controller, notify, owned, ownedRunId])
 
   const isStopping = isRunning
     && (trackedRun?.state === 'stopping' || stopRequestPending || stopAcknowledged)
@@ -288,9 +378,12 @@ export function useAutomationExecution({
     isSubmitting,
     run: trackedRun,
     progress,
+    chainProgress,
     summary,
+    chainSummary,
     scheduleSummary,
     submitFlow,
+    submitPlan,
     stop,
   }
 }

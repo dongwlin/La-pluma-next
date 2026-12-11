@@ -1,17 +1,22 @@
 import { loadUserConfig } from './configStorageService.ts';
-import { resolveConnection } from './connectionService.ts';
+import { resolveActiveConnection, resolveConnection } from './connectionService.ts';
 import { getNotificationConfig, setNotificationConfig } from './notificationService.ts';
 import type { NotificationChannelConfig } from './notificationService.ts';
 import {
   attachScheduleTriggersToLifecycle,
   setupAutoUpdate,
+  setupPlanSchedule,
   setupSchedule
 } from './schedulerService.ts';
+import { buildPlanChainSnapshot } from './planChainExecution.ts';
+import type { PlanChainSnapshot } from './planChainExecution.ts';
 import type { AutoUpdateConfig } from './scheduleTriggerService.ts';
 import { initTelegramBot, attachTelegramBotToLifecycle } from './telegramBotService.ts';
 import type { RuntimeLifecycle } from './runtimeLifecycleService.ts';
 import { createLogger } from '../utils/logger.ts';
 import { waitWithAbort } from '../utils/abort.ts';
+import { loadExecutionProfiles } from './executionProfileService.ts';
+import type { ExecutionProfilesDocument } from './executionProfileService.ts';
 
 const logger = createLogger('RuntimeInitialization');
 
@@ -72,12 +77,20 @@ export interface RuntimeInitializationPorts {
     scheduleId: string,
     times: unknown,
     taskFlow: unknown,
+    clientType?: string,
+    profileId?: string
+  ): RuntimeSetupOutcome;
+  registerPlanSchedule(
+    scheduleId: string,
+    times: unknown,
+    snapshot: PlanChainSnapshot,
     clientType?: string
   ): RuntimeSetupOutcome;
   registerAutoUpdate(config: AutoUpdateConfig): RuntimeSetupOutcome;
   attachScheduleLifecycle(lifecycle: RuntimeLifecycle): unknown;
   attachTelegramLifecycle(lifecycle: RuntimeLifecycle): unknown;
-  resolveRuntimeConnection(): Promise<RuntimeConnectionSnapshot>;
+  resolveRuntimeConnection(profileId?: string): Promise<RuntimeConnectionSnapshot>;
+  loadExecutionProfiles(): Promise<ExecutionProfilesDocument>;
   startTelegramBot(config: TelegramRuntimeConfig): unknown;
   runtimeLogger: RuntimeInitializationLogger;
 }
@@ -148,10 +161,13 @@ export async function initializeRuntimeState(
     cleanupDynamicTaskDirectories: dependencyOverrides.cleanupDynamicTaskDirectories
       ?? (async () => ({ removed: 0 })),
     registerSchedule: dependencyOverrides.registerSchedule ?? setupSchedule,
+    registerPlanSchedule: dependencyOverrides.registerPlanSchedule ?? setupPlanSchedule,
     registerAutoUpdate: dependencyOverrides.registerAutoUpdate ?? setupAutoUpdate,
     attachScheduleLifecycle: dependencyOverrides.attachScheduleLifecycle ?? attachScheduleTriggersToLifecycle,
     attachTelegramLifecycle: dependencyOverrides.attachTelegramLifecycle ?? attachTelegramBotToLifecycle,
-    resolveRuntimeConnection: dependencyOverrides.resolveRuntimeConnection ?? resolveConnection,
+    resolveRuntimeConnection: dependencyOverrides.resolveRuntimeConnection
+      ?? ((profileId?: string) => profileId ? resolveConnection(profileId) : resolveActiveConnection()),
+    loadExecutionProfiles: dependencyOverrides.loadExecutionProfiles ?? loadExecutionProfiles,
     startTelegramBot: dependencyOverrides.startTelegramBot ?? initTelegramBot,
     runtimeLogger: dependencyOverrides.runtimeLogger ?? logger
   };
@@ -184,9 +200,8 @@ export async function initializeRuntimeState(
     dependencies.runtimeLogger.warn('清理过期动态任务目录失败', { error: readErrorMessage(error) });
   }
 
-  const [notificationConfig, automationConfig, autoUpdateConfig] = await Promise.all([
+  const [notificationConfig, autoUpdateConfig] = await Promise.all([
     readPersistedConfig('notification', dependencies.loadConfig, dependencies.runtimeLogger, signal),
-    readPersistedConfig('automation-tasks', dependencies.loadConfig, dependencies.runtimeLogger, signal),
     readPersistedConfig('auto-update', dependencies.loadConfig, dependencies.runtimeLogger, signal)
   ]);
   signal?.throwIfAborted();
@@ -201,38 +216,63 @@ export async function initializeRuntimeState(
     }
   }
 
-  const persistedSchedule = isObject(automationConfig?.schedule) ? automationConfig.schedule : null;
   signal?.throwIfAborted();
-  if (persistedSchedule?.enabled) {
-    try {
-      // 恢复的定时任务沿用当前 profile 的客户端时区；解析失败不阻断恢复。
-      let clientType: string | undefined;
+  let profileDocument: ExecutionProfilesDocument | null = null;
+  try {
+    profileDocument = await waitWithAbort(() => dependencies.loadExecutionProfiles(), signal);
+    signal?.throwIfAborted();
+  } catch (error) {
+    signal?.throwIfAborted();
+    dependencies.runtimeLogger.warn('执行配置加载失败，定时计划未恢复', { error: readErrorMessage(error) });
+  }
+
+  const scheduledPlans = profileDocument?.plans.filter(plan => plan.schedule.enabled && plan.schedule.times.length > 0) ?? [];
+  if (scheduledPlans.length > 0 && profileDocument) {
+    const messages: string[] = [];
+    let restored = true;
+    for (const plan of scheduledPlans) {
+      const profileId = plan.timezoneProfileId ?? plan.profileIds[0];
+      const profile = profileDocument.profiles.find(entry => entry.id === profileId);
+      const snapshot = profile ? buildPlanChainSnapshot(profileDocument, plan) : null;
+      if (!profile || !snapshot) {
+        restored = false;
+        messages.push(`${plan.name}: 配置不存在`);
+        continue;
+      }
       try {
-        const connection = await waitWithAbort(() => dependencies.resolveRuntimeConnection(), signal);
-        signal?.throwIfAborted();
-        clientType = connection.clientType;
+        let clientType: string | undefined;
+        try {
+          const connection = await waitWithAbort(() => dependencies.resolveRuntimeConnection(profile.id), signal);
+          signal?.throwIfAborted();
+          clientType = connection.clientType;
+        } catch (error) {
+          signal?.throwIfAborted();
+          dependencies.runtimeLogger.warn('读取计划连接配置失败，按默认客户端时区恢复', {
+            planId: plan.id,
+            error: readErrorMessage(error)
+          });
+        }
+        const result = dependencies.registerPlanSchedule(
+          plan.id,
+          plan.schedule.times,
+          snapshot,
+          clientType
+        );
+        if (!result?.success) {
+          restored = false;
+          messages.push(`${plan.name}: ${readOutcomeMessage(result?.message) ?? '注册失败'}`);
+        }
       } catch (error) {
-        signal?.throwIfAborted();
-        dependencies.runtimeLogger.warn('读取连接配置失败，默认定时任务按默认客户端时区恢复', {
-          error: readErrorMessage(error)
-        });
+        restored = false;
+        messages.push(`${plan.name}: ${readErrorMessage(error)}`);
       }
-      const result = dependencies.registerSchedule(
-        'default',
-        Array.isArray(persistedSchedule.times) ? persistedSchedule.times : [],
-        Array.isArray(automationConfig?.taskFlow) ? automationConfig.taskFlow : [],
-        clientType
-      );
-      summary.schedule = {
-        restored: Boolean(result?.success),
-        message: readOutcomeMessage(result?.message)
-      };
-      if (!result?.success) {
-        dependencies.runtimeLogger.warn('默认定时任务恢复失败', { message: readOutcomeMessage(result?.message) ?? '未知错误' });
-      }
-    } catch (error) {
-      summary.schedule.error = readErrorMessage(error);
-      dependencies.runtimeLogger.error('默认定时任务恢复异常', { error: readErrorMessage(error) });
+    }
+    summary.schedule = {
+      restored,
+      ...(messages.length > 0 ? { message: messages.join('; ') } : {})
+    };
+    if (!restored) {
+      dependencies.runtimeLogger.warn('部分执行计划定时恢复失败', { message: summary.schedule.message });
     }
   }
 

@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { notify } from '@/shared/notifications'
 import { useResourceInvalidation } from '@/features/resource-invalidation'
 import { gameDataKeys } from '@/features/game-data'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { DeviceMonitorLayout } from '@/features/device-mirror'
 import { trainingKeys } from '../model/queryKeys'
 import { trainingQueueQueryOptions } from '../model/queries'
@@ -43,14 +44,21 @@ const TRAINING_RESOURCE_SCOPES = [
 
 export default function TrainingWorkspace() {
   const queryClient = useQueryClient()
+  const profileId = useCurrentExecutionProfileId()
   const {
     settings,
     revision: settingsRevision,
     update: updateSettings,
+    hydrate: hydrateSettings,
+    reset: resetSettings,
   } = useTrainingSettings()
 
-  const queueOptions = useMemo(() => trainingQueueQueryOptions(), [])
-  const queueQuery = useQuery(queueOptions)
+  const queueOptions = useMemo(
+    () => trainingQueueQueryOptions(profileId ?? ''),
+    [profileId],
+  )
+  const queueKey = useMemo(() => trainingKeys.query('queue', profileId ?? ''), [profileId])
+  const queueQuery = useQuery({ ...queueOptions, enabled: Boolean(profileId) })
   const queueSnapshot = queueQuery.data
   const queue = queueSnapshot?.queue ?? EMPTY_TRAINING_QUEUE
   const settingsReady = Boolean(queueSnapshot?.settings)
@@ -82,6 +90,17 @@ export default function TrainingWorkspace() {
     invalidate: invalidatePlan,
     recordFlowSync,
   } = useTrainingPlan({ queueSnapshot })
+  const settingsProfileRef = useRef<string | null>(null)
+  useEffect(() => {
+    invalidatePlan()
+  }, [invalidatePlan, profileId])
+  useEffect(() => {
+    const previous = settingsProfileRef.current
+    settingsProfileRef.current = profileId
+    if (previous === null || previous === profileId) return
+    resetSettings()
+    hydrateSettings(queueSnapshot?.settings)
+  }, [hydrateSettings, profileId, queueSnapshot, resetSettings])
   const {
     pendingAdds,
     pendingRemoves,
@@ -159,11 +178,11 @@ export default function TrainingWorkspace() {
   )
 
   useEffect(() => {
-    const queueKey = trainingKeys.resource('queue')
     return queryClient.getQueryCache().subscribe(event => {
       if (event.type !== 'updated' || event.action.type !== 'success') return
       if (event.query.queryKey.length !== queueKey.length) return
       if (event.query.queryKey[0] !== queueKey[0] || event.query.queryKey[1] !== queueKey[1]) return
+      if (event.query.queryKey[2] !== queueKey[2]) return
       const snapshot = event.query.state.data as TrainingQueueSnapshot | undefined
       if (!snapshot) return
       setRecentlyRemoved(current => (
@@ -172,10 +191,10 @@ export default function TrainingWorkspace() {
           : current
       ))
     })
-  }, [queryClient])
+  }, [queryClient, queueKey])
 
   const isQueuedInLatestSnapshot = (operatorId: string): boolean => {
-    const snapshot = queryClient.getQueryData<TrainingQueueSnapshot>(trainingKeys.resource('queue'))
+    const snapshot = queryClient.getQueryData<TrainingQueueSnapshot>(queueKey)
     return Boolean(snapshot?.queue.some(item => item.operatorId === operatorId))
   }
 
@@ -263,7 +282,7 @@ export default function TrainingWorkspace() {
   const handleUpdateSettings = (patch: Partial<TrainingSettings>) => {
     // 编辑立即作废旧计划：即使随后写入失败，旧计划也不能继续被应用。
     invalidatePlan()
-    void updateSettings(patch).then(outcome => {
+    void updateSettings(patch, profileId ?? undefined).then(outcome => {
       if (outcome.status === 'failed' && !outcome.superseded) {
         showError(TRAINING_SETTINGS_FAILURE_MESSAGE)
       }

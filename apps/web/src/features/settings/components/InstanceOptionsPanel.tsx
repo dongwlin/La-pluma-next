@@ -34,7 +34,7 @@ export default function InstanceOptionsPanel() {
     loadError,
     loaded,
     reload,
-  } = useSettingsInstanceOptions(undefined, 'default')
+  } = useSettingsInstanceOptions()
   const saving = syncState === 'saving'
   const getAutoSaveState = () => {
     const current = getState()

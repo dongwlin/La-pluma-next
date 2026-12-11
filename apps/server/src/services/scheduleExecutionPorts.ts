@@ -2,7 +2,7 @@ import { execMaaCommand, execDynamicTask } from './maaExecutionService.ts';
 import { captureScreen, getGameClientState, testAdbConnection } from './maaDeviceService.ts';
 import { createMaaLogCheckpoint, readMaaLogIncrement } from './maaLogFileService.ts';
 import { isResourceCollectionOpen, replaceActivityCode } from './maaActivityService.ts';
-import { resolveConnection } from './connectionService.ts';
+import { resolveActiveConnection, resolveConnection } from './connectionService.ts';
 import {
   sendTaskCompletionNotification,
   isStageOpenToday,
@@ -21,17 +21,21 @@ export function createScheduleExecutionPorts(
   overrides: Partial<ScheduleExecutionPorts> = {}
 ): ScheduleExecutionPorts {
   return {
-    executeCommand: execMaaCommand,
-    executeDynamicTask: (taskId, taskConfig, taskName, taskType, waitForCompletion, clientType) =>
-      execDynamicTask(taskId, taskConfig, taskName, taskType, waitForCompletion, false, { clientType }),
-    createLogCheckpoint: createMaaLogCheckpoint,
+    executeCommand: (command, args, taskName, taskType, waitForCompletion, profileId) =>
+      execMaaCommand(command, args, taskName, taskType, waitForCompletion, false, undefined, undefined, profileId),
+    executeDynamicTask: (taskId, taskConfig, taskName, taskType, waitForCompletion, clientType, profileId) =>
+      execDynamicTask(taskId, taskConfig, taskName, taskType, waitForCompletion, false, { clientType, profileId }),
+    createLogCheckpoint: profileId => createMaaLogCheckpoint({ profileId }),
     readLogSince: readMaaLogIncrement,
-    resolveConnection: async () => {
-      const connection = await resolveConnection();
+    resolveConnection: async (profileId) => {
+      const connection = profileId
+        ? await resolveConnection(profileId)
+        : await resolveActiveConnection();
       return {
         adbPath: String(connection.adbPath),
         address: String(connection.address),
-        clientType: String(connection.clientType)
+        clientType: String(connection.clientType),
+        preset: connection.preset
       };
     },
     testConnection: testAdbConnection,
@@ -45,17 +49,17 @@ export function createScheduleExecutionPorts(
     }),
     shouldCaptureNotificationScreenshot,
     sendCompletionNotification: sendTaskCompletionNotification,
-    recordDrops,
+    recordDrops: (input, profileId) => recordDrops(input, { profileId }),
     // 仓库解析按需加载，保持既有的惰性导入与运行数据写入时机。
-    parseDepotData: async () => {
+    parseDepotData: async (profileId) => {
       const { parseDepotData } = await import('./dataParserService.ts');
-      return parseDepotData();
+      return parseDepotData({ profileId });
     },
-    parseOperBoxData: async () => {
+    parseOperBoxData: async (profileId) => {
       const { parseOperBoxData } = await import('./dataParserService.ts');
-      return parseOperBoxData();
+      return parseOperBoxData({ profileId });
     },
-    refreshSmartTrainingStages: updateSmartTrainingStages,
+    refreshSmartTrainingStages: (scheduleId, profileId) => updateSmartTrainingStages(scheduleId, profileId),
     withExecutionLease: withMaaExecutionLease,
     ...overrides
   };

@@ -26,14 +26,18 @@ docker run -d \
   --name la-pluma-next \
   -p 127.0.0.1:3055:3000 \
   -v /path/to/data:/app/server/data \
-  -v /path/to/config:/root/.config/maa \
-  -v /path/to/maacore:/root/.local/share/maa \
-  -v /path/to/maa-state:/root/.local/state/maa \
-  -v /path/to/webrtc:/root/ScrcpyOverWebRTC \
+  -v /path/to/config:/app/config/maa \
+  -v /path/to/maacore:/app/data/maa \
+  -v /path/to/maa-state:/app/state/maa \
+  -v /path/to/webrtc:/app/data/webrtc \
+  -e PUID=$(id -u) \
+  -e PGID=$(id -g) \
   -e ADB_ADDRESS=192.168.x.x:5555 \
   -e LA_PLUMA_TOKEN=change-me \
   ghcr.io/dongwlin/la-pluma-next:latest
 ```
+
+容器以 root 启动只为修复挂载卷属主，应用随后降权为 `PUID:PGID` 运行；把这两个变量设为宿主机运行 Docker 的用户即可保证数据卷可读写。从旧镜像升级时挂载点已变更，见部署指南的迁移步骤。
 
 `LA_PLUMA_TOKEN` 是网络访问的必配项，用于保护 `/api/*` 与 WebRTC 票据入口；请替换为足够长的随机值。上面的端口映射只监听本机回环地址；需要手机或局域网访问时，确认 token 已配置并配合防火墙后再改为 `-p 3055:3000`。
 

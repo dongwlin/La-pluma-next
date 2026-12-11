@@ -27,7 +27,7 @@ import {
   requestAgentRunStop
 } from './agentRunService.ts';
 import { requestCopilotSetRunStop } from './copilotSetRunService.ts';
-import { getTaskStatus, stopCurrentTask } from './maaProcessService.ts';
+import { getTaskStatus, stopAllTasks } from './maaProcessService.ts';
 import { releaseAllRoguelikeStopIntents } from './roguelikeStopIntentService.ts';
 import { releaseAllRoguelikeProgressTrackers } from './roguelikeProgressTrackerService.ts';
 import { getScheduleExecutionStatus, stopScheduleExecution } from './schedulerService.ts';
@@ -114,7 +114,7 @@ function createDefaultRuntime(): ExecutionShutdownRuntime {
     },
     interruptRun: (runId, details) => interruptAgentRun(runId, details),
     flushRunStore: () => flushAgentRunStore(),
-    stopDeviceTask: ({ forceKillDelayMs }) => stopCurrentTask({ forceKillDelayMs }),
+    stopDeviceTask: ({ forceKillDelayMs }) => stopAllTasks({ forceKillDelayMs }),
     stopScheduleFlow: () => stopScheduleExecution(),
     releaseStopIntents: () => releaseAllRoguelikeStopIntents(),
     releaseRoguelikeProgress: () => releaseAllRoguelikeProgressTrackers(),

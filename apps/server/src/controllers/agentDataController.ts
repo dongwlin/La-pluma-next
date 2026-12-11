@@ -8,7 +8,7 @@ import { sendSuccess } from '../utils/apiHelper.ts';
 import type { ApiResponseWriter } from '../utils/apiHelper.ts';
 import { readNumericQuery, readPayloadMessage, unwrapReadPayload } from './readDto.ts';
 import type { ReadRequest } from './readDto.ts';
-import { resolveRequestConnection } from './requestConnection.ts';
+import { resolveRequestConnection, resolveRequestProfileId } from './requestConnection.ts';
 
 export async function readTodayOpenStages(req: ReadRequest, res: ApiResponseWriter): Promise<void> {
   const { clientType } = await resolveRequestConnection(req, { allowOverrides: true });
@@ -18,7 +18,7 @@ export async function readTodayOpenStages(req: ReadRequest, res: ApiResponseWrit
 }
 
 export async function readTodayDrops(req: ReadRequest, res: ApiResponseWriter): Promise<void> {
-  const result = await getTodayDrops();
+  const result = await getTodayDrops({ profileId: await resolveRequestProfileId(req) });
   return sendSuccess(res, req, unwrapReadPayload(result), readPayloadMessage(result));
 }
 
@@ -28,7 +28,7 @@ export async function readRecentDrops(req: ReadRequest, res: ApiResponseWriter):
     min: 1,
     max: MAX_DROP_HISTORY_DAYS
   });
-  const result = await getRecentDrops(days);
+  const result = await getRecentDrops(days, { profileId: await resolveRequestProfileId(req) });
   return sendSuccess(res, req, unwrapReadPayload(result), readPayloadMessage(result));
 }
 
@@ -38,16 +38,16 @@ export async function readDropStatistics(req: ReadRequest, res: ApiResponseWrite
     min: 1,
     max: MAX_DROP_HISTORY_DAYS
   });
-  const result = await getDropStatistics(days);
+  const result = await getDropStatistics(days, { profileId: await resolveRequestProfileId(req) });
   return sendSuccess(res, req, unwrapReadPayload(result), readPayloadMessage(result));
 }
 
 export async function readDepot(req: ReadRequest, res: ApiResponseWriter): Promise<void> {
-  return sendSuccess(res, req, await getDepotData());
+  return sendSuccess(res, req, await getDepotData({ profileId: await resolveRequestProfileId(req) }));
 }
 
 export async function readOperBox(req: ReadRequest, res: ApiResponseWriter): Promise<void> {
-  return sendSuccess(res, req, await getOperBoxData());
+  return sendSuccess(res, req, await getOperBoxData({ profileId: await resolveRequestProfileId(req) }));
 }
 
 export async function readOperators(req: ReadRequest, res: ApiResponseWriter): Promise<void> {

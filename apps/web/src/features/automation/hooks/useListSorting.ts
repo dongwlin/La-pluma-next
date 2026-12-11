@@ -1,63 +1,70 @@
-// 浏览器在流程重新排序后可能释放 pointer capture：排序不依赖它，移动/抬起/
+// 浏览器在列表重新排序后可能释放 pointer capture：排序不依赖它，移动/抬起/
 // 取消事件挂在 document 上，lostpointercapture 不等于取消；只有 Escape、显式
 // pointercancel 或组件被 Activity 隐藏/卸载才恢复原顺序。
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { TaskFlowItem } from '../types'
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+} from 'react'
 import {
   getPointerSortTargetIndex,
   hasPointerSortActivated,
-  moveTaskFlowItem,
-} from '../model/taskFlowSort'
+  moveListItem,
+} from '../model/listSort'
 
-interface PointerSortSession {
+interface PointerSortSession<T> {
   pointerId: number
   startX: number
   startY: number
   itemId: string
-  currentFlow: TaskFlowItem[]
+  currentItems: T[]
   activated: boolean
   changed: boolean
 }
 
-interface UseTaskFlowSortingOptions {
-  flow: TaskFlowItem[]
+interface UseListSortingOptions<T extends { id: string }> {
+  items: T[]
   disabled: boolean
-  onCommit: (flow: TaskFlowItem[]) => void
+  onCommit: (items: T[]) => void
+  describeItem: (item: T) => string
 }
 
-export interface TaskFlowSorting {
-  displayedFlow: TaskFlowItem[]
+export interface ListSorting<T> {
+  displayedItems: T[]
   draggedIndex: number | null
   announcement: string
-  registerItem: (taskId: string, node: HTMLDivElement | null) => void
-  handlePointerDown: (event: React.PointerEvent<HTMLButtonElement>, taskId: string) => void
-  handleKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>, taskId: string) => void
+  registerItem: (itemId: string, node: HTMLElement | null) => void
+  handlePointerDown: (event: ReactPointerEvent<HTMLButtonElement>, itemId: string) => void
+  handleKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>, itemId: string) => void
 }
 
-export function useTaskFlowSorting({
-  flow,
+export function useListSorting<T extends { id: string }>({
+  items,
   disabled,
   onCommit,
-}: UseTaskFlowSortingOptions): TaskFlowSorting {
-  const [dragFlow, setDragFlow] = useState<TaskFlowItem[] | null>(null)
+  describeItem,
+}: UseListSortingOptions<T>): ListSorting<T> {
+  const [dragItems, setDragItems] = useState<T[] | null>(null)
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null)
   const [announcement, setAnnouncement] = useState('')
-  const pointerSortRef = useRef<PointerSortSession | null>(null)
-  const sequenceItemRefs = useRef(new Map<string, HTMLDivElement>())
+  const pointerSortRef = useRef<PointerSortSession<T> | null>(null)
+  const itemRefs = useRef(new Map<string, HTMLElement>())
   // 事件监听只安装一次；每次渲染后把最新输入写进 ref，避免重新订阅。
-  const flowRef = useRef(flow)
+  const itemsRef = useRef(items)
   const disabledRef = useRef(disabled)
   const commitRef = useRef(onCommit)
+  const describeItemRef = useRef(describeItem)
   useEffect(() => {
-    flowRef.current = flow
+    itemsRef.current = items
     disabledRef.current = disabled
     commitRef.current = onCommit
-  }, [disabled, flow, onCommit])
+    describeItemRef.current = describeItem
+  }, [describeItem, disabled, items, onCommit])
 
-  const registerItem = useCallback((taskId: string, node: HTMLDivElement | null) => {
-    if (node) sequenceItemRefs.current.set(taskId, node)
-    else sequenceItemRefs.current.delete(taskId)
+  const registerItem = useCallback((itemId: string, node: HTMLElement | null) => {
+    if (node) itemRefs.current.set(itemId, node)
+    else itemRefs.current.delete(itemId)
   }, [])
 
   const cancelSorting = useCallback(() => {
@@ -65,21 +72,21 @@ export function useTaskFlowSorting({
     if (!session) return
     pointerSortRef.current = null
     setDraggedIndex(null)
-    setDragFlow(null)
+    setDragItems(null)
     if (session.changed) setAnnouncement('已取消排序')
   }, [])
 
   const handlePointerDown = useCallback((
-    event: React.PointerEvent<HTMLButtonElement>,
-    taskId: string,
+    event: ReactPointerEvent<HTMLButtonElement>,
+    itemId: string,
   ) => {
     if (disabledRef.current || event.button !== 0 || pointerSortRef.current) return
     pointerSortRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
-      itemId: taskId,
-      currentFlow: [...flowRef.current],
+      itemId,
+      currentItems: [...itemsRef.current],
       activated: false,
       changed: false,
     }
@@ -91,26 +98,27 @@ export function useTaskFlowSorting({
   }, [])
 
   const handleKeyDown = useCallback((
-    event: React.KeyboardEvent<HTMLButtonElement>,
-    taskId: string,
+    event: ReactKeyboardEvent<HTMLButtonElement>,
+    itemId: string,
   ) => {
     if (disabledRef.current || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
     event.preventDefault()
-    const currentFlow = flowRef.current
-    const currentIndex = currentFlow.findIndex(task => task.id === taskId)
+    const currentItems = itemsRef.current
+    const currentIndex = currentItems.findIndex(item => item.id === itemId)
     if (currentIndex < 0) return
     const targetIndex = event.key === 'ArrowUp' ? currentIndex - 1 : currentIndex + 1
-    const newFlow = moveTaskFlowItem(currentFlow, currentIndex, targetIndex)
-    if (newFlow === currentFlow) return
-    commitRef.current(newFlow)
-    setAnnouncement(`${newFlow[targetIndex]?.name || '任务'}已移动到第 ${targetIndex + 1} 位`)
+    const nextItems = moveListItem(currentItems, currentIndex, targetIndex)
+    if (nextItems === currentItems) return
+    commitRef.current(nextItems)
+    const moved = nextItems[targetIndex]
+    setAnnouncement(`${moved ? describeItemRef.current(moved) : '项目'}已移动到第 ${targetIndex + 1} 位`)
   }, [])
 
   useEffect(() => {
     const handlePointerMove = (event: PointerEvent) => {
       const session = pointerSortRef.current
       if (!session || session.pointerId !== event.pointerId) return
-      // 运行态不能排序：执行开始后取消尚未结束的预览。
+      // 状态变化后不能继续排序：取消尚未结束的预览。
       if (disabledRef.current) {
         cancelSorting()
         return
@@ -121,21 +129,21 @@ export function useTaskFlowSorting({
         session.activated = true
       }
 
-      const currentFlow = session.currentFlow
-      const currentIndex = currentFlow.findIndex(task => task.id === session.itemId)
+      const currentItems = session.currentItems
+      const currentIndex = currentItems.findIndex(item => item.id === session.itemId)
       if (currentIndex < 0) return
       setDraggedIndex(currentIndex)
 
-      const targetIndex = getPointerSortTargetIndex(currentFlow, session.itemId, event.clientY, taskId => {
-        const rect = sequenceItemRefs.current.get(taskId)?.getBoundingClientRect()
+      const targetIndex = getPointerSortTargetIndex(currentItems, session.itemId, event.clientY, itemId => {
+        const rect = itemRefs.current.get(itemId)?.getBoundingClientRect()
         return rect ? rect.top + rect.height / 2 : null
       })
       if (targetIndex === currentIndex) return
 
-      const newFlow = moveTaskFlowItem(currentFlow, currentIndex, targetIndex)
-      session.currentFlow = newFlow
+      const nextItems = moveListItem(currentItems, currentIndex, targetIndex)
+      session.currentItems = nextItems
       session.changed = true
-      setDragFlow(newFlow)
+      setDragItems(nextItems)
       setDraggedIndex(targetIndex)
     }
 
@@ -148,13 +156,14 @@ export function useTaskFlowSorting({
       }
       pointerSortRef.current = null
       setDraggedIndex(null)
-      setDragFlow(null)
+      setDragItems(null)
       if (!session.activated || !session.changed) return
 
-      const committedFlow = session.currentFlow
-      const committedIndex = committedFlow.findIndex(task => task.id === session.itemId)
-      commitRef.current(committedFlow)
-      setAnnouncement(`${committedFlow[committedIndex]?.name || '任务'}已移动到第 ${committedIndex + 1} 位`)
+      const committedItems = session.currentItems
+      const committedIndex = committedItems.findIndex(item => item.id === session.itemId)
+      commitRef.current(committedItems)
+      const moved = committedItems[committedIndex]
+      setAnnouncement(`${moved ? describeItemRef.current(moved) : '项目'}已移动到第 ${committedIndex + 1} 位`)
     }
 
     const handlePointerCancel = (event: PointerEvent) => {
@@ -183,13 +192,13 @@ export function useTaskFlowSorting({
       if (pointerSortRef.current) {
         pointerSortRef.current = null
         setDraggedIndex(null)
-        setDragFlow(null)
+        setDragItems(null)
       }
     }
   }, [cancelSorting])
 
   return {
-    displayedFlow: dragFlow ?? flow,
+    displayedItems: dragItems ?? items,
     draggedIndex,
     announcement,
     registerItem,

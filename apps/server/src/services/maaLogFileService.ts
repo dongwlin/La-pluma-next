@@ -3,8 +3,10 @@ import { readdir, stat, unlink, realpath, open } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createLogger } from '../utils/logger.ts';
 import { resolveBoundedInteger } from '../utils/numericQueryHelper.ts';
-import { resolveMaaPaths } from '../config/paths.ts';
+import { getDeviceLogDir, normalizeDeviceKey } from '../config/deviceScope.ts';
 import { execMaaCommandUnlocked } from './maaProcessService.ts';
+import { resolveConnection } from './connectionService.ts';
+import { resolveProfileId } from './executionProfileService.ts';
 
 const logger = createLogger('MaaService');
 
@@ -83,6 +85,8 @@ export interface MaaLogFileHandle {
 
 export interface MaaLogCheckpointPorts {
   resolveLogDir?(): Promise<string>;
+  /** 账户配置：按设备隔离 MAA 状态目录时的日志归属。 */
+  profileId?: string;
   stat?(path: string): Promise<MaaLogFileStats>;
   open?(path: string, flags: 'r'): Promise<MaaLogFileHandle>;
 }
@@ -134,7 +138,7 @@ let logDirFailure: { error: unknown; at: number } | null = null;
 /** 日志目录查询失败后的冷却时间，避免 CLI 故障时每次读取都重新 spawn。 */
 const LOG_DIR_FAILURE_TTL_MS = 30_000;
 
-async function getMaaLogDir(): Promise<string> {
+async function getCliLogDir(): Promise<string> {
   const now = Date.now();
   if (logDirFailure) {
     if (now - logDirFailure.at < LOG_DIR_FAILURE_TTL_MS) throw logDirFailure.error;
@@ -151,6 +155,41 @@ async function getMaaLogDir(): Promise<string> {
       });
   }
   return logDirPromise;
+}
+
+/**
+ * 设备日志目录的只读解析。目录由执行侧（`execMaaExecution` 的设备作用域）
+ * 创建；读接口不再 mkdir，避免把「查看日志」变成写操作，也让缺失目录如实
+ * 表现为空列表或读取失败。
+ */
+async function resolveProfileLogDir(profileId: string): Promise<string> {
+  const connection = await resolveConnection(await resolveProfileId(profileId));
+  return getDeviceLogDir(normalizeDeviceKey(connection.address) ?? 'unknown-device');
+}
+
+/**
+ * 账户级日志目录：按设备隔离 MAA_STATE_DIR 后，`asst.log` 位于该设备的
+ * 状态目录下。没有执行配置（首次启动）时回落到 maa-cli 默认日志目录。
+ */
+async function getMaaLogDir(profileId?: string): Promise<string> {
+  if (profileId) return resolveProfileLogDir(profileId);
+  try {
+    return await resolveProfileLogDir(await resolveProfileId(undefined));
+  } catch (error) {
+    logger.debug('无法解析活动执行配置，使用 MAA 默认日志目录', {
+      error: error instanceof Error ? error.message : String(error)
+    });
+    return getCliLogDir();
+  }
+}
+
+/**
+ * 账户配置的 `asst.log` 绝对路径：执行子进程按设备把 `MAA_STATE_DIR` 指向
+ * `data/maa-state/<deviceKey>`，解析识别结果必须读同一目录，不能读进程级
+ * 默认状态目录（否则永远看不到新日志，并发时还可能读到别的设备）。
+ */
+export async function resolveMaaLogPath(profileId?: string): Promise<string> {
+  return join(await getMaaLogDir(profileId), 'asst.log');
 }
 
 async function collectMaaLogFiles(logDir: string): Promise<MaaLogFileEntry[]> {
@@ -209,7 +248,7 @@ async function readLogAnchor(
 export async function createMaaLogCheckpoint(
   ports: MaaLogCheckpointPorts = {}
 ): Promise<MaaLogCheckpoint | null> {
-  const resolveLogDir = ports.resolveLogDir || getMaaLogDir;
+  const resolveLogDir = ports.resolveLogDir || (() => getMaaLogDir(ports.profileId));
   const statFile = ports.stat || stat;
   const openFile = ports.open || open;
   try {
@@ -533,20 +572,28 @@ export async function readMaaLogChunk(
   return readMaaLogChunkInternal(checkpoint, resolveLogChunkBudget(maxBytes), readPorts, true);
 }
 
-export async function getLogFiles(): Promise<MaaLogFileEntry[]> {
+function isMissingPathError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error
+    && (error as { code?: unknown }).code === 'ENOENT';
+}
+
+export async function getLogFiles(profileId?: string): Promise<MaaLogFileEntry[]> {
   try {
-    const logDir = await getMaaLogDir();
+    const logDir = await getMaaLogDir(profileId);
     const files = await collectMaaLogFiles(logDir);
     files.sort((a, b) => new Date(b.modified).getTime() - new Date(a.modified).getTime());
 
     return files;
   } catch (error) {
+    // 设备尚未执行过就没有目录，这是「没有日志」而不是失败。
+    if (isMissingPathError(error)) return [];
     logger.error('获取日志文件列表失败', { error: error instanceof Error ? error.message : String(error) });
     return [];
   }
 }
 
 export interface MaaLogCleanupPorts {
+  profileId?: string;
   resolveLogDir?: () => Promise<string>;
   collectFiles?: (logDir: string) => Promise<MaaLogFileEntry[]>;
   remove?: (path: string) => Promise<void>;
@@ -562,7 +609,7 @@ export async function cleanupLogs(
       throw new Error('日志保留上限必须在 1 到 1024 MB 之间');
     }
 
-    const resolveLogDir = ports.resolveLogDir || getMaaLogDir;
+    const resolveLogDir = ports.resolveLogDir || (() => getMaaLogDir(ports.profileId));
     const collectFiles = ports.collectFiles || collectMaaLogFiles;
     const remove = ports.remove || unlink;
     const logDir = await resolveLogDir();
@@ -665,7 +712,11 @@ async function countLogLines(handle: MaaLogFileHandle, fileSize: number): Promis
  * 只从文件尾部按块读取，单次最多 MAX_LOG_FILE_READ_BYTES 字节；返回最后
  * `lines` 行，并保留结尾换行对应的空行（与 split('\n') 的既有语义一致）。
  */
-export async function readLogFile(filePath: string, lines: unknown = 1000): Promise<MaaLogFileContent> {
+export async function readLogFile(
+  filePath: string,
+  lines: unknown = 1000,
+  profileId?: string
+): Promise<MaaLogFileContent> {
   // 直接调用也受限：非法输入回落默认值，有限值截断并夹取到公开行数上限。
   const lineCount = resolveBoundedInteger(lines, {
     defaultValue: 1000,
@@ -673,7 +724,7 @@ export async function readLogFile(filePath: string, lines: unknown = 1000): Prom
     max: MAX_LOG_FILE_LINES
   });
   try {
-    const logDir = await realpath(resolve(await getMaaLogDir()));
+    const logDir = await realpath(resolve(await getMaaLogDir(profileId)));
     const requestedPath = await realpath(resolve(filePath));
 
     if (isPathOutsideDir(logDir, requestedPath) || extname(requestedPath).toLowerCase() !== '.log') {
@@ -710,11 +761,11 @@ export async function readLogFile(filePath: string, lines: unknown = 1000): Prom
   }
 }
 
-export async function getDebugScreenshots(): Promise<MaaDebugScreenshot[]> {
+export async function getDebugScreenshots(profileId?: string): Promise<MaaDebugScreenshot[]> {
   try {
-    // MAA 的状态目录（Linux 为 XDG_STATE_HOME/maa）下才是调试产物目录；
-    // 不能用配置目录的相邻目录推算，否则会落到 ~/.config/debug。
-    const debugDir = join(resolveMaaPaths().stateDir, 'debug');
+    // MAA 的调试截图与 asst.log 同放在设备作用域的状态目录下；
+    // 不能从配置目录的相邻目录推算，否则会落到 ~/.config/debug。
+    const debugDir = await getMaaLogDir(profileId);
 
     logger.debug('调试目录', { debugDir });
 
@@ -742,6 +793,7 @@ export async function getDebugScreenshots(): Promise<MaaDebugScreenshot[]> {
 
     return screenshots;
   } catch (error) {
+    if (isMissingPathError(error)) return [];
     logger.error('获取调试截图失败', { error: error instanceof Error ? error.message : String(error) });
     return [];
   }

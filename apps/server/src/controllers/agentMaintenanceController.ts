@@ -66,6 +66,7 @@ import {
   parseCopilotPlanQuery,
   parseCopilotSearchQuery,
   parseDryRunBody,
+  resolveMaintenanceProfileId,
   parseGithubReleaseList,
   parseMaaProfileBody,
   parseParadoxSearchQuery,
@@ -173,7 +174,7 @@ function activityStatusMessage(activity: MaaActivitySnapshot): string {
 export async function readActivity(req: MaintenanceRequest, res: ApiResponseWriter): Promise<void> {
   const { clientType } = await resolveMaintenanceConnection(req);
   const activityInfo = await getCurrentActivity(clientType);
-  const completion = await getActivityCompletion(activityInfo);
+  const completion = await getActivityCompletion(activityInfo, await resolveMaintenanceProfileId(req));
   const payload: MaintenanceActivityPayload = {
     code: activityInfo.code,
     name: activityInfo.name,
@@ -203,7 +204,7 @@ export async function runDepotRecognition(req: MaintenanceRequest, res: ApiRespo
   if (parseDryRunBody(req.body).dryRun) {
     return sendDryRun(res, req, plan);
   }
-  return sendRecognitionResult(res, req, await parseDepotData(), '仓库');
+  return sendRecognitionResult(res, req, await parseDepotData({ profileId: await resolveMaintenanceProfileId(req) }), '仓库');
 }
 
 export async function runOperboxRecognition(req: MaintenanceRequest, res: ApiResponseWriter): Promise<void> {
@@ -214,7 +215,7 @@ export async function runOperboxRecognition(req: MaintenanceRequest, res: ApiRes
   if (parseDryRunBody(req.body).dryRun) {
     return sendDryRun(res, req, plan);
   }
-  return sendRecognitionResult(res, req, await parseOperBoxData(), '干员');
+  return sendRecognitionResult(res, req, await parseOperBoxData({ profileId: await resolveMaintenanceProfileId(req) }), '干员');
 }
 
 export async function readCoreChangelog(req: MaintenanceRequest, res: ApiResponseWriter): Promise<void> {
@@ -292,11 +293,18 @@ export async function readCopilotSet(req: MaintenanceCopilotRequest, res: ApiRes
 
 export async function readCopilotSetPlan(req: MaintenanceCopilotRequest, res: ApiResponseWriter): Promise<void> {
   const { raid } = parseCopilotPlanQuery(req.query);
-  return sendSuccess(res, req, await buildCopilotPlan(req.params.id, raid));
+  return sendSuccess(
+    res,
+    req,
+    await buildCopilotPlan(req.params.id, raid, await resolveMaintenanceProfileId(req)),
+  );
 }
 
 export async function resetCopilotSetProgress(req: MaintenanceCopilotRequest, res: ApiResponseWriter): Promise<void> {
-  return sendSuccess(res, req, await resetCopilotPlanProgress(req.params.id));
+  return sendSuccess(res, req, await resetCopilotPlanProgress(
+    req.params.id,
+    await resolveMaintenanceProfileId(req)
+  ));
 }
 
 export async function searchParadox(req: MaintenanceRequest, res: ApiResponseWriter): Promise<void> {
@@ -439,7 +447,7 @@ export async function registerSchedule(req: MaintenanceRequest, res: ApiResponse
   const { scheduleId, times, taskFlow } = parseScheduleSetupBody(req.body);
   // 执行时间按连接 profile 的客户端服务区时区触发；请求体与响应形状不变。
   const { clientType } = await resolveMaintenanceConnection(req);
-  const result = setupSchedule(scheduleId, times, taskFlow, clientType);
+  const result = setupSchedule(scheduleId, times, taskFlow, clientType, await resolveMaintenanceProfileId(req));
   if (!result.success) {
     return sendError(res, req, agentError('AGENT_SCHEDULE_SETUP_FAILED', result.message, { statusCode: 400 }));
   }

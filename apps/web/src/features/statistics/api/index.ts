@@ -13,17 +13,21 @@ import {
  * 解析端点读取 MAA 已写入的日志，不是设备命令；调用方可以在识别完成后轮询，
  * 直到返回可用快照。`signal` 只放弃本次本地等待，不撤销已完成的服务端解析。
  */
-export async function parseDepotData(signal?: AbortSignal): Promise<ApiResponse> {
+export async function parseDepotData(profileId: string, signal?: AbortSignal): Promise<ApiResponse> {
   const response = await fetchWithAuth(`${API_BASE_URL}/agent/actions/depot-recognition`, {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ profileId }),
     signal,
   })
   return parseJsonResponse(response)
 }
 
-export async function parseOperBoxData(signal?: AbortSignal): Promise<ApiResponse> {
+export async function parseOperBoxData(profileId: string, signal?: AbortSignal): Promise<ApiResponse> {
   const response = await fetchWithAuth(`${API_BASE_URL}/agent/actions/operbox-recognition`, {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ profileId }),
     signal,
   })
   return parseJsonResponse(response)
@@ -65,24 +69,31 @@ const isOpenTodayStagesPayload = (payload: unknown): boolean =>
   && Array.isArray(payload.open)
   && Array.isArray(payload.closed)
 
-export async function getTodayDrops(signal?: AbortSignal): Promise<ApiResponse> {
-  return readApiResponse(`${API_BASE_URL}/agent/drops/today`, {
+export async function getTodayDrops(profileId: string, signal?: AbortSignal): Promise<ApiResponse> {
+  return readApiResponse(`${API_BASE_URL}/agent/drops/today?profileId=${encodeURIComponent(profileId)}`, {
     signal,
     validate: isTodayDropsPayload,
     invalidPayloadMessage: '今日掉落记录格式不正确',
   })
 }
 
-export async function getDropStatistics(days: number = 7, signal?: AbortSignal): Promise<ApiResponse> {
-  return readApiResponse(`${API_BASE_URL}/agent/drops/statistics?days=${days}`, {
-    signal,
-    validate: isDropStatisticsPayload,
-    invalidPayloadMessage: '掉落统计数据格式不正确',
-  })
+export async function getDropStatistics(
+  profileId: string,
+  days: number = 7,
+  signal?: AbortSignal,
+): Promise<ApiResponse> {
+  return readApiResponse(
+    `${API_BASE_URL}/agent/drops/statistics?days=${days}&profileId=${encodeURIComponent(profileId)}`,
+    {
+      signal,
+      validate: isDropStatisticsPayload,
+      invalidPayloadMessage: '掉落统计数据格式不正确',
+    },
+  )
 }
 
-export async function getOpenTodayStages(signal?: AbortSignal): Promise<ApiResponse> {
-  return readApiResponse(`${API_BASE_URL}/agent/stages/open-today`, {
+export async function getOpenTodayStages(profileId: string, signal?: AbortSignal): Promise<ApiResponse> {
+  return readApiResponse(`${API_BASE_URL}/agent/stages/open-today?profileId=${encodeURIComponent(profileId)}`, {
     signal,
     validate: isOpenTodayStagesPayload,
     invalidPayloadMessage: '今日开放关卡数据格式不正确',

@@ -20,7 +20,7 @@ export async function getWebrtcStatus(signal?: AbortSignal): Promise<ApiResponse
   })
 }
 
-export async function startWebrtc(profileId: string = 'default', deviceId: string = 'mumu-la-pluma', signal?: AbortSignal): Promise<ApiResponse<WebrtcStatusData>> {
+export async function startWebrtc(profileId: string, deviceId: string = 'mumu-la-pluma', signal?: AbortSignal): Promise<ApiResponse<WebrtcStatusData>> {
   const response = await fetchWithAuth(`${API_BASE_URL}/agent/webrtc/start`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -45,7 +45,7 @@ export async function stopWebrtcServer(): Promise<ApiResponse> {
   return parseJsonResponse(response)
 }
 
-export async function startWebrtcAgent(profileId: string = 'default'): Promise<ApiResponse> {
+export async function startWebrtcAgent(profileId: string): Promise<ApiResponse> {
   const response = await fetchWithAuth(`${API_BASE_URL}/agent/webrtc/start-agent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -59,7 +59,7 @@ export async function stopWebrtcAgent(): Promise<ApiResponse> {
   return parseJsonResponse(response)
 }
 
-export async function captureScreen(profileId: string = 'default', signal?: AbortSignal): Promise<ApiResponse> {
+export async function captureScreen(profileId: string, signal?: AbortSignal): Promise<ApiResponse> {
   const response = await fetchWithAuth(`${API_BASE_URL}/agent/screen/screenshot`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

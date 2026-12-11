@@ -9,7 +9,7 @@
 | 字段 | 含义 | 约束 |
 | --- | --- | --- |
 | `runId` | 单次执行的稳定身份 | 服务端生成 UUID，创建后不变 |
-| `operationId` | 动作类别，如 `run_task`、`run_daily_flow` | 幂等键按它分区 |
+| `operationId` | 动作类别，如 `run_task`、`run_daily_flow`、`run_daily_chain` | 幂等键按它分区 |
 | `idempotencyKey` | 调用方提供的逻辑请求键，可空 | `[A-Za-z0-9][A-Za-z0-9._~:-]{0,127}` |
 | `input` / 指纹 | 归一化请求输入 | 同键不同输入拒绝 |
 | `state` | 生命周期状态 | 见第 3 节 |
@@ -28,8 +28,8 @@ Run 存储是**单实例**语义，不要让多个 Node.js 进程同时读写同
 | 执行身份与状态 | Run 记录；`GET /api/agent/runs/current`、`GET /api/agent/runs/{runId}` | 本次执行处于 accepted/waiting/running/stopping/终态 | 设备是否空闲、页面是否可见 |
 | 活动身份集合与设备占用 | `runs/current` 的 `run`、`activeRuns`、`lastRun`、`occupancy` | 当前活动 run、其余 accepted 意图、最近终态、设备由 run 还是未纳管执行占用 | 执行结果；也不能证明租约之外的直接设备使用 |
 | 当前 MAA 子进程 | `GET /api/agent/tasks/status` | 是否有受管子进程在跑及其 `taskName`/`stopRequested` | 整个流程是否完成；步间等待时它可以是 idle |
-| 流程步骤进度 | `GET /api/agent/schedules/execution` | `isRunning`、`currentStep`、`totalSteps`、`currentTask`、`taskResults` 与流程 `runId` | 看不到进度就推断未运行；`runId` 为空只表示该流程没有 Run 身份 |
-| 执行租约 | `apps/server/data/maa-execution.lock`；快照 `occupancy.lease` | 哪个协作进程占用设备变更权 | 执行结果；租约释放不代表流程成功 |
+| 流程步骤进度 | `GET /api/agent/schedules/execution` | `isRunning`、`currentStep`、`totalSteps`、`currentTask`、`taskResults` 与流程 `runId`；`run_daily_chain` 另带 `planId`、`currentProfileIndex`、`totalProfiles`、`profiles[]` | 看不到进度就推断未运行；`runId` 为空只表示该流程没有 Run 身份 |
+| 执行租约 | `apps/server/data/maa-execution.lock`（全局）与 `maa-execution.<deviceKey>.lock`（按设备）；快照 `occupancy.lease` | 哪个协作进程占用对应设备的变更权 | 执行结果；租约释放不代表流程成功 |
 | 连接健康 | 前端 runtime-status 健康探针 | 浏览器能否访问后端 | 执行是否活动、成功或完成 |
 | 全局运行展示 | `useRunStatusProjection` 写入 `statusStore.runStatus` | 当前 Run 快照的 UI 投影 | 后台任务所有权或独立终态 |
 
@@ -48,7 +48,7 @@ Run 存储是**单实例**语义，不要让多个 Node.js 进程同时读写同
 | 字段 | 含义 |
 | --- | --- |
 | `run` | 当前活动 run：`running`/`stopping` 的设备持有者优先并按开始时间取最新；无持有者时 `accepted` 优先于 `waiting` |
-| `activeRuns` | 全部活动 run，同一顺序；长度大于 1 表示还有额外 accepted/waiting 意图，不能当作同一个执行 |
+| `activeRuns` | 全部活动 run，同一顺序；长度大于 1 表示还有额外活动意图（不同设备的并发执行或额外 accepted/waiting），不能当作同一个执行。每个活动 run 的 `progress` 都按自己的 `runId` 读取受管子进程、流程与作业集投影。Run DTO 的 `profileId` 来自提交元数据，用于区分并发执行所属配置；链式执行只标记发起配置，逐配置进度仍读 `progress.profiles[]` |
 | `lastRun` | 按 `finishedAt` 的最近终态，只用于展示，不是调用方身份 |
 | `occupancy` | 设备占用投影：`state`、`runId`、`runState`、`sources`、`lease`、`task`、`schedule` |
 | `isRunning`/`taskName`/`startTime`/`taskType`/`stopRequested`/`logs` | 旧客户端任务进程字段，原样保留 |
@@ -112,7 +112,7 @@ waiting ──stop──> stopped
 | 战斗后停止已受理 | 200 | `stopRequested`、`deviceStopRequested=false`、`pendingStop`，run 仍 `running` |
 | Run 持久化不可用 | 503 | `AGENT_RUN_PERSISTENCE_FAILED`（可重试）或 `AGENT_RUN_STORE_INVALID`（不可重试） |
 
-`enrichAgentRun` 为活动 run 追加 `progress`：日常流程读取自己持有的 schedule 步骤；作业集读取服务端会话的 `setId`、`mode`、`phase`、`currentStep`/`totalSteps`、`nextEntry` 与逐项结果；显式队列读取队列投影；更新类 run 读取受管更新子进程；肉鸽/生息演算额外带结构化进度与 `stopIntent`。终态不追加进度，最终快照并入 `result.summary.progress` 或 `error.details.summary.progress`。
+`enrichAgentRun` 为活动 run 追加 `progress`：日常流程读取自己持有的 schedule 步骤；`run_daily_chain` 读取链投影的 `planId`、`currentProfileIndex`、`totalProfiles`、`profiles[]` 与当前配置的 `taskResults`；作业集读取服务端会话的 `setId`、`mode`、`phase`、`currentStep`/`totalSteps`、`nextEntry` 与逐项结果；显式队列读取队列投影；更新类 run 读取受管更新子进程；肉鸽/生息演算额外带结构化进度与 `stopIntent`。终态不追加进度，最终快照并入 `result.summary.progress` 或 `error.details.summary.progress`。
 
 ### 3.2 幂等与重试
 
@@ -127,7 +127,7 @@ waiting ──stop──> stopped
 
 停止是服务端操作，入口为 `POST /api/agent/actions/stop`；`runId` 可放请求体或查询参数（`links.stop` 用查询参数），请求体优先。`mode` 取 `now`（缺省）或 `after-combat`；其他值返回 400 `AGENT_VALIDATION_STOP_MODE_INVALID`，显式 `null` 同样非法。
 
-`mode=after-combat` 只对同时满足以下条件的请求延后受理：目标是 `operationId=run_task` 的肉鸽/生息演算 run；run 为 `running` 且是当前执行；从本次 run `startedAt` 之后的 `asst.log` 判定正处于战斗。任一条不满足都退化为立即停止，响应与 `now` 相同，不产生 `pendingStop`。
+`mode=after-combat` 只对同时满足以下条件的请求延后受理：目标是 `operationId=run_task` 的肉鸽/生息演算 run；run 为 `running` 且当前仍登记着该 run 的受管子进程；从本次 run `startedAt` 之后的 `asst.log` 判定正处于战斗。任一条不满足都退化为立即停止，响应与 `now` 相同，不产生 `pendingStop`。
 
 延后受理时：
 
@@ -136,11 +136,11 @@ waiting ──stop──> stopped
 - 重复请求返回同一 `pendingStop` 与 `alreadyPending=true`，不建立第二个 watcher。
 - 战斗判定只采信本次 run 开始后的日志行：最后一个标记决定状态，`StageInfo` 表示战斗中，只有 `RoguelikeCombatEnd` 清除状态，`StageInfoError` 不改变判定；无事件、读取失败或 `startedAt` 缺失按无法判定处理并立即停止。
 - 等待只存内存，通过日志增量轮询；`ok`/`truncated` 增量出现 `RoguelikeCombatEnd` 即结束等待，文本为空、不可读、轮转或无结束标记时继续，600 秒上限后按既有路径下发。
-- 下发停止复用 `stopCurrentTask` 与 `requestAgentRunStop`；进入 `stopping` 后 `progress.stopIntent` 消失。
+- 下发停止复用按 `runId` 的受管进程停止与 `requestAgentRunStop`；进入 `stopping` 后 `progress.stopIntent` 消失。
 - `mode=now`、旧式无 `runId` 停止、run 进入终态、子进程退出或服务关闭都会释放等待；`mode=now` 先取消已有 pending。
 - 战斗状态依赖 MaaCore 把结构化回调写入 `asst.log`；真实设备上该回调的可见性尚未验证，不可读时保守退化为立即停止。生息演算若没有同类回调，同样退化为立即停止。
 
-不带 `runId` 的旧式停止仍有效：停止当前受管子进程和流程，并在存在活动 run 时记录停止意图；响应对照下方矩阵，额外保留 `task`、`scheduleStopped`、`stopRequested`。
+不带 `runId` 的旧式停止仍有效：停止没有 Run 身份的受管进程（Telegram、自动更新）与当前 run 自己的子进程/流程，并在存在活动 run 时记录停止意图；不连带终止其它设备上按 Run 管理的执行。响应对照下方矩阵，额外保留 `task`、`scheduleStopped`、`stopRequested`。
 
 带 `runId` 的目标停止：
 
@@ -148,18 +148,17 @@ waiting ──stop──> stopped
 | --- | --- | --- | --- |
 | `accepted`（是否 current 均可） | 200 | 立即取消为 `stopped`，`acceptedRunCanceled=true` | 否 |
 | `waiting`（manual；是否 current 均可） | 200 | 立即转 `stopped`，`waitingRunStopped=true`，未开始项保持 `pending` | 否 |
-| `running` 且是 current | 200 | 记录 `stopping` | 是，`deviceStopRequested` 反映结果 |
-| `running` 且是 current，`after-combat`，肉鸽/生息演算且正在战斗 | 200 | 只记录 `pendingStop`，run 保持 `running` | 否，战斗结束或 600 秒上限后补发 |
-| `running` 且是 current，`after-combat`，其它情况 | 200 | 退化为立即停止，记录 `stopping` | 是 |
-| `running` 但不是 current | 409 `AGENT_RUN_NOT_CURRENT` | 拒绝，不改任何 run | 否 |
-| `stopping` 且是 current | 200 | 保持 `stopping`，重发设备停止 | 是 |
-| `stopping` 但不是 current | 200 `alreadyStopping` | 已是停止意图 | 否 |
+| `running` 且当前仍登记该 run 的受管子进程 | 200 | 记录 `stopping` | 是，`deviceStopRequested` 反映结果 |
+| `running`（其它设备/已被后续步骤取代，未登记子进程） | 200 | 记录 `stopping`，pre-start gate 或执行器自行退出 | 否 |
+| `running`，`after-combat`，肉鸽/生息演算且正在战斗 | 200 | 只记录 `pendingStop`，run 保持 `running` | 否，战斗结束或 600 秒上限后补发 |
+| `running`，`after-combat`，其它情况 | 200 | 退化为立即停止，记录 `stopping` | 是 |
+| `stopping` | 200 `alreadyStopping` | 保持 `stopping`，重发该 run 的设备停止 | 是（仍有子进程时） |
 | 终态 | 200 `alreadyTerminal` | 原样返回 | 否 |
 | 未知或已淘汰 | 404 `AGENT_RUN_NOT_FOUND` | 无 | 否 |
 
 规则：
 
-- 旧 `runId` 不会误伤新运行：终态只返回 `alreadyTerminal`；未开始的旧 run 只取消自己；非当前活动 run 在发设备命令前被拒绝。
+- 旧 `runId` 不会误伤新运行：终态只返回 `alreadyTerminal`；未开始的旧 run 只取消自己；按 `runId` 的停止只作用于该 run 自己登记的受管子进程，不会停到另一设备上并发的执行。
 - 停止可安全重试；`stopping` 与终态的重复请求都返回 200，`stopping` 会重新尝试设备停止，调用方仍需轮询到终态。
 - 延后停止不是完成：`pendingStop`/`stopIntent` 只描述已受理的停止意图，run 仍 `running`。
 - 停止先记录 run 意图再发设备命令。子进程未 spawn 时 pre-start gate 直接放弃启动并转 `stopped`；spawn 已发生但事件未处理时 `onStarted` 补发停止。
@@ -185,6 +184,25 @@ waiting ──stop──> stopped
 - 直接调用 `executeScheduleNow` 的入口（当前为 Telegram）没有 `runId`，以 `occupancy.state=external` 出现。
 - Dashboard 快捷入口以 `waitForCompletion=false` 提交，前端控制器采纳响应 `runId`；全局展示只读 `runs/current`。
 - 旧 `/schedules/{scheduleId}/execute` 的占用仍报 409 `AGENT_SCHEDULE_ALREADY_RUNNING`，校验失败改为 400 `AGENT_DAILY_FLOW_REJECTED`。
+
+#### 4.1.1 执行计划链
+
+`POST /api/agent/execution-profiles/plans/{planId}/execute` 与计划 cron 共用 `run_daily_chain`：一条 Run，严格按 `plan.profileIds` 顺序串行，前一配置的任务流结束并结算后才会启动下一配置。链的外层租约按首个配置的设备取锁，后续每个配置由执行器取得自身设备的租约；同设备仍串行，不同设备的其它执行不会被整条链阻塞。
+
+| 场景 | 行为 |
+| --- | --- |
+| 计划注册 | 注册时快照 `profileIds`、各配置 `taskFlow` 与连接身份；之后修改文档不影响已触发的触发 |
+| `failurePolicy=continue` | 记录失败配置的 `failed` 状态，继续下一个配置 |
+| `failurePolicy=stop` | 不启动剩余配置，剩余项保持 `pending` |
+| 用户停止 | 当前配置结束后终止，绝不启动下一配置，剩余项保持 `pending`，Run 终态 `stopped` |
+| 配置间客户端切换 | 由各配置自己的 `taskFlow` 管理（例如 `closedown`/`startup`），链本身不注入额外关闭或启动步骤。`Waydroid`/`PlayCover` 预设下 `closedown` 会停掉 maa-cli 管理的外部运行时，后续配置必须自带 `startup` 才能恢复设备 |
+| 配置成功判定 | 不只看流程的 `success`（它只表示未被停止）：`flowSummaryHasFailure` 命中 `failedCount`、`errors`、失败动作或掉落汇报失败即把该配置结算为 `failed`；跳过与 warning 不算 |
+| 全部成功 | Run `succeeded` |
+| 任一失败 | Run `failed`，`result.summary.profiles[]` 保留每个配置的完整 `FlowExecutionSummary`，`error.details.planId` 指向计划 |
+| 完成副作用 | 每个完成执行的配置各发一条带配置名的通知（含判定为 `failed` 但跑完的配置，其成功任务仍回写智能养成）；失败配置由链汇总与 Run 错误体现；整条链释放租约且 Run 落盘后按配置逐个回写智能养成；前端只展示一条链汇总 |
+| 重启 | 链 Run 由存储恢复转 `interrupted`，不续跑；计划 cron 由启动恢复按文档重建快照重新注册 |
+
+运行中 `scheduleExecutionStatus.planId`/`currentProfileIndex`/`totalProfiles`/`profiles[]` 描述链进度，顶层 `currentStep`/`currentTask`/`taskResults` 始终指向当前配置；Run `progress` 复用同一投影。Run `input` 只存 `planId`、`planRevision`、`scheduleId` 与逐配置 `profileId`/`profileName`，完整 `taskFlow` 只存在注册快照与文档中。
 
 ### 4.2 作业集
 
@@ -241,8 +259,11 @@ Web UI「作业队列」以显式条目提交，创建 `operationId=run_copilot_
 ### 5.2 外部占用
 
 - 协作占用通过锁文件表达。租约不可用返回 409：通用执行 `MAA_EXECUTION_BUSY`，日常流程 `AGENT_EXECUTION_BUSY`，旧定时接口 `AGENT_SCHEDULE_ALREADY_RUNNING`；`details.owner` 给出占用者。锁文件先写临时文件再用 `link()` 原子发布，可见即完整；空文件、无法解析或缺 PID 的锁按 `unknown` 拒绝获取，不能当 `stale` 回收。
+- 设备执行按连接地址派生的 `deviceKey` 分片：同一设备（含指向同一模拟器地址的多个配置）共用一把锁保持串行，不同设备使用不同锁文件，可真正并发。基础锁与设备锁双向校验：设备执行先发布设备锁再要求基础锁空闲；维护命令与无配置入口先发布基础锁再要求所有设备锁空闲。任一侧都先创建自己的锁再检查对侧，因此同设备执行与 Core/资源更新不会并发，不同设备之间不互相阻塞。`resolveConnection` 只接受显式配置 id；需要“当前配置”语义的入口使用 `resolveActiveConnection`，没有活动配置时直接报错，不回退固定 profile。
+- 租约层的并发不等于流程层的并发：**日常流程与计划链执行器仍是进程内单实例**，`executionStatus`、停止信号与进度为共享状态，第二个流程即使拿到另一台设备的租约，也会被 `runTaskFlow` 的「已有任务流程正在执行」拒绝；当前真正能跨设备并发的是 `run_task`、理智作战、作业集/队列与识别类命令。
+- 租约快照不带 `deviceKey` 时聚合全局锁与全部设备锁：任一存活持有者优先报 `held`，其次是 `unknown` 与 `stale`，因此 `occupancy.lease` 不会把有设备正在执行的实例显示为空闲。
 - 对纳入 Run 的入口，占用属于执行前拒绝：run 为 `failed`，幂等键释放，可用同键重试。
-- 未纳入 Run 的执行（Telegram、自动更新定时任务、直接调用 `run-task` 的旧调用方）也持有同一租约：此时 `run=null`、`activeRuns` 为空，但 `occupancy.state=external`，`sources` 含 `task`/`schedule`/`lease`。不能因 Run 为空就认为设备空闲。
+- 未纳入 Run 的执行（Telegram、自动更新定时任务、直接调用 `run-task` 的旧调用方）也持有租约：此时 `run=null`、`activeRuns` 为空，但 `occupancy.state=external`，`sources` 含 `task`/`schedule`/`lease`。不能因 Run 为空就认为设备空闲。维护类动作没有配置上下文时使用基础锁，并经双向校验与全部设备执行互斥。
 - `lease.state=held` 表示 PID 仍存活；`stale` 可回收；`unknown` 必须按未知处理。
 - 租约只约束协作进程；用户或其他工具直接用 MAA/ADB 操作设备不会被检测。PID 存活即视为占用；服务异常退出后旧 MAA 子进程可能仍在运行，回收租约不代表设备已释放。
 
@@ -278,6 +299,7 @@ Web UI「作业队列」以显式条目提交，创建 `operationId=run_copilot_
 | 单任务/通用任务 | `actions/run-task` | `run_task` | 命令或多任务数组期间 | run 进度 |
 | 日常流程（Agent） | `actions/run-daily-flow` | `run_daily_flow` | 流程全程 | schedule 投影 |
 | 日常流程（Web UI / Dashboard / cron） | `schedules/*/execute`、调度器 | `run_daily_flow` | 流程全程 | schedule 投影 + `schedule.runId` |
+| 执行计划链（HTTP / cron） | `execution-profiles/plans/{planId}/execute`、计划调度 | `run_daily_chain` | 整条链全程持有首配置设备租约，各配置另取自身设备租约 | schedule 链投影 + `schedule.runId` |
 | 作业集（continuous/manual） | `copilot-sets/{id}/execute`、`continue-copilot-set` | `run_copilot_set` | 全程 / 单项 | run 进度 + `summary` |
 | 显式作业队列（continuous/manual） | `copilot-queues/execute`、`actions/continue-copilot-queue`、`actions/skip-copilot-queue-entry` | `run_copilot_queue` | 全程 / 单项 | run 进度 + `summary` |
 | 逐项 `run-task` | `actions/run-task` | 每项是，集合整体否 | 每项命令期间 | 每项 run |
@@ -331,9 +353,10 @@ API 导出：`getRunSnapshot(signal?)`、`getRun(runId, signal?)`、`stopRun(run
 1. 每次逻辑提交用 `beginExecutionIntent` 取一个幂等键；同一重试复用 intent，不生成第二个键。
 2. 提交响应通过 `data.runId` 取身份，`data.run` 可用时立即作为 `trackedRun`；没有 `runId` 的旧同步响应不伪造身份。
 3. 身份写入 `localStorage['la-pluma-execution-identity-v1']`，保留到 run 进入终态；终态后清除持久化身份，本次会话仍可展示最后记录。
-4. `scope` 是调用方领域标签，随身份持久化，只用于判断 run 是否本页面发起；不是服务端字段，不参与幂等分区。一个域不应把其它域 `scope` 的 run 展示成自己的。身份同时保存 `operationId`（`trackedOperationId`），让同一流程的多个入口认领同一次执行：自动化页按 `run_daily_flow` 判定，其余域按 `scope`。
+4. `scope` 是调用方领域标签，随身份持久化，只用于判断 run 是否本页面发起；不是服务端字段，不参与幂等分区。一个域不应把其它域 `scope` 的 run 展示成自己的。身份同时保存 `operationId`（`trackedOperationId`），让同一流程的多个入口认领同一次执行：自动化页按 `run_daily_flow`/`run_daily_chain` 判定，其余域按 `scope`。
+   `run_daily_flow` 代表当前执行配置，自动化页同时要求 `trackedProfileId` 与该配置一致：切换配置后不再展示、锁定或停止上一配置的 run。`run_daily_chain` 按 `plan.profileIds` 串行跨越多个配置，提交时的活动配置不是它的归属，因此只按 `scope` 与 `operationId` 认领，切换配置后仍由计划卡继续观察与停止。
 5. `settleExecutionIntent` 只接受最新 intent 的响应；较早提交即使更晚返回也不覆盖新 run。较早的快照响应由序列号丢弃。
-6. `stopRun` 始终携带 `runId`；终态旧 run 只返回 `alreadyTerminal`，accepted 会被取消而不发设备命令，非当前活动 run 由服务端拒绝。
+6. `stopRun` 始终携带 `runId`；终态旧 run 只返回 `alreadyTerminal`，accepted 会被取消而不发设备命令，并发设备的其它 run 按各自 `runId` 独立停止。
 
 ### 7.3 观察、断线与停止
 
@@ -356,6 +379,6 @@ API 导出：`getRunSnapshot(signal?)`、`getRun(runId, signal?)`、`stopRun(run
 
 ### 7.4 各域接线
 
-各域通过控制器提交并订阅同一份快照，`scope` 区分发起方：`automation`（按 `trackedOperationId==='run_daily_flow'` 认领今日流程）、`combat`、`dashboard`、`statistics`、`roguelike`；设置更新通过 `adoptSubmission` 采纳 `runId`。页面级按钮状态、进度投影与焦点规则归各领域文档；控制器只保证提交、观察、按身份停止与身份持久化。
+各域通过控制器提交并订阅同一份快照，`scope` 区分发起方：`automation`（按 `trackedOperationId` 为 `run_daily_flow` 或 `run_daily_chain` 认领；前者还要求配置匹配）、`combat`、`dashboard`、`statistics`、`roguelike`；设置更新通过 `adoptSubmission` 采纳 `runId`。页面级按钮状态、进度投影与焦点规则归各领域文档；控制器只保证提交、观察、按身份停止与身份持久化。
 
 各页面层面的面板组合、表单与视觉契约见[领域与运行时契约](../README.md#领域与运行时契约)；兼容入口与移除条件见[前端兼容入口与移除规则](frontend.md#兼容入口与移除规则)。

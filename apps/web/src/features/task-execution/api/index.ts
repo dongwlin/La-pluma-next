@@ -10,6 +10,8 @@ export interface TaskConfig {
  */
 export interface AgentRequestOptions {
   idempotencyKey?: string
+  /** 执行配置 id；省略时服务端解析当前活动配置。 */
+  profileId?: string
 }
 
 export async function executeCommand(
@@ -24,6 +26,9 @@ export async function executeCommand(
 ): Promise<ApiResponse> {
   const body: Record<string, any> = { command, args }
 
+  if (options.profileId) {
+    body.profileId = options.profileId
+  }
   if (taskConfig) {
     body.taskConfig = taskConfig
   }

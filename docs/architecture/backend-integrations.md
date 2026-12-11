@@ -4,9 +4,9 @@
 
 ## MAA CLI 子进程与实时日志
 
-- `maaProcessService` 是唯一持有可写子进程状态与实时日志缓冲的模块。`getTaskStatus` 只回答“是否有受管子进程、任务名与停止请求”，不能当流程或 Run 终态。
-- 实时日志按 UTF-8 行采集；单行超过 64 KB 时省略内容并标记截断。条目携带执行上下文 `runId`/`operationId`、进程实例身份与递增 `sequence`；内存上限 `LA_PLUMA_MAX_REALTIME_LOGS`（默认 5000），单次返回最多 500 行。实时缓冲不提供游标、按 Run 回读或持久归档。
-- `stopCurrentTask` 先按进程组 SIGTERM，未退出升级 SIGKILL；重复停止只返回等待中。只有 `stopRequested` 置位的退出算 `stopped`，外部信号属于失败。`onSettled` 只在子进程真实退出或启动失败时运行。
+- `maaProcessService` 是唯一持有可写子进程状态与实时日志缓冲的模块。受管子进程按子进程对象登记并记录执行上下文里的 `runId`，因此不同设备的并发执行各自可停：按 `runId` 停止只作用于该 run 的登记，旧式停止只处理无 Run 的进程与当前 run。`getTaskStatus` 只回答“是否有受管子进程、任务名与停止请求”（并发时取最近登记的投影），不能当流程或 Run 终态；`getRunTaskStatus(runId)` 给出单个 run 的进程投影。
+- 实时日志按 UTF-8 行采集；单行超过 64 KB 时省略内容并标记截断。条目携带执行上下文 `runId`/`operationId`、进程实例身份与递增 `sequence`；内存上限 `LA_PLUMA_MAX_REALTIME_LOGS`（默认 5000），单次返回最多 500 行。实时缓冲不提供游标、完整回读或持久归档；`GET /logs/recent` 可选 `runId`/`profileId` 过滤当前窗口，且缓冲按整进程共享、跨设备淘汰，不带条件时读到的仍是全局窗口。旧 `/tasks/status` 与 `/runs/current` 的 `logs` 字段只带最近 500 条窗口拷贝，不再序列化整份缓冲。
+- 停止先按进程组 SIGTERM，未退出升级 SIGKILL；重复停止只返回等待中。按 `runId` 的停止使用 `stopRunTask`，旧式无 `runId` 停止对无主进程使用 `stopUnownedTasks`，关闭流程使用 `stopAllTasks`。只有该子进程的 `stopRequested` 置位的退出算 `stopped`，外部信号属于失败。`onSettled` 只在子进程真实退出或启动失败时运行。
 
 ### 资源目录与更新
 
@@ -17,16 +17,18 @@
 
 ## 执行租约与动态任务
 
-- `maaExecutionService` 维护固定的设备变更命令集合，`requiresMaaExecutionLease` 据此决定是否先取租约。取得租约后先跑 `onBeforeStart` 再 spawn；后台执行的租约在子进程实际退出后释放，“已启动”响应不等于完成。非设备变更命令不申请租约；租约的占用、回收与快照语义见[执行身份与生命周期](execution.md#52-外部占用)。
-- 动态任务在 MAA 配置目录 `tasks/` 下为每次执行创建独立临时目录，内含 `task.toml` 与记录 PID/开始时间的 `owner.json`；顶层 `client_type` 依次取运行时显式覆盖、任务 `params.client_type` 与连接 profile。
+- `maaExecutionService` 维护固定的设备变更命令集合，`requiresMaaExecutionLease` 据此决定是否先取租约。取得租约后先跑 `onBeforeStart` 再 spawn；后台执行的租约在子进程实际退出后释放，“已启动”响应不等于完成。非设备变更命令不申请租约；动态多任务在最外层取一次租约并携带 `profileId`/`deviceKey`，内层步骤复用该租约而不是各自加锁。基础锁与设备锁双向校验：维护命令、无配置入口与任意设备执行互斥，不同设备之间可并发。租约的占用、回收与快照语义见[执行身份与生命周期](execution.md#52-外部占用)。
+- 动态任务在 MAA 配置目录 `tasks/` 下为每次执行创建独立临时目录，内含 `task.toml` 与记录 PID/开始时间的 `owner.json`；顶层 `client_type` 依次取运行时显式覆盖、任务 `params.client_type` 与连接 profile。执行配置存在时，`run` 与设备动作命令追加 `--profile <uuid>`；未携带配置的调用在命令执行前解析当前活动配置，没有活动配置时不追加参数。
+- 设备执行按 profile 解析出的连接地址派生 `deviceKey`：租约按设备分片，子进程环境覆盖 `MAA_STATE_DIR=<data>/maa-state/<deviceKey>`，因此 `asst.log`、`asst.bak.log` 与 `debug/` 截图按设备隔离；同一设备上的不同配置共享同一状态目录并继续串行。日志检查点创建时绑定发起执行的 `profileId`，同一进程内并发执行不会把其它设备的日志读成本次结果。
 - 动态任务目录与租约在失败和完成时都清理；启动时只删除“持有 PID 不存活且 `owner.json` 超过 24 小时”的固定前缀目录，缺失或损坏的归属标记保留。`MAA_EXECUTION_BUSY` 与 `stopped` 原样抛出，其余错误重建字段后抛出。
 
 ## profile 与连接
 
+- 执行配置的 `profile.id` 是 UUID v4，同时是 maa-cli profile 名、`data/profiles/<uuid>/` 数据目录与 Run 元数据。创建配置时把 `profiles/default.toml` 的 `connection` 与 `instance_options` 复制到 `profiles/<uuid>.toml`；非 UUID 的既有 maa profile 只能经导入接口显式导入，不自动全量迁移。
 - MAA 配置目录由 `maa dir config` 解析并按进程缓存，失败在冷却期内复用同一错误；profile 名必须匹配 `[A-Za-z0-9][A-Za-z0-9_-]{0,63}`，配置路径 `resolve` 后校验未越出 `profiles/`。
 - 读取 profile 返回 `{connection, instance_options}`：`connection` 并入 `[behavior].auto_reconnect`，旧版误写在 `[connection]` 的值只在 `[behavior]` 缺失时兼容；`preset`/`touch_mode` 归一为 maa-cli 规范名。文件缺失或读取失败返回环境默认连接与空实例选项。
 - 保存走文本文件读改写排队与原子替换；同一 profile 串行，解析或写入失败不写回。`connection` 与 `instance_options` 各自合并，未知字段原样保留；非法 `preset`/`touch_mode` 返回 400 且不落盘。
-- `connectionService.resolveConnection` 是执行、预览、定时与维护入口共用的连接解析：profile 值按 `snake_case` 优先、`camelCase` 兼容，只有非空字符串生效。请求级显式覆盖只在调用方声明 `allowOverrides` 时应用；空白或缺失值保留 profile 值。
+- `connectionService.resolveConnection` 是执行、预览、定时与维护入口共用的连接解析：必须传入显式配置 id；只有“当前配置”语义的入口使用 `resolveActiveConnection` / `resolveConnectionOrActive`，没有活动配置时直接报错而不是回退固定 profile。profile 值按 `snake_case` 优先、`camelCase` 兼容，只有非空字符串生效。请求级显式覆盖只在调用方声明 `allowOverrides` 时应用；空白或缺失值保留 profile 值。
 
 ## ADB 设备操作
 
@@ -38,7 +40,7 @@
 
 ## 日志文件边界与检查点
 
-- 日志目录由 `maa dir log` 解析并按进程缓存，失败有冷却。文件列表递归收集 `.log` 并按修改时间倒序。
+- 日志目录按执行配置的设备解析：设备执行写入 `data/maa-state/<deviceKey>/debug/`，列表、读取、清理、截图与仓库/干员识别解析默认使用当前活动配置的目录；没有活动配置时回落到 `maa dir log` 的进程级目录。识别端点显式传入 `profileId` 时读该配置设备目录下的 `asst.log`，与执行子进程写入位置一致。文件列表递归收集 `.log` 并按修改时间倒序。
 - `readLogFile` 先对日志目录与请求路径取 `realpath`，只允许目录内 `.log`；目录外符号链接与悬空目标拒绝。内容从尾部按 64 KB 分块读取，单次最多 2 MB；窗口起始于行中间时丢弃首行残片，行数上限 5000。
 - `cleanupLogs` 按修改时间从新到旧累加，删除超出保留上限的文件；上限 1–1024 MB。
 - 检查点记录 `asst.log` 的路径、字节数、文件身份（`dev/ino`）与边界前最多 256 字节的 SHA-256。增量读取要求文件身份与内容边界可验证；MaaCore 轮转出 `asst.bak.log` 时先核对备份身份，再按序读备份与新的 `asst.log`。
@@ -91,5 +93,5 @@
 - `createNotificationService` 持有配置、渠道注册表与出站端口；当前只有 `telegram`，其余为预留。`sendNotification` 只发启用渠道，单渠道失败记入 `errors` 不阻断其他渠道；总开关关闭直接返回未启用。图片通知在存在配置完备且支持图片的启用渠道时截图；超过 10MB 或三次重试仍失败时回退纯文本。
 - `botToken` 只存在于运行时配置，不进入发送结果 DTO 或日志；`getConfig` 返回完整配置且不与运行时共享引用；`testChannel` 的覆盖不写回运行时。`buildTaskCompletionMessage` 按 actions/reports 的失败与跳过归一化通知级别与标题，并附游戏任务逐干员结果与本轮未执行的专精目标。
 - Telegram Bot 是进程级默认实例，同一实例同一时刻只有一个轮询会话；`init` 先停止旧会话再按新配置启动，迟到更新不再派发。长轮询、轮询间隔、等待与命令内倒计时绑定同一 AbortController，关闭时中止。
-- 授权优先 `allowedUserIds`，为空时按单 `chatId` 兼容比较 chat 或 user ID；文本按“作业 URI → 关键词 → 带参关键词 → `/命令`”解析。startup、fight、copilot、roguelike 先停止当前任务再执行新任务；`/run` 直接调用 `executeScheduleNow`，不创建 HTTP Run 包装。
+- 授权优先 `allowedUserIds`，为空时按单 `chatId` 兼容比较 chat 或 user ID；文本按“作业 URI → 关键词 → 带参关键词 → `/命令`”解析。startup、fight、copilot、roguelike 与 `/stop` 只停止没有 Run 身份的受管子进程（Bot 启动的任务）与未关联 Run 的流程，不终止其它设备或其它配置正在执行的 Run；`/run` 直接调用 `executeScheduleNow`，不创建 HTTP Run 包装。
 - 启动初始化读取持久化 `notification` 恢复通知服务，再以 `channels.telegram`（叠加当前 profile 的 ADB 路径与地址）启动 Bot；未启用不启动，生命周期接入失败则放弃本次启动。

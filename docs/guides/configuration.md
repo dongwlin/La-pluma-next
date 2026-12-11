@@ -44,6 +44,7 @@
 在“配置 → 连接”配置 ADB，保存后写入 maa-cli profile（`maa dir config` 下的 `profiles/<profile>.toml`）：
 
 - 连接预设：`ADB`、`MuMuPro`、`PlayCover`、`Waydroid`、`Androws`，对应 `[connection].preset`，提供各环境默认 ADB 路径与平台配置；显式填写优先。
+- `Waydroid`（Linux）与 `PlayCover`（macOS）由 maa-cli 自己管理设备运行时：任务开始前拉起或连接会话/App，结束时停掉它。因此这两个预设下 `关闭游戏` 任务会停掉整个 Waydroid 会话，而不是只关游戏；链式执行里后续配置需要自带 `启动游戏` 才能重新拉起运行时。服务端对这两个预设的启动前连接检查只记 warning、不阻断，连通性交给 maa-cli 判定。详见[日常流程与定时触发](../specs/domain/scheduling.md#自管理设备运行时)。
 - ADB 路径：按平台默认 macOS `/opt/homebrew/bin/adb`、Linux `/usr/bin/adb`、Windows `adb.exe`；Docker 镜像为 `/usr/bin/adb`，也可用 `ADB_PATH` 覆盖。
 - 设备地址：本地模拟器 `emulator-5554` 或 `127.0.0.1:5555`；远程 `192.168.x.x:16384`（需开启网络 ADB）。
 - 平台配置：写入 `[connection].config`（`CompatMac`/`CompatPOSIXShell`/`General`）。

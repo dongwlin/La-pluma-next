@@ -15,6 +15,8 @@ import { describeDeferredMastery, describeGameTaskDetail } from '../model/gameTa
 interface AutomationExecutionSummaryProps {
   summary: AutomationExecutionSummaryData | null
   runId: string | null
+  /** 作为独立卡片头部时不需要上分隔线。 */
+  divider?: boolean
 }
 
 interface RetainedSummary {
@@ -26,6 +28,7 @@ interface RetainedSummary {
 export default function AutomationExecutionSummary({
   summary,
   runId,
+  divider = true,
 }: AutomationExecutionSummaryProps) {
   const shouldReduceMotion = useReducedMotion()
   const [view, setView] = useState<RetainedSummary | null>(null)
@@ -53,7 +56,10 @@ export default function AutomationExecutionSummary({
   }
 
   return (
-    <section className="border-t border-border px-3.5 py-3 sm:px-4" aria-label="最近执行结果">
+    <section
+      className={`px-3.5 py-3 sm:px-4${divider ? ' border-t border-border' : ''}`}
+      aria-label="最近执行结果"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-xs font-semibold text-gray-700 dark:text-gray-200">最近执行</h4>
         <span className="text-[11px] text-gray-400 dark:text-gray-500">

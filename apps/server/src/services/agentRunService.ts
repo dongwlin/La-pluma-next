@@ -69,6 +69,8 @@ export interface AgentRunRecovery {
 export interface AgentRunDto {
   runId: string;
   operationId: string;
+  /** 执行配置 id；Run 元数据记录了配置时返回，旧记录缺省。 */
+  profileId?: string;
   state: AgentRunStatus;
   acceptedAt: string;
   startedAt: string | null;
@@ -434,6 +436,9 @@ function toAgentRunDto(run: AgentRunRecord | null | undefined): AgentRunDto | nu
     }
   };
   if (run.durationMs !== null) dto.durationMs = run.durationMs;
+  if (isRecord(run.metadata) && typeof run.metadata.profileId === 'string' && run.metadata.profileId.trim()) {
+    dto.profileId = run.metadata.profileId;
+  }
   if (run.progress) dto.progress = run.progress;
   if (run.error) {
     dto.error = {
@@ -1142,9 +1147,9 @@ export function completeAgentRun(runId: string, result: unknown = null): AgentRu
   });
 }
 
-export function failAgentRun(runId: string, error: unknown = null): AgentRunDto {
+export function failAgentRun(runId: string, error: unknown = null, result: unknown = null): AgentRunDto {
   return transition(runId, 'failed', ['accepted', 'waiting', 'running', 'stopping'], {
-    result: null,
+    result: normalizeJson(result, 'result'),
     error: normalizeFailure(error)
   });
 }

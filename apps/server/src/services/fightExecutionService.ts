@@ -1,6 +1,7 @@
 import { execMaaCommand } from './maaExecutionService.ts';
 import { withMaaExecutionLease } from './executionCoordinatorService.ts';
 import { createFightExecutionAction } from './fightResultService.ts';
+import { normalizeStageTimes } from './fightStageTimes.ts';
 import type { MaaCommandOutput, MaaProcessLifecycle } from './maaProcessService.ts';
 import type { MaaExecutionLeaseRequest } from './executionCoordinatorService.ts';
 import type { FightExecutionAction } from './fightResultService.ts';
@@ -60,6 +61,7 @@ export interface ExecuteFightStagesOptions {
   lifecycle?: MaaProcessLifecycle;
   shouldStop?: () => boolean;
   betweenStageDelayMs?: number;
+  profileId?: string;
   ports?: FightExecutionPorts;
 }
 
@@ -78,7 +80,7 @@ function parseStageText(value: string): FightStageEntry {
   if (separator <= 0) return { stage: value.trim(), times: '' };
   return {
     stage: value.slice(0, separator).trim(),
-    times: value.slice(separator + 1).trim()
+    times: normalizeStageTimes(value.slice(separator + 1))
   };
 }
 
@@ -107,7 +109,7 @@ export function normalizeFightStages(
     if (typeof item !== 'object' || item === null) continue;
     const parsedEntries = parseStageList(textOf(readRecordField(item, 'stage')));
     if (!parsedEntries.length) continue;
-    const explicitTimes = textOf(readRecordField(item, 'times')).trim();
+    const explicitTimes = normalizeStageTimes(readRecordField(item, 'times'));
     for (const parsed of parsedEntries) {
       entries.push({
         stage: parsed.stage,
@@ -257,6 +259,7 @@ export async function executeFightStages({
   lifecycle = {},
   shouldStop = () => false,
   betweenStageDelayMs = 2000,
+  profileId,
   ports = {}
 }: ExecuteFightStagesOptions): Promise<FightExecutionResult> {
   const plans = buildFightStagePlans(stages, options);
@@ -265,12 +268,17 @@ export async function executeFightStages({
   }
   const executeStage: FightStageExecutor = ports.executeStage
     ?? ((args, stageTaskName, stageLifecycle) =>
-      execMaaCommand('fight', args, stageTaskName, 'agent', true, false, stageLifecycle));
+      execMaaCommand('fight', args, stageTaskName, 'agent', true, false, stageLifecycle, undefined, profileId));
   const withExecutionLease = ports.withExecutionLease ?? withMaaExecutionLease;
   const sleep = ports.sleep ?? ((delayMs: number) =>
     new Promise<void>(resolve => { setTimeout(resolve, delayMs); }));
 
-  return withExecutionLease({ source: 'agent', taskName, command: 'fight' }, async () => {
+  return withExecutionLease({
+    source: 'agent',
+    taskName,
+    command: 'fight',
+    profileId: profileId ?? null
+  }, async () => {
     const outcomes: FightStageOutcome[] = [];
     let sanityDepleted = false;
     let stopped = false;

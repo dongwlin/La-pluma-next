@@ -7,12 +7,13 @@
 | 内容 | 所有者 | 约束 |
 | --- | --- | --- |
 | 页面壳与工作区 | `pages/automation/AutomationTasks.tsx`、`AutomationWorkspace` | 页面只组合；工作区持有配置/Run 订阅、选中项、删除撤销、连接测试、失效、排序与加载门控 |
-| 流程列表、页脚与摘要 | `AutomationTaskFlowPanel`、`AutomationExecutionSummary` | 只读 Run 投影与配置回调；页脚空闲只有“开始”，提交中“正在启动”，运行中只“终止”，停止中“正在终止” |
+| 流程列表与页脚 | `AutomationTaskFlowPanel` | 只读 Run 投影与配置回调；页脚空闲只有“开始”，提交中“正在启动”，运行中只“终止”，停止中“正在终止” |
+| 执行结果 | `AutomationRunOutcomeCard`（含 `AutomationExecutionSummary`） | 独立卡片，排在任务流程下方；同一张卡里放“最近执行”摘要与链进度，数据仍来自工作区只读 Run 投影 |
 | 任务编辑 | `AutomationTaskEditor`、`AutomationTaskField` | 只接收显式 props，不读取配置通道或执行控制器；命令专属高级设置与 startup 连接测试各自独立 |
 | 定时编辑 | `AutomationScheduleCard` | 绑定 `model/automationSchedule.ts`，结果经 `onChange` 交给唯一配置 owner |
 | 通知配置 | `NotificationSettings` + `automation/notification-config` Query | 独立卡片；保存成功用 `setQueryData` 回写同一 key，不保留模块级副本 |
-| 排序接线 | `useTaskFlowSorting` | 预览、pointer 生命周期、Escape 与公告；规则来自 `model/taskFlowSort.ts` |
-| 纯模型 | `model/activity.ts`、`flowExecution.ts`、`automationSchedule.ts`、`taskFlowCommands.ts`、`taskFlowSort.ts`、`stageEditing.ts`、`dropTargets.ts`、`infrastScheduleEditing.ts` | 不访问 React、网络或存储 |
+| 排序接线 | `useListSorting` | 任务流程与运行计划「配置队列」共用的预览、pointer 生命周期、Escape 与公告；规则来自 `model/listSort.ts` |
+| 纯模型 | `model/activity.ts`、`flowExecution.ts`、`automationSchedule.ts`、`taskFlowCommands.ts`、`taskFlowSort.ts`、`listSort.ts`、`stageEditing.ts`、`dropTargets.ts`、`infrastScheduleEditing.ts` | 不访问 React、网络或存储 |
 
 状态边界：
 
@@ -37,11 +38,17 @@
 
 ### 排序
 
-模型规则：欧氏距离 `>=10px` 才激活；目标索引先移除被拖拽项，再按其余任务中线计算；同位置、越界或缺失源项返回原数组引用；合法移动保持长度与成员多重集合；`placeClosedownLast` 把 `closedown` 稳定移到末尾；键盘上下与拖拽共用同一移动函数，无效移动必须返回原引用。
+模型规则：欧氏距离 `>=10px` 才激活；目标索引先移除被拖拽项，再按其余项中线计算；同位置、越界或缺失源项返回原数组引用；合法移动保持长度与成员多重集合；`placeClosedownLast` 把 `closedown` 稳定移到末尾；键盘上下与拖拽共用同一移动函数，无效移动必须返回原引用。
 
 React 接线：`pointerdown` 记录起点并尽量 `setPointerCapture`；`pointermove` 超阈值后只更新本地预览；`pointerup` 把最终顺序经 `onCommit` 交给配置 owner 一次写入；`Escape`、`pointercancel`、Activity 隐藏/卸载取消并恢复原顺序；方向键共用同一模型，提交后写入 `aria-live` 公告。
 
 `pointermove`/`pointerup`/`pointercancel` 挂在 `document`，排序不依赖 capture 是否仍属于手柄；`lostpointercapture` 不取消排序（浏览器可能在重排后释放 capture），capture 只用于指针离开手柄时的浏览器语义。
+
+运行计划的「配置队列」复用同一接线：已加入的配置按 `profileIds` 顺序排成可拖拽行（手柄 + 参与开关），未加入的配置列在后面且手柄隐藏；写入是异步往返，拖拽提交后到响应返回前用待确认顺序覆盖展示，避免列表先回弹到旧顺序。关闭末尾行的开关只表示移出计划，从末尾追加，不保留原位置。
+
+本页运行该计划的链 Run 期间，队列行就地表示进度：左侧手柄换成链状态图标（形状与颜色承载状态，文字状态只留给辅助技术），右侧参与开关保留展示但不可用，当前配置行用主色强调配置名；未参与的配置整行保持灰态、手柄位置显示空心圈。拖拽排序与开关写入随运行一起锁定。
+
+计划卡页脚只有一个操作位：本页正在观察该计划的链 Run 时显示「终止」（终止确认中为「正在终止」），提交流程在途时显示「正在启动」，其余状态显示「开始」。三种状态互斥，切换依据来自只读 Run 投影与本页提交状态，不由点击时机推断。链进度不留在计划卡内，见下方执行结果卡。
 
 ### 定时
 
@@ -54,10 +61,17 @@ React 接线：`pointerdown` 记录起点并尽量 `setPointerCapture`；`pointe
 | 删除/启用 | 返回新数组；未知索引无可见变化 |
 | 上限 | `MAX_SCHEDULE_ENTRIES=6` 时禁用新增并提示；模型不裁剪已有行 |
 | 关闭态 | 不渲染编辑行，显示“已暂停 + 时间摘要” |
+| 展示 | 运行计划卡把每个执行时间渲染为并排芯片（时间 + 启用开关 + 删除），末尾是虚线“新增”按钮；芯片换行而不横向滚动 |
 
-执行期间开关、时间字段、增删与启用项全部禁用；禁用事实来自只读 Run 投影。卡片自动保存，无保存按钮。执行时间按连接 profile 的客户端服务区时区注册 cron（国服/繁中 `Asia/Shanghai`，其它服各自时区），非国服触发的绝对时刻与浏览器本地时间不同；卡片标注“游戏服务区时区 · 每日 04:00 刷新游戏日”。执行前关卡开放检查与总览、养成计划共用同一游戏日判定；资源收集全开放期间不因周表未开放跳过资源本。
+执行期间开关、时间字段、增删与启用项全部禁用；禁用事实来自只读 Run 投影。卡片自动保存，无保存按钮。执行时间按连接 profile 的客户端服务区时区注册 cron（国服/繁中 `Asia/Shanghai`，其它服各自时区），非国服触发的绝对时刻与浏览器本地时间不同；游戏日刷新时刻不在计划卡内重复标注。执行前关卡开放检查与总览、养成计划共用同一游戏日判定；资源收集全开放期间不因周表未开放跳过资源本。
 
 纯模型补充：`parseScheduleTime` 非法回退 `00:00`、越界夹到 `23:59`；`normalizeScheduleEntries` 丢弃非法与重复项，`enabled` 缺省 `true`；旧 `times` 经 `scheduleEntriesFromTimes` 转为全启用 entries，`activeScheduleTimes` 只导出启用项；`createDefaultScheduleEntries` 每次返回新的 `08:00/14:00/20:00`；`setScheduleTimeEntry` 返回 `invalid`/`duplicate`/`missing` 且不修改草稿。
+
+### 执行结果卡
+
+`AutomationRunOutcomeCard` 是任务流程列里的第二张卡片，位于 `AutomationTaskFlowPanel` 之后。它承载「最近执行」摘要与链终态进度：活动链的逐配置进度改由计划卡的配置队列就地表示，结果卡只在链结束后渲染每个配置的计数与失败原因。只有链终态、没有摘要时只渲染链进度；两者都为空时整张卡不渲染。`AutomationExecutionSummary` 以 `divider={false}` 嵌入，避免与外层卡片重复顶部分隔线。
+
+链终态每行只显示状态图标与配置名：图标形状与颜色承载状态，文字状态保留为仅供辅助技术的标签。结果卡按内容展开，不设内部滚动。
 
 ### 执行摘要
 
@@ -110,12 +124,12 @@ Activity 隐藏清理排序的 document 监听并丢弃预览，保留摘要展�
 | 分组 | 置顶 → 智能养成 → 普通 → 空白；异常双标记只归置顶 |
 | 养成干员 | `findTrainingOperators` 取最后一个带干员信息的智能关卡 |
 | 置顶 | 字符串行升级为 `{stage, times:'', pinned:true}`；对象行切换 `pinned`；智能关卡与缺失索引返回原引用 |
-| 改名/次数 | 字符串行升级为对象；缺失索引返回原引用；次数以 `times` 数值或 0 起算，最低 0，智能关卡不参与 |
+| 改名/次数 | 字符串行升级为对象；缺失索引返回原引用；次数以 `times` 数值或 0 起算，最低 0，非正数归一化为空表示不限制局数，智能关卡不参与 |
 | 删除 | 删空后保留一个空白行 |
 | 智能养成移除 | 保留置顶与普通关卡（空白行丢弃），无剩余时回退空白行 |
 | 智能养成插入 | 置顶之后、普通之前插入生成项，再经 `orderStagesForEditing` 统一顺序；沿用计划的 `stage`/`totalTimes`，写 `smart:true` 与本次干员名列表 |
 
-`AutomationStageEditor` 只在模型返回新数组时 `onUpdate`；无效索引与智能关卡的不可达编辑不写配置。智能养成失败文案：队列为空/读取失败“智能养成队列为空，请先添加干员”；生成失败“生成刷取计划失败”；无关卡“当前干员材料已集齐！”且不写回；抛错“操作失败: …”；`finally` 始终清在途标记。公招时长失焦归一化为 `Math.round(value/10)*10` 后夹取 60–540，非有限输入回退 540。
+`AutomationStageEditor` 只在模型返回新数组时 `onUpdate`；无效索引与智能关卡的不可达编辑不写配置。插入智能关卡前读取当前 `profileId` 的养成队列并生成该配置的计划，不回退旧全局 `training-queue`。智能养成失败文案：队列为空/读取失败“智能养成队列为空，请先添加干员”；生成失败“生成刷取计划失败”；无关卡“当前干员材料已集齐！”且不写回；抛错“操作失败: …”；`finally` 始终清在途标记。公招时长失焦归一化为 `Math.round(value/10)*10` 后夹取 60–540，非有限输入回退 540。
 
 ### 挑选面板
 

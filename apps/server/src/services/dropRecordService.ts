@@ -5,6 +5,8 @@ import type { ApiErrorResponse, ApiSuccessResponse } from '../utils/apiHelper.ts
 import { createLogger } from '../utils/logger.ts';
 import { resolveBoundedInteger } from '../utils/numericQueryHelper.ts';
 import { resolveAppPaths } from '../config/runtimeConfig.ts';
+import { getProfileDataPaths } from './profileDataPathService.ts';
+import { resolveProfileId } from './executionProfileService.ts';
 
 const logger = createLogger('DropRecord');
 
@@ -13,7 +15,6 @@ const APP_PATHS = resolveAppPaths();
 // 历史查询按天读取记录文件，天数上限防止非法 query 触发无界文件读取；
 // 目录可由运行配置重定向，避免把运行数据写入源码树。
 export const MAX_DROP_HISTORY_DAYS = 365;
-const DROP_RECORDS_DIR = APP_PATHS.dropRecordsDir;
 const MATERIALS_PATH = APP_PATHS.materialsPath;
 
 export interface DropItem {
@@ -115,6 +116,7 @@ export interface DropStatistics {
 export interface DropRecordPorts {
   recordsDir?: string;
   materialsPath?: string;
+  profileId?: string;
 }
 
 // 业务日期统一使用服务器配置时区，避免北京时间凌晨落到前一天。
@@ -253,8 +255,9 @@ function createEmptyRecord(date = getLocalDateString()): DropRecordDay {
   };
 }
 
-function resolveRecordsDir(ports: DropRecordPorts): string {
-  return ports.recordsDir || DROP_RECORDS_DIR;
+async function resolveRecordsDir(ports: DropRecordPorts): Promise<string> {
+  if (ports.recordsDir) return ports.recordsDir;
+  return getProfileDataPaths(await resolveProfileId(ports.profileId)).dropRecordsDir;
 }
 
 export async function recordDrops(
@@ -262,7 +265,7 @@ export async function recordDrops(
   ports: DropRecordPorts = {}
 ): Promise<ApiSuccessResponse<{ record: DropRecordDay }> | ApiErrorResponse> {
   try {
-    const recordsDir = resolveRecordsDir(ports);
+    const recordsDir = await resolveRecordsDir(ports);
     await ensureDir(recordsDir);
     const recordPath = getTodayRecordPath(recordsDir);
 
@@ -336,7 +339,7 @@ export async function getTodayDrops(
   ports: DropRecordPorts = {}
 ): Promise<ApiSuccessResponse<DropRecordDay> | ApiErrorResponse> {
   try {
-    const recordsDir = resolveRecordsDir(ports);
+    const recordsDir = await resolveRecordsDir(ports);
     await ensureDir(recordsDir);
     const recordPath = getTodayRecordPath(recordsDir);
     const rawRecord = await readJsonFile(recordPath, null);
@@ -358,7 +361,7 @@ export async function getRecentDrops(
   ports: DropRecordPorts = {}
 ): Promise<ApiSuccessResponse<DropRecordDay[]> | ApiErrorResponse> {
   try {
-    const recordsDir = resolveRecordsDir(ports);
+    const recordsDir = await resolveRecordsDir(ports);
     // 直接调用也受限：非法输入回落默认值，有限值截断并夹取到历史上限天数。
     const dayCount = resolveBoundedInteger(days, {
       defaultValue: 7,

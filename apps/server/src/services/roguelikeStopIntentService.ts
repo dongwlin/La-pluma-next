@@ -1,10 +1,11 @@
-import { getAgentRun, getAgentRunInput, getCurrentAgentRun, requestAgentRunStop } from './agentRunService.ts';
+import { getAgentRun, getAgentRunInput, requestAgentRunStop } from './agentRunService.ts';
 import type { AgentRunDto } from './agentRunService.ts';
 import { parseMaaCallbackEvents } from './maaCallbackService.ts';
 import { createMaaLogCheckpoint, readMaaLogIncrement } from './maaLogFileService.ts';
 import type { MaaLogCheckpoint, MaaLogIncrement } from './maaLogFileService.ts';
-import { getTaskStatus, stopCurrentTask } from './maaProcessService.ts';
+import { getRunTaskProfileId, hasRunTask, stopRunTask } from './maaProcessService.ts';
 import { getRoguelikeTaskchain, isRoguelikeCommand } from './roguelikeResultService.ts';
+import { isValidProfileId } from './profileDataPathService.ts';
 import { createLogger } from '../utils/logger.ts';
 
 export const ROGUELIKE_STOP_INTENT_MAX_WAIT_MS = 600_000;
@@ -41,14 +42,14 @@ export interface RoguelikeStopIntentRuntime {
   scheduler: RoguelikeStopIntentScheduler;
   maxWaitMs: number;
   pollIntervalMs: number;
-  createCheckpoint(): Promise<MaaLogCheckpoint | null>;
+  createCheckpoint(profileId?: string): Promise<MaaLogCheckpoint | null>;
   readLogIncrement(checkpoint: MaaLogCheckpoint): Promise<MaaLogIncrement>;
   readLogTail(checkpoint: MaaLogCheckpoint): Promise<MaaLogIncrement>;
   getRun(runId: string): AgentRunDto | null;
   getRunInput(runId: string): unknown;
-  getCurrentRun(): AgentRunDto | null;
-  isDeviceTaskRunning(): boolean;
-  stopDeviceTask(): unknown;
+  hasRunTask(runId: string): boolean;
+  getTaskProfileId(runId: string): string | null;
+  stopDeviceTask(runId: string): unknown;
   requestRunStop(runId: string): unknown;
 }
 
@@ -80,14 +81,14 @@ const runtime: RoguelikeStopIntentRuntime = {
   scheduler: defaultScheduler,
   maxWaitMs: ROGUELIKE_STOP_INTENT_MAX_WAIT_MS,
   pollIntervalMs: POLL_INTERVAL_MS,
-  createCheckpoint: () => createMaaLogCheckpoint(),
+  createCheckpoint: profileId => createMaaLogCheckpoint({ profileId }),
   readLogIncrement: checkpoint => readMaaLogIncrement(checkpoint),
   readLogTail: checkpoint => readMaaLogIncrement({ logPath: checkpoint.logPath, size: 0 }),
   getRun: runId => getAgentRun(runId),
   getRunInput: runId => getAgentRunInput(runId),
-  getCurrentRun: () => getCurrentAgentRun(),
-  isDeviceTaskRunning: () => Boolean(getTaskStatus().isRunning),
-  stopDeviceTask: () => stopCurrentTask(),
+  hasRunTask: runId => hasRunTask(runId),
+  getTaskProfileId: runId => getRunTaskProfileId(runId),
+  stopDeviceTask: runId => stopRunTask(runId),
   requestRunStop: runId => requestAgentRunStop(runId)
 };
 
@@ -96,6 +97,11 @@ const intents = new Map<string, StopIntentRegistration>();
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readRunProfileId(input: unknown): string | undefined {
+  if (!isRecord(input)) return undefined;
+  return isValidProfileId(input.profileId) ? input.profileId : undefined;
 }
 
 function readLineTimeMs(line: string): number | null {
@@ -169,9 +175,7 @@ function findRegistration(runId: string): StopIntentRegistration | null {
 function isWaitingRun(runId: string): boolean {
   const run = runtime.getRun(runId);
   if (!run || run.state !== 'running') return false;
-  const current = runtime.getCurrentRun();
-  if (!current || current.runId !== runId) return false;
-  return runtime.isDeviceTaskRunning();
+  return runtime.hasRunTask(runId);
 }
 
 function release(runId: string): boolean {
@@ -193,7 +197,7 @@ function schedulePoll(runId: string, registration: StopIntentRegistration): void
 
 function dispatchStop(runId: string): void {
   try {
-    const result = runtime.stopDeviceTask();
+    const result = runtime.stopDeviceTask(runId);
     if (isRecord(result) && result.success === false) {
       logger.warn('停止等待战斗结束的任务未成功', {
         runId,
@@ -285,17 +289,19 @@ export async function beginRoguelikeStopIntent(runId: string): Promise<Roguelike
   const run = runtime.getRun(runId);
   if (!run || run.state !== 'running' || run.operationId !== 'run_task') return { status: 'immediate' };
 
-  const current = runtime.getCurrentRun();
-  if (!current || current.runId !== runId) return { status: 'immediate' };
-
   const taskchain = resolveTaskchain(runtime.getRunInput(runId));
   if (!taskchain) return { status: 'immediate' };
-  if (!runtime.isDeviceTaskRunning()) return { status: 'immediate' };
+  if (!runtime.hasRunTask(runId)) return { status: 'immediate' };
 
   const startedAtMs = run.startedAt ? Date.parse(run.startedAt) : Number.NaN;
   if (!Number.isFinite(startedAtMs)) return { status: 'immediate' };
 
-  const checkpoint = await runtime.createCheckpoint();
+  // 并发设备时输入里的 profileId 可能只是提交配置；子进程实际解析出的配置
+  // 决定了日志写到哪个设备目录，必须用后者定位本次 run 的 asst.log。
+  const runInput = runtime.getRunInput(runId);
+  const checkpoint = await runtime.createCheckpoint(
+    runtime.getTaskProfileId(runId) ?? readRunProfileId(runInput)
+  );
   if (!checkpoint) return { status: 'immediate' };
 
   let recentLog: MaaLogIncrement;
@@ -307,8 +313,7 @@ export async function beginRoguelikeStopIntent(runId: string): Promise<Roguelike
   if (readCombatSignal(recentLog.text, taskchain, startedAtMs).combat !== true) return { status: 'immediate' };
 
   const latestRun = runtime.getRun(runId);
-  const latestCurrent = runtime.getCurrentRun();
-  if (!latestRun || latestRun.state !== 'running' || !latestCurrent || latestCurrent.runId !== runId) {
+  if (!latestRun || latestRun.state !== 'running' || !runtime.hasRunTask(runId)) {
     return { status: 'immediate' };
   }
 

@@ -23,6 +23,7 @@ export interface CopilotPreviewLoadInput {
   readonly input: string
   readonly mode: CopilotPreviewMode
   readonly raid: CopilotRaid
+  readonly profileId: string
 }
 
 export type CopilotPreviewLoader = (
@@ -95,7 +96,7 @@ export class CopilotPreviewSession {
     if (!target) return { status: 'invalid', message: INVALID_COPILOT_URI_MESSAGE }
 
     const outcome = await this.execute(
-      { target, raid: input.raid },
+      { target, raid: input.raid, profileId: input.profileId },
       { silent: false, force: false },
     )
     if (outcome.status === 'ready') {
@@ -110,7 +111,7 @@ export class CopilotPreviewSession {
    * 作业集 Run 终态后的静默刷新：计划进度已由服务端更新，必须绕过默认新鲜期。
    * 只在当前预览仍是同一作业集时合并逐项结果；失败保留旧预览并返回 null。
    */
-  async refreshSet(setId: string, raid: CopilotRaid): Promise<CopilotSetItem[] | null> {
+  async refreshSet(setId: string, raid: CopilotRaid, profileId: string): Promise<CopilotSetItem[] | null> {
     const current = this.state.preview
     if (!this.active || current?.type !== 'set' || current.id !== setId) return null
 
@@ -118,6 +119,7 @@ export class CopilotPreviewSession {
       {
         target: { id: setId, kind: 'set', autoAddS: current.autoAddS ?? true },
         raid,
+        profileId,
       },
       { silent: true, force: true },
     )

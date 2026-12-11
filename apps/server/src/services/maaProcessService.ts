@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { promisify } from 'node:util';
 import { createLogger } from '../utils/logger.ts';
-import { getLogContext } from '../utils/logContext.ts';
+import { getLogContext, withExecutionLogContext } from '../utils/logContext.ts';
 import { redactLogText } from '../utils/logRedaction.ts';
 import { resolveBoundedInteger } from '../utils/numericQueryHelper.ts';
 import { normalizeCopilotCommandArgs } from './copilotUri.ts';
@@ -15,11 +15,13 @@ import { parsePositiveInteger } from '../config/runtimeConfig.ts';
 /**
  * MAA CLI 子进程执行与进程状态投影。
  *
- * 本模块是唯一持有可写子进程状态（taskStatus）和实时日志缓冲的位置：
- * - taskStatus 只回答“当前是否有受管子进程、任务名与停止请求”，不能当作
- *   流程或 Run 终态；执行身份归 agentRunService，设备变更权归
- *   executionCoordinatorService 的租约，是彼此独立的对象。后台 spawn 与
- *   登记了受管任务名的维护 execFile 子进程（Core 安装/更新）都写入同一状态。
+ * 本模块是唯一持有可写子进程状态和实时日志缓冲的位置：
+ * - 受管子进程按子进程对象登记，并记录执行日志上下文里的 runId：停止可以按
+ *   Run 选择目标，不同设备的并发执行不再共享“最后一个子进程”槽位。登记只回答
+ *   “是否有受管子进程、任务名与停止请求”，不能当作流程或 Run 终态；执行身份归
+ *   agentRunService，设备变更权归 executionCoordinatorService 的租约，是彼此
+ *   独立的对象。后台 spawn 与登记了受管任务名的维护 execFile 子进程
+ *   （Core 安装/更新）都进入同一登记表。
  * - 命令是否属于设备变更、是否需要先取得租约由 maaExecutionService 决定；
  *   本模块只提供 spawn/execFile 端口、状态更新、停止信号和输出诊断。
  * - spawn、execFile、停止信号与强制终止计时器都可经端口注入，可用假
@@ -82,6 +84,7 @@ export interface MaaRealtimeLogEntry {
   message: string;
   runId?: string;
   operationId?: string;
+  profileId?: string;
 }
 
 export interface MaaChildOutputStream {
@@ -149,10 +152,17 @@ export interface MaaProcessPorts {
   execFile?: MaaExecFile;
   execFileTimeoutMs?: number;
   /**
-   * execFile 分支登记的受管任务名：设置后子进程写入 taskStatus，停止请求与
+   * execFile 分支登记的受管任务名：设置后子进程进入停止登记表，停止请求与
    * 关闭流程能按同一任务进程路径识别并终止它（Core 安装/更新维护命令使用）。
    */
   managedTaskName?: string | null;
+  /** 子进程环境覆盖（设备作用域的状态目录），与继承环境合并。 */
+  env?: NodeJS.ProcessEnv;
+  /**
+   * 本次 spawn 实际解析的执行配置：登记到受管任务，供按 run 的日志/取消判断
+   * 在并发设备时定位同一设备；缺省回退执行日志上下文。
+   */
+  ownerProfileId?: string | null;
 }
 
 export interface MaaStopOptions {
@@ -226,9 +236,25 @@ export interface MaaTaskStatus {
   logs: MaaRealtimeLogEntry[];
 }
 
-interface MaaTaskState extends MaaTaskStatus {
-  process: MaaChildProcess | null;
+/** 单个 Run 的受管子进程投影；同一 Run 的步骤串行，最多命中一个。 */
+export interface MaaRunTaskStatus {
+  isRunning: boolean;
+  taskName: string | null;
+  taskType: string | null;
+  profileId: string | null;
+  stopRequested: boolean;
+}
+
+interface MaaManagedTaskState {
+  ownerRunId: string | null;
+  ownerProfileId: string | null;
+  taskName: string;
+  taskType: string | null;
+  startTime: number;
+  process: MaaChildProcess;
+  stopRequested: boolean;
   forceKillTimer: MaaStopTimer | null;
+  sequence: number;
 }
 
 /** 无任务名的诊断/配置类 execFile 调用统一使用短超时，避免 CLI 卡死拖住请求。 */
@@ -312,7 +338,7 @@ function resolveExecFileTimeout(value: number | undefined): number {
 
 /**
  * 默认 execFile 端口：与 promisify(execFile) 同形状，但需要时把子进程对象
- * 同步交给调用方登记（维护命令写 taskStatus），错误对象保留 stdout/stderr。
+ * 同步交给调用方登记（维护命令进入停止登记表），错误对象保留 stdout/stderr。
  */
 function execFileWithChild(
   file: string,
@@ -345,7 +371,9 @@ const defaultProcessPorts: Required<MaaProcessPorts> = Object.freeze({
   spawn,
   execFile: execFileWithChild,
   execFileTimeoutMs: MAA_CLI_EXEC_TIMEOUT_MS,
-  managedTaskName: null
+  managedTaskName: null,
+  env: {},
+  ownerProfileId: null
 });
 
 const defaultStopPorts: Required<MaaStopPorts> = Object.freeze({
@@ -359,48 +387,112 @@ const defaultStopPorts: Required<MaaStopPorts> = Object.freeze({
   setTimeout: (callback: () => void, delayMs: number) => setTimeout(callback, delayMs)
 });
 
-// 全局任务状态追踪：子进程投影，只由本模块写入。
-const taskStatus: MaaTaskState = {
-  isRunning: false,
-  taskName: null,
-  startTime: null,
-  taskType: null,
-  process: null,
-  stopRequested: false,
-  forceKillTimer: null,
-  logs: []
-};
+// 受管子进程登记表：键为子进程，ownerRunId 来自执行日志上下文。
+// 停止按 Run 身份选择目标，不依赖“最后一次 spawn”；无 Run 的维护子进程
+// ownerRunId 为 null，只能由旧式全局停止或关闭流程终止。
+const managedTasks = new Map<MaaChildProcess, MaaManagedTaskState>();
+let managedTaskSequence = 0;
+const realtimeLogs: MaaRealtimeLogEntry[] = [];
 
-/** 按字段返回投影；logs 与子进程状态共享同一缓冲，不复制第二份状态。 */
-export function getTaskStatus(): MaaTaskStatus {
+function projectTaskStatus(tasks: MaaManagedTaskState[]): MaaTaskStatus {
+  const latest = tasks.reduce<MaaManagedTaskState | null>(
+    (current, task) => (!current || task.sequence > current.sequence ? task : current),
+    null
+  );
   return {
-    isRunning: taskStatus.isRunning,
-    taskName: taskStatus.taskName,
-    startTime: taskStatus.startTime,
-    taskType: taskStatus.taskType,
-    stopRequested: taskStatus.stopRequested,
-    logs: taskStatus.logs
+    isRunning: tasks.length > 0,
+    taskName: latest?.taskName ?? null,
+    startTime: latest?.startTime ?? null,
+    taskType: latest?.taskType ?? null,
+    stopRequested: tasks.some(task => task.stopRequested),
+    // 这是轮询接口的旧兼容字段，只给最近的窗口而不是整份缓冲：完整缓冲最多
+    // 5000 条，逐次序列化会拖慢每次 /runs/current 与 /tasks/status。
+    logs: realtimeLogs.slice(-MAX_REALTIME_LOG_LINES)
   };
 }
 
-export function getRealtimeLogs(lines: unknown = 100): MaaRealtimeLogEntry[] {
+function tasksOfRun(runId: string): MaaManagedTaskState[] {
+  return [...managedTasks.values()].filter(task => task.ownerRunId === runId);
+}
+
+/** 按字段返回全局投影；并发执行时取最近登记的受管任务，`isRunning` 表示任一存活。 */
+export function getTaskStatus(): MaaTaskStatus {
+  return projectTaskStatus([...managedTasks.values()]);
+}
+
+export function getUnownedTaskStatus(): MaaTaskStatus {
+  return projectTaskStatus([...managedTasks.values()].filter(task => task.ownerRunId === null));
+}
+
+/** 单个 Run 的受管子进程投影；与全局投影不同，它不会借用其它 Run 的任务名。 */
+export function getRunTaskStatus(runId: string): MaaRunTaskStatus {
+  const tasks = tasksOfRun(runId);
+  const latest = tasks.reduce<MaaManagedTaskState | null>(
+    (current, task) => (!current || task.sequence > current.sequence ? task : current),
+    null
+  );
+  return {
+    isRunning: tasks.length > 0,
+    taskName: latest?.taskName ?? null,
+    taskType: latest?.taskType ?? null,
+    profileId: latest?.ownerProfileId ?? null,
+    stopRequested: tasks.some(task => task.stopRequested)
+  };
+}
+
+export function hasRunTask(runId: string): boolean {
+  return tasksOfRun(runId).length > 0;
+}
+
+/** 该 Run 当前受管子进程实际使用的执行配置；没有登记时返回 null。 */
+export function getRunTaskProfileId(runId: string): string | null {
+  return getRunTaskStatus(runId).profileId;
+}
+
+export interface MaaRealtimeLogFilter {
+  runId?: string | null;
+  profileId?: string | null;
+}
+
+export function getRealtimeLogs(
+  lines: unknown = 100,
+  filter: MaaRealtimeLogFilter = {}
+): MaaRealtimeLogEntry[] {
   // 直接调用也受限：非法输入回落默认值，有限值截断并夹取到公开行数上限。
   const lineCount = resolveBoundedInteger(lines, {
     defaultValue: 100,
     min: 1,
     max: MAX_REALTIME_LOG_LINES
   });
-  const startIndex = Math.max(0, taskStatus.logs.length - lineCount);
-  return taskStatus.logs.slice(startIndex);
+  const runId = typeof filter.runId === 'string' && filter.runId ? filter.runId : null;
+  const profileId = typeof filter.profileId === 'string' && filter.profileId ? filter.profileId : null;
+  const source = runId || profileId
+    ? realtimeLogs.filter(entry =>
+      (!runId || entry.runId === runId) && (!profileId || entry.profileId === profileId))
+    : realtimeLogs;
+  const startIndex = Math.max(0, source.length - lineCount);
+  return source.slice(startIndex);
 }
 
-export function clearRealtimeLogs(): void {
-  taskStatus.logs = [];
+/** 清空实时日志；带过滤条件时只移除匹配条目，不带条件保持旧的整缓冲清空语义。 */
+export function clearRealtimeLogs(filter: MaaRealtimeLogFilter = {}): void {
+  const runId = typeof filter.runId === 'string' && filter.runId ? filter.runId : null;
+  const profileId = typeof filter.profileId === 'string' && filter.profileId ? filter.profileId : null;
+  if (!runId && !profileId) {
+    realtimeLogs.length = 0;
+    return;
+  }
+  for (let index = realtimeLogs.length - 1; index >= 0; index -= 1) {
+    const entry = realtimeLogs[index]!;
+    if ((!runId || entry.runId === runId) && (!profileId || entry.profileId === profileId)) {
+      realtimeLogs.splice(index, 1);
+    }
+  }
 }
 
 function trimRealtimeLogs(): void {
-  if (taskStatus.logs.length > MAX_REALTIME_LOGS) {
-    taskStatus.logs.splice(0, taskStatus.logs.length - MAX_REALTIME_LOGS);
+  if (realtimeLogs.length > MAX_REALTIME_LOGS) {
+    realtimeLogs.splice(0, realtimeLogs.length - MAX_REALTIME_LOGS);
   }
 }
 
@@ -418,7 +510,8 @@ function appendRealtimeLog(level: MaaLogLevel, message: string): MaaRealtimeLogE
   };
   if (context.runId) entry.runId = context.runId;
   if (context.operationId) entry.operationId = context.operationId;
-  taskStatus.logs.push(entry);
+  if (context.profileId) entry.profileId = context.profileId;
+  realtimeLogs.push(entry);
   trimRealtimeLogs();
   return entry;
 }
@@ -509,35 +602,53 @@ function addExecutionDiagnostics(stderr: unknown): void {
   });
 }
 
-export function setTaskStatus(
-  isRunning: boolean,
-  taskName: string | null = null,
+/**
+ * 登记受管子进程。ownerRunId 取执行日志上下文：同一进程内不同设备的并发 run
+ * 各自登记，停止按 runId 选择目标，不再共享“最后一个子进程”槽位。
+ */
+export function registerManagedTask(
+  childProcess: MaaChildProcess,
+  taskName: string,
   taskType: string | null = null,
-  process: MaaChildProcess | null = null
+  ownerProfileId: string | null = null
 ): void {
-  if (taskStatus.forceKillTimer) {
-    clearStopTimer(taskStatus.forceKillTimer);
-  }
-  taskStatus.isRunning = isRunning;
-  taskStatus.taskName = taskName;
-  taskStatus.taskType = taskType;
-  taskStatus.startTime = isRunning ? Date.now() : null;
-  taskStatus.process = process;
-  taskStatus.stopRequested = false;
-  taskStatus.forceKillTimer = null;
+  const context = getLogContext();
+  const ownerRunId = context.runId ?? null;
+  managedTasks.set(childProcess, {
+    ownerRunId,
+    ownerProfileId: ownerProfileId ?? context.profileId ?? null,
+    taskName,
+    taskType,
+    startTime: Date.now(),
+    process: childProcess,
+    stopRequested: false,
+    forceKillTimer: null,
+    sequence: ++managedTaskSequence
+  });
+  addLog('INFO', `任务状态更新: ${JSON.stringify({
+    isRunning: true,
+    taskName,
+    taskType,
+    runId: ownerRunId,
+    profileId: ownerProfileId
+  })}`);
+}
 
-  addLog('INFO', `任务状态更新: ${JSON.stringify({ isRunning, taskName, taskType, hasProcess: !!process })}`);
+/** 子进程退出后注销登记；只清理自己的计时器，不影响其它并发 Run。 */
+function clearManagedTask(childProcess: MaaChildProcess): boolean {
+  const task = managedTasks.get(childProcess);
+  if (!task) return false;
+  if (task.forceKillTimer) {
+    clearStopTimer(task.forceKillTimer);
+    task.forceKillTimer = null;
+  }
+  managedTasks.delete(childProcess);
+  return true;
 }
 
 /** 端口计时器句柄不含 Node 内部字段；clearTimeout 对未知句柄是空操作。 */
 function clearStopTimer(timer: MaaStopTimer): void {
   clearTimeout(timer as NodeJS.Timeout);
-}
-
-function clearTaskStatusForProcess(childProcess: MaaChildProcess): boolean {
-  if (taskStatus.process !== childProcess) return false;
-  setTaskStatus(false);
-  return true;
 }
 
 function errorMessageOf(error: unknown): string {
@@ -780,7 +891,7 @@ function createCommandOutcome({
 }: CommandOutcomeInput): MaaCommandOutcome {
   // 只有用户/流程明确请求停止时才是 stopped；外部信号（OOM、SIGSEGV、
   // 被其他进程 kill）属于失败，必须保留退出码与信号信息交给上层诊断。
-  const stopped = taskStatus.process === childProcess && taskStatus.stopRequested;
+  const stopped = Boolean(managedTasks.get(childProcess)?.stopRequested);
   const result: MaaCommandResult = {
     stdout: stdout.trim(),
     stderr: stderr.trim(),
@@ -933,7 +1044,10 @@ function execMaaCommandWithEnv(
   // Executors may be stopped while they are still pending. The gate runs after
   // the execution lease is held and before any process is spawned.
   return (async () => {
-    const commandEnv = await prepareResourceGitEnvironment(command, processPorts.cliPath, env);
+    const effectiveEnv = Object.keys(processPorts.env).length > 0
+      ? { ...env, ...processPorts.env }
+      : env;
+    const commandEnv = await prepareResourceGitEnvironment(command, processPorts.cliPath, effectiveEnv);
     await lifecycle.onBeforeStart?.();
 
     if (!silent) {
@@ -951,7 +1065,7 @@ function execMaaCommandWithEnv(
 
         const { stdout, stderr, flush } = captureProcessOutput(childProcess);
 
-        setTaskStatus(true, taskName, taskType, childProcess);
+        registerManagedTask(childProcess, taskName, taskType, processPorts.ownerProfileId ?? null);
         lifecycle.onStarted?.({ childProcess, command: fullCommand });
 
         let settled = false;
@@ -961,7 +1075,7 @@ function execMaaCommandWithEnv(
           if (stderr.toString()) {
             addExecutionDiagnostics(stderr.toString());
           }
-          clearTaskStatusForProcess(childProcess);
+          clearManagedTask(childProcess);
           void onSettled?.(outcome);
           void lifecycle.onSettled?.(outcome);
         };
@@ -1019,14 +1133,14 @@ function execMaaCommandWithEnv(
 
         const { stdout, stderr, flush } = captureProcessOutput(childProcess);
 
-        setTaskStatus(true, taskName, taskType, childProcess);
+        registerManagedTask(childProcess, taskName, taskType, processPorts.ownerProfileId ?? null);
         lifecycle.onStarted?.({ childProcess, command: fullCommand });
 
         let settled = false;
         const settle = (outcome: MaaCommandOutcome): boolean => {
           if (settled) return false;
           settled = true;
-          clearTaskStatusForProcess(childProcess);
+          clearManagedTask(childProcess);
           void lifecycle.onSettled?.(outcome);
           return true;
         };
@@ -1091,16 +1205,18 @@ function execMaaCommandWithEnv(
     else {
       const execFileTimeoutMs = resolveExecFileTimeout(processPorts.execFileTimeoutMs);
       // 维护命令（Core 安装/更新）经 managedTaskName 登记受管子进程：纳入
-      // taskStatus 后，停止请求与关闭流程按同一任务进程路径识别并终止它。
+      // 停止流程按同一任务进程路径识别并终止它。
       const managedTaskName = processPorts.managedTaskName || null;
       const startedHandler = lifecycle.onStarted;
       let managedChildProcess: MaaChildProcess | null = null;
       let startedNotified = false;
-      // 子进程对象就绪后先登记 taskStatus，再通知生命周期：停止请求与关闭流程
-      // 按同一投影识别维护子进程，onStarted 里的 Run 状态复查也能对它发信号。
+      // 子进程对象就绪后先登记，再通知生命周期：停止请求与关闭流程
+      // 按同一登记识别维护子进程，onStarted 里的 Run 状态复查也能对它发信号。
       const registerChildProcess = (childProcess: MaaChildProcess): void => {
         managedChildProcess = childProcess;
-        if (managedTaskName) setTaskStatus(true, managedTaskName, taskType, childProcess);
+        if (managedTaskName) {
+          registerManagedTask(childProcess, managedTaskName, taskType, processPorts.ownerProfileId ?? null);
+        }
         if (startedNotified) return;
         startedNotified = true;
         startedHandler?.({ childProcess, command: fullCommand });
@@ -1132,8 +1248,7 @@ function execMaaCommandWithEnv(
       } catch (error) {
         const childProcess = registeredChildProcess();
         const stopped = childProcess !== null
-          && taskStatus.process === childProcess
-          && taskStatus.stopRequested;
+          && Boolean(managedTasks.get(childProcess)?.stopRequested);
         if (stopped) {
           throw Object.assign(new Error('任务已终止'), { stopped: true });
         }
@@ -1173,57 +1288,79 @@ function execMaaCommandWithEnv(
             }
           }
           // withExecFileTimeout 在超时后等待底层结算：到这里子进程已退出或已启动失败。
-          clearTaskStatusForProcess(childProcess);
+          clearManagedTask(childProcess);
         }
       }
     }
   })();
 }
 
-/**
- * 终止当前正在运行的任务。
- * `forceKillDelayMs` 控制 SIGTERM 后升级 SIGKILL 的等待时间；关闭流程会在预算内
- * 传入更短的值，避免退出后留下仍在运行的 detach 子进程。缺省保持 3000ms。
- * ports 可覆盖平台、进程组/子进程信号与计时器，用于确定性地验证停止升级。
- */
-export function stopCurrentTask(options: MaaStopOptions = {}, ports: MaaStopPorts = {}): MaaStopResult {
-  const stopPorts: Required<MaaStopPorts> = { ...defaultStopPorts, ...ports };
+function resolveForceKillDelayMs(options: MaaStopOptions): number {
   const requestedDelay = Number(options?.forceKillDelayMs);
-  const forceKillDelayMs = Number.isFinite(requestedDelay) && requestedDelay > 0
+  return Number.isFinite(requestedDelay) && requestedDelay > 0
     ? Math.floor(requestedDelay)
     : 3000;
-  if (!taskStatus.isRunning) {
-    return { success: false, message: '当前没有正在运行的任务' };
-  }
+}
 
-  if (taskStatus.process) {
-    logger.warn('终止任务', { taskName: taskStatus.taskName });
-    addLog('WARN', `正在终止任务: ${taskStatus.taskName}`);
+/**
+ * 对已登记的受管子进程发送停止信号：先进程组 SIGTERM，超时升级 SIGKILL。
+ * 重复请求只返回等待中；每份登记的计时器互相独立。
+ */
+function requestManagedTaskStop(
+  task: MaaManagedTaskState,
+  forceKillDelayMs: number,
+  stopPorts: Required<MaaStopPorts>
+): MaaStopResult {
+  // 停止动作由另一个请求或页面触发，日志上下文属于发起方；只有显式切到被停
+  // 任务的身份，这些记录才会留在它的实时日志视图里。forceKillTimer 的升级
+  // 日志也在创建时继承同一上下文。
+  return task.ownerRunId
+    ? withExecutionLogContext(
+        {
+          runId: task.ownerRunId,
+          ...(task.ownerProfileId ? { profileId: task.ownerProfileId } : {})
+        },
+        () => stopManagedTask(task, forceKillDelayMs, stopPorts)
+      )
+    : stopManagedTask(task, forceKillDelayMs, stopPorts);
+}
 
-    const runningProcess = taskStatus.process;
-    try {
-      if (taskStatus.stopRequested) {
-        return { success: true, message: '终止请求已发送，正在等待任务退出' };
-      }
-      taskStatus.stopRequested = true;
-      const sendSignal = (signal: NodeJS.Signals): void => {
-        if (stopPorts.platform !== 'win32' && runningProcess.pid) {
-          try {
-            stopPorts.killProcessGroup(runningProcess.pid, signal);
-            return;
-          } catch (error) {
-            if (errorCodeOf(error) !== 'ESRCH') throw error;
-          }
+function stopManagedTask(
+  task: MaaManagedTaskState,
+  forceKillDelayMs: number,
+  stopPorts: Required<MaaStopPorts>
+): MaaStopResult {
+  logger.warn('终止任务', { taskName: task.taskName, runId: task.ownerRunId });
+  addLog('WARN', `正在终止任务: ${task.taskName}`);
+
+  try {
+    if (task.stopRequested) {
+      return { success: true, message: '终止请求已发送，正在等待任务退出' };
+    }
+    const sendSignal = (signal: NodeJS.Signals): void => {
+      if (stopPorts.platform !== 'win32' && task.process.pid) {
+        try {
+          stopPorts.killProcessGroup(task.process.pid, signal);
+          return;
+        } catch (error) {
+          if (errorCodeOf(error) !== 'ESRCH') throw error;
         }
-        stopPorts.killChild(runningProcess, signal);
-      };
+      }
+      stopPorts.killChild(task.process, signal);
+    };
 
-      logger.warn('使用 SIGTERM 请求任务正常退出');
-      addLog('WARN', '正在请求任务正常退出');
-      sendSignal('SIGTERM');
+    logger.warn('使用 SIGTERM 请求任务正常退出');
+    addLog('WARN', '正在请求任务正常退出');
+    sendSignal('SIGTERM');
+    // 信号发出后才置位：置位早于信号时，后续任何一步抛错都会在 catch 里复位，
+    // 让已被 SIGTERM 结束的进程被当成普通失败，而不是按请求停止。
+    task.stopRequested = true;
 
-      taskStatus.forceKillTimer = stopPorts.setTimeout(() => {
-        if (taskStatus.process !== runningProcess || runningProcess.exitCode !== null) return;
+    // 计时器安装失败不应把已发出的信号当作未发送：此时 SIGTERM 已交付，
+    // 进程会按停止路径退出；只记录缺少强制终止兜底。
+    try {
+      task.forceKillTimer = stopPorts.setTimeout(() => {
+        if (managedTasks.get(task.process) !== task || task.process.exitCode !== null) return;
         try {
           logger.warn('任务未及时退出，升级为 SIGKILL');
           addLog('WARN', '任务未及时退出，正在强制终止');
@@ -1232,21 +1369,72 @@ export function stopCurrentTask(options: MaaStopOptions = {}, ports: MaaStopPort
           logger.error('强制终止任务失败', { error: errorMessageOf(error) });
         }
       }, forceKillDelayMs);
-      taskStatus.forceKillTimer.unref?.();
-
-      return { success: true, message: '已发送终止请求' };
+      task.forceKillTimer.unref?.();
     } catch (error) {
-      logger.error('终止任务失败', { error: errorMessageOf(error) });
-      addLog('ERROR', `终止任务失败: ${errorMessageOf(error)}`);
-      if (taskStatus.process === runningProcess) {
-        taskStatus.stopRequested = false;
-      }
-      return { success: false, message: `终止失败: ${errorMessageOf(error)}` };
+      logger.warn('无法安装强制终止计时器', { error: errorMessageOf(error) });
     }
-  } else {
-    // 进程引用不存在，但状态显示正在运行
-    // 这种情况可能是任务刚启动还没有进程引用
-    addLog('WARN', '任务正在启动中，无法立即终止');
-    return { success: false, message: '任务正在启动中，暂时无法终止' };
+
+    return { success: true, message: '已发送终止请求' };
+  } catch (error) {
+    logger.error('终止任务失败', { error: errorMessageOf(error) });
+    addLog('ERROR', `终止任务失败: ${errorMessageOf(error)}`);
+    if (managedTasks.get(task.process) === task) {
+      task.stopRequested = false;
+    }
+    return { success: false, message: `终止失败: ${errorMessageOf(error)}` };
   }
+}
+
+/**
+ * 终止指定 Run 登记的全部受管子进程；同设备串行时通常只命中一个，其它 Run
+ * 不受影响。未登记子进程（尚未 spawn 或已退出）不是失败：返回 `success:false`
+ * 让调用方如实报告 `deviceStopRequested`，Run 仍按停止意图进入 `stopping`。
+ */
+export function stopRunTask(runId: string, options: MaaStopOptions = {}, ports: MaaStopPorts = {}): MaaStopResult {
+  const stopPorts: Required<MaaStopPorts> = { ...defaultStopPorts, ...ports };
+  const forceKillDelayMs = resolveForceKillDelayMs(options);
+  const tasks = tasksOfRun(runId);
+  if (tasks.length === 0) return { success: false, message: '该执行没有正在运行的受管任务' };
+  let succeeded = 0;
+  for (const task of tasks) {
+    if (requestManagedTaskStop(task, forceKillDelayMs, stopPorts).success) succeeded += 1;
+  }
+  return succeeded > 0
+    ? { success: true, message: `已发送 ${succeeded}/${tasks.length} 个终止请求` }
+    : { success: false, message: '终止请求均未成功' };
+}
+
+/**
+ * 终止没有 Run 身份的受管子进程（旧式无 `runId` 停止）。不会误杀其它设备上
+ * 按 Run 管理的执行。
+ */
+export function stopUnownedTasks(options: MaaStopOptions = {}, ports: MaaStopPorts = {}): MaaStopResult {
+  const stopPorts: Required<MaaStopPorts> = { ...defaultStopPorts, ...ports };
+  const forceKillDelayMs = resolveForceKillDelayMs(options);
+  const tasks = [...managedTasks.values()].filter(task => task.ownerRunId === null);
+  if (tasks.length === 0) return { success: false, message: '当前没有正在运行的任务' };
+  let succeeded = 0;
+  for (const task of tasks) {
+    if (requestManagedTaskStop(task, forceKillDelayMs, stopPorts).success) succeeded += 1;
+  }
+  return succeeded > 0
+    ? { success: true, message: `已发送 ${succeeded}/${tasks.length} 个终止请求` }
+    : { success: false, message: '终止请求均未成功' };
+}
+
+/**
+ * 终止全部受管子进程（关闭流程）。逐个发送停止请求，返回是否有任一被触发。
+ */
+export function stopAllTasks(options: MaaStopOptions = {}, ports: MaaStopPorts = {}): MaaStopResult {
+  const stopPorts: Required<MaaStopPorts> = { ...defaultStopPorts, ...ports };
+  const forceKillDelayMs = resolveForceKillDelayMs(options);
+  const tasks = [...managedTasks.values()];
+  if (tasks.length === 0) return { success: false, message: '当前没有正在运行的任务' };
+  let succeeded = 0;
+  for (const task of tasks) {
+    if (requestManagedTaskStop(task, forceKillDelayMs, stopPorts).success) succeeded += 1;
+  }
+  return succeeded > 0
+    ? { success: true, message: `已发送 ${succeeded}/${tasks.length} 个终止请求` }
+    : { success: false, message: '终止请求均未成功' };
 }

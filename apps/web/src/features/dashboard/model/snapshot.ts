@@ -89,6 +89,7 @@ const asStageSummaryArray = (value: unknown): Array<{ stage: string; name: strin
  */
 export function normalizeDashboardSnapshot(
   payloads: DashboardSnapshotPayloads,
+  profileId?: string | null,
 ): DashboardBusinessSnapshot | null {
   const { activity, scheduleExecution, trainingQueue, todayDrops, openTodayStages } = payloads
 
@@ -134,9 +135,18 @@ export function normalizeDashboardSnapshot(
     completion: activityPayload.completion,
   }
 
-  const rawLastResult = scheduleExecution.lastResult
-    || scheduleExecution.result
-    || scheduleExecution.lastMessage
+  // `lastResult` 是进程级全局投影；带配置身份时必须与当前配置一致才采用，
+  // 否则切换配置后会把上一配置的最近执行当成当前配置的结果。
+  const lastResultRecord = isRecord(scheduleExecution.lastResult)
+    ? scheduleExecution.lastResult
+    : null
+  const lastResultOwned = !profileId
+    || (typeof lastResultRecord?.profileId === 'string' && lastResultRecord.profileId === profileId)
+  const rawLastResult = lastResultOwned
+    ? scheduleExecution.lastResult
+      || scheduleExecution.result
+      || scheduleExecution.lastMessage
+    : undefined
   const scheduleSummary: ScheduleSummary = {
     isRunning: scheduleExecution.isRunning === true
       || scheduleExecution.running === true
@@ -147,11 +157,13 @@ export function normalizeDashboardSnapshot(
       isRecord(scheduleExecution.task) ? scheduleExecution.task.name : undefined,
     ),
     message: firstString(scheduleExecution.message, scheduleExecution.status),
-    lastTask: firstString(
-      scheduleExecution.lastTaskName,
-      scheduleExecution.lastTask,
-      scheduleExecution.completedTask,
-    ) || getExecutionLastTask(rawLastResult),
+    lastTask: (lastResultOwned
+      ? firstString(
+          scheduleExecution.lastTaskName,
+          scheduleExecution.lastTask,
+          scheduleExecution.completedTask,
+        )
+      : undefined) || getExecutionLastTask(rawLastResult),
     lastResult: formatExecutionSummary(rawLastResult),
   }
 

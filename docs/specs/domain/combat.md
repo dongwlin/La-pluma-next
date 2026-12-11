@@ -25,6 +25,7 @@
 - 队列选择与作业集选择分开：`useCopilotQueue` 持有队列条目与勾选；`selectedCopilotIndexes` 只在预览作业集时恢复计划待执行项，并通过 `syncQueueSet` 同步到队列。
 - 详情层不复制业务状态：只记队列条目 id，详情目标每次由条目静态字段与 Run 投影派生；条目删除或预览重建后找不到时关闭，不切到同索引的其他作业。
 - `activeCombatMode` 不进入配置、Query、localStorage 或 URL。
+- 作业进度绑定当前 `profileId`：作业集计划读取、执行、队列执行与重置进度都显式携带该 id；切换配置时取消在途预览、清空已显示预览并丢弃 `copilot-set-plan` 缓存，下一配置重新读取，不沿用上一配置的逐项进度。执行身份记录的配置与当前配置不一致时，本页不再把该 run 视为自己的执行。
 
 面板会话存储（`model/panelState.ts`）：`copilotPreviewMode`、`copilotSearchKeyword`、`copilotSearchLevel`、`copilotSearchOperators`、`copilotSearchOperatorsEnabled`、`copilotSearchOperatorsRemember`、`copilotSearchOrder`、`copilotSearchMatch`、`copilotSearchView`、`paradoxSearchName`。工作区本身不订阅这些 store，因此输入只重渲染对应面板/弹窗，不推动队列、配置表单或另一张卡片；切换作业类型会卸载卡片 DOM，但 store 保留，识别方式与干员/匹配/视图偏好保留，关键词/关卡/排序在下次打开发现时重置。
 

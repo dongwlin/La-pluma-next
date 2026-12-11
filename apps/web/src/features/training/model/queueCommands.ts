@@ -77,6 +77,7 @@ export interface TrainingQueueCommandState {
  * 写入应用级 QueryClient 的唯一 `queue` key。
  */
 export interface TrainingQueueCommandContext {
+  profileId: string | null
   getSnapshot(): TrainingQueueSnapshot | undefined
   commitSnapshot(snapshot: TrainingQueueSnapshot): void
   /** 取消开始于写入之前的在途读取；读取函数必须传递 AbortSignal。 */
@@ -120,7 +121,7 @@ export type TrainingQueueCommandOutcome =
     }
 
 export interface TrainingQueueCommandOwnerOptions {
-  readQueue?: () => Promise<TrainingQueueSnapshot>
+  readQueue?: (profileId?: string) => Promise<TrainingQueueSnapshot>
   add?: typeof defaultAddToTrainingQueue
   remove?: typeof defaultRemoveFromTrainingQueue
   reorder?: typeof defaultUpdateTrainingQueueOrder
@@ -133,8 +134,8 @@ interface WriteMessages {
   readonly failure: string
 }
 
-const readQueueSnapshot = async (): Promise<TrainingQueueSnapshot> => (
-  unwrapApiResponse<TrainingQueueSnapshot>(await defaultGetTrainingQueue())
+const readQueueSnapshot = async (profileId?: string): Promise<TrainingQueueSnapshot> => (
+  unwrapApiResponse<TrainingQueueSnapshot>(await defaultGetTrainingQueue(profileId))
 )
 
 const operatorIdOf = (command: TrainingQueueCommand): string => {
@@ -196,7 +197,7 @@ const describeError = (error: unknown, fallback: string): string => (
  * 也不会让新页面在旧命令仍在执行时插入第二个并发写。
  */
 export class TrainingQueueCommandOwner {
-  private readonly readQueue: () => Promise<TrainingQueueSnapshot>
+  private readonly readQueue: (profileId?: string) => Promise<TrainingQueueSnapshot>
   private readonly add: typeof defaultAddToTrainingQueue
   private readonly remove: typeof defaultRemoveFromTrainingQueue
   private readonly reorder: typeof defaultUpdateTrainingQueueOrder
@@ -291,6 +292,10 @@ export class TrainingQueueCommandOwner {
     command: TrainingQueueCommand,
     context: TrainingQueueCommandContext,
   ): Promise<TrainingQueueCommandOutcome> {
+    const operatorId = operatorIdOf(command)
+    if (!context.profileId) {
+      return { status: 'failed', type: command.type, operatorId, message: '请先选择执行配置' }
+    }
     await context.cancelReads?.()
     const before = context.getSnapshot()
 
@@ -317,7 +322,7 @@ export class TrainingQueueCommandOwner {
       operatorId: operator.id,
       currentElite: operator.currentElite ?? 0,
       targetElite: operator.targetElite ?? 2,
-    })
+    }, context.profileId ?? undefined)
 
     return this.finishWrite({
       command,
@@ -353,7 +358,7 @@ export class TrainingQueueCommandOwner {
       }
     }
 
-    const response = await this.remove(command.operatorId)
+    const response = await this.remove(command.operatorId, context.profileId ?? undefined)
 
     return this.finishWrite({
       command,
@@ -389,7 +394,7 @@ export class TrainingQueueCommandOwner {
       currentElite: item.currentElite,
       targetElite: item.targetElite,
       position,
-    })
+    }, context.profileId ?? undefined)
 
     return this.finishWrite({
       command,
@@ -433,7 +438,7 @@ export class TrainingQueueCommandOwner {
     }
 
     const reordered = moveQueueItem(queue, index, command.destination)
-    const response = await this.reorder(reordered.map(item => item.operatorId))
+    const response = await this.reorder(reordered.map(item => item.operatorId), context.profileId ?? undefined)
 
     return this.finishWrite({
       command,
@@ -494,7 +499,7 @@ export class TrainingQueueCommandOwner {
 
     let refreshed: TrainingQueueSnapshot | null = null
     try {
-      refreshed = await this.readQueue()
+      refreshed = await this.readQueue(context.profileId ?? undefined)
     } catch {
       // 写入已经成功；刷新失败只影响本地可确认性，不能伪装成写入失败。
     }

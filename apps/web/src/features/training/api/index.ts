@@ -23,6 +23,7 @@ interface OperatorFilters {
 
 export interface TrainingPlanOptions {
   mode: 'current' | 'all'
+  profileId?: string
 }
 
 interface TrainingQueueData {
@@ -37,6 +38,7 @@ export interface ApplyTrainingPlanData {
   plan: TrainingPlan
   settings?: TrainingSettings
   taskType?: 'combat'
+  profileId?: string
 }
 
 const isOperatorListPayload = (payload: unknown): boolean =>
@@ -45,8 +47,15 @@ const isOperatorListPayload = (payload: unknown): boolean =>
 const isTrainingQueuePayload = (payload: unknown): boolean =>
   isRecord(payload) && Array.isArray(payload.queue)
 
+const withProfile = (path: string, profileId?: string): string => (
+  profileId
+    ? `${path}${path.includes('?') ? '&' : '?'}profileId=${encodeURIComponent(profileId)}`
+    : path
+)
+
 export async function getOperatorList(
   filters: OperatorFilters = {},
+  profileId?: string,
   signal?: AbortSignal,
 ): Promise<ApiResponse> {
   const params = new URLSearchParams()
@@ -55,6 +64,7 @@ export async function getOperatorList(
   if (filters.owned !== undefined) params.append('owned', filters.owned.toString())
   if (filters.needsElite2) params.append('needsElite2', 'true')
   if (filters.status) params.append('status', filters.status)
+  if (profileId) params.set('profileId', profileId)
 
   return readApiResponse(`${API_BASE_URL}/agent/training/operators?${params}`, {
     signal,
@@ -64,9 +74,10 @@ export async function getOperatorList(
 }
 
 export async function getTrainingQueue(
+  profileId?: string,
   signal?: AbortSignal,
 ): Promise<ApiResponse<TrainingQueueSnapshot>> {
-  return readApiResponse(`${API_BASE_URL}/agent/training/queue`, {
+  return readApiResponse(withProfile(`${API_BASE_URL}/agent/training/queue`, profileId), {
     signal,
     validate: isTrainingQueuePayload,
     invalidPayloadMessage: '养成队列数据格式不正确',
@@ -75,8 +86,9 @@ export async function getTrainingQueue(
 
 export async function addToTrainingQueue(
   data: TrainingQueueData,
+  profileId?: string,
 ): Promise<ApiResponse<TrainingQueueMutationData>> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/agent/training/queue`, {
+  const response = await fetchWithAuth(withProfile(`${API_BASE_URL}/agent/training/queue`, profileId), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data)
@@ -86,17 +98,20 @@ export async function addToTrainingQueue(
 
 export async function removeFromTrainingQueue(
   operatorId: string,
+  profileId?: string,
 ): Promise<ApiResponse<TrainingQueueMutationData>> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/agent/training/queue/${operatorId}`, {
-    method: 'DELETE'
-  })
+  const response = await fetchWithAuth(
+    withProfile(`${API_BASE_URL}/agent/training/queue/${operatorId}`, profileId),
+    { method: 'DELETE' },
+  )
   return parseJsonResponse(response)
 }
 
 export async function updateTrainingQueueOrder(
   operatorIds: string[],
+  profileId?: string,
 ): Promise<ApiResponse<TrainingQueueMutationData>> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/agent/training/queue/order`, {
+  const response = await fetchWithAuth(withProfile(`${API_BASE_URL}/agent/training/queue/order`, profileId), {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ operatorIds })
@@ -104,15 +119,19 @@ export async function updateTrainingQueueOrder(
   return parseJsonResponse(response)
 }
 
-export async function retryTrainingSync(): Promise<ApiResponse> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/agent/training/sync`, { method: 'POST' })
+export async function retryTrainingSync(profileId?: string): Promise<ApiResponse> {
+  const response = await fetchWithAuth(
+    withProfile(`${API_BASE_URL}/agent/training/sync`, profileId),
+    { method: 'POST' },
+  )
   return parseJsonResponse(response)
 }
 
 export async function updateTrainingSettings(
   settings: Partial<TrainingSettings>,
+  profileId?: string,
 ): Promise<ApiResponse> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/agent/training/settings`, {
+  const response = await fetchWithAuth(withProfile(`${API_BASE_URL}/agent/training/settings`, profileId), {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(settings)

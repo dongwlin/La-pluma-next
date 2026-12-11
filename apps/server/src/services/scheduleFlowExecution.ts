@@ -1,6 +1,11 @@
 import { createScheduleTaskProgress } from './scheduleTaskProgress.ts';
 import type { ScheduleTaskProgress, ScheduleTaskProgressResult } from './scheduleTaskProgress.ts';
-import { buildScheduledTaskCommand, validateScheduledTaskFlow } from './scheduleFlowPlan.ts';
+import {
+  buildScheduledTaskCommand,
+  explicitClientTypeOf,
+  resolveScheduledTaskFlowClientType,
+  validateScheduledTaskFlow
+} from './scheduleFlowPlan.ts';
 import type { ScheduledTask, ScheduledTaskParams } from './scheduleFlowPlan.ts';
 import {
   buildFlowExecutionOutcome,
@@ -21,7 +26,8 @@ import { getEnabledAwardItems, parseAwardExecutionActions } from './awardResultS
 import { parseRecruitExecutionAction } from './recruitResultService.ts';
 import { parseInfrastExecutionAction } from './infrastResultService.ts';
 import { parseMallExecutionAction } from './mallResultService.ts';
-import { createFightExecutionAction, isFightSanityDepleted } from './fightResultService.ts';
+import { createFightExecutionAction } from './fightResultService.ts';
+import { normalizeStageTimes } from './fightStageTimes.ts';
 import { parseGameTaskExecutionAction, readOperProgressPlans } from './gameTaskResultService.ts';
 import type { GameTaskExecutionAction } from './gameTaskResultService.ts';
 import type { FightExecutionAction, FightStructuredStatistics } from './fightResultService.ts';
@@ -29,6 +35,7 @@ import type { MaaLogCheckpoint, MaaLogIncrement } from './maaLogFileService.ts';
 import type { MaaExecutionLeaseRequest } from './executionCoordinatorService.ts';
 import type { DropRecordInput } from './dropRecordService.ts';
 import type { StageOpenState, TaskCompletionInfo } from './notificationService.ts';
+import { isSelfManagedConnectionPreset } from './maaConfigService.ts';
 import { DEFAULT_CLIENT_TYPE } from '../config/connectionDefaults.ts';
 import { createLogger } from '../utils/logger.ts';
 
@@ -41,11 +48,14 @@ import { createLogger } from '../utils/logger.ts';
 /**
  * 执行只需要连接地址、ADB 路径与客户端类型；profile 解析仍由连接服务负责。
  * `clientType` 可选：任务参数或连接 profile 未提供时按连接默认值判定游戏日。
+ * `preset` 是 maa-cli 的连接预设；`Waydroid`/`PlayCover` 由 maa-cli 自己拉起外部运行时，
+ * 启动前的 ADB 预检对它们不成立（见 `isSelfManagedConnectionPreset`）。
  */
 export interface ScheduleConnection {
   adbPath: string;
   address: string;
   clientType?: string;
+  preset?: string | null;
 }
 
 export interface ScheduleCommandOutput {
@@ -92,7 +102,8 @@ export interface ScheduleExecutionPorts {
     args: readonly string[],
     taskName: string | null,
     taskType: string | null,
-    waitForCompletion: boolean
+    waitForCompletion: boolean,
+    profileId?: string
   ): Promise<ScheduleCommandOutput>;
   executeDynamicTask(
     taskId: string,
@@ -100,11 +111,12 @@ export interface ScheduleExecutionPorts {
     taskName: string | null,
     taskType: string | null,
     waitForCompletion: boolean,
-    clientType?: string
+    clientType?: string,
+    profileId?: string
   ): Promise<ScheduleCommandOutput>;
-  createLogCheckpoint(): Promise<MaaLogCheckpoint | null>;
+  createLogCheckpoint(profileId?: string): Promise<MaaLogCheckpoint | null>;
   readLogSince(checkpoint: MaaLogCheckpoint | null): Promise<MaaLogIncrement>;
-  resolveConnection(): Promise<ScheduleConnection>;
+  resolveConnection(profileId?: string): Promise<ScheduleConnection>;
   testConnection(adbPath: string, address: string): Promise<ScheduleAdbTestResult>;
   getGameClientState(adbPath: string, address: string, clientType: string): Promise<ScheduleGameClientState>;
   captureScreen(adbPath: string, address: string): Promise<ScheduleCapturedScreen>;
@@ -112,10 +124,10 @@ export interface ScheduleExecutionPorts {
   isStageOpenToday(stage: string, clientType: string): ScheduleStageOpenState | Promise<ScheduleStageOpenState>;
   shouldCaptureNotificationScreenshot(): boolean;
   sendCompletionNotification(info: TaskCompletionInfo): Promise<unknown>;
-  recordDrops(input: DropRecordInput): Promise<unknown>;
-  parseDepotData(): Promise<ScheduleDepotParseResult | null>;
-  parseOperBoxData(): Promise<ScheduleOperBoxParseResult | null>;
-  refreshSmartTrainingStages(scheduleId: string): Promise<unknown>;
+  recordDrops(input: DropRecordInput, profileId?: string): Promise<unknown>;
+  parseDepotData(profileId?: string): Promise<ScheduleDepotParseResult | null>;
+  parseOperBoxData(profileId?: string): Promise<ScheduleOperBoxParseResult | null>;
+  refreshSmartTrainingStages(scheduleId: string, profileId?: string): Promise<unknown>;
   withExecutionLease<T>(request: MaaExecutionLeaseRequest, run: () => Promise<T>): Promise<T>;
 }
 
@@ -136,6 +148,24 @@ export interface ScheduleFlowLifecycle {
 export interface ScheduleFlowExecutionOptions {
   /** Run 身份来自调用方；非字符串或空串按未关联处理。 */
   runId?: unknown;
+  profileId?: string;
+  profileName?: string;
+  completionTaskName?: string;
+  profileNameInTitle?: boolean;
+}
+
+/**
+ * 单次流程执行的作用域：租约、并发检查与配置归属都属于这次调用，
+ * 只有获准执行的流程才把它发布为当前执行，被拒绝的请求不触碰共享状态。
+ */
+interface FlowRunScope {
+  token: symbol;
+  runId: string | null;
+  abortController: AbortController;
+  profileId: string | undefined;
+  profileName: string | undefined;
+  completionTaskName: string | undefined;
+  profileNameInTitle: boolean;
 }
 
 export interface ScheduleExecutionStatus {
@@ -172,6 +202,8 @@ export interface ScheduleFlowCompletedResult {
 /** 完成通知载荷：只由调度入口在租约释放后消费，不进入 Run 或 HTTP 结果。 */
 export interface ScheduleFlowCompletion extends TaskCompletionInfo {
   scheduleId: string;
+  profileId?: string;
+  profileName?: string;
 }
 
 /** 完成副作用结果：错误显式返回，调用方记录后不得伪装成执行失败。 */
@@ -237,11 +269,6 @@ function configuredStageOf(params: ScheduledTaskParams | undefined): string {
   const first = params?.stages?.[0];
   const stage = first && typeof first === 'object' ? first.stage : undefined;
   return String(stage || params?.stage || '');
-}
-
-function explicitClientTypeOf(value: unknown): string | undefined {
-  const clientType = typeof value === 'string' ? value.trim() : '';
-  return clientType || undefined;
 }
 
 /**
@@ -314,11 +341,11 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
   let activeTaskProgress: ScheduleTaskProgress | null = null;
   const completionByResult = new WeakMap<object, ScheduleFlowCompletion>();
 
-  function waitForDelay(delayMs: number): Promise<boolean> {
+  function waitForDelay(delayMs: number, scope: FlowRunScope): Promise<boolean> {
     return new Promise((resolve) => {
       let settled = false;
       let timeoutId: ReturnType<typeof setTimeout> | null = null;
-      const signal = activeAbortController?.signal;
+      const signal = scope.abortController.signal;
 
       const finish = (completed: boolean) => {
         if (settled) return;
@@ -366,6 +393,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
     summary: FlowTaskSummary | null,
     scheduleId: string,
     recordKey: string,
+    profileId: string | undefined,
     fallbackStage = ''
   ) {
     const stage = statistics?.stage || String(summary?.stage || '').trim() || fallbackStage;
@@ -405,7 +433,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
     }
 
     try {
-      await recordDrops(input);
+      await recordDrops(input, profileId);
       logger.debug('掉落记录已保存', {
         scheduleId,
         stage: input.stage,
@@ -420,9 +448,8 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
   async function runTaskFlow(
     taskFlow: unknown,
     scheduleId: string,
-    executionToken: symbol,
-    lifecycle: ScheduleFlowLifecycle = {},
-    runId: string | null = null
+    lifecycle: ScheduleFlowLifecycle,
+    scope: FlowRunScope
   ): Promise<ScheduleFlowExecutionResult> {
     if (!Array.isArray(taskFlow)) {
       return { success: false, message: '任务流程格式无效' };
@@ -440,10 +467,37 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
     if (!validation.success) return validation;
 
     const tasks = taskFlow as ScheduledTask[];
+    // 本流程自己声明的客户端类型（启动任务优先、其次关闭任务）：链上每个配置
+    // 共用一台设备，后续任务必须跟随该类型，不能沿用连接 profile 的缺省值。
+    const flowClientType = resolveScheduledTaskFlowClientType(tasks);
+    const { runId, abortController } = scope;
+    const executeCommandForProfile = (
+      command: string,
+      args: readonly string[],
+      taskName: string | null,
+      taskType: string | null,
+      waitForCompletion: boolean
+    ) => executeCommand(command, args, taskName, taskType, waitForCompletion, scope.profileId);
+
+    const executeDynamicTaskForProfile = (
+      taskId: string,
+      taskConfig: string,
+      taskName: string | null,
+      taskType: string | null,
+      waitForCompletion: boolean,
+      clientType?: string
+    ) => executeDynamicTask(
+      taskId,
+      taskConfig,
+      taskName,
+      taskType,
+      waitForCompletion,
+      clientType ?? flowClientType,
+      scope.profileId
+    );
 
     logger.info('开始执行任务流程', { scheduleId, runId });
-    activeExecutionToken = executionToken;
-    const abortController = new AbortController();
+    activeExecutionToken = scope.token;
     activeAbortController = abortController;
 
     updateStatus({
@@ -501,11 +555,14 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       results => updateStatus({ taskResults: results })
     );
     activeTaskProgress = taskProgress;
-    const sharedConnection = await resolveConnection();
+    const sharedConnection = await resolveConnection(scope.profileId);
     const adbConfig = {
       adbPath: sharedConnection.adbPath,
       address: sharedConnection.address
     };
+    const effectiveClientType = flowClientType
+      ?? explicitClientTypeOf(sharedConnection.clientType)
+      ?? DEFAULT_CLIENT_TYPE;
 
     for (let i = 0; i < enabledTasks.length; i++) {
       taskProgress.finish({ stopped: executionStatus.shouldStop });
@@ -537,7 +594,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
 
       if (commandId === 'award') {
         try {
-          const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
+          const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig, flowClientType);
           const enabledAwardItems = getEnabledAwardItems(task.params);
 
           if (enabledAwardItems.length === 0) {
@@ -547,15 +604,15 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             continue;
           }
 
-          const logCheckpoint = await createLogCheckpoint();
+          const logCheckpoint = await createLogCheckpoint(scope.profileId);
           let result: ScheduleCommandOutput;
 
           if (taskConfig) {
             const taskId = params;
-            result = await executeDynamicTask(taskId, taskConfig, task.name, null, true);
+            result = await executeDynamicTaskForProfile(taskId, taskConfig, task.name, null, true);
           } else {
             const args = params ? params.split(' ').filter(arg => arg) : [];
-            result = await executeCommand(command, args, task.name, null, true);
+            result = await executeCommandForProfile(command, args, task.name, null, true);
           }
 
           if (result?.stdout) {
@@ -584,7 +641,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
 
           if (shouldCaptureNotificationScreenshot()) {
             logger.info('图片通知已启用，领取奖励完成后截图', { scheduleId });
-            const screenshotDelayCompleted = await waitForDelay(2000);
+            const screenshotDelayCompleted = await waitForDelay(2000, scope);
             if (!screenshotDelayCompleted) break;
             try {
               const screenshotResult = await captureScreen(adbConfig.adbPath, adbConfig.address);
@@ -595,7 +652,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             }
           }
 
-          const delayCompleted = await waitForDelay(2000);
+          const delayCompleted = await waitForDelay(2000, scope);
           if (!delayCompleted) break;
           continue;
         } catch (error) {
@@ -622,7 +679,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
 
           // 等待3秒确保游戏回到主界面
           logger.debug('等待游戏回到主界面', { scheduleId, waitSeconds: 3 });
-          if (!(await waitForDelay(3000))) break;
+          if (!(await waitForDelay(3000, scope))) break;
 
           updateStatus({
             message: '正在识别仓库...'
@@ -637,11 +694,11 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           };
 
           try {
-            await executeDynamicTask('Depot_temp', JSON.stringify(depotTaskConfig), '仓库识别', 'depot', true);
+            await executeDynamicTaskForProfile('Depot_temp', JSON.stringify(depotTaskConfig), '仓库识别', 'depot', true);
             logger.success('仓库识别命令执行完成', { scheduleId });
 
             logger.debug('开始解析仓库数据', { scheduleId });
-            const parseResult = await parseDepotData();
+            const parseResult = await parseDepotData(scope.profileId);
             if (parseResult?.success) {
               const { itemCount } = parseResult.data;
               logger.success('仓库数据已保存', {
@@ -678,7 +735,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           }
 
           logger.debug('等待后继续', { scheduleId, waitSeconds: 2 });
-          if (!(await waitForDelay(2000))) break;
+          if (!(await waitForDelay(2000, scope))) break;
         } catch (error) {
           logger.error('仓库识别异常', {
             scheduleId,
@@ -700,7 +757,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
 
           // 等待3秒确保游戏回到主界面
           logger.debug('等待游戏回到主界面', { scheduleId, waitSeconds: 3 });
-          if (!(await waitForDelay(3000))) break;
+          if (!(await waitForDelay(3000, scope))) break;
 
           updateStatus({
             message: '正在识别干员...'
@@ -715,11 +772,11 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           };
 
           try {
-            await executeDynamicTask('OperBox_temp', JSON.stringify(operBoxTaskConfig), '干员识别', 'operbox', true);
+            await executeDynamicTaskForProfile('OperBox_temp', JSON.stringify(operBoxTaskConfig), '干员识别', 'operbox', true);
             logger.success('干员识别命令执行完成', { scheduleId });
 
             logger.debug('开始解析干员数据', { scheduleId });
-            const parseResult = await parseOperBoxData();
+            const parseResult = await parseOperBoxData(scope.profileId);
             if (parseResult?.success) {
               const { operCount } = parseResult.data;
               logger.success('干员数据已保存', {
@@ -755,7 +812,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           }
 
           logger.debug('等待后继续', { scheduleId, waitSeconds: 2 });
-          if (!(await waitForDelay(2000))) break;
+          if (!(await waitForDelay(2000, scope))) break;
         } catch (error) {
           logger.error('干员识别异常', {
             scheduleId,
@@ -771,19 +828,32 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       }
 
       if (commandId === 'startup') {
+        // `Waydroid`/`PlayCover` 由 maa-cli 自己在启动阶段拉起外部运行时：
+        // 会话没跑时此刻探测必然失败，阻断会抢在 maa-cli 的恢复逻辑之前判死。
+        // 这两类预设只把探测结果记为 warning，是否连得上交给 maa-cli 判定。
         const connectionCheck = await testConnection(adbConfig.adbPath, adbConfig.address);
         if (!connectionCheck.success) {
-          const errorMessage = connectionCheck.message || '模拟器连接失败';
-          failedCount++;
-          errors.push({ task: task.name, error: errorMessage });
-          actionResults.push({
-            task: task.name,
-            action: 'startup',
-            status: 'failed',
-            message: errorMessage
-          });
-          logger.error('启动游戏前连接检查失败', { scheduleId, error: errorMessage });
-          continue;
+          if (isSelfManagedConnectionPreset(sharedConnection.preset)) {
+            const warning = connectionCheck.message || '模拟器连接检查未通过';
+            executionWarnings.add(`启动前连接检查未通过，交由 maa-cli 恢复运行时：${warning}`);
+            logger.info('启动前连接检查未通过，跳过阻断', {
+              scheduleId,
+              preset: sharedConnection.preset,
+              warning
+            });
+          } else {
+            const errorMessage = connectionCheck.message || '模拟器连接失败';
+            failedCount++;
+            errors.push({ task: task.name, error: errorMessage });
+            actionResults.push({
+              task: task.name,
+              action: 'startup',
+              status: 'failed',
+              message: errorMessage
+            });
+            logger.error('启动游戏前连接检查失败', { scheduleId, error: errorMessage });
+            continue;
+          }
         }
 
         const maxRetries = 2;
@@ -799,16 +869,16 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
                 maxRetries
               });
               // 重试前等待3秒；停止信号必须在重试之间生效。
-              if (!(await waitForDelay(3000))) break;
+              if (!(await waitForDelay(3000, scope))) break;
             }
 
-            const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
+            const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig, flowClientType);
             const startupClientType = explicitClientTypeOf(task.params.clientType);
             if (taskConfig) {
-              await executeDynamicTask(params, taskConfig, task.name, null, true, startupClientType);
+              await executeDynamicTaskForProfile(params, taskConfig, task.name, null, true, startupClientType);
             } else {
               const args = params ? params.split(' ').filter(arg => arg) : [];
-              await executeCommand(command, args, task.name, null, true);
+              await executeCommandForProfile(command, args, task.name, null, true);
             }
 
             logger.info('启动游戏命令执行完成', { scheduleId });
@@ -819,7 +889,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
               const gameState = await getGameClientState(
                 adbConfig.adbPath,
                 adbConfig.address,
-                startupClientType || sharedConnection.clientType || DEFAULT_CLIENT_TYPE
+                startupClientType ?? effectiveClientType
               );
               if (!gameState.running) {
                 throw new Error(`游戏未在前台，当前应用：${gameState.foregroundPackage || '未知'}`);
@@ -876,15 +946,15 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
 
       if (commandId === 'recruit') {
         try {
-          const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
-          const logCheckpoint = await createLogCheckpoint();
+          const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig, flowClientType);
+          const logCheckpoint = await createLogCheckpoint(scope.profileId);
           let result: ScheduleCommandOutput;
 
           if (taskConfig) {
-            result = await executeDynamicTask(params, taskConfig, task.name, null, true);
+            result = await executeDynamicTaskForProfile(params, taskConfig, task.name, null, true);
           } else {
             const args = params ? params.split(' ').filter(arg => arg) : [];
-            result = await executeCommand(command, args, task.name, null, true);
+            result = await executeCommandForProfile(command, args, task.name, null, true);
           }
 
           if (result?.stdout) {
@@ -909,7 +979,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             successCount++;
           }
 
-          const delayCompleted = await waitForDelay(2000);
+          const delayCompleted = await waitForDelay(2000, scope);
           if (!delayCompleted) break;
           continue;
         } catch (error) {
@@ -938,15 +1008,15 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             continue;
           }
 
-          const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
-          const logCheckpoint = await createLogCheckpoint();
+          const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig, flowClientType);
+          const logCheckpoint = await createLogCheckpoint(scope.profileId);
           let result: ScheduleCommandOutput;
 
           if (taskConfig) {
-            result = await executeDynamicTask(params, taskConfig, task.name, null, true);
+            result = await executeDynamicTaskForProfile(params, taskConfig, task.name, null, true);
           } else {
             const args = params ? params.split(' ').filter(arg => arg) : [];
-            result = await executeCommand(command, args, task.name, null, true);
+            result = await executeCommandForProfile(command, args, task.name, null, true);
           }
 
           if (result?.stdout) {
@@ -971,7 +1041,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             successCount++;
           }
 
-          const delayCompleted = await waitForDelay(2000);
+          const delayCompleted = await waitForDelay(2000, scope);
           if (!delayCompleted) break;
           continue;
         } catch (error) {
@@ -1001,15 +1071,15 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             continue;
           }
 
-          const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
-          const logCheckpoint = await createLogCheckpoint();
+          const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig, flowClientType);
+          const logCheckpoint = await createLogCheckpoint(scope.profileId);
           let result: ScheduleCommandOutput;
 
           if (taskConfig) {
-            result = await executeDynamicTask(params, taskConfig, task.name, null, true);
+            result = await executeDynamicTaskForProfile(params, taskConfig, task.name, null, true);
           } else {
             const args = params ? params.split(' ').filter(arg => arg) : [];
-            result = await executeCommand(command, args, task.name, null, true);
+            result = await executeCommandForProfile(command, args, task.name, null, true);
           }
 
           if (result?.stdout) {
@@ -1034,7 +1104,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             successCount++;
           }
 
-          const delayCompleted = await waitForDelay(2000);
+          const delayCompleted = await waitForDelay(2000, scope);
           if (!delayCompleted) break;
           continue;
         } catch (error) {
@@ -1055,8 +1125,8 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       if (task.taskType === 'OperProgress' || task.taskType === 'SwitchTheme') {
         let action: GameTaskExecutionAction;
         try {
-          const { params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
-          const result = await executeDynamicTask(params, taskConfig || '', task.name, null, true);
+          const { params, taskConfig } = buildScheduledTaskCommand(task, adbConfig, flowClientType);
+          const result = await executeDynamicTaskForProfile(params, taskConfig || '', task.name, null, true);
           if (executionStatus.shouldStop) break;
           action = result.actions?.[0]
             || parseGameTaskExecutionAction(task.name, task.taskType, '', readOperProgressPlans(task.params));
@@ -1085,17 +1155,17 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           successCount++;
           if (!action.observed) executionWarnings.add(action.message);
         }
-        if (!await waitForDelay(2000)) break;
+        if (!await waitForDelay(2000, scope)) break;
         continue;
       }
 
       try {
-        const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig);
+        const { command, params, taskConfig } = buildScheduledTaskCommand(task, adbConfig, flowClientType);
 
         if (taskConfig) {
           const taskId = params;
           // 定时任务需要等待命令完成才能获取输出
-          const result = await executeDynamicTask(taskId, taskConfig, task.name, null, true);
+          const result = await executeDynamicTaskForProfile(taskId, taskConfig, task.name, null, true);
 
           if (result.stdout) {
             const summary = parseTaskSummary(task.name, result.stdout, logger);
@@ -1108,15 +1178,15 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
 
           if (command === 'fight' && args.length > 0) {
             const stageInput = args[0];
-            const clientType = task.params.clientType || DEFAULT_CLIENT_TYPE;
-            // 关卡开放按连接 profile 的客户端游戏日判定；任务显式指定的类型优先。
-            const gameClientType = task.params.clientType || sharedConnection.clientType || DEFAULT_CLIENT_TYPE;
+            const clientType = explicitClientTypeOf(task.params.clientType) ?? effectiveClientType;
+            // 关卡开放与活动代号按本流程的客户端游戏日判定；任务显式指定的类型优先。
+            const gameClientType = clientType;
 
             const stageEntries = stageInput.split(',').map(s => {
               const parts = s.trim().split(':');
               return {
                 stage: parts[0],
-                times: parts[1] || ''
+                times: normalizeStageTimes(parts[1] || '')
               };
             }).filter(s => s.stage);
 
@@ -1184,14 +1254,13 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
                 currentArgs.push(...args.slice(1));
 
                 try {
-                  const logCheckpoint = await createLogCheckpoint();
-                  const result = await executeCommand(command, currentArgs, `${task.name} (${stage})`, null, true);
+                  const logCheckpoint = await createLogCheckpoint(scope.profileId);
+                  const result = await executeCommandForProfile(command, currentArgs, `${task.name} (${stage})`, null, true);
                   if (executionStatus.shouldStop || abortController.signal.aborted) break;
                   const reportSummary = getFightReportResults(task, stage, result);
                   reportResults.push(...reportSummary.reportResults);
                   reportSummary.diagnostics.forEach(diagnostic => executionWarnings.add(diagnostic.message));
 
-                  // 检查理智状态（传入关卡名称用于排除剿灭）
                   const output = (result.stdout || '') + (result.stderr || '');
                   logger.debug('检查理智状态', {
                     scheduleId,
@@ -1202,13 +1271,6 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
                     scheduleId,
                     preview: output.substring(0, 200)
                   });
-
-                  if (isFightSanityDepleted(output, stage)) {
-                    logger.info('检测到理智已耗尽', { scheduleId, stage });
-                    sanityDepleted = true;
-                  } else {
-                    logger.debug('未检测到理智耗尽', { scheduleId, stage });
-                  }
 
                   const summary = result.stdout
                     ? parseTaskSummary(`${task.name} (${stage})`, result.stdout, logger)
@@ -1224,13 +1286,21 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
                     summary,
                     scheduleId,
                     `${executionRecordKey}:${task.id}:${stage}:${i}`,
+                    scope.profileId,
                     stage
                   );
-                  addFightAction(createFightExecutionAction(`${task.name} (${stage})`, stage, {
+                  const fightAction = createFightExecutionAction(`${task.name} (${stage})`, stage, {
                     summary,
                     output,
                     statistics: fightStatistics
-                  }));
+                  });
+                  if (fightAction.sanityDepleted) {
+                    logger.info('检测到理智已耗尽', { scheduleId, stage });
+                    sanityDepleted = true;
+                  } else {
+                    logger.debug('未检测到理智耗尽', { scheduleId, stage });
+                  }
+                  addFightAction(fightAction);
                 } catch (error) {
                   if (executionStatus.shouldStop || abortController.signal.aborted) {
                     logger.warn('当前关卡已被终止，不再执行后续关卡', { scheduleId, stage });
@@ -1262,7 +1332,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
 
                 if (i < stageEntries.length - 1) {
                   logger.debug('等待后继续下一个关卡', { scheduleId, waitSeconds: 2 });
-                  const delayCompleted = await waitForDelay(2000);
+                  const delayCompleted = await waitForDelay(2000, scope);
                   if (!delayCompleted) break;
                 }
               }
@@ -1275,7 +1345,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
                 taskName: task.name,
                 delaySeconds: delayTime / 1000
               });
-              const delayCompleted = await waitForDelay(delayTime);
+              const delayCompleted = await waitForDelay(delayTime, scope);
               if (!delayCompleted) break;
 
               continue;
@@ -1300,7 +1370,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
                   taskName: task.name,
                   waitSeconds: 2
                 });
-                if (!(await waitForDelay(2000))) break;
+                if (!(await waitForDelay(2000, scope))) break;
                 continue;
               }
 
@@ -1322,8 +1392,8 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
             }
           }
 
-          const fightLogCheckpoint = command === 'fight' ? await createLogCheckpoint() : null;
-          const result = await executeCommand(command, args, task.name, null, true);
+          const fightLogCheckpoint = command === 'fight' ? await createLogCheckpoint(scope.profileId) : null;
+          const result = await executeCommandForProfile(command, args, task.name, null, true);
           if (command === 'closedown') {
             actionResults.push({
               task: task.name,
@@ -1357,6 +1427,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
               parsedTaskSummary,
               scheduleId,
               `${executionRecordKey}:${task.id}:${fightStage}:0`,
+              scope.profileId,
               fightStage
             );
             const output = (result.stdout || '') + (result.stderr || '');
@@ -1385,7 +1456,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
           taskName: task.name,
           delaySeconds: delayTime / 1000
         });
-        const delayCompleted = await waitForDelay(delayTime);
+        const delayCompleted = await waitForDelay(delayTime, scope);
         if (!delayCompleted) {
           logger.warn('任务间等待已被终止信号打断', { scheduleId, taskName: task.name });
           break;
@@ -1439,7 +1510,8 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
       actions: actionResults,
       errors,
       warnings: [...executionWarnings],
-      taskResults: taskProgress.results
+      taskResults: taskProgress.results,
+      ...(scope.profileId ? { profileId: scope.profileId } : {})
     });
     logger.info(completionMessage, {
       scheduleId,
@@ -1477,7 +1549,10 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
     // 由调度入口在设备释放、Run 结算并落盘之后调用 dispatchCompletion。
     completionByResult.set(completed, {
       scheduleId,
-      taskName: `定时任务 ${scheduleId}`,
+      ...(scope.profileId ? { profileId: scope.profileId } : {}),
+      ...(scope.profileName ? { profileName: scope.profileName } : {}),
+      ...(scope.profileNameInTitle ? { profileNameInTitle: true } : {}),
+      taskName: scope.completionTaskName || `定时任务 ${scheduleId}`,
       totalTasks: enabledTasks.length,
       successTasks: successCount,
       failedTasks: failedCount,
@@ -1504,7 +1579,7 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
 
     const errors: string[] = [];
     try {
-      await refreshSmartTrainingStages(completion.scheduleId);
+      await refreshSmartTrainingStages(completion.scheduleId, completion.profileId);
     } catch (error) {
       const message = errorMessageOf(error);
       errors.push(`动态更新智能养成关卡失败: ${message}`);
@@ -1535,17 +1610,32 @@ export function createScheduleFlowExecutor(options: ScheduleFlowExecutorOptions 
   ): Promise<ScheduleFlowExecutionResult> {
     const executionToken = Symbol(scheduleId);
     const runId = typeof options.runId === 'string' && options.runId.trim() ? options.runId : null;
+    // 执行范围属于本次调用：租约、并发与校验之前不改写任何共享字段，
+    // 被拒绝的请求不能影响正在运行的流程的配置归属。
+    const scope: FlowRunScope = {
+      token: executionToken,
+      runId,
+      abortController: new AbortController(),
+      profileId: typeof options.profileId === 'string' && options.profileId ? options.profileId : undefined,
+      profileName: typeof options.profileName === 'string' && options.profileName ? options.profileName : undefined,
+      completionTaskName: typeof options.completionTaskName === 'string' && options.completionTaskName
+        ? options.completionTaskName
+        : undefined,
+      profileNameInTitle: options.profileNameInTitle === true
+    };
     let unexpectedError: unknown = null;
     try {
       return await withExecutionLease({
         source: 'schedule',
         taskName: `任务流程 ${scheduleId}`,
-        command: 'schedule'
-      }, () => runTaskFlow(taskFlow, scheduleId, executionToken, lifecycle, runId));
+        command: 'schedule',
+        profileId: scope.profileId ?? null
+      }, () => runTaskFlow(taskFlow, scheduleId, lifecycle, scope));
     } catch (error) {
       if (errorFieldOf(error, 'code') === 'MAA_EXECUTION_BUSY') {
         logger.warn('设备正被其他 MAA 任务占用，跳过任务流程', {
           scheduleId,
+          profileName: scope.profileName ?? null,
           owner: errorFieldOf(error, 'owner')
         });
         return {

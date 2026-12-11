@@ -51,6 +51,11 @@ export interface ExecutionControllerState {
    */
   readonly trackedScope: string | null
   /**
+   * 提交时的执行配置 id；页面据此判断该 run 是否仍属于当前配置。
+   * 旧身份没有该字段时为 null，不能据此断言属于其它配置。
+   */
+  readonly trackedProfileId: string | null
+  /**
    * 该身份对应的服务端操作（如 `run_daily_flow`）。与 `trackedScope` 并存：
    * `scope` 记录“哪个入口发起”，`operationId` 让同一流程的多个入口共同接管同一次执行。
    */
@@ -66,6 +71,7 @@ export interface ExecutionIntent {
   readonly operationId: string
   readonly idempotencyKey: string
   readonly scope: string | null
+  readonly profileId: string | null
   readonly sequence: number
 }
 
@@ -73,6 +79,7 @@ export interface ExecutionIdentity {
   runId: string
   operationId: string | null
   scope?: string | null
+  profileId?: string | null
 }
 
 export interface ExecutionIdentityStorage {
@@ -110,6 +117,7 @@ function createInitialState(): ExecutionControllerState {
     snapshot: null,
     trackedRunId: null,
     trackedScope: null,
+    trackedProfileId: null,
     trackedOperationId: null,
     trackedRun: null,
     lastError: null,
@@ -134,6 +142,18 @@ function createNoopStorage(): ExecutionIdentityStorage {
   return { read: () => null, write: () => undefined }
 }
 
+/**
+ * 当前页面是否仍应展示、继续或停止被跟踪的 run：身份没有记录配置时保持旧行为，
+ * 记录了配置则只在该配置仍是当前配置时匹配，避免把另一配置的执行投影混入本页。
+ */
+export function isTrackedProfileMatch(
+  state: ExecutionControllerState,
+  profileId: string | null,
+): boolean {
+  if (state.trackedProfileId === null) return true
+  return state.trackedProfileId === profileId
+}
+
 export function createExecutionIdentityStorage(
   storage?: Storage | null,
 ): ExecutionIdentityStorage {
@@ -153,6 +173,7 @@ export function createExecutionIdentityStorage(
           runId: parsed.runId,
           operationId: typeof parsed.operationId === 'string' ? parsed.operationId : null,
           scope: typeof parsed.scope === 'string' && parsed.scope.trim() ? parsed.scope : null,
+          profileId: typeof parsed.profileId === 'string' && parsed.profileId.trim() ? parsed.profileId : null,
         }
       } catch {
         return null
@@ -203,6 +224,7 @@ export class ExecutionController {
   private snapshot: RunSnapshot | null = null
   private trackedRunId: string | null = null
   private trackedScope: string | null = null
+  private trackedProfileId: string | null = null
   private trackedOperationId: string | null = null
   private trackedRun: AgentRun | null = null
   private identity: ExecutionIdentityState = 'none'
@@ -286,10 +308,12 @@ export class ExecutionController {
     runId: string | null,
     operationId: string | null = null,
     scope: string | null = null,
+    profileId: string | null = null,
   ): void {
     if (!runId) {
       this.trackedRunId = null
       this.trackedScope = null
+      this.trackedProfileId = null
       this.trackedOperationId = null
       this.trackedRun = null
       this.identity = 'none'
@@ -300,23 +324,24 @@ export class ExecutionController {
 
     this.trackedRunId = runId
     this.trackedScope = scope
+    this.trackedProfileId = profileId
     this.trackedOperationId = operationId
     this.trackedRun = findRunById(this.snapshot, runId)
       ?? (this.trackedRun?.runId === runId ? this.trackedRun : null)
     this.identity = 'tracked'
     this.lastError = null
-    this.storage.write({ runId, operationId, scope })
+    this.storage.write({ runId, operationId, scope, profileId })
     this.publish()
     this.requestRefresh('observation')
   }
 
   /**
    * 开始一次逻辑提交并分配幂等键。重试同一逻辑动作时必须复用返回的 intent。
-   * `scope` 只保存在客户端身份里，用于调用方判断 run 归属。
+   * `scope` 与 `profileId` 只保存在客户端身份里，用于调用方判断 run 归属。
    */
   beginExecutionIntent(
     operationId: string,
-    options: { idempotencyKey?: string; scope?: string | null } = {},
+    options: { idempotencyKey?: string; scope?: string | null; profileId?: string | null } = {},
   ): ExecutionIntent {
     const suppliedKey = options.idempotencyKey?.trim()
     const idempotencyKey = suppliedKey || createIdempotencyKey(operationId)
@@ -324,6 +349,7 @@ export class ExecutionController {
       throw new Error('幂等键格式不合法：只允许字母、数字和 . _ ~ : -，最长 128 个字符')
     }
     const scope = options.scope?.trim() || null
+    const profileId = options.profileId?.trim() || null
 
     const sequence = ++this.intentSequence
     this.latestIntentSequence = sequence
@@ -332,7 +358,7 @@ export class ExecutionController {
     // 同步提交（如活动作业）在请求返回前不会给出 runId，但服务端可能已经创建 run。
     // 提交在途时刷新一次快照，让全局观察尽早看到它；之后按 active 间隔轮询直到收敛。
     this.requestRefresh('submission')
-    return { operationId, idempotencyKey, scope, sequence }
+    return { operationId, idempotencyKey, scope, profileId, sequence }
   }
 
   /**
@@ -358,11 +384,12 @@ export class ExecutionController {
       this.submission = 'accepted'
       this.trackedRunId = runId
       this.trackedScope = intent.scope
+      this.trackedProfileId = intent.profileId
       this.trackedOperationId = intent.operationId
       this.trackedRun = readSubmittedRun(result.data, runId) ?? findRunById(this.snapshot, runId)
       this.identity = 'tracked'
       this.lastError = null
-      this.storage.write({ runId, operationId: intent.operationId, scope: intent.scope })
+      this.storage.write({ runId, operationId: intent.operationId, scope: intent.scope, profileId: intent.profileId })
       this.publish()
       this.requestRefresh('submission')
       return true
@@ -391,7 +418,7 @@ export class ExecutionController {
   adoptSubmission(
     result: ApiResponse<unknown>,
     operationId: string,
-    options: { scope?: string | null } = {},
+    options: { scope?: string | null; profileId?: string | null } = {},
   ): string | null {
     if (!result.success) {
       this.submission = 'rejected'
@@ -408,14 +435,16 @@ export class ExecutionController {
     }
 
     const scope = options.scope?.trim() || null
+    const profileId = options.profileId?.trim() || null
     this.submission = 'accepted'
     this.trackedRunId = runId
     this.trackedScope = scope
+    this.trackedProfileId = profileId
     this.trackedOperationId = operationId
     this.trackedRun = readSubmittedRun(result.data, runId) ?? findRunById(this.snapshot, runId)
     this.identity = 'tracked'
     this.lastError = null
-    this.storage.write({ runId, operationId, scope })
+    this.storage.write({ runId, operationId, scope, profileId })
     this.publish()
     this.requestRefresh('submission')
     return runId
@@ -428,7 +457,7 @@ export class ExecutionController {
   async submitExecution<Data = unknown>(
     operationId: string,
     request: (context: { idempotencyKey: string; signal?: AbortSignal }) => Promise<ApiResponse<Data>>,
-    options: { signal?: AbortSignal; idempotencyKey?: string; scope?: string | null } = {},
+    options: { signal?: AbortSignal; idempotencyKey?: string; scope?: string | null; profileId?: string | null } = {},
   ): Promise<ApiResponse<Data>> {
     const intent = this.beginExecutionIntent(operationId, options)
     try {
@@ -507,6 +536,7 @@ export class ExecutionController {
       if (stored) {
         this.trackedRunId = stored.runId
         this.trackedScope = stored.scope ?? null
+        this.trackedProfileId = stored.profileId ?? null
         this.trackedOperationId = stored.operationId ?? null
         this.identity = 'tracked'
         this.publish()
@@ -641,12 +671,14 @@ export class ExecutionController {
           runId: run.runId,
           operationId: run.operationId ?? this.trackedOperationId,
           scope: this.trackedScope,
+          profileId: this.trackedProfileId,
         })
   }
 
   private markIdentityUnknown(): void {
     this.identity = 'unknown'
     this.trackedScope = null
+    this.trackedProfileId = null
     this.trackedOperationId = null
     this.storage.write(null)
     this.publish()
@@ -677,6 +709,7 @@ export class ExecutionController {
       snapshot: this.snapshot,
       trackedRunId: this.trackedRunId,
       trackedScope: this.trackedScope,
+      trackedProfileId: this.trackedProfileId,
       trackedOperationId: this.trackedOperationId,
       trackedRun: this.trackedRun,
       lastError: this.lastError,

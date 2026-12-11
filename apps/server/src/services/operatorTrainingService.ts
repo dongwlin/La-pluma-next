@@ -55,7 +55,7 @@ import type { TrainingQueueItem } from './operatorTrainingStore.ts';
 import { generateTrainingPlan } from './operatorTrainingPlan.ts';
 import type { TrainingPlan, TrainingPlanOptions } from './operatorTrainingPlan.ts';
 import { getGameDay, resolveGameZone } from './gameCalendar.ts';
-import { resolveConnection } from './connectionService.ts';
+import { resolveConnectionOrActive } from './connectionService.ts';
 import {
   applyPlanToTasks,
   finishQueueMutation,
@@ -141,13 +141,13 @@ export interface MaterialFetchSummary {
 }
 
 export interface OperatorTrainingService {
-  getOperatorList(filters?: TrainingOperatorFilters): Promise<TrainingOperatorList>;
-  getTrainingQueue(): Promise<TrainingQueueSnapshot>;
-  addToQueue(operatorId: string, options?: QueueAddOptions): Promise<QueueMutationResult & TrainingQueueItem>;
-  removeFromQueue(operatorId: string): Promise<QueueMutationResult>;
-  updateQueueOrder(orderedOperatorIds: unknown): Promise<QueueMutationResult>;
-  updateSettings(settings: unknown): Promise<TrainingSettings>;
-  syncTrainingFlow(): Promise<TrainingFlowSyncResult>;
+  getOperatorList(filters?: TrainingOperatorFilters, profileId?: string): Promise<TrainingOperatorList>;
+  getTrainingQueue(profileId?: string): Promise<TrainingQueueSnapshot>;
+  addToQueue(operatorId: string, options?: QueueAddOptions, profileId?: string): Promise<QueueMutationResult & TrainingQueueItem>;
+  removeFromQueue(operatorId: string, profileId?: string): Promise<QueueMutationResult>;
+  updateQueueOrder(orderedOperatorIds: unknown, profileId?: string): Promise<QueueMutationResult>;
+  updateSettings(settings: unknown, profileId?: string): Promise<TrainingSettings>;
+  syncTrainingFlow(profileId?: string): Promise<TrainingFlowSyncResult>;
   generateTrainingPlan(mode?: string, options?: TrainingPlanOptions): Promise<TrainingPlan>;
   applyPlanToTasks(plan: unknown, settings?: unknown, options?: ApplyPlanOptions): Promise<ApplyPlanResult>;
   calculateOperatorMaterials(
@@ -179,12 +179,12 @@ function toCatalogEntry(operator: OwnedOperator): OperatorCatalogEntry {
  * 合并本地训练目录、识别目录与已识别干员：识别目录补充本地目录缺失的条目，
  * 本地目录字段优先。识别快照缺失或没有目录时，未列出的干员保持拥有状态未知。
  */
-async function buildOperatorCatalog(): Promise<{
+async function buildOperatorCatalog(profileId?: string): Promise<{
   operators: TrainingBaseOperator[];
   owned: OwnedOperator[];
   recognition: OperatorRecognitionSummary;
 }> {
-  const operBoxData = await loadOperBox();
+  const operBoxData = await loadOperBox(profileId);
   const ownedOperators = getOperBoxOperators(operBoxData);
   const recognizedCatalog = operBoxData?.allOpers ?? [];
 
@@ -234,10 +234,10 @@ async function buildOperatorCatalog(): Promise<{
   };
 }
 
-async function getOperatorList(filters: TrainingOperatorFilters = {}): Promise<TrainingOperatorList> {
+async function getOperatorList(filters: TrainingOperatorFilters = {}, profileId?: string): Promise<TrainingOperatorList> {
   const [operatorMaterialsData, catalog] = await Promise.all([
     loadOperatorMaterials(),
-    buildOperatorCatalog()
+    buildOperatorCatalog(profileId)
   ]);
 
   return {
@@ -252,10 +252,10 @@ async function getOperatorList(filters: TrainingOperatorFilters = {}): Promise<T
   };
 }
 
-async function resolveQueueContext(): Promise<{ gameDate: string; clientType: string }> {
+async function resolveQueueContext(profileId?: string): Promise<{ gameDate: string; clientType: string }> {
   let rawClientType: string | undefined;
   try {
-    rawClientType = (await resolveConnection()).clientType;
+    rawClientType = (await resolveConnectionOrActive(profileId)).clientType;
   } catch (error) {
     logger.warn('读取连接配置失败，养成队列上下文按默认客户端计算', { error: errorMessage(error) });
   }
@@ -266,11 +266,11 @@ async function resolveQueueContext(): Promise<{ gameDate: string; clientType: st
   };
 }
 
-async function getTrainingQueue(): Promise<TrainingQueueSnapshot> {
-  const queueData = await loadTrainingQueue();
-  const depot = await loadDepot();
+async function getTrainingQueue(profileId?: string): Promise<TrainingQueueSnapshot> {
+  const queueData = await loadTrainingQueue(profileId);
+  const depot = await loadDepot(profileId);
   const operatorMaterialsData = await loadOperatorMaterials();
-  const context = await resolveQueueContext();
+  const context = await resolveQueueContext(profileId);
 
   const enrichedQueue: TrainingQueueItemDetail[] = [];
 
@@ -315,17 +315,18 @@ async function getTrainingQueue(): Promise<TrainingQueueSnapshot> {
     revision: getQueueRevision(queueData),
     gameDate: context.gameDate,
     clientType: context.clientType,
-    flowSync: await getQueueFlowSync(queueData)
+    flowSync: await getQueueFlowSync(queueData, profileId)
   };
 }
 
 async function addToQueue(
   operatorId: string,
-  options: QueueAddOptions = {}
+  options: QueueAddOptions = {},
+  profileId?: string
 ): Promise<QueueMutationResult & TrainingQueueItem> {
-  const queueData = await loadTrainingQueue();
+  const queueData = await loadTrainingQueue(profileId);
   const operatorMaterialsData = await loadOperatorMaterials();
-  const operBoxData = await loadOperBox();
+  const operBoxData = await loadOperBox(profileId);
 
   const opData = operatorMaterialsData.operators[operatorId];
   if (!opData) {
@@ -355,11 +356,11 @@ async function addToQueue(
   }
   queueData.queue.splice(position, 0, queueItem);
   queueData.queue.forEach((item, index) => { item.priority = index + 1; });
-  return finishQueueMutation(queueData, queueItem);
+  return finishQueueMutation(queueData, queueItem, profileId);
 }
 
-async function removeFromQueue(operatorId: string): Promise<QueueMutationResult> {
-  const queueData = await loadTrainingQueue();
+async function removeFromQueue(operatorId: string, profileId?: string): Promise<QueueMutationResult> {
+  const queueData = await loadTrainingQueue(profileId);
 
   const index = queueData.queue.findIndex(item => item.operatorId === operatorId);
   if (index === -1) {
@@ -377,11 +378,11 @@ async function removeFromQueue(operatorId: string): Promise<QueueMutationResult>
   });
 
   logger.info('干员已从养成队列移除', { operatorName, remainingCount: queueData.queue.length });
-  return finishQueueMutation(queueData);
+  return finishQueueMutation(queueData, {}, profileId);
 }
 
-async function updateQueueOrder(orderedOperatorIds: unknown): Promise<QueueMutationResult> {
-  const queueData = await loadTrainingQueue();
+async function updateQueueOrder(orderedOperatorIds: unknown, profileId?: string): Promise<QueueMutationResult> {
+  const queueData = await loadTrainingQueue(profileId);
   const existingIds = queueData.queue.map(item => item.operatorId);
   const orderedIds = Array.isArray(orderedOperatorIds) && orderedOperatorIds.every(id => typeof id === 'string')
     ? orderedOperatorIds as string[]
@@ -401,16 +402,16 @@ async function updateQueueOrder(orderedOperatorIds: unknown): Promise<QueueMutat
   });
 
   queueData.queue = newQueue;
-  return finishQueueMutation(queueData);
+  return finishQueueMutation(queueData, {}, profileId);
 }
 
-async function updateSettings(settings: unknown): Promise<TrainingSettings> {
-  const queueData = await loadTrainingQueue();
+async function updateSettings(settings: unknown, profileId?: string): Promise<TrainingSettings> {
+  const queueData = await loadTrainingQueue(profileId);
   queueData.settings = normalizeTrainingSettings({
     ...queueData.settings,
     ...(isRecord(settings) ? settings : {})
   });
-  await saveTrainingQueue(queueData);
+  await saveTrainingQueue(queueData, profileId);
   return queueData.settings;
 }
 
@@ -514,7 +515,7 @@ const operatorTrainingService: OperatorTrainingService = {
   removeFromQueue: (...args) => serializeTrainingMutation(() => removeFromQueue(...args)),
   updateQueueOrder: (...args) => serializeTrainingMutation(() => updateQueueOrder(...args)),
   updateSettings: (...args) => serializeTrainingMutation(() => updateSettings(...args)),
-  syncTrainingFlow: () => serializeTrainingMutation(() => syncTrainingFlow()),
+  syncTrainingFlow: (profileId) => serializeTrainingMutation(() => syncTrainingFlow(null, profileId)),
   generateTrainingPlan,
   applyPlanToTasks: (...args) => serializeTrainingMutation(() => applyPlanToTasks(...args)),
   calculateOperatorMaterials,

@@ -11,6 +11,8 @@ import { createLogger } from '../utils/logger.ts';
 import { acquireMaaExecutionLease } from './executionCoordinatorService.ts';
 import type { MaaExecutionLeaseRequest } from './executionCoordinatorService.ts';
 import { addLog, execMaaCommandUnlocked } from './maaProcessService.ts';
+import { isValidProfileId } from './profileDataPathService.ts';
+import { loadExecutionProfiles } from './executionProfileService.ts';
 import type {
   MaaBackgroundStart,
   MaaCommandError,
@@ -22,7 +24,9 @@ import type {
 } from './maaProcessService.ts';
 import { getMaaConfigDir } from './maaConfigService.ts';
 import { resolveConnection } from './connectionService.ts';
+import { resolveDeviceScope } from './deviceScopeService.ts';
 import { DEFAULT_CLIENT_TYPE } from '../config/connectionDefaults.ts';
+import { mergeProcessEnv } from '../config/deviceScope.ts';
 import { createMaaLogCheckpoint, readMaaLogSince } from './maaLogFileService.ts';
 import type { MaaLogCheckpoint } from './maaLogFileService.ts';
 import { parseGameTaskExecutionAction, readOperProgressPlans } from './gameTaskResultService.ts';
@@ -117,6 +121,8 @@ export interface MaaDynamicTaskRuntime {
   resolveClientType?: () => Promise<string>;
   /** 覆盖连接 profile 的客户端类型；空白值按未提供处理，startup 动态任务沿用任务自身的客户端选择。 */
   clientType?: string;
+  /** maa-cli profile id；run 动态任务会追加 `--profile` 参数。 */
+  profileId?: string;
   lifecycle?: MaaProcessLifecycle;
   createLogCheckpoint?: () => Promise<MaaLogCheckpoint | null>;
   readLogSince?: (checkpoint: MaaLogCheckpoint | null) => Promise<string>;
@@ -188,8 +194,100 @@ function commandErrorFields(error: unknown, message: string): MaaCommandError {
   return result;
 }
 
+const PROFILE_SCOPED_COMMANDS: ReadonlySet<string> = new Set([
+  'run',
+  'startup',
+  'closedown',
+  'fight',
+  'copilot',
+  'ssscopilot',
+  'paradoxcopilot',
+  'roguelike',
+  'reclamation'
+]);
+
+/**
+ * 账户级命令必须显式绑定 maa-cli profile；未指定时使用活动执行配置。
+ * 配置文档不可读或没有活动配置时直接失败，不退回 maa-cli 全局默认 profile。
+ * 同一命令已带 `--profile`/`-p` 时不重复追加。
+ */
+async function resolveCommandProfileId(
+  command: string,
+  profileId?: string | null
+): Promise<string | undefined> {
+  if (!PROFILE_SCOPED_COMMANDS.has(command)) return undefined;
+  if (profileId) return profileId;
+  const document = await loadExecutionProfiles();
+  const activeProfileId = document.activeProfileId;
+  if (!activeProfileId) {
+    throw agentError('AGENT_EXECUTION_PROFILE_MISSING', '尚未创建执行配置', {
+      statusCode: 409,
+      retryable: false
+    });
+  }
+  return activeProfileId;
+}
+
+export function appendMaaProfileArgument(
+  command: string,
+  args: readonly string[],
+  profileId?: string | null
+): readonly string[] {
+  if (!profileId || !PROFILE_SCOPED_COMMANDS.has(command)) return args;
+  if (!isValidProfileId(profileId)) {
+    throw agentError('AGENT_VALIDATION_PROFILE_ID_INVALID', '执行配置 id 不合法', {
+      statusCode: 400,
+      details: { profileId },
+      retryable: false
+    });
+  }
+  if (args.includes('--profile') || args.includes('-p')) return args;
+  return [...args, '--profile', profileId];
+}
+
 export function requiresMaaExecutionLease(command: string): boolean {
   return DEVICE_MUTATING_COMMANDS.has(command);
+}
+
+interface ExecutionDeviceScope {
+  deviceKey: string | null;
+  env: NodeJS.ProcessEnv;
+}
+
+/**
+ * 执行侧的设备作用域：租约按设备分片，子进程 MAA_STATE_DIR 指向该设备的
+ * 状态目录，使 asst.log 与调试产物不会在并发设备间互相覆盖。
+ *
+ * 解析失败必须 fail loud：退回基础锁会让并发退化为全局串行，不设
+ * MAA_STATE_DIR 则让日志写到进程默认目录，而读取侧始终按设备目录查找，
+ * 识别结果与日志会静默丢失。两者都比直接报错更难排查。
+ */
+async function resolveExecutionDeviceScope(profileId?: string): Promise<ExecutionDeviceScope> {
+  if (!profileId) return { deviceKey: null, env: {} };
+  try {
+    const scope = await resolveDeviceScope(profileId);
+    await mkdir(scope.logDir, { recursive: true });
+    return { deviceKey: scope.deviceKey, env: { MAA_STATE_DIR: scope.stateDir } };
+  } catch (error) {
+    logger.error('无法解析执行配置的设备作用域，拒绝执行', {
+      profileId,
+      error: errorMessageOf(error)
+    });
+    throw agentError('AGENT_EXECUTION_DEVICE_SCOPE_UNAVAILABLE', '无法解析执行配置的设备作用域', {
+      statusCode: 503,
+      details: { profileId },
+      retryable: true
+    });
+  }
+}
+
+function withDeviceEnv(ports: MaaProcessPorts, env: NodeJS.ProcessEnv): MaaProcessPorts {
+  if (Object.keys(env).length === 0) return ports;
+  return { ...ports, env: mergeProcessEnv(ports.env, env) };
+}
+
+function withOwnerProfile(ports: MaaProcessPorts, profileId?: string): MaaProcessPorts {
+  return profileId ? { ...ports, ownerProfileId: profileId } : ports;
 }
 
 /**
@@ -205,7 +303,8 @@ export function execMaaCommand(
   waitForCompletion?: boolean,
   silent?: boolean,
   lifecycle?: MaaProcessLifecycle,
-  ports?: MaaProcessPorts
+  ports?: MaaProcessPorts,
+  profileId?: string
 ): Promise<MaaCommandOutput>;
 export function execMaaCommand(
   command: string,
@@ -215,7 +314,8 @@ export function execMaaCommand(
   waitForCompletion: true,
   silent?: boolean,
   lifecycle?: MaaProcessLifecycle,
-  ports?: MaaProcessPorts
+  ports?: MaaProcessPorts,
+  profileId?: string
 ): Promise<MaaCommandOutput>;
 export function execMaaCommand(
   command: string,
@@ -225,7 +325,8 @@ export function execMaaCommand(
   waitForCompletion: false,
   silent?: boolean,
   lifecycle?: MaaProcessLifecycle,
-  ports?: MaaProcessPorts
+  ports?: MaaProcessPorts,
+  profileId?: string
 ): Promise<MaaBackgroundStart>;
 export function execMaaCommand(
   command: string,
@@ -235,7 +336,8 @@ export function execMaaCommand(
   waitForCompletion: true,
   silent?: boolean,
   lifecycle?: MaaProcessLifecycle,
-  ports?: MaaProcessPorts
+  ports?: MaaProcessPorts,
+  profileId?: string
 ): Promise<MaaCommandOutput>;
 export function execMaaCommand(
   command: string,
@@ -247,6 +349,17 @@ export function execMaaCommand(
   lifecycle?: MaaProcessLifecycle,
   ports?: MaaProcessPorts
 ): Promise<MaaCommandOutput | MaaBackgroundStart>;
+export function execMaaCommand(
+  command: string,
+  args: readonly string[] | undefined,
+  taskName: string | null | undefined,
+  taskType: string | null | undefined,
+  waitForCompletion: boolean,
+  silent?: boolean,
+  lifecycle?: MaaProcessLifecycle,
+  ports?: MaaProcessPorts,
+  profileId?: string
+): Promise<MaaCommandOutput | MaaBackgroundStart>;
 export async function execMaaCommand(
   command: string,
   args: readonly string[] = [],
@@ -255,20 +368,31 @@ export async function execMaaCommand(
   waitForCompletion = false,
   silent = false,
   lifecycle: MaaProcessLifecycle = {},
-  ports: MaaProcessPorts = {}
+  ports: MaaProcessPorts = {},
+  profileId?: string
 ): Promise<MaaCommandOutput | MaaBackgroundStart> {
+  const resolvedProfileId = await resolveCommandProfileId(command, profileId);
+  const commandArgs = appendMaaProfileArgument(
+    command,
+    args,
+    resolvedProfileId
+  );
   const commandArgsError = validateRoguelikeCommandArgs(command, args);
   if (commandArgsError) {
     throw agentError('AGENT_VALIDATION_TASK_ARGS_INVALID', commandArgsError, { statusCode: 400, retryable: false });
   }
   if (!requiresMaaExecutionLease(command)) {
-    return execMaaCommandUnlocked(command, args, taskName, taskType, waitForCompletion, silent, null, lifecycle, ports);
+    return execMaaCommandUnlocked(command, commandArgs, taskName, taskType, waitForCompletion, silent, null, lifecycle, ports);
   }
 
+  const deviceScope = await resolveExecutionDeviceScope(resolvedProfileId);
+  const scopedPorts = withOwnerProfile(withDeviceEnv(ports, deviceScope.env), resolvedProfileId);
   const lease = await acquireMaaExecutionLease({
     source: taskType || 'maa-command',
     taskName: taskName || command,
-    command
+    command,
+    profileId: resolvedProfileId ?? null,
+    deviceKey: deviceScope.deviceKey
   });
   let releaseOnReturn = true;
   try {
@@ -276,7 +400,7 @@ export async function execMaaCommand(
       const { onSettled: lifecycleOnSettled, ...processLifecycle } = lifecycle;
       const result = await execMaaCommandUnlocked(
         command,
-        args,
+        commandArgs,
         taskName,
         taskType,
         waitForCompletion,
@@ -294,12 +418,12 @@ export async function execMaaCommand(
           }
         },
         processLifecycle,
-        ports
+        scopedPorts
       );
       releaseOnReturn = false;
       return result;
     }
-    return await execMaaCommandUnlocked(command, args, taskName, taskType, waitForCompletion, silent, null, lifecycle, ports);
+    return await execMaaCommandUnlocked(command, commandArgs, taskName, taskType, waitForCompletion, silent, null, lifecycle, scopedPorts);
   } finally {
     if (releaseOnReturn) await lease.release();
   }
@@ -492,8 +616,13 @@ export async function execDynamicTask(
   const removeTaskDirectory = runtime.removeDirectory || rm;
   const executeCommand: MaaDynamicTaskExecutor = runtime.executeCommand || execMaaCommandUnlocked;
   const createNonce = runtime.createNonce || (() => `${process.pid}_${Date.now()}_${randomBytes(6).toString('hex')}`);
+  const resolvedProfileId = runtime.profileId ?? await resolveCommandProfileId('run');
+  const deviceScope = await resolveExecutionDeviceScope(resolvedProfileId);
+  const scopedPorts = withOwnerProfile(withDeviceEnv({}, deviceScope.env), resolvedProfileId);
   const resolveClientType = runtime.resolveClientType
-    || (async () => (await resolveConnection()).clientType);
+    || (async () => resolvedProfileId
+      ? (await resolveConnection(resolvedProfileId)).clientType
+      : DEFAULT_CLIENT_TYPE);
   const lifecycle = runtime.lifecycle || {};
   const configObj = normalizeDynamicTaskParamAliases(normalizeDynamicTaskConfig(taskConfig));
   const validationMessage = validateGameTaskParams(configObj.type, configObj.params ?? {});
@@ -539,7 +668,9 @@ export async function execDynamicTask(
   const lease = await acquireExecutionLease({
     source: taskType || 'dynamic-task',
     taskName: taskName || String(taskId || 'dynamic-task'),
-    command: 'run'
+    command: 'run',
+    profileId: resolvedProfileId ?? null,
+    deviceKey: deviceScope.deviceKey
   });
   let tempTaskDir: string | null = null;
   let releaseOnReturn = true;
@@ -601,18 +732,24 @@ export async function execDynamicTask(
     const runArgs = [join(taskDirName, taskFileId)];
     if (gameTaskType) {
       try {
-        logCheckpoint = await (runtime.createLogCheckpoint || createMaaLogCheckpoint)();
+        logCheckpoint = await (runtime.createLogCheckpoint
+        || (() => createMaaLogCheckpoint({ profileId: resolvedProfileId })))();
       } catch (error) {
         logger.warn('创建游戏任务日志检查点失败', { error: errorMessageOf(error) });
       }
     }
     if (userResource) runArgs.push('--user-resource');
     runArgs.push('--batch');
+    const runProfileArgs = appendMaaProfileArgument(
+      'run',
+      runArgs,
+      resolvedProfileId
+    );
     if (taskName && !waitForCompletion) {
       const { onSettled: lifecycleOnSettled, ...processLifecycle } = lifecycle;
       const result = await executeCommand(
         'run',
-        runArgs,
+        runProfileArgs,
         taskName,
         taskType,
         false,
@@ -648,13 +785,24 @@ export async function execDynamicTask(
             logger.error('处理动态任务终态失败', { error: errorMessageOf(error) });
           }
         },
-        processLifecycle
+        processLifecycle,
+        scopedPorts
       );
       releaseOnReturn = false;
       return result;
     }
 
-    const result = await executeCommand('run', runArgs, taskName, taskType, waitForCompletion, false, null, lifecycle);
+    const result = await executeCommand(
+      'run',
+      runProfileArgs,
+      taskName,
+      taskType,
+      waitForCompletion,
+      false,
+      null,
+      lifecycle,
+      scopedPorts
+    );
     const action = await gameTaskAction();
     if (action?.status === 'failed') throw gameTaskFailure(action);
     return action ? { ...result, actions: [action] } : result;
@@ -874,14 +1022,19 @@ export async function execDynamicTasks(
   const baseTaskName = (taskName || configs[0].name || String(taskId || 'dynamic-task')).trim();
   const steps = configs.map((config, index) => dynamicTaskStepOf(config, index));
   const stepName = (index: number): string => `${baseTaskName} (${index + 1}/${configs.length})`;
+  const resolvedProfileId = runtime.profileId ?? await resolveCommandProfileId('run');
+  const deviceScope = await resolveExecutionDeviceScope(resolvedProfileId);
 
   const lease = await acquireExecutionLease({
     source: taskType || 'dynamic-task',
     taskName: baseTaskName,
-    command: 'run'
+    command: 'run',
+    profileId: resolvedProfileId ?? null,
+    deviceKey: deviceScope.deviceKey
   });
   const noLeaseRuntime: MaaDynamicTaskRuntime = {
     ...runtime,
+    ...(resolvedProfileId ? { profileId: resolvedProfileId } : {}),
     acquireExecutionLease: async () => ({ release: async () => {} })
   };
 

@@ -104,6 +104,8 @@ export interface FlowExecutionSummary {
   errors: FlowTaskError[];
   warnings: string[];
   taskResults: ScheduleTaskProgressResult[];
+  /** 本次流程所属执行配置；旧调用方不读该字段，跨配置展示必须按它过滤。 */
+  profileId?: string;
 }
 
 export interface FlowExecutionOutcomeInput {
@@ -118,6 +120,7 @@ export interface FlowExecutionOutcomeInput {
   errors: FlowTaskError[];
   warnings: string[];
   taskResults: ScheduleTaskProgressResult[];
+  profileId?: string;
 }
 
 export interface FlowExecutionOutcome {
@@ -440,6 +443,20 @@ export function reconcileTruncatedFightStatistics(
 }
 
 /**
+ * 一次流程执行是否应视为失败。与前端 `executionSummaryHasFailure` 同义：
+ * 任务失败、错误条目、失败动作与掉落汇报失败都算；跳过与警告不算。
+ * 单条任务流程沿用「跑完即完成」的历史终态，链式执行用它决定每个配置的
+ * `failed` 状态与 `failurePolicy`，避免任务全失败仍被记成 `succeeded`。
+ */
+export function flowSummaryHasFailure(summary: FlowExecutionSummary | null | undefined): boolean {
+  if (!summary) return false;
+  return summary.failedCount > 0
+    || summary.errors.length > 0
+    || summary.actions.some(action => action.status === 'failed')
+    || summary.reports.some(report => report.status === 'failed');
+}
+
+/**
  * 汇总一次流程执行的计数、明细与完成消息。停止优先于失败计数，
  * 掉落汇报失败优先于普通任务失败，保持既有通知文案。
  */
@@ -454,7 +471,8 @@ export function buildFlowExecutionOutcome({
   actions,
   errors,
   warnings,
-  taskResults
+  taskResults,
+  profileId
 }: FlowExecutionOutcomeInput): FlowExecutionOutcome {
   const reportFailureCount = reports.filter(report => report.status === 'failed').length;
   const completionMessage = wasStopped
@@ -477,7 +495,8 @@ export function buildFlowExecutionOutcome({
       actions,
       errors,
       warnings,
-      taskResults
+      taskResults,
+      profileId
     }
   };
 }

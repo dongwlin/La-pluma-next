@@ -7,6 +7,7 @@ import {
   useItemIconCacheVersion,
 } from '@/features/game-data'
 import { useAutomationAvailability } from '@/features/runtime-status'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { motion, useReducedMotion } from 'framer-motion'
 import { ArrowUp, LoaderCircle, RotateCcw, UserRound, Users } from 'lucide-react'
 import { Badge } from '@/shared/ui/badge'
@@ -136,8 +137,15 @@ export default function OperatorPanel({ isActive, command }: OperatorPanelProps)
     scrollToTop,
   } = usePanelScrollTop(shouldReduceMotion)
   const itemIconVersion = useItemIconCacheVersion()
-  const operBoxQuery = useQuery(operBoxQueryOptions())
-  const operatorCatalogQuery = useQuery(operatorCatalogWithSourceQueryOptions())
+  const profileId = useCurrentExecutionProfileId()
+  const operBoxQuery = useQuery({
+    ...operBoxQueryOptions(profileId ?? ''),
+    enabled: Boolean(profileId),
+  })
+  const operatorCatalogQuery = useQuery({
+    ...operatorCatalogWithSourceQueryOptions(profileId ?? ''),
+    enabled: Boolean(profileId),
+  })
 
   const operBoxData = operBoxQuery.data ?? null
   const catalogData = operatorCatalogQuery.data

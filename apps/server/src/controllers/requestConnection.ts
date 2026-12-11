@@ -1,5 +1,6 @@
 import { resolveConnectionInput } from '../services/connectionService.ts';
 import type { ConnectionProfile } from '../services/connectionService.ts';
+import { resolveProvidedProfileId } from '../services/executionProfileService.ts';
 import type { ApiRequestLike } from '../utils/apiHelper.ts';
 
 /** 连接覆盖解析只读取 query 与 body；两者保持 unknown，由连接服务统一收窄。 */
@@ -31,4 +32,15 @@ export async function resolveRequestConnection(
 ): Promise<ConnectionProfile> {
   const input = { ...spreadSource(req.query), ...spreadSource(req.body) };
   return resolveConnectionInput(input, { allowOverrides });
+}
+
+/**
+ * 执行配置 id 解析：空白按未提供处理，由调用方回退 activeProfileId；
+ * 显式传入的非 UUID 返回 400，不把旧连接 profile 名静默当成活动配置。
+ */
+export async function resolveRequestProfileId(
+  req: RequestConnectionSource
+): Promise<string | undefined> {
+  const input: Record<string, unknown> = { ...spreadSource(req.query), ...spreadSource(req.body) };
+  return resolveProvidedProfileId(input.profileId);
 }

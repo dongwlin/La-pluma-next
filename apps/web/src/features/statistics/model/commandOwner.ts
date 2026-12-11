@@ -83,13 +83,17 @@ export type StatisticsRecognitionSnapshot =
   | { kind: 'operbox'; operBox: OperBoxData }
 
 export interface StatisticsCommandProgressOptions {
+  profileId?: string | null
   /** 命令阶段变化时同步提示；即使 Activity 隐藏也会继续收到。 */
   onProgress?: (message: string) => void
   /**
    * 在发布识别资源失效前应用权威快照。实现方应先取消在途读取再写缓存，
    * 避免监听器触发的旧 GET 覆盖刚解析出的结果。
    */
-  applyRecognitionSnapshot?: (snapshot: StatisticsRecognitionSnapshot) => void | Promise<void>
+  applyRecognitionSnapshot?: (
+    snapshot: StatisticsRecognitionSnapshot,
+    profileId: string,
+  ) => void | Promise<void>
 }
 
 export interface StatisticsCommandExecutionPort {
@@ -115,8 +119,8 @@ export interface StatisticsCommandOwnerOptions {
   execution?: StatisticsCommandExecutionPort
   runCommand?: typeof defaultExecuteCommand
   readRun?: (runId: string, signal?: AbortSignal) => Promise<ApiResponse<AgentRun>>
-  parseDepot?: (signal?: AbortSignal) => Promise<ApiResponse>
-  parseOperBox?: (signal?: AbortSignal) => Promise<ApiResponse>
+  parseDepot?: (profileId: string, signal?: AbortSignal) => Promise<ApiResponse>
+  parseOperBox?: (profileId: string, signal?: AbortSignal) => Promise<ApiResponse>
   fetchMaterials?: (signal?: AbortSignal) => Promise<ApiResponse>
   publish?: (invalidation: ResourceInvalidation) => void
   timeouts?: Partial<StatisticsCommandTimeouts>
@@ -126,6 +130,7 @@ export interface StatisticsCommandOwnerOptions {
 
 interface ResumableCommand {
   readonly kind: StatisticsRecognitionKind
+  readonly profileId: string
   readonly idempotencyKey: string
   readonly runId: string | null
   readonly commandSucceeded: boolean
@@ -316,8 +321,8 @@ export class StatisticsCommandOwner {
   private readonly execution: StatisticsCommandExecutionPort
   private readonly runCommand: typeof defaultExecuteCommand
   private readonly readRun: (runId: string, signal?: AbortSignal) => Promise<ApiResponse<AgentRun>>
-  private readonly parseDepot: (signal?: AbortSignal) => Promise<ApiResponse>
-  private readonly parseOperBox: (signal?: AbortSignal) => Promise<ApiResponse>
+  private readonly parseDepot: (profileId: string, signal?: AbortSignal) => Promise<ApiResponse>
+  private readonly parseOperBox: (profileId: string, signal?: AbortSignal) => Promise<ApiResponse>
   private readonly fetchMaterials: (signal?: AbortSignal) => Promise<ApiResponse>
   private readonly publish: (invalidation: ResourceInvalidation) => void
   private readonly timeouts: StatisticsCommandTimeouts
@@ -378,12 +383,21 @@ export class StatisticsCommandOwner {
       }
     }
 
-    if (this.resumable?.kind === kind) return this.resume(options)
-    // 另一类识别留下的中断结果不影响用户主动开始新命令；旧结果由后续日志仍可解析。
+    const requestedProfileId = kind === 'materials' ? null : options.profileId ?? null
+    // 同类识别只有在配置未变时才续跑：否则会在当前配置上提交，却用旧配置的
+    // 日志解析并写回旧配置的快照，界面却提示识别完成。
+    if (this.resumable?.kind === kind && this.resumable.profileId === requestedProfileId) {
+      return this.resume(options)
+    }
+    // 另一类识别或另一配置留下的中断结果不影响用户主动开始新命令；旧结果由后续日志仍可解析。
     if (this.resumable) this.resumable = null
 
     if (kind === 'materials') return this.runMaterials(options)
-    return this.runRecognition(kind, options)
+    const profileId = options.profileId
+    if (!profileId) {
+      return { status: 'failed', kind, message: '请先选择执行配置' }
+    }
+    return this.runRecognition(kind, profileId, options)
   }
 
   async resume(
@@ -400,11 +414,26 @@ export class StatisticsCommandOwner {
     if (!resumable) {
       return { status: 'idle', message: '没有可继续的识别结果。' }
     }
+    if (options.profileId && options.profileId !== resumable.profileId) {
+      // 直接调用 resume 时同样不能跨配置续跑：命令已在旧配置上提交，结果也只
+      // 属于旧配置。
+      return {
+        status: 'failed',
+        kind: resumable.kind,
+        message: '上次识别属于其它执行配置，请重新开始识别',
+      }
+    }
 
     const operation = this.beginOperation()
     try {
       if (!resumable.commandSucceeded) {
-        return await this.submitRecognition(operation, resumable.kind, resumable.idempotencyKey, options)
+        return await this.submitRecognition(
+          operation,
+          resumable.kind,
+          resumable.profileId,
+          resumable.idempotencyKey,
+          options,
+        )
       }
       return await this.completeRecognition(operation, resumable, null, options)
     } finally {
@@ -414,11 +443,12 @@ export class StatisticsCommandOwner {
 
   private async runRecognition(
     kind: StatisticsRecognitionKind,
+    profileId: string,
     options: StatisticsCommandProgressOptions,
   ): Promise<StatisticsCommandResult> {
     const operation = this.beginOperation()
     try {
-      return await this.submitRecognition(operation, kind, undefined, options)
+      return await this.submitRecognition(operation, kind, profileId, undefined, options)
     } finally {
       this.finishOperation(operation)
     }
@@ -427,6 +457,7 @@ export class StatisticsCommandOwner {
   private async submitRecognition(
     operation: CommandOperation,
     kind: StatisticsRecognitionKind,
+    profileId: string,
     idempotencyKey: string | undefined,
     options: StatisticsCommandProgressOptions,
   ): Promise<StatisticsCommandResult> {
@@ -437,6 +468,7 @@ export class StatisticsCommandOwner {
     const key = intent.idempotencyKey
     this.resumable = {
       kind,
+      profileId,
       idempotencyKey: key,
       runId: this.resumable?.kind === kind ? this.resumable.runId : null,
       commandSucceeded: false,
@@ -455,7 +487,7 @@ export class StatisticsCommandOwner {
         label.name,
         STATISTICS_COMMAND_SCOPE,
         true,
-        { idempotencyKey: key },
+        { idempotencyKey: key, profileId },
       )
       this.execution.settleExecutionIntent(intent, result)
 
@@ -475,6 +507,7 @@ export class StatisticsCommandOwner {
       const run = runId ? readSubmittedRun(result.data, runId) : null
       this.resumable = {
         kind,
+        profileId,
         idempotencyKey: key,
         runId,
         commandSucceeded: true,
@@ -576,10 +609,11 @@ export class StatisticsCommandOwner {
     options: StatisticsCommandProgressOptions,
   ): Promise<StatisticsCommandResult> {
     const kind = command.kind
+    const profileId = command.profileId
     operation.arm(this.timeouts.parse)
     this.enter(operation, kind, 'parsing', '识别完成，正在解析数据...', options)
 
-    const payload = await this.waitForParsedResult(operation, kind)
+    const payload = await this.waitForParsedResult(operation, kind, profileId)
     const label = RECOGNITION_LABELS[kind]
 
     if (payload.kind === 'depot') {
@@ -590,7 +624,7 @@ export class StatisticsCommandOwner {
         timestamp: new Date().toISOString(),
       }
       // 先写权威快照再发布失效：监听器读取到的是同一份新数据，不会被旧 GET 覆盖。
-      const snapshotApplied = await this.applyRecognitionSnapshot(options, { kind: 'depot', depot })
+      const snapshotApplied = await this.applyRecognitionSnapshot(options, { kind: 'depot', depot }, profileId)
       this.publishScopes(DEPOT_RECOGNITION_SCOPES, snapshotApplied)
       const message = `识别完成！共识别 ${depot.itemCount} ${label.unit}`
       this.finishSuccess(kind, message, options)
@@ -606,7 +640,7 @@ export class StatisticsCommandOwner {
       ...(payload.recognition ? { recognition: payload.recognition } : {}),
       timestamp: new Date().toISOString(),
     }
-    const snapshotApplied = await this.applyRecognitionSnapshot(options, { kind: 'operbox', operBox })
+    const snapshotApplied = await this.applyRecognitionSnapshot(options, { kind: 'operbox', operBox }, profileId)
     this.publishScopes(OPERBOX_RECOGNITION_SCOPES, snapshotApplied)
     const message = `识别完成！共识别 ${operBox.operCount} ${label.unit}`
     this.finishSuccess(kind, message, options)
@@ -616,6 +650,7 @@ export class StatisticsCommandOwner {
   private async waitForParsedResult(
     operation: CommandOperation,
     kind: StatisticsRecognitionKind,
+    profileId: string,
   ): Promise<RecognitionPayload> {
     const parse = kind === 'depot' ? this.parseDepot : this.parseOperBox
 
@@ -623,7 +658,7 @@ export class StatisticsCommandOwner {
       throwIfAborted(operation.signal)
 
       try {
-        const result = await parse(operation.signal)
+        const result = await parse(profileId, operation.signal)
         if (result.success) {
           const payload = readRecognitionPayload(kind, result.data)
           // 日志尚未写入完成时解析端点会返回空数据或错误信封；继续等待而不是重执行命令。
@@ -790,10 +825,11 @@ export class StatisticsCommandOwner {
   private async applyRecognitionSnapshot(
     options: StatisticsCommandProgressOptions,
     snapshot: StatisticsRecognitionSnapshot,
+    profileId: string,
   ): Promise<boolean> {
     if (!options.applyRecognitionSnapshot) return false
     try {
-      await options.applyRecognitionSnapshot(snapshot)
+      await options.applyRecognitionSnapshot(snapshot, profileId)
       return true
     } catch (error) {
       console.error('应用识别快照失败', error)

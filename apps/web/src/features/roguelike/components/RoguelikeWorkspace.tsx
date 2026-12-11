@@ -3,6 +3,7 @@ import { SegmentedTabs, SegmentedTabPanel } from '@/shared/components'
 import { dismissNotice, notify } from '@/shared/notifications'
 import { useAutomationAvailability } from '@/features/runtime-status'
 import { DeviceMonitorLayout } from '@/features/device-mirror'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { useUserConfig } from '@/features/user-config'
 import { roguelikeConfigAdapter } from '../model/roguelikeConfig'
 import {
@@ -34,6 +35,7 @@ const ROGUELIKE_CONFIG_NOTICE_ID = 'roguelike-config-save'
 
 export default function RoguelikeWorkspace() {
   const { isAvailable: automationAvailable, unavailableMessage } = useAutomationAvailability()
+  const profileId = useCurrentExecutionProfileId()
   const {
     isRunning,
     isStopping,
@@ -48,7 +50,7 @@ export default function RoguelikeWorkspace() {
     trackedCommand,
     execute,
     stop,
-  } = useRoguelikeExecution({ notify })
+  } = useRoguelikeExecution({ notify, profileId })
   const {
     draft: configDraft,
     syncState: configSyncState,

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getErrorMessage } from '@/shared/api'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { captureScreen } from '../api'
 import { usePreviewStore } from '../store/previewStore'
 import { usePageVisible } from '@/shared/hooks/usePageVisible'
@@ -7,6 +8,7 @@ import { usePageVisible } from '@/shared/hooks/usePageVisible'
 export function usePreviewSnapshotOwner(available = true) {
   const mode = usePreviewStore(state => state.mode)
   const visible = usePageVisible()
+  const profileId = useCurrentExecutionProfileId()
   const [attempt, setAttempt] = useState(0)
   const [image, setImage] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -14,7 +16,7 @@ export function usePreviewSnapshotOwner(available = true) {
   useEffect(() => {
     setImage(null)
     setError(null)
-    if (mode !== 'snapshot' || !visible || !available) return
+    if (mode !== 'snapshot' || !visible || !available || !profileId) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     let deadline: ReturnType<typeof setTimeout> | undefined
@@ -33,7 +35,7 @@ export function usePreviewSnapshotOwner(available = true) {
             currentRequest.abort()
           }, 20000)
         })
-        const result = await Promise.race([captureScreen('default', currentRequest.signal), aborted])
+        const result = await Promise.race([captureScreen(profileId, currentRequest.signal), aborted])
         if (controller.signal.aborted) return
         if (!result.success || !result.data?.image) throw new Error(getErrorMessage(result))
         setImage(`data:image/png;base64,${result.data.image}`)
@@ -53,7 +55,7 @@ export function usePreviewSnapshotOwner(available = true) {
       clearTimeout(deadline)
       clearTimeout(timer)
     }
-  }, [mode, visible, available, attempt])
+  }, [mode, visible, available, attempt, profileId])
 
   const retry = useCallback(() => setAttempt(value => value + 1), [])
 

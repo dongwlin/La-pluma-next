@@ -6,13 +6,13 @@
 
 import { createOutboundHttpClient, isOutboundRequestError } from './outboundRequestService.ts';
 import type { OutboundHttpClient } from './outboundRequestService.ts';
-import { executeScheduleNow, getScheduleExecutionStatus } from './schedulerService.ts';
+import { executeScheduleNow, getScheduleExecutionStatus, stopScheduleExecution } from './schedulerService.ts';
 import type { ScheduleExecutionStatus } from './scheduleFlowExecution.ts';
 import { execMaaCommand } from './maaExecutionService.ts';
-import { getTaskStatus, stopCurrentTask } from './maaProcessService.ts';
+import { getTaskStatus, getUnownedTaskStatus, stopUnownedTasks } from './maaProcessService.ts';
 import { captureScreen } from './maaDeviceService.ts';
 import type { CapturedScreen } from './maaDeviceService.ts';
-import { resolveConnection } from './connectionService.ts';
+import { resolveActiveConnection } from './connectionService.ts';
 import { normalizeCopilotUri, parseCopilotUri } from './copilotUri.ts';
 import { loadUserConfig } from './configStorageService.ts';
 import type { ConfigStorageResult } from './configStorageService.ts';
@@ -193,10 +193,12 @@ export interface TelegramBotDependencies {
   outbound: OutboundHttpClient;
   execMaaCommand: TelegramCommandExecutor;
   getTaskStatus: () => TelegramTaskStatus;
-  stopCurrentTask: () => TelegramStopResult;
+  getUnownedTaskStatus: () => TelegramTaskStatus;
+  stopUnownedTasks: () => TelegramStopResult;
   captureScreen: (adbPath?: unknown, address?: unknown) => Promise<CapturedScreen>;
   executeScheduleNow: (scheduleId: string, taskFlow: unknown) => Promise<unknown>;
   getScheduleExecutionStatus: () => ScheduleExecutionStatus;
+  stopScheduleExecution: () => boolean;
   resolveConnection: () => Promise<TelegramDeviceConnection>;
   loadUserConfig: (configType: string) => Promise<ConfigStorageResult<unknown>>;
   logger: TelegramBotLogger;
@@ -453,11 +455,13 @@ export function createTelegramBotService(overrides: TelegramBotServiceOverrides 
     outbound: createOutboundHttpClient(),
     execMaaCommand,
     getTaskStatus,
-    stopCurrentTask,
+    getUnownedTaskStatus,
+    stopUnownedTasks,
     captureScreen,
     executeScheduleNow,
     getScheduleExecutionStatus,
-    resolveConnection,
+    stopScheduleExecution,
+    resolveConnection: resolveActiveConnection,
     loadUserConfig,
     logger,
     apiBaseUrl: DEFAULT_API_BASE_URL,
@@ -812,16 +816,20 @@ export function createTelegramBotService(overrides: TelegramBotServiceOverrides 
 
     try {
       if (TASK_COMMANDS.has(request.kind)) {
-        const status = dependencies.getTaskStatus();
-        if (status.isRunning) {
+        const status = dependencies.getUnownedTaskStatus();
+        const scheduleStatus = dependencies.getScheduleExecutionStatus();
+        const scheduleRunning = scheduleStatus.isRunning && scheduleStatus.runId === null;
+        if (status.isRunning || scheduleRunning) {
+          const currentTask = status.taskName ?? scheduleStatus.currentTask ?? '当前任务';
           dependencies.logger.info('检测到新任务命令，停止当前任务', {
-            currentTask: status.taskName,
+            currentTask,
             newCommand: request.kind
           });
-          const stopResult = dependencies.stopCurrentTask();
+          const stopResult = dependencies.stopUnownedTasks();
+          const scheduleStopped = scheduleRunning && dependencies.stopScheduleExecution();
 
-          if (stopResult.success) {
-            await sendMessage(chatId, `⏹️ 已强制停止当前任务: ${status.taskName}\n\n✅ 开始执行新任务...`, target);
+          if (stopResult.success || scheduleStopped) {
+            await sendMessage(chatId, `⏹️ 已强制停止当前任务: ${currentTask}\n\n✅ 开始执行新任务...`, target);
 
             // 等待 2 秒让进程完全释放；会话停止会立即结束等待
             if (!await waitForSession(target, 2000)) return;
@@ -1233,8 +1241,12 @@ export function createTelegramBotService(overrides: TelegramBotServiceOverrides 
 
   async function stopTask(): Promise<string> {
     try {
-      const result = dependencies.stopCurrentTask();
-      if (result.success) {
+      const result = dependencies.stopUnownedTasks();
+      const scheduleStatus = dependencies.getScheduleExecutionStatus();
+      const scheduleStopped = scheduleStatus.isRunning && scheduleStatus.runId === null
+        ? dependencies.stopScheduleExecution()
+        : false;
+      if (result.success || scheduleStopped) {
         return `⏹️ 已发送停止信号
 
 当前任务将在完成当前步骤后停止`;

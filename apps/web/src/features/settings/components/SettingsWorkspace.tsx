@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import { useSettingsSectionNavigation } from '../hooks/useSettingsSectionNavigation'
 import { useDeviceConnectionActivityCleanup } from '../hooks/useSettingsDeviceConnection'
+import { useSettingsOwnerCleanup } from '../hooks/useSettingsOwnerCleanup'
 import AppearanceCard from './AppearanceCard'
 import ConfigDirectoryPanel from './ConfigDirectoryPanel'
 import ConnectionConfigPanel from './ConnectionConfigPanel'
@@ -14,6 +15,7 @@ export default function SettingsWorkspace() {
   const contentRef = useRef<HTMLDivElement>(null)
   const { activeSection, selectSection } = useSettingsSectionNavigation(contentRef)
   useDeviceConnectionActivityCleanup()
+  useSettingsOwnerCleanup()
 
   return (
     <div className="mx-auto grid w-full max-w-6xl min-w-0 gap-6 xl:grid-cols-[minmax(0,1fr)_13rem] xl:items-start xl:gap-10">

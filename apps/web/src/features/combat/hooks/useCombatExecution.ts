@@ -9,6 +9,7 @@ import {
   executePredefinedTaskArgs,
   isActiveRunState,
   isTerminalRunState,
+  isTrackedProfileMatch,
   readSubmittedRun,
   readSubmittedRunId,
   useExecutionSnapshot,
@@ -111,6 +112,8 @@ export interface CombatExecution {
 
 interface UseCombatExecutionOptions {
   notify: Notify
+  /** 当前执行配置；本页只观察、继续与停止该配置发起的 run。 */
+  profileId: string | null
   stopOnFailure?: boolean
   controller?: ExecutionController
 }
@@ -146,11 +149,13 @@ function describeSettledEntry(entry: CopilotSetEntryProjection, projection: Copi
 
 export function useCombatExecution({
   notify,
+  profileId,
   stopOnFailure = false,
   controller = defaultExecutionController,
 }: UseCombatExecutionOptions): CombatExecution {
   const execution = useExecutionSnapshot(controller)
   const owned = execution.trackedScope === COMBAT_EXECUTION_SCOPE
+    && isTrackedProfileMatch(execution, profileId)
   const ownedRunId = owned ? execution.trackedRunId : null
   const trackedRun = owned ? execution.trackedRun : null
   const activeRun = trackedRun && isActiveRunState(trackedRun.state) ? trackedRun : null
@@ -306,9 +311,9 @@ export function useCombatExecution({
           taskName,
           'combat',
           false,
-          { idempotencyKey },
+          { idempotencyKey, ...(profileId ? { profileId } : {}) },
         ),
-        { scope: COMBAT_EXECUTION_SCOPE },
+        { scope: COMBAT_EXECUTION_SCOPE, profileId },
       )
 
       if (!result.success) {
@@ -332,7 +337,7 @@ export function useCombatExecution({
       notify(`无法确认执行状态: ${(error as Error).message}`, 'warning', { id: EXECUTION_NOTICE_ID })
       return false
     }
-  }, [announceTerminal, controller, isRunning, notify])
+  }, [announceTerminal, controller, isRunning, notify, profileId])
 
   const submitSet = useCallback(async (request: CombatSetSubmission) => {
     if (isRunning || controller.getState().submission === 'pending') return false
@@ -350,9 +355,10 @@ export function useCombatExecution({
           selectedIndexes: request.selectedIndexes,
           options: request.options,
           mode: request.mode,
+          ...(profileId ? { profileId } : {}),
           waitForCompletion: false,
         }, { idempotencyKey }),
-        { scope: COMBAT_EXECUTION_SCOPE },
+        { scope: COMBAT_EXECUTION_SCOPE, profileId },
       )
 
       if (!result.success) {
@@ -375,7 +381,7 @@ export function useCombatExecution({
       notify(`无法确认作业集执行状态: ${(error as Error).message}`, 'warning', { id: EXECUTION_NOTICE_ID })
       return false
     }
-  }, [announceTerminal, controller, isRunning, notify])
+  }, [announceTerminal, controller, isRunning, notify, profileId])
 
   const submitQueue = useCallback(async (request: CombatQueueSubmission) => {
     if (isRunning || controller.getState().submission === 'pending') return false
@@ -395,9 +401,10 @@ export function useCombatExecution({
           failurePolicy: request.failurePolicy,
           entries: request.entries,
           options: request.options,
+          ...(profileId ? { profileId } : {}),
           waitForCompletion: false,
         }, { idempotencyKey }),
-        { scope: COMBAT_EXECUTION_SCOPE },
+        { scope: COMBAT_EXECUTION_SCOPE, profileId },
       )
 
       if (!result.success) {
@@ -420,7 +427,7 @@ export function useCombatExecution({
       notify(`无法确认队列执行状态: ${(error as Error).message}`, 'warning', { id: EXECUTION_NOTICE_ID })
       return false
     }
-  }, [announceTerminal, controller, isRunning, notify])
+  }, [announceTerminal, controller, isRunning, notify, profileId])
 
   const continueSet = useCallback(async () => {
     if (continuingRef.current) return

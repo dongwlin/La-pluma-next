@@ -14,6 +14,7 @@ export const RESOURCE_SCOPES = [
   'drops',
   'open-stages',
   'dashboard-snapshot',
+  'profile',
 ] as const
 
 export type ResourceScope = (typeof RESOURCE_SCOPES)[number]
@@ -25,6 +26,8 @@ export const RESOURCE_INVALIDATION_CAUSES = [
   'training-settings',
   'resource-update',
   'activity-resume',
+  'profile-switch',
+  'profile-delete',
 ] as const
 
 export type ResourceInvalidationCause = (typeof RESOURCE_INVALIDATION_CAUSES)[number]

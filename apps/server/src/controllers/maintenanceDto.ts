@@ -11,7 +11,7 @@ import { normalizeCopilotStageId } from '../services/copilotStageCatalogService.
 import { resolveCopilotMatch } from '../services/copilotMatchService.ts';
 import type { CopilotMatchSummary, OwnedOperatorSnapshot } from '../services/copilotMatchService.ts';
 import { parseWaitForCompletion } from './executionDto.ts';
-import { resolveRequestConnection } from './requestConnection.ts';
+import { resolveRequestConnection, resolveRequestProfileId } from './requestConnection.ts';
 
 /** 维护路由处理器的请求端口：query/body 保持 unknown，由本模块按端点收窄。 */
 export interface MaintenanceRequest extends ApiRequestLike {
@@ -48,6 +48,11 @@ export function thrownMessage(error: unknown): string | undefined {
 
 export function resolveMaintenanceConnection(request: MaintenanceRequest): Promise<ConnectionProfile> {
   return resolveRequestConnection(request, { allowOverrides: true });
+}
+
+/** 可选 `profileId`：空白回退 activeProfileId，非 UUID 或已不存在的配置直接报错。 */
+export function resolveMaintenanceProfileId(request: MaintenanceRequest): Promise<string | undefined> {
+  return resolveRequestProfileId(request);
 }
 
 /**

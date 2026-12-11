@@ -13,16 +13,45 @@ docker run -d \
   --name la-pluma-next \
   -p 127.0.0.1:3055:3000 \
   -v /path/to/data:/app/server/data \
-  -v /path/to/config:/root/.config/maa \
-  -v /path/to/maacore:/root/.local/share/maa \
-  -v /path/to/maa-state:/root/.local/state/maa \
-  -v /path/to/webrtc:/root/ScrcpyOverWebRTC \
+  -v /path/to/config:/app/config/maa \
+  -v /path/to/maacore:/app/data/maa \
+  -v /path/to/maa-state:/app/state/maa \
+  -v /path/to/webrtc:/app/data/webrtc \
+  -e PUID=$(id -u) \
+  -e PGID=$(id -g) \
   -e ADB_ADDRESS=192.168.x.x:5555 \
   -e LA_PLUMA_TOKEN=change-me \
   ghcr.io/dongwlin/la-pluma-next:latest
 ```
 
 访问 `http://localhost:3055`。`LA_PLUMA_TOKEN` 是网络访问的必配项，保护 `/api/*` 与 WebRTC 票据入口，请替换为足够长的随机值。示例只绑定 `127.0.0.1`；需要手机或局域网访问时，确认 token 已配置并配合防火墙后再改为 `-p 3055:3000`。
+
+### 运行身份与挂载点
+
+镜像以 root 启动，但只在入口脚本里修正挂载卷属主，随后用 `setpriv` 降权；应用与 `maa-cli` 进程始终以 `PUID:PGID` 运行，不具备 root 能力。把 `PUID`/`PGID` 设为宿主机负责这些目录的用户（`id -u` / `id -g`），bind mount 就能正常读写；默认 `1000:1000`。
+
+可变状态目录固定如下，均位于 `/app` 下：
+
+| 用途 | 容器内路径 | 说明 |
+| --- | --- | --- |
+| 应用数据 | `/app/server/data` | Run、执行配置文档、账户数据、锁文件 |
+| MAA 配置 | `/app/config/maa` | `profiles/`、`tasks/` 等 |
+| MAA 资源 | `/app/data/maa` | MaaCore 与 `resource/` |
+| MAA 状态 | `/app/state/maa` | 日志与缓存 |
+| 预览运行时 | `/app/data/webrtc` | ScrcpyOverWebRTC 工作目录 |
+
+`MAA_CONFIG_DIR`、`MAA_DATA_DIR`、`MAA_STATE_DIR`、`LA_PLUMA_WEBRTC_DIR` 与 `HOME` 由镜像预设为上述路径；如自行覆盖，必须保证目标目录对 `PUID` 可写。
+
+### 从旧挂载点升级
+
+旧镜像把上述目录放在 `/root` 下并以 root 运行。新镜像不再读取 `/root`，入口脚本检测到旧目录有内容时会拒绝启动并打印迁移映射，避免在空目录上启动后被误认为配置丢失。迁移步骤：
+
+1. 停止并备份旧容器与 `docker-data`（或对应的宿主机目录）。
+2. 按上表把四个目录从旧路径移到新路径：`/root/.config/maa` → `/app/config/maa`、`/root/.local/share/maa` → `/app/data/maa`、`/root/.local/state/maa` → `/app/state/maa`、`/root/ScrcpyOverWebRTC` → `/app/data/webrtc`；`/app/server/data` 不变。
+3. 更新 compose 或 `docker run` 的挂载点，补上 `PUID`/`PGID`。
+4. 启动新镜像；入口脚本会递归修正一次挂载卷属主并记录修复标记，之后不再重复扫描。宿主机 uid/gid 与标记不一致时会重新修复。
+
+`docker-data` 是宿主机目录，用 `mv` 或重新指定挂载源即可；若沿用旧的命名卷，需要把卷内容复制到新挂载点后再切换。
 
 首次发布后需在 GitHub Package settings 把镜像设为 Public；保持私有则拉取前先 `docker login ghcr.io`。`latest` 跟随最近正式版本，预发布和 `main` 推送不更新；可用完整版本标签（如 `0.0.6`），同时提供 amd64 与 arm64。Docker 标签可覆盖，需要固定内容时用 digest。
 
@@ -35,6 +64,8 @@ docker run -d \
 | 变量 | 说明 | 默认值 |
 | --- | --- | --- |
 | `PORT` | 后端监听端口；必须为 0–65535 的整数，否则拒绝启动 | `3000` |
+| `PUID` | 入口脚本降权后的运行用户 id；应与宿主机挂载目录属主一致 | `1000` |
+| `PGID` | 入口脚本降权后的运行组 id | `1000` |
 | `LA_PLUMA_BASE_PATH` | 生产前端挂载路径，需与构建时 `VITE_BASE_PATH` 一致 | `/` |
 | `ADB_PATH` | ADB 可执行文件路径 | Docker `/usr/bin/adb`；本地按平台：macOS `/opt/homebrew/bin/adb`、Linux `/usr/bin/adb`、Windows `adb.exe` |
 | `ADB_ADDRESS` | 默认 ADB 设备地址 | `127.0.0.1:16384` |
@@ -43,16 +74,16 @@ docker run -d \
 | `LA_PLUMA_TOKEN` | 设置后 `/api/*` 与 WebRTC 票据入口需要 Bearer Token 或 `X-La-Pluma-Token` | 空，不启用 |
 | `LA_PLUMA_AGENT_RUN_STORE` | Agent Run 与幂等记录文件 | `apps/server/data/agent-runs.json` |
 | `LA_PLUMA_DROP_RECORDS_DIR` | 掉落记录目录 | `apps/server/data/drop-records` |
-| `LA_PLUMA_MAA_LOCK_FILE` | 执行互斥锁文件 | `apps/server/data/maa-execution.lock` |
+| `LA_PLUMA_MAA_LOCK_FILE` | 执行互斥锁文件基准路径；设备执行在旁生成 `maa-execution.<deviceKey>.lock` | `apps/server/data/maa-execution.lock` |
 | `LA_PLUMA_MAA_MAINTENANCE_TIMEOUT_MS` | Core 安装/更新维护命令超时；非法值回落默认，超上限收敛 | `900000`（上限 `3600000`） |
 | `LA_PLUMA_TRAINING_DATA_DIR` | 养成与参考数据目录（队列、材料表、干员材料、掉落统计、识别结果） | `apps/server/data` |
 | `LA_PLUMA_GAME_ASSET_DIR` | 本地图标与头像根目录（含 `item/`、`avatar/`，按物品/干员 id 命名）；缺省按资源覆盖顺序读 `template/items`、`template/avatar` | MAA 资源目录下的 `template` |
-| `LA_PLUMA_COPILOT_PROGRESS_STORE` | 作业集共享进度文件 | `apps/server/data/copilot-progress.json` |
+| `LA_PLUMA_COPILOT_PROGRESS_STORE` | 覆盖作业集进度文件；设置后所有配置共用该文件，缺省按配置写 `data/profiles/<uuid>/copilot-progress.json` | 空 |
 | `LA_PLUMA_COPILOT_NATIVE_DELEGATION` | 原生 `maa copilot` 委托开关（灰度）；`1`/`true`/`on`/`yes`/`enable`/`enabled` 启用，其余走现有流程 | 关闭 |
-| `LA_PLUMA_ACTIVITY_COPILOT_PROGRESS_STORE` | 活动通关进度文件（只读历史） | `apps/server/data/activity-copilot-progress.json` |
+| `LA_PLUMA_ACTIVITY_COPILOT_PROGRESS_STORE` | 覆盖活动通关进度文件；设置后所有配置共用该文件，缺省按配置写 `data/profiles/<uuid>/activity-copilot-progress.json` | 空 |
 | `LA_PLUMA_OPERATOR_QUOTES_STORE` | 干员台词文件 | `apps/server/data/operatorQuotes.json` |
 | `LA_PLUMA_MAX_REALTIME_LOGS` | 实时日志内存缓存最大行数 | `5000` |
-| `LA_PLUMA_WEBRTC_DIR` | ScrcpyOverWebRTC 工作目录 | `$HOME/ScrcpyOverWebRTC`（Docker `/root/ScrcpyOverWebRTC`） |
+| `LA_PLUMA_WEBRTC_DIR` | ScrcpyOverWebRTC 工作目录 | `$HOME/ScrcpyOverWebRTC`（Docker `/app/data/webrtc`） |
 | `LA_PLUMA_WEBRTC_PORT` | 上游信令服务本地端口 | `8443` |
 | `LA_PLUMA_WEBRTC_TURN_PORT` | 受管 TURN 端口 | `3478` |
 | `LA_PLUMA_WEBRTC_USERNAME` | 网关登录上游的账号，必须与上游一致 | `admin` |

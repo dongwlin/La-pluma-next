@@ -1,148 +1,53 @@
-import { getErrorMessage } from '@/shared/api'
+import { getErrorMessage, isAbortError, isRecord } from '@/shared/api'
+import { getQueryClient } from '@/shared/query'
 import {
-  USER_CONFIG_KEYS,
-  USER_CONFIG_PENDING_KEYS,
-  loadUserConfig,
-  saveUserConfig,
-  type ConfigCommitResult,
-  type ConfigLoadResult,
-  type ConfigPersistenceAdapter,
+  EXECUTION_PROFILES_LOCAL_STORAGE_KEY,
+  commitExecutionProfileTaskFlow,
+  executionProfileTaskFlowConfigKey,
+  executionProfileTaskFlowPendingKey,
+  getExecutionProfiles,
+  normalizeExecutionProfilesDocument,
+  type ExecutionProfileTaskFlowResult,
+} from '@/features/execution-profiles'
+import type {
+  ConfigCommitResult,
+  ConfigLoadResult,
+  ConfigPersistenceAdapter,
 } from '@/features/user-config'
-import { setupSchedule, stopSchedule } from '../api'
 import type { TaskFlowItem } from '../types'
 import { findAutomationTaskDefaults } from './automationTaskDefaults'
-import {
-  activeScheduleTimes,
-  createDefaultScheduleEntries,
-  normalizeScheduleEntries,
-  scheduleEntriesFromTimes,
-  type ScheduleTimeEntry,
-} from './automationSchedule'
 import { placeClosedownLast } from './taskFlowSort'
 import { normalizeInfrastTaskParams } from './infrastScheduleEditing'
+import { normalizeStageTimes } from './stageEditing'
 
-/** 服务端配置 key，与迁移前一致。 */
-export const AUTOMATION_CONFIG_KEY = USER_CONFIG_KEYS.automationTasks
-/** 本设备未同步草稿标记，成功提交后由协调器删除。 */
-export const AUTOMATION_CONFIG_PENDING_KEY = USER_CONFIG_PENDING_KEYS[USER_CONFIG_KEYS.automationTasks]
-/** 本地草稿键，保持迁移前的键名与布局。 */
-export const AUTOMATION_TASK_FLOW_KEY = 'maa-task-flow'
-export const AUTOMATION_SCHEDULE_KEY = 'maa-schedule'
-/** 编辑到完整提交的去抖；与 combat/roguelike 的 300ms 策略一致。 */
+export const LEGACY_AUTOMATION_TASK_FLOW_KEY = 'maa-task-flow'
+export const LEGACY_AUTOMATION_SCHEDULE_KEY = 'maa-schedule'
+export const LEGACY_AUTOMATION_PENDING_KEY = 'automationConfigSyncPending'
 export const AUTOMATION_CONFIG_COMMIT_DELAY_MS = 300
-/**
- * 本地草稿写入去抖：task flow 与 schedule 两份 JSON 的序列化与 setItem
- * 在连续输入时成本明显，只写最后一次编辑。
- */
 export const AUTOMATION_LOCAL_WRITE_DELAY_MS = 250
 
+const LOCAL_DRAFTS_VERSION = 2
 const FALLBACK_ERROR_MESSAGE = '暂时无法连接服务器'
-
-export interface AutomationScheduleDraft {
-  enabled: boolean
-  /** 本地启用/禁用项；wire 只发送 `enabled` 项的时间。 */
-  entries: ScheduleTimeEntry[]
-}
-
-/** task flow 的持久化形状：不含 `paramFields` 等界面派生字段。 */
-export type AutomationTaskFlowItem = Omit<TaskFlowItem, 'paramFields'>
 
 export interface AutomationConfigDraft {
   taskFlow: AutomationTaskFlowItem[]
-  schedule: AutomationScheduleDraft
 }
 
-export interface AutomationConfigWire {
+export type AutomationTaskFlowItem = Omit<TaskFlowItem, 'paramFields'>
+
+interface LocalDraftEntry {
   taskFlow: AutomationTaskFlowItem[]
-  schedule: { enabled: boolean; times: string[] }
 }
 
-/** 默认草稿与迁移前页面初始 state 对齐，供加载完成前渲染与缺失字段回填。 */
+interface LocalDraftStore {
+  version: typeof LOCAL_DRAFTS_VERSION
+  drafts: Record<string, LocalDraftEntry>
+}
+
 export function createDefaultAutomationDraft(): AutomationConfigDraft {
-  return { taskFlow: [], schedule: { enabled: false, entries: createDefaultScheduleEntries() } }
+  return { taskFlow: [] }
 }
 
-/**
- * 采用服务端 schedule 时保留本设备独有的禁用时间点。
- *
- * 禁用项按设计不进入 wire（`times` 只含启用项），因此服务端副本无法表达它们。
- * 外部写入后强制重读时，若直接用服务端结果覆盖本地草稿，用户在本设备上编辑或
- * 禁用的时间点会被静默丢弃。合并规则：
- * - 服务端已启用的时间点优先（时间点不能同时启用与禁用）；
- * - 本地禁用且服务端没有的时间点保留，并尽量保持本地顺序；
- * - 其余按服务端顺序补入。
- */
-export function mergeLocalScheduleEntries(
-  serverEntries: ScheduleTimeEntry[],
-  localEntries: ScheduleTimeEntry[],
-): ScheduleTimeEntry[] {
-  const serverTimes = new Set(serverEntries.map(entry => entry.time))
-  const merged: ScheduleTimeEntry[] = []
-  const seen = new Set<string>()
-
-  for (const entry of localEntries) {
-    if (seen.has(entry.time)) continue
-    if (!entry.enabled) {
-      if (!serverTimes.has(entry.time)) {
-        seen.add(entry.time)
-        merged.push({ ...entry })
-      }
-      continue
-    }
-    if (serverTimes.has(entry.time)) {
-      seen.add(entry.time)
-      merged.push({ time: entry.time, enabled: true })
-    }
-  }
-
-  for (const entry of serverEntries) {
-    if (seen.has(entry.time)) continue
-    seen.add(entry.time)
-    merged.push({ ...entry })
-  }
-
-  return merged
-}
-
-/**
- * 读取 schedule 的 `entries`/`times` 混合形状。
- * `entries` 优先（保留禁用项），为空时回退到旧 `times`（全部启用）。
- */
-export function readScheduleEntries(
-  schedule: { times?: unknown; entries?: unknown } | null | undefined,
-): ScheduleTimeEntry[] {
-  if (Array.isArray(schedule?.entries)) {
-    const fromEntries = normalizeScheduleEntries(
-      schedule.entries
-        .map((entry: unknown) => {
-          if (typeof entry === 'string') return { time: entry, enabled: true }
-          if (!isRecord(entry)) return null
-          if (typeof entry.time !== 'string') return null
-          return { time: entry.time, enabled: entry.enabled !== false }
-        })
-        .filter((entry): entry is ScheduleTimeEntry => Boolean(entry)),
-    )
-    if (fromEntries.length > 0) return fromEntries
-  }
-
-  if (Array.isArray(schedule?.times)) {
-    return scheduleEntriesFromTimes(
-      schedule.times.filter((time): time is string => typeof time === 'string'),
-    )
-  }
-
-  return []
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-/**
- * 旧任务参数迁移，与迁移前页面加载路径一致：
- * - startup/closedown 删除已废弃的连接参数；
- * - fight/closedown/recruit/infrast/mall 补齐新字段并处理旧 `skip_robot`。
- */
 export function migrateTaskParams<T extends Record<string, unknown>>(task: T): T {
   const commandId = typeof task.commandId === 'string'
     ? task.commandId
@@ -156,16 +61,20 @@ export function migrateTaskParams<T extends Record<string, unknown>>(task: T): T
   }
   if (commandId === 'startup') {
     params.start_game_enabled ??= true
-  }
-  if (commandId === 'fight') {
+  } else if (commandId === 'fight') {
     if (params.medicineExpireDays === undefined) {
-      // 旧 `expiringMedicine` 按瓶数表达；Core 中任意正数都只对应“两天内过期”的
-      // 临期药窗口，沿用旧数字会把窗口放大成同数天数（旧 7 → 七天）。
       const legacyBottleCount = Number(params.expiringMedicine)
       params.medicineExpireDays = Number.isFinite(legacyBottleCount) && legacyBottleCount > 0 ? 2 : 0
     }
     delete params.expiringMedicine
     params.medicineExpireDays ??= 0
+    if (Array.isArray(params.stages)) {
+      params.stages = params.stages.map(stage => (
+        isRecord(stage) ? { ...stage, times: normalizeStageTimes(String(stage.times ?? '')) } : stage
+      ))
+    } else if (params.times !== undefined) {
+      params.stages = [{ stage: String(params.stage ?? ''), times: normalizeStageTimes(String(params.times ?? '')) }]
+    }
     params.drops ??= ''
     params.clientType ??= ''
     params.DrGrandet ??= false
@@ -187,7 +96,6 @@ export function migrateTaskParams<T extends Record<string, unknown>>(task: T): T
     params.recruitment_time ??= { '3': 540, '4': 540 }
     delete params.skip_robot
   } else if (commandId === 'infrast') {
-    // 旧草稿的 plan_index 可能是文本；只归一化任务参数，不读取或改写排班文件内容。
     Object.assign(params, normalizeInfrastTaskParams(params))
     params.continue_training ??= false
     params.dorm_notstationed_enabled ??= false
@@ -211,7 +119,6 @@ export function migrateTaskParams<T extends Record<string, unknown>>(task: T): T
   return { ...task, params }
 }
 
-/** 关闭游戏步骤沿用启动游戏步骤的客户端类型，与迁移前加载路径一致。 */
 export function synchronizeConnectionParams<T extends Record<string, unknown>>(tasks: T[]): T[] {
   const startupTask = tasks.find(task => (
     (typeof task.commandId === 'string' ? task.commandId : String(task.id || '').split('-')[0]) === 'startup'
@@ -240,7 +147,6 @@ function stripTaskFlowUiFields(task: TaskFlowItem | AutomationTaskFlowItem): Aut
   return rest
 }
 
-/** 页面把编辑后的展示任务写回草稿时使用；界面字段不进入持久化载荷。 */
 export function toPersistedTaskFlowItem(task: TaskFlowItem | AutomationTaskFlowItem): AutomationTaskFlowItem {
   return stripTaskFlowUiFields(task)
 }
@@ -297,176 +203,179 @@ function parseTaskFlow(value: unknown): AutomationTaskFlowItem[] | null {
   return placeClosedownLast(synchronizeConnectionParams(tasks))
 }
 
-function parseSchedule(value: unknown): AutomationScheduleDraft | null {
-  if (!isRecord(value)) return null
-
-  const enabled = value.enabled === undefined ? false : value.enabled
-  if (typeof enabled !== 'boolean') return null
-
-  if (value.entries !== undefined) {
-    if (!Array.isArray(value.entries)) return null
-    const entries = readScheduleEntries({ entries: value.entries })
-    if (entries.length > 0) return { enabled, entries }
-  }
-
-  if (value.times !== undefined) {
-    if (!Array.isArray(value.times)) return null
-    const fromTimes = scheduleEntriesFromTimes(
-      value.times.filter((time): time is string => typeof time === 'string'),
-    )
-    return {
-      enabled,
-      // 空数组在迁移前不会覆盖页面默认行，因此草稿同样保留默认时间点。
-      entries: fromTimes.length > 0 ? fromTimes : createDefaultScheduleEntries(),
-    }
-  }
-
-  return { enabled, entries: createDefaultScheduleEntries() }
-}
-
-function decodeAutomationConfig(payload: unknown): AutomationConfigDraft | null {
-  if (!isRecord(payload)) return null
-  const defaults = createDefaultAutomationDraft()
-
-  const taskFlow = payload.taskFlow === undefined ? defaults.taskFlow : parseTaskFlow(payload.taskFlow)
-  const schedule = payload.schedule === undefined ? defaults.schedule : parseSchedule(payload.schedule)
-  if (taskFlow === null || schedule === null) return null
-
-  const localSchedule = readLocalSection(AUTOMATION_SCHEDULE_KEY, parseSchedule)
-  return {
-    taskFlow,
-    schedule: localSchedule
-      ? {
-          ...schedule,
-          entries: mergeLocalScheduleEntries(schedule.entries, localSchedule.entries),
-        }
-      : schedule,
-  }
-}
-
-function readLocalSection<T>(key: string, parse: (value: unknown) => T | null): T | null {
-  const stored = localStorage.getItem(key)
-  if (stored === null) return null
-
-  let parsed: unknown
+function readStorage(): Storage | null {
+  if (typeof localStorage === 'undefined') return null
   try {
-    parsed = JSON.parse(stored)
+    return localStorage
   } catch {
-    localStorage.removeItem(key)
     return null
   }
+}
 
-  const value = parse(parsed)
-  if (value === null) localStorage.removeItem(key)
-  return value
+function readLegacyTaskFlow(storage: Storage): AutomationTaskFlowItem[] | null {
+  const stored = storage.getItem(LEGACY_AUTOMATION_TASK_FLOW_KEY)
+  if (stored === null) return null
+  try {
+    return parseTaskFlow(JSON.parse(stored))
+  } catch {
+    return null
+  }
+}
+
+function createEmptyLocalStore(): LocalDraftStore {
+  return { version: LOCAL_DRAFTS_VERSION, drafts: {} }
+}
+
+function normalizeLocalDraftEntry(value: unknown): LocalDraftEntry | null {
+  if (!isRecord(value)) return null
+  const taskFlow = parseTaskFlow(value.taskFlow)
+  return taskFlow === null ? null : { taskFlow }
+}
+
+function normalizeLocalStore(value: unknown): LocalDraftStore | null {
+  if (!isRecord(value) || value.version !== LOCAL_DRAFTS_VERSION || !isRecord(value.drafts)) {
+    return null
+  }
+  const drafts: Record<string, LocalDraftEntry> = {}
+  for (const [profileId, entry] of Object.entries(value.drafts)) {
+    const normalized = normalizeLocalDraftEntry(entry)
+    if (normalized) drafts[profileId] = normalized
+  }
+  return { version: LOCAL_DRAFTS_VERSION, drafts }
+}
+
+function migrateLegacyLocalStore(storage: Storage, profileId: string): boolean {
+  const legacyTaskFlow = readLegacyTaskFlow(storage)
+  if (legacyTaskFlow === null) return false
+  try {
+    const store = createEmptyLocalStore()
+    store.drafts[profileId] = { taskFlow: legacyTaskFlow }
+    storage.setItem(EXECUTION_PROFILES_LOCAL_STORAGE_KEY, JSON.stringify(store))
+    if (storage.getItem(LEGACY_AUTOMATION_PENDING_KEY) !== null) {
+      storage.setItem(
+        executionProfileTaskFlowPendingKey(profileId),
+        `${Date.now()}-legacy-${profileId}`,
+      )
+    }
+    storage.removeItem(LEGACY_AUTOMATION_TASK_FLOW_KEY)
+    // 旧 `maa-schedule` 还承载本机暂停的时间点，新模型把它放在计划级的
+    // pausedTimes；本迁移没有可安全落点，保留旧 key 以便后续按计划归属迁移，
+    // 不能随任务流一起删除。
+    storage.removeItem(LEGACY_AUTOMATION_PENDING_KEY)
+    return true
+  } catch {
+    // 迁移在渲染期同步执行：quota 超限或隐私模式抛错时只放弃本次迁移，
+    // 不能让整个页面渲染失败。
+    return false
+  }
+}
+
+const migratedProfiles = new Set<string>()
+
+function ensureLegacyDraftMigrated(profileId: string): void {
+  if (!profileId || migratedProfiles.has(profileId)) return
+  const storage = readStorage()
+  if (!storage) return
+  if (storage.getItem(EXECUTION_PROFILES_LOCAL_STORAGE_KEY) !== null) return
+  // 只有迁移成功才标记完成：失败后保留重试机会，否则旧数据永远不会被迁移。
+  if (migrateLegacyLocalStore(storage, profileId)) migratedProfiles.add(profileId)
+}
+
+type LocalStoreRead =
+  | { status: 'ok'; store: LocalDraftStore }
+  | { status: 'unreadable' }
+
+/**
+ * 读整份草稿存储。无法识别的值（JSON 损坏、版本不符、`drafts` 形状异常）不能
+ * 当成空 store：那样下一次写入会把其它配置无法识别的草稿整体覆盖掉。此类读
+ * 返回 `unreadable`，调用方既不展示也不回写，保留原值等待人工或后续版本处理。
+ */
+function readLocalStore(storage: Storage, profileId: string): LocalStoreRead {
+  ensureLegacyDraftMigrated(profileId)
+  const stored = storage.getItem(EXECUTION_PROFILES_LOCAL_STORAGE_KEY)
+  if (stored === null) return { status: 'ok', store: createEmptyLocalStore() }
+  try {
+    const store = normalizeLocalStore(JSON.parse(stored))
+    if (store) return { status: 'ok', store }
+  } catch {
+    return { status: 'unreadable' }
+  }
+  return { status: 'unreadable' }
+}
+
+function writeLocalStore(storage: Storage, store: LocalDraftStore): void {
+  storage.setItem(EXECUTION_PROFILES_LOCAL_STORAGE_KEY, JSON.stringify(store))
 }
 
 function describeError(error: unknown): string {
   return error instanceof Error && error.message ? error.message : FALLBACK_ERROR_MESSAGE
 }
 
-let latestEncodedWireFingerprint: string | null = null
-
-function toAutomationWire(draft: AutomationConfigDraft): AutomationConfigWire {
-  const entries = normalizeScheduleEntries(draft.schedule.entries)
+export function createAutomationConfigAdapter(
+  profileId: string,
+): ConfigPersistenceAdapter<AutomationConfigDraft, AutomationTaskFlowItem[]> {
+  ensureLegacyDraftMigrated(profileId)
   return {
-    taskFlow: toPersistedTaskFlow(draft.taskFlow),
-    schedule: {
-      enabled: draft.schedule.enabled,
-      times: activeScheduleTimes(entries),
+    key: executionProfileTaskFlowConfigKey(profileId),
+    pendingKey: executionProfileTaskFlowPendingKey(profileId),
+    commitDelayMs: AUTOMATION_CONFIG_COMMIT_DELAY_MS,
+    localWriteDelayMs: AUTOMATION_LOCAL_WRITE_DELAY_MS,
+
+    encodeDraft(draft) {
+      return toPersistedTaskFlow(draft.taskFlow)
+    },
+
+    fingerprint(draft) {
+      return JSON.stringify(toPersistedTaskFlow(draft.taskFlow))
+    },
+
+    decodeDraft(payload) {
+      const taskFlow = parseTaskFlow(payload)
+      return taskFlow === null ? null : { taskFlow }
+    },
+
+    readLocalDraft() {
+      const storage = readStorage()
+      if (!storage) return null
+      const read = readLocalStore(storage, profileId)
+      if (read.status === 'unreadable') return null
+      const entry = read.store.drafts[profileId]
+      if (!entry) return null
+      return { taskFlow: entry.taskFlow }
+    },
+
+    writeLocalDraft(draft) {
+      const storage = readStorage()
+      if (!storage) return
+      const read = readLocalStore(storage, profileId)
+      // 无法识别时放弃本次回写：用空 store 覆盖会丢掉其它配置的草稿。
+      if (read.status === 'unreadable') return
+      read.store.drafts[profileId] = { taskFlow: toPersistedTaskFlow(draft.taskFlow) }
+      writeLocalStore(storage, read.store)
+    },
+
+    async commit(wire): Promise<ConfigCommitResult> {
+      const result: ExecutionProfileTaskFlowResult = await commitExecutionProfileTaskFlow(
+        getQueryClient(),
+        profileId,
+        wire,
+      )
+      return result.ok ? { ok: true } : { ok: false, message: result.message }
+    },
+
+    async fetch({ signal }): Promise<ConfigLoadResult> {
+      try {
+        const result = await getExecutionProfiles(signal)
+        if (!result.success) return { ok: false, message: getErrorMessage(result) }
+        const document = normalizeExecutionProfilesDocument(result.data)
+        if (!document) return { ok: false, message: '执行配置格式不正确' }
+        const profile = document.profiles.find(entry => entry.id === profileId)
+        if (!profile) return { ok: false, message: '当前执行配置不存在' }
+        return { ok: true, payload: profile.taskFlow }
+      } catch (error) {
+        if (isAbortError(error)) throw error
+        return { ok: false, message: describeError(error) }
+      }
     },
   }
-}
-
-export const automationConfigAdapter: ConfigPersistenceAdapter<
-  AutomationConfigDraft,
-  AutomationConfigWire
-> = {
-  key: AUTOMATION_CONFIG_KEY,
-  pendingKey: AUTOMATION_CONFIG_PENDING_KEY,
-  commitDelayMs: AUTOMATION_CONFIG_COMMIT_DELAY_MS,
-  localWriteDelayMs: AUTOMATION_LOCAL_WRITE_DELAY_MS,
-
-  encodeDraft(draft) {
-    const wire = toAutomationWire(draft)
-    latestEncodedWireFingerprint = JSON.stringify(wire)
-    return wire
-  },
-
-  /**
-   * 草稿等价判断必须覆盖本地 schedule.entries：禁用项不进入 wire，只比较 wire 会把
-   * “编辑/删除禁用时间点”当成无变化，协调器就会跳过本地写回并静默丢弃操作。
-   * 同时记录本次草稿对应的 wire，供完整提交在配置保存后判断是否出现了更新的草稿。
-   */
-  fingerprint(draft) {
-    latestEncodedWireFingerprint = JSON.stringify(toAutomationWire(draft))
-    return JSON.stringify({
-      taskFlow: toPersistedTaskFlow(draft.taskFlow),
-      schedule: {
-        enabled: draft.schedule.enabled,
-        entries: normalizeScheduleEntries(draft.schedule.entries),
-      },
-    })
-  },
-
-  decodeDraft: decodeAutomationConfig,
-
-  readLocalDraft() {
-    const taskFlow = readLocalSection(AUTOMATION_TASK_FLOW_KEY, parseTaskFlow)
-    const schedule = readLocalSection(AUTOMATION_SCHEDULE_KEY, parseSchedule)
-    // 两个键都不可读时没有可恢复的草稿；单个键损坏只丢弃该部分，保留另一部分编辑。
-    if (taskFlow === null && schedule === null) return null
-    return {
-      taskFlow: taskFlow ?? [],
-      schedule: schedule ?? { enabled: false, entries: createDefaultScheduleEntries() },
-    }
-  },
-
-  writeLocalDraft(draft) {
-    const entries = normalizeScheduleEntries(draft.schedule.entries)
-    localStorage.setItem(AUTOMATION_TASK_FLOW_KEY, JSON.stringify(toPersistedTaskFlow(draft.taskFlow)))
-    localStorage.setItem(AUTOMATION_SCHEDULE_KEY, JSON.stringify({
-      enabled: draft.schedule.enabled,
-      times: activeScheduleTimes(entries),
-      entries,
-    }))
-  },
-
-  async commit(wire): Promise<ConfigCommitResult> {
-    const commitFingerprint = JSON.stringify(wire)
-    // 直接调用（单元测试或非协调器场景）时没有新的编码；以本次提交为基线。
-    latestEncodedWireFingerprint = commitFingerprint
-    try {
-      const saveResult = await saveUserConfig(AUTOMATION_CONFIG_KEY, {
-        taskFlow: wire.taskFlow,
-        schedule: { enabled: wire.schedule.enabled, times: wire.schedule.times },
-      })
-      if (!saveResult.success) return { ok: false, message: getErrorMessage(saveResult) }
-
-      // 配置保存期间已接受更新的草稿：旧提交不再应用自己的 schedule，避免用旧定时
-      // 设置覆盖新草稿；协调器随后按 revision/token 丢弃这次确认。
-      if (latestEncodedWireFingerprint !== commitFingerprint) {
-        return { ok: false, message: '配置已更新，本次定时设置未提交' }
-      }
-
-      // 配置已保存但 schedule 失败同样不算完整成功：保留 pending，重试会重跑整段提交。
-      const scheduleResult = wire.schedule.enabled && wire.schedule.times.length > 0
-        ? await setupSchedule('default', wire.schedule.times, wire.taskFlow)
-        : await stopSchedule('default')
-      if (!scheduleResult.success) return { ok: false, message: getErrorMessage(scheduleResult) }
-      return { ok: true }
-    } catch (error) {
-      return { ok: false, message: describeError(error) }
-    }
-  },
-
-  async fetch({ signal }): Promise<ConfigLoadResult> {
-    try {
-      const result = await loadUserConfig(AUTOMATION_CONFIG_KEY, signal)
-      if (!result.success) return { ok: false, message: getErrorMessage(result) }
-      return { ok: true, payload: result.data ?? null }
-    } catch (error) {
-      return { ok: false, message: describeError(error) }
-    }
-  },
 }

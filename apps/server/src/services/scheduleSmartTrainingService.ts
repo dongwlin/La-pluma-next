@@ -1,9 +1,10 @@
-import { loadUserConfig, saveUserConfig } from './configStorageService.ts';
-import type { ConfigStorageResult } from './configStorageService.ts';
 import operatorTrainingService from './operatorTrainingService.ts';
 import type { TrainingPlan } from './operatorTrainingPlan.ts';
 import type { ScheduledTask, ScheduledTaskParams } from './scheduleFlowPlan.ts';
-import { resolveConnection } from './connectionService.ts';
+import { resolveConnectionOrActive } from './connectionService.ts';
+import { loadTrainingQueue, saveTrainingQueue } from './operatorTrainingStore.ts';
+import type { TrainingQueueData } from './operatorTrainingStore.ts';
+import { getExecutionProfile, loadExecutionProfiles, updateProfileTaskFlow } from './executionProfileService.ts';
 import { createLogger } from '../utils/logger.ts';
 
 // 流程结束后的智能养成关卡回写：读取养成队列、生成刷取计划并保存任务流程。
@@ -47,21 +48,25 @@ export interface SmartTrainingLogger {
 
 export interface SmartTrainingPlanOptions {
   clientType?: string;
+  profileId?: string;
 }
 
 export interface SmartTrainingUpdateDependencies {
-  loadConfig?: (configType: string) => Promise<ConfigStorageResult<unknown>>;
-  saveConfig?: (configType: string, data: unknown) => Promise<ConfigStorageResult<null>>;
+  loadTaskFlow?: (profileId: string) => Promise<ScheduledTask[]>;
+  saveTaskFlow?: (profileId: string, updateFn: (taskFlow: ScheduledTask[]) => ScheduledTask[]) => Promise<unknown>;
+  loadQueue?: (profileId: string) => Promise<TrainingQueueData>;
+  saveQueue?: (queue: TrainingQueueData, profileId: string) => Promise<unknown>;
   /** 连接 profile 的客户端类型；缺省读取当前连接，失败时返回 undefined。 */
-  resolveClientType?: () => Promise<string | undefined>;
+  resolveClientType?: (profileId?: string) => Promise<string | undefined>;
   generateTrainingPlan?: (mode: string, options?: SmartTrainingPlanOptions) => Promise<TrainingPlan>;
+  registerPlanSchedules?: (profileId: string) => Promise<unknown>;
   runtimeLogger?: SmartTrainingLogger;
 }
 
 /** 连接解析失败时按默认客户端生成计划，不阻断流程回写。 */
-async function resolvePlanClientType(): Promise<string | undefined> {
+async function resolvePlanClientType(profileId?: string): Promise<string | undefined> {
   try {
-    return (await resolveConnection()).clientType;
+    return (await resolveConnectionOrActive(profileId)).clientType;
   } catch (error) {
     logger.warn('读取连接配置失败，智能养成按默认客户端生成计划', {
       error: error instanceof Error ? error.message : String(error)
@@ -124,31 +129,47 @@ export function clearSmartTrainingStagesFromTask(task: SmartTrainingTask) {
 
 export async function updateSmartTrainingStages(
   scheduleId: string,
+  profileId?: string,
   {
-    loadConfig = loadUserConfig,
-    saveConfig = saveUserConfig,
     // 客户端类型读取可注入，不需要真实连接 profile。
     resolveClientType = resolvePlanClientType,
     generateTrainingPlan = async (mode: string, options: SmartTrainingPlanOptions = {}) => {
-      const clientType = options.clientType ?? await resolveClientType();
-      return operatorTrainingService.generateTrainingPlan(mode, { clientType });
+      const clientType = options.clientType ?? await resolveClientType(options.profileId);
+      return operatorTrainingService.generateTrainingPlan(mode, { clientType, profileId: options.profileId });
+    },
+    loadTaskFlow = async targetProfileId => (await getExecutionProfile(targetProfileId)).taskFlow as ScheduledTask[],
+    saveTaskFlow = async (targetProfileId, updateFn) => updateProfileTaskFlow(targetProfileId, current =>
+      updateFn(current as ScheduledTask[])
+    ),
+    loadQueue = targetProfileId => loadTrainingQueue(targetProfileId),
+    saveQueue = (queue, targetProfileId) => saveTrainingQueue(queue, targetProfileId),
+    registerPlanSchedules = async targetProfileId => {
+      const { registerExecutionPlanSchedules } = await import('./executionPlanScheduleService.ts');
+      const document = await loadExecutionProfiles();
+      const affected = {
+        ...document,
+        plans: document.plans.filter(plan =>
+          plan.profileIds.includes(targetProfileId) || plan.timezoneProfileId === targetProfileId
+        )
+      };
+      return registerExecutionPlanSchedules(affected);
     },
     runtimeLogger = logger
   }: SmartTrainingUpdateDependencies = {}
 ): Promise<void> {
-  runtimeLogger.info('智能养成开始动态更新关卡', { scheduleId });
+  const targetProfileId = profileId ?? (await loadExecutionProfiles()).activeProfileId;
+  runtimeLogger.info('智能养成开始动态更新关卡', { scheduleId, profileId: targetProfileId });
 
   try {
-    const configResult = await loadConfig('automation-tasks');
-    const configData = configResult.success && isRecordValue(configResult.data) ? configResult.data : null;
-    if (!configData || !configData.taskFlow) {
-      runtimeLogger.info('智能养成未找到任务流程配置，跳过更新', { scheduleId });
+    if (!targetProfileId) {
+      runtimeLogger.info('智能养成没有可用的执行配置，跳过更新', { scheduleId });
       return;
     }
-
-    const taskFlow: ScheduledTask[] = Array.isArray(configData.taskFlow)
-      ? configData.taskFlow as ScheduledTask[]
-      : [];
+    let taskFlow: ScheduledTask[] = await loadTaskFlow(targetProfileId);
+    if (!Array.isArray(taskFlow) || taskFlow.length === 0) {
+      runtimeLogger.info('智能养成未找到任务流程配置，跳过更新', { scheduleId, profileId: targetProfileId });
+      return;
+    }
 
     let fightTaskIndex = -1;
 
@@ -171,27 +192,30 @@ export async function updateSmartTrainingStages(
 
     runtimeLogger.info('智能养成找到智能养成关卡，开始重新生成刷取计划', { scheduleId });
 
-    const queueResult = await loadConfig('training-queue');
-    const queueData = queueResult.success && isRecordValue(queueResult.data) ? queueResult.data : null;
-    const queue: Array<Record<string, unknown>> = queueData && Array.isArray(queueData.queue)
-      ? queueData.queue as Array<Record<string, unknown>>
-      : [];
+    const queueData = await loadQueue(targetProfileId);
+    const queue = queueData.queue;
 
-    if (!queueData || !queueData.queue || queue.length === 0) {
-      runtimeLogger.info('智能养成队列为空，移除所有智能养成关卡', { scheduleId });
+    const writeTaskFlow = async (updated: ScheduledTask[]) => {
+      taskFlow = updated;
+      await saveTaskFlow(targetProfileId, () => updated);
+      await registerPlanSchedules(targetProfileId);
+    };
+
+    if (queue.length === 0) {
+      runtimeLogger.info('智能养成队列为空，移除所有智能养成关卡', { scheduleId, profileId: targetProfileId });
 
       const task = taskFlow[fightTaskIndex];
       clearSmartTrainingStagesFromTask(task);
 
-      await saveConfig('automation-tasks', { taskFlow, schedule: configData.schedule });
-      runtimeLogger.success('智能养成已移除所有智能养成关卡', { scheduleId });
+      await writeTaskFlow(taskFlow);
+      runtimeLogger.success('智能养成已移除所有智能养成关卡', { scheduleId, profileId: targetProfileId });
       return;
     }
 
     const trainingSettings = queueData.settings || {};
     const shouldAutoSwitch = isRecordValue(trainingSettings) ? trainingSettings.autoSwitch !== false : true;
 
-    const plan = await generateTrainingPlan('current');
+    const plan = await generateTrainingPlan('current', { profileId: targetProfileId });
     if (!plan || !plan.stages) {
       runtimeLogger.warn('智能养成生成刷取计划失败', { scheduleId });
       return;
@@ -203,26 +227,26 @@ export async function updateSmartTrainingStages(
       runtimeLogger.info('智能养成当前干员材料已集齐，检查是否需要切换到下一个干员', { scheduleId });
 
       if (shouldAutoSwitch && queue.length > 1) {
-        const completedOperator: Record<string, unknown> = queue.shift() || {};
-        await saveConfig('training-queue', {
+        const completedOperator = queue.shift();
+        await saveQueue({
           ...queueData,
           queue,
           settings: trainingSettings,
           lastUpdated: new Date().toISOString()
-        });
+        }, targetProfileId);
         runtimeLogger.success('智能养成已切换到下一个干员', {
           scheduleId,
-          completedOperator: completedOperator.name || completedOperator.operatorId,
-          nextOperator: queue[0].name || queue[0].operatorId
+          completedOperator: completedOperator?.operatorId,
+          nextOperator: queue[0]?.operatorId
         });
 
-        const newPlan = await generateTrainingPlan('current');
+        const newPlan = await generateTrainingPlan('current', { profileId: targetProfileId });
         const newSmartStages = buildSmartTrainingStages(newPlan || {});
         if (newPlan && newPlan.stages && newPlan.stages.length > 0 && newSmartStages.length > 0) {
           const task = taskFlow[fightTaskIndex];
           replaceSmartTrainingStages(task, newSmartStages);
 
-          await saveConfig('automation-tasks', { taskFlow, schedule: configData.schedule });
+          await writeTaskFlow(taskFlow);
           runtimeLogger.success('智能养成已更新智能养成关卡', {
             scheduleId,
             operators: newSmartStages[0]?.trainingOperators || [],
@@ -232,7 +256,7 @@ export async function updateSmartTrainingStages(
           const task = taskFlow[fightTaskIndex];
           clearSmartTrainingStagesFromTask(task);
 
-          await saveConfig('automation-tasks', { taskFlow, schedule: configData.schedule });
+          await writeTaskFlow(taskFlow);
           runtimeLogger.info('智能养成新目标今天没有可刷关卡，已移除所有智能养成关卡', { scheduleId });
         }
       } else {
@@ -245,7 +269,7 @@ export async function updateSmartTrainingStages(
         const task = taskFlow[fightTaskIndex];
         clearSmartTrainingStagesFromTask(task);
 
-        await saveConfig('automation-tasks', { taskFlow, schedule: configData.schedule });
+        await writeTaskFlow(taskFlow);
         runtimeLogger.success('智能养成已移除所有智能养成关卡', { scheduleId });
       }
     } else if (openSmartStages.length === 0) {
@@ -257,7 +281,7 @@ export async function updateSmartTrainingStages(
       const task = taskFlow[fightTaskIndex];
       clearSmartTrainingStagesFromTask(task);
 
-      await saveConfig('automation-tasks', { taskFlow, schedule: configData.schedule });
+      await writeTaskFlow(taskFlow);
     } else {
       runtimeLogger.info('智能养成更新剩余关卡', {
         scheduleId,
@@ -267,7 +291,7 @@ export async function updateSmartTrainingStages(
       const task = taskFlow[fightTaskIndex];
       replaceSmartTrainingStages(task, openSmartStages);
 
-      await saveConfig('automation-tasks', { taskFlow, schedule: configData.schedule });
+      await writeTaskFlow(taskFlow);
       runtimeLogger.success('智能养成已更新智能养成关卡', {
         scheduleId,
         stages: openSmartStages.map(s => `${s.stage}×${s.times}`)
@@ -275,7 +299,7 @@ export async function updateSmartTrainingStages(
     }
 
   } catch (error) {
-    runtimeLogger.error('智能养成动态更新失败', { scheduleId, error: errorMessageOf(error) });
+    runtimeLogger.error('智能养成动态更新失败', { scheduleId, profileId: targetProfileId, error: errorMessageOf(error) });
     throw error;
   }
 }

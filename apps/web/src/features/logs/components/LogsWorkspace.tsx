@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { isTerminalRunState, useExecutionSnapshot } from '@/features/task-execution'
 import { ConfirmAlertDialog } from '@/shared/components'
 import { Sheet, SheetContent } from '@/shared/ui/sheet'
@@ -24,7 +25,8 @@ import LogConsole from './LogConsole'
 import LogsToolbar from './LogsToolbar'
 
 export default function LogsWorkspace() {
-  const session = useLogsSession()
+  const profileId = useCurrentExecutionProfileId()
+  const session = useLogsSession({ profileId: profileId ?? undefined })
   const { history, realtime } = session
   const execution = useExecutionSnapshot()
   const [autoScroll, setAutoScroll] = useState(true)

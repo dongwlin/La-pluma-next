@@ -6,10 +6,10 @@ import { getCopilotQueueRunProgress } from './copilotQueueRunService.ts';
 import type { CopilotQueueProgress } from './copilotQueueRunService.ts';
 import { getMaaExecutionLeaseSnapshot } from './executionCoordinatorService.ts';
 import type { MaaExecutionLeaseSnapshot } from './executionCoordinatorService.ts';
-import { getRealtimeLogs, getTaskStatus } from './maaProcessService.ts';
+import { getRealtimeLogs, getRunTaskStatus, getTaskStatus } from './maaProcessService.ts';
 import type { MaaRealtimeLogEntry, MaaTaskStatus } from './maaProcessService.ts';
 import { getScheduleExecutionStatus } from './schedulerService.ts';
-import type { ScheduleExecutionStatus } from './scheduleFlowExecution.ts';
+import type { ScheduleExecutionStatusView } from './planChainExecution.ts';
 import { getRoguelikeStopIntent } from './roguelikeStopIntentService.ts';
 import type { RoguelikeStopIntent } from './roguelikeStopIntentService.ts';
 import { getRoguelikeProgress } from './roguelikeProgressTrackerService.ts';
@@ -24,7 +24,7 @@ import { resolveBoundedInteger } from '../utils/numericQueryHelper.ts';
 const ACTIVE_RUN_STATES = new Set<AgentRunStatus>(['accepted', 'waiting', 'running', 'stopping']);
 
 /**
- * 更新 Run 的进度标签：进程投影只来自 taskStatus（受管更新子进程），
+ * 更新 Run 的进度标签：进程投影只来自该 Run 的受管子进程登记，
  * 未启动时显示固定标签，避免把“进程 idle”误读成更新完成。
  */
 const UPDATE_PROGRESS_LABELS: Readonly<Record<string, string>> = {
@@ -44,6 +44,16 @@ export interface AgentRunProgressProjection {
   message: string;
   /** 仅日常流程投影自己的 schedule 身份，其它执行不带。 */
   scheduleId?: string | null;
+  planId?: string | null;
+  currentProfileIndex?: number | null;
+  totalProfiles?: number;
+  profiles?: Array<{
+    profileId: string;
+    profileName: string;
+    status: string;
+    message?: string;
+  }>;
+  taskResults?: Array<{ taskId: string; task: string | undefined; status: string }>;
   /** 仅日常流程带停止意图。 */
   shouldStop?: boolean;
   /** 仅肉鸽/生息演算战斗结束后的延后停止带。 */
@@ -106,7 +116,7 @@ export interface AgentRunSnapshotOptions {
 
 /** 快照响应：顶层仍保留旧任务字段，另加 Run、日志、最新终态与占用投影。 */
 export interface AgentRunSnapshot extends MaaTaskStatus {
-  schedule: ScheduleExecutionStatus;
+  schedule: ScheduleExecutionStatusView;
   recentLogs: MaaRealtimeLogEntry[];
   run: AgentRunSnapshotEntry | null;
   activeRuns: AgentRunSnapshotEntry[];
@@ -117,17 +127,12 @@ export interface AgentRunSnapshot extends MaaTaskStatus {
 interface OccupancyInput {
   activeRuns: AgentRunDto[];
   task: MaaTaskStatus;
-  schedule: ScheduleExecutionStatus;
+  schedule: ScheduleExecutionStatusView;
   lease: MaaExecutionLeaseSnapshot;
 }
 
 function normalizeLineCount(lines: unknown): number {
   return resolveBoundedInteger(lines, { defaultValue: 80, min: 1, max: 500 });
-}
-
-/** Run DTO 在领域层把 `progress` 保留为 unknown（投影由快照层追加），这里在快照边界收窄。 */
-function asSnapshotEntry(run: AgentRunDto): AgentRunSnapshotEntry {
-  return run as AgentRunSnapshotEntry;
 }
 
 /**
@@ -146,7 +151,7 @@ export function enrichAgentRun(run: AgentRunDto | null): AgentRunSnapshotEntry |
   if (!run || !ACTIVE_RUN_STATES.has(run.state)) return run as AgentRunSnapshotEntry | null;
 
   const schedule = getScheduleExecutionStatus();
-  const task = getTaskStatus();
+  const task = getRunTaskStatus(run.runId);
   if (run.operationId === 'run_daily_flow') {
     if (schedule.runId !== run.runId) {
       return {
@@ -168,6 +173,35 @@ export function enrichAgentRun(run: AgentRunDto | null): AgentRunSnapshotEntry |
         currentTask: schedule.currentTask,
         shouldStop: schedule.shouldStop,
         message: schedule.message || (schedule.isRunning ? '今日流程执行中' : '今日流程正在收尾')
+      }
+    };
+  }
+  if (run.operationId === 'run_daily_chain') {
+    if (schedule.planId === null || schedule.runId !== run.runId) {
+      return {
+        ...run,
+        progress: {
+          currentStep: null,
+          totalSteps: null,
+          currentTask: null,
+          message: run.state === 'accepted' ? '等待执行权' : '等待执行计划状态'
+        }
+      };
+    }
+    return {
+      ...run,
+      progress: {
+        scheduleId: schedule.planId,
+        planId: schedule.planId,
+        currentProfileIndex: schedule.currentProfileIndex,
+        totalProfiles: schedule.totalProfiles,
+        profiles: schedule.profiles,
+        taskResults: schedule.taskResults,
+        currentStep: schedule.currentStep,
+        totalSteps: schedule.totalSteps,
+        currentTask: schedule.currentTask,
+        shouldStop: schedule.shouldStop,
+        message: schedule.message || '执行计划执行中'
       }
     };
   }
@@ -297,24 +331,19 @@ export async function buildAgentRunSnapshot({ lines = 80 }: AgentRunSnapshotOpti
   const task = getTaskStatus();
   const schedule = getScheduleExecutionStatus();
   const activeRuns = getActiveAgentRuns();
-  const currentRunId = activeRuns[0]?.runId || null;
-  // Global process/schedule projections only describe the current run; a
-  // copilot session is owned by its own runId and stays observable even when
-  // another run is current.
-  const enrichedRuns: AgentRunSnapshotEntry[] = activeRuns.map(run =>
-    run.runId === currentRunId
-      || run.operationId === 'run_copilot_set'
-      || run.operationId === 'run_copilot_queue'
-      ? enrichAgentRun(run)
-      : asSnapshotEntry(run)
-  );
+  // 进程与作业集/队列进度都按 runId 归属；不同设备的并发 run 各自读取自己的
+  // 受管子进程与流程投影，不再只 enrich 全局排序里的第一个 run。
+  const enrichedRuns: AgentRunSnapshotEntry[] = activeRuns.map(run => enrichAgentRun(run));
   const lease = await getMaaExecutionLeaseSnapshot();
+  // 最近日志按主 run 归属读取：并发设备下不能把 A 设备的日志当作所有 run 的
+  // recentLogs；没有活动 run 时保留全局投影供旧客户端使用。
+  const primaryRun = enrichedRuns[0] || null;
 
   return {
     ...task,
     schedule,
-    recentLogs: getRealtimeLogs(normalizeLineCount(lines)),
-    run: enrichedRuns[0] || null,
+    recentLogs: getRealtimeLogs(normalizeLineCount(lines), primaryRun ? { runId: primaryRun.runId } : {}),
+    run: primaryRun,
     activeRuns: enrichedRuns,
     lastRun: getLatestTerminalAgentRun(),
     occupancy: describeOccupancy({ activeRuns, task, schedule, lease })

@@ -13,6 +13,7 @@ import type { CliUpdateChannel, CliUpdateCapabilities, UpdateChannels } from './
 import type { MaaExecutionLease, MaaExecutionLeaseRequest } from './executionCoordinatorService.ts';
 import type { ResourceInfo } from './resourceUpdateService.ts';
 import type { ScheduledTask } from './scheduleFlowPlan.ts';
+import type { PlanChainSnapshot } from './planChainExecution.ts';
 
 // 定时触发源：cron 注册、替换、停止与自动更新作业；触发回调只调用注入的执行入口，
 // 不持有流程状态。cron 与时钟可注入；注册对象在安装时快照任务流程与配置，
@@ -52,7 +53,7 @@ export interface ScheduleTriggerLogger {
   debug(message: string, data?: unknown): unknown;
 }
 
-export type ScheduleRegistrationKind = 'schedule' | 'auto-update';
+export type ScheduleRegistrationKind = 'schedule' | 'plan' | 'auto-update';
 
 export interface ScheduleSetupResult {
   success: boolean;
@@ -136,7 +137,8 @@ export interface ScheduleTriggerRuntimeOptions {
   cronImpl?: CronImplLike;
   now?: () => number;
   runtimeLogger?: ScheduleTriggerLogger;
-  runScheduleFlow?: (taskFlow: ScheduledTask[] | null, scheduleId: string) => unknown;
+  runScheduleFlow?: (taskFlow: ScheduledTask[] | null, scheduleId: string, profileId?: string) => unknown;
+  runPlanChain?: (snapshot: PlanChainSnapshot, scheduleId: string) => unknown;
   runAutoUpdate?: (config: AutoUpdateConfig) => unknown;
   isDraining?: () => unknown;
 }
@@ -146,12 +148,21 @@ export interface ScheduleTriggerRuntime {
     scheduleId: string,
     times: unknown,
     taskFlow: unknown,
+    clientType?: string,
+    profileId?: string
+  ): ScheduleSetupResult;
+  setupPlanSchedule(
+    scheduleId: string,
+    times: unknown,
+    snapshot: PlanChainSnapshot,
     clientType?: string
   ): ScheduleSetupResult;
   setupAutoUpdate(config?: AutoUpdateConfig): AutoUpdateSetupResult;
   stopSchedule(scheduleId: string): ScheduleSetupResult;
   stopAll(reason?: string): ScheduleTriggerStopSummary;
   getStatus(): ScheduleRegistrationStatus[];
+  /** 执行计划注册（kind=`plan`）；与旧 `/schedules` 注册分开对账。 */
+  getPlanStatus(): ScheduleRegistrationStatus[];
   getAutoUpdateStatus(): { enabled: boolean; time: string | null };
   describe(): ScheduleTriggerDescription;
   setDrainPredicate(predicate: unknown): void;
@@ -162,7 +173,9 @@ interface ScheduleRegistration {
   kind: ScheduleRegistrationKind;
   times: string[];
   timeZone: string;
+  profileId?: string;
   taskFlow: ScheduledTask[] | null;
+  chain: PlanChainSnapshot | null;
   config: AutoUpdateConfig | null;
   jobs: Array<{ time: string; job: CronTaskLike }>;
   registeredAt: number;
@@ -184,7 +197,9 @@ interface BuildRegistrationInput {
   kind: ScheduleRegistrationKind;
   times: string[];
   timeZone: string;
+  profileId?: string;
   taskFlow?: ScheduledTask[] | null;
+  chain?: PlanChainSnapshot | null;
   config?: AutoUpdateConfig | null;
   makeRun: (registration: ScheduleRegistration, time: string, triggerScheduleId: string) => unknown;
 }
@@ -242,7 +257,7 @@ export async function runAutoUpdateJob(
   logger.info('自动更新触发执行', { time });
 
   try {
-    await withLease({ source: 'auto-update', taskName: '自动更新 MAA', command: 'update' }, async () => {
+    await withLease({ source: 'auto-update', taskName: '自动更新 MAA', command: 'update', deviceKey: null }, async () => {
       if (updateCore) {
         logger.info('开始更新 MaaCore 与资源');
         let coreUpdated = false;
@@ -327,6 +342,7 @@ export function createScheduleTriggerRuntime({
   now = () => Date.now(),
   runtimeLogger = logger,
   runScheduleFlow,
+  runPlanChain,
   runAutoUpdate = runAutoUpdateJob,
   isDraining = () => false
 }: ScheduleTriggerRuntimeOptions = {}): ScheduleTriggerRuntime {
@@ -441,7 +457,9 @@ export function createScheduleTriggerRuntime({
     kind,
     times,
     timeZone,
+    profileId,
     taskFlow = null,
+    chain = null,
     config = null,
     makeRun
   }: BuildRegistrationInput) {
@@ -450,8 +468,10 @@ export function createScheduleTriggerRuntime({
       kind,
       times: [],
       timeZone,
+      ...(profileId ? { profileId } : {}),
       // 注册时快照配置，之后的请求体或配置对象变动不影响已登记的触发。
       taskFlow: Array.isArray(taskFlow) ? [...taskFlow] : null,
+      chain: chain ? structuredClone(chain) : null,
       config: config && typeof config === 'object' ? { ...config } : config,
       jobs: [],
       registeredAt: now(),
@@ -460,7 +480,7 @@ export function createScheduleTriggerRuntime({
     const prepared: PreparedJob[] = [];
     const failures: JobFailure[] = [];
     times.forEach((time, index) => {
-      const triggerScheduleId = kind === 'schedule' ? `${scheduleId}-${index}` : scheduleId;
+      const triggerScheduleId = kind === 'auto-update' ? scheduleId : `${scheduleId}-${index}`;
       const run = () => makeRun(registration, time, triggerScheduleId);
       try {
         const job = createCronTask(
@@ -525,7 +545,8 @@ export function createScheduleTriggerRuntime({
     scheduleId: string,
     times: unknown,
     taskFlow: unknown,
-    clientType: string = DEFAULT_CLIENT_TYPE
+    clientType: string = DEFAULT_CLIENT_TYPE,
+    profileId?: string
   ): ScheduleSetupResult {
     if (!Array.isArray(taskFlow)) {
       return { success: false, message: '任务流程格式无效' };
@@ -545,10 +566,11 @@ export function createScheduleTriggerRuntime({
       kind: 'schedule',
       times: normalizedTimes,
       timeZone,
+      ...(profileId ? { profileId } : {}),
       taskFlow: taskFlow as ScheduledTask[],
       makeRun: (current, time, triggerScheduleId) => {
         runtimeLogger.info('定时任务触发执行', { scheduleId: triggerScheduleId, time });
-        return runScheduleFlow!(current.taskFlow, triggerScheduleId);
+        return runScheduleFlow!(current.taskFlow, triggerScheduleId, current.profileId);
       }
     });
     const { installed, destroyErrors } = installRegistration({ registration, prepared, failures });
@@ -568,6 +590,74 @@ export function createScheduleTriggerRuntime({
     });
     if (destroyErrors.length > 0) {
       runtimeLogger.error('定时任务已更新，但旧任务销毁失败', {
+        scheduleId,
+        errors: destroyErrors
+      });
+      return {
+        success: false,
+        message: `定时任务已更新，但旧任务销毁失败: ${describeDestroyErrors(destroyErrors)}`,
+        times: [...installed.times],
+        errors: destroyErrors
+      };
+    }
+    return {
+      success: true,
+      message: `已设置 ${installed.jobs.length} 个定时任务`,
+      times: [...installed.times]
+    };
+  }
+
+  function setupPlanSchedule(
+    scheduleId: string,
+    times: unknown,
+    snapshot: PlanChainSnapshot,
+    clientType: string = DEFAULT_CLIENT_TYPE
+  ): ScheduleSetupResult {
+    if (!snapshot || !Array.isArray(snapshot.profiles) || snapshot.profiles.length === 0) {
+      return { success: false, message: '执行计划没有可执行的配置' };
+    }
+    if (typeof runPlanChain !== 'function') {
+      return { success: false, message: '计划链执行入口未配置' };
+    }
+
+    const normalizedTimes = normalizeScheduleTimes(times);
+    if (normalizedTimes.length === 0) {
+      return { success: false, message: '没有设置执行时间' };
+    }
+    if (isRuntimeClosing()) {
+      return { success: false, message: '运行时正在关闭，无法设置定时任务' };
+    }
+
+    const timeZone = gameTimeZoneForClientType(clientType);
+    const { registration, prepared, failures } = buildRegistration({
+      scheduleId,
+      kind: 'plan',
+      times: normalizedTimes,
+      timeZone,
+      chain: snapshot,
+      makeRun: (current, time, triggerScheduleId) => {
+        runtimeLogger.info('执行计划定时触发', { scheduleId: triggerScheduleId, time });
+        return runPlanChain(current.chain!, current.scheduleId);
+      }
+    });
+    const { installed, destroyErrors } = installRegistration({ registration, prepared, failures });
+    if (!installed) {
+      runtimeLogger.warn('执行计划定时未更新，保留上一份有效注册', {
+        scheduleId,
+        times: normalizedTimes
+      });
+      return { success: false, message: '没有成功设置任何定时任务' };
+    }
+
+    runtimeLogger.info('执行计划定时已设置', {
+      scheduleId,
+      profiles: installed.chain?.profiles.length ?? 0,
+      count: installed.jobs.length,
+      times: installed.times.join(', '),
+      timezone: installed.timeZone
+    });
+    if (destroyErrors.length > 0) {
+      runtimeLogger.error('执行计划定时已更新，但旧任务销毁失败', {
         scheduleId,
         errors: destroyErrors
       });
@@ -716,12 +806,28 @@ export function createScheduleTriggerRuntime({
     return closeSummary;
   }
 
-  function getStatus(): ScheduleRegistrationStatus[] {
-    return [...registrations.values()].map(registration => ({
+  function toStatus(registration: ScheduleRegistration): ScheduleRegistrationStatus {
+    return {
       scheduleId: registration.scheduleId,
       times: [...registration.times],
       count: registration.jobs.length
-    }));
+    };
+  }
+
+  /**
+   * 旧 `/schedules` 状态的默认视图：执行计划注册（kind=plan）由
+   * `getPlanStatus` 单独读取，返回给旧入口会与文档对账相互混淆。
+   */
+  function getStatus(): ScheduleRegistrationStatus[] {
+    return [...registrations.values()]
+      .filter(registration => registration.kind !== 'plan')
+      .map(toStatus);
+  }
+
+  function getPlanStatus(): ScheduleRegistrationStatus[] {
+    return [...registrations.values()]
+      .filter(registration => registration.kind === 'plan')
+      .map(toStatus);
   }
 
   function getAutoUpdateStatus(): { enabled: boolean; time: string | null } {
@@ -755,10 +861,12 @@ export function createScheduleTriggerRuntime({
 
   return {
     setupSchedule,
+    setupPlanSchedule,
     setupAutoUpdate,
     stopSchedule,
     stopAll,
     getStatus,
+    getPlanStatus,
     getAutoUpdateStatus,
     describe,
     setDrainPredicate

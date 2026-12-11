@@ -15,7 +15,7 @@ import type {
 } from '../model/snapshot'
 
 const DASHBOARD_CACHE_STORAGE_KEY = 'la-pluma-dashboard-cache'
-const DASHBOARD_CACHE_VERSION = 1
+const DASHBOARD_CACHE_VERSION = 2
 
 const MAX_TRAINING_NAMES = 10
 const MAX_RECENT_DROPS = 50
@@ -48,6 +48,7 @@ interface DashboardSnapshot {
 type DashboardSnapshotData = Omit<DashboardSnapshot, 'lastUpdate'>
 
 interface DashboardCacheState extends DashboardSnapshot {
+  profileId: string | null
   hasLoaded: boolean
   isRefreshing: boolean
   lastRefreshAttemptAt: number | null
@@ -64,6 +65,7 @@ interface DashboardCacheState extends DashboardSnapshot {
   startRefresh: () => void
   finishRefresh: (attemptedAt: number, snapshot?: DashboardBusinessSnapshot, error?: string) => void
   updateDeviceStats: (stats: unknown, sampleAt?: number) => void
+  adoptProfile: (profileId: string | null) => void
   reset: () => void
 }
 
@@ -71,6 +73,7 @@ type PersistedDashboardSnapshot = DashboardSnapshotData
 
 interface PersistedDashboardCache {
   version: typeof DASHBOARD_CACHE_VERSION
+  profileId: string
   savedAt: number
   snapshot: PersistedDashboardSnapshot
 }
@@ -214,7 +217,9 @@ function isPersistedDashboardCache(value: unknown): value is PersistedDashboardC
   }
 
   const snapshot = value.snapshot
-  return isDashboardBusinessSnapshot(snapshot)
+  return typeof value.profileId === 'string'
+    && value.profileId.length > 0
+    && isDashboardBusinessSnapshot(snapshot)
     && isDeviceStats(snapshot.deviceStats)
     && Array.isArray(snapshot.temperatureHistory)
     && snapshot.temperatureHistory.length <= MAX_TEMPERATURE_SAMPLES
@@ -242,13 +247,15 @@ function persistedSnapshotFrom(state: DashboardSnapshot): PersistedDashboardSnap
   }
 }
 
-function persistDashboardCache(state: DashboardSnapshot) {
+function persistDashboardCache(state: DashboardSnapshot & { profileId: string | null }) {
   if (!isTimestamp(state.lastUpdate)) return
+  if (!state.profileId) return
   const storage = getDashboardStorage()
   if (!storage) return
 
   const payload: PersistedDashboardCache = {
     version: DASHBOARD_CACHE_VERSION,
+    profileId: state.profileId,
     savedAt: state.lastUpdate,
     snapshot: persistedSnapshotFrom(state),
   }
@@ -276,6 +283,7 @@ function restoreDashboardCache() {
 
     return {
       ...payload.snapshot,
+      profileId: payload.profileId,
       lastUpdate: restoredAt,
       hasLoaded: true,
       isRefreshing: false,
@@ -309,8 +317,9 @@ const initialSnapshot = (): DashboardSnapshot => ({
   lastUpdate: null,
 })
 
-const emptyCacheState = () => ({
+const emptyCacheState = (profileId: string | null = null) => ({
   ...initialSnapshot(),
+  profileId,
   hasLoaded: false,
   isRefreshing: false,
   lastRefreshAttemptAt: null,
@@ -366,5 +375,10 @@ export const useDashboardStore = create<DashboardCacheState>((set, get) => ({
   reset: () => {
     clearDashboardCache()
     set(emptyCacheState())
+  },
+  adoptProfile: (profileId) => {
+    if (get().profileId === profileId) return
+    clearDashboardCache()
+    set(emptyCacheState(profileId))
   },
 }))

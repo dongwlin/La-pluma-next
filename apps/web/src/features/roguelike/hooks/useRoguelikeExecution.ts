@@ -9,6 +9,7 @@ import {
   executePredefinedTask,
   isActiveRunState,
   isTerminalRunState,
+  isTrackedProfileMatch,
   readSubmittedRunId,
   useExecutionSnapshot,
   type AgentRun,
@@ -60,15 +61,19 @@ export interface RoguelikeExecution {
 
 interface UseRoguelikeExecutionOptions {
   notify: Notify
+  /** 当前执行配置；本页只观察与停止该配置发起的 run。 */
+  profileId: string | null
   controller?: ExecutionController
 }
 
 export function useRoguelikeExecution({
   notify,
+  profileId,
   controller = defaultExecutionController,
 }: UseRoguelikeExecutionOptions): RoguelikeExecution {
   const execution = useExecutionSnapshot(controller)
   const owned = execution.trackedScope === ROGUELIKE_EXECUTION_SCOPE
+    && isTrackedProfileMatch(execution, profileId)
   const ownedRunId = owned ? execution.trackedRunId : null
   const trackedRun = owned ? execution.trackedRun : null
   const activeRun = trackedRun && isActiveRunState(trackedRun.state) ? trackedRun : null
@@ -161,9 +166,9 @@ export function useRoguelikeExecution({
           taskName,
           'roguelike',
           false,
-          { idempotencyKey },
+          { idempotencyKey, ...(profileId ? { profileId } : {}) },
         ),
-        { scope: ROGUELIKE_EXECUTION_SCOPE },
+        { scope: ROGUELIKE_EXECUTION_SCOPE, profileId },
       )
 
       if (!result.success) {
@@ -182,10 +187,11 @@ export function useRoguelikeExecution({
       // 传输失败时服务端可能已经接受执行，不能宣称失败或自动重提。
       notify(`无法确认执行状态: ${(error as Error).message}`, 'warning', { id: EXECUTION_NOTICE_ID })
     }
-  }, [controller, isRunning, notify])
+  }, [controller, isRunning, notify, profileId])
 
   const stop = useCallback(async (mode: StopMode = 'now') => {
     if (stopRequestRef.current) return
+    if (!owned) return
     const trackedRunId = controller.getState().trackedRunId
     if (!trackedRunId) return
 
@@ -223,7 +229,7 @@ export function useRoguelikeExecution({
       stopRequestRef.current = null
       setPendingStopMode(null)
     }
-  }, [controller, notify])
+  }, [controller, notify, owned, setPendingStopMode, setStopAcknowledged, setWaitAccepted])
 
   return {
     isRunning,

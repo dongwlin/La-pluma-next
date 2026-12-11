@@ -18,7 +18,7 @@
 
 - **刷新只有一个调度**：`Dashboard` 调用一次 `useDashboardSnapshotRefresh()`，流程卡与连接通知经 prop 复用同一协调器，区域不建计时器或第二套读取。
 - **采样投影只有一个实例**：投影组件返回 `null`，Query 数据变化只重渲染该空组件。
-- **执行只有一个订阅**：只有 `DashboardFlowPanel` 经 `useDashboardFlowActions` 调用 `useDashboardExecution`。
+- **执行只有一个订阅**：只有 `DashboardFlowPanel` 经 `useDashboardFlowActions` 调用 `useDashboardExecution`。本页发起的 run 记录当前 `profileId`，只有该配置仍是当前配置时才作为本页执行展示与停止。
 - **摘要按卡片订阅**：养成摘要与掉落摘要各自重渲染，摘要区域自身不订阅。
 - **连接健康只影响通知与流程操作**：通知组件返回 `null`，不改变页面布局。
 - 启动 loading、启动反馈 toast、连接通知、设备样本、摘要更新分别只影响对应区域；页面不整体订阅执行结果。
@@ -57,7 +57,7 @@
 
 ### 五路读取与归一
 
-`readDashboardSnapshot` 并发读取：`getActivity(undefined, signal)`（不传 `clientType`，由服务端按连接 profile 解析）、`getScheduleExecutionStatus`、`getTrainingQueue`、`getTodayDrops`、`getOpenTodayStages`。协调读取每次强制取最新值并关闭自动重试；单路失败由下个周期或失效入口重试。
+`readDashboardSnapshot` 并发读取：`getActivity(profileId, undefined, signal)`（不传 `clientType`，由服务端按该配置连接解析）、`getScheduleExecutionStatus`、`getTrainingQueue(profileId, signal)`、`getTodayDrops(profileId, signal)`、`getOpenTodayStages(profileId, signal)`。五路都绑定协调读取传入的当前 `profileId`，与完整快照 key 一致；协调读取每次强制取最新值并关闭自动重试；单路失败由下个周期或失效入口重试。
 
 `normalizeDashboardSnapshot`：
 
@@ -78,7 +78,7 @@
 | `unavailable` | `status=unavailable`，或首轮失败且无旧快照 | 失败原因 |
 | `stale` | `status=stale`，或最近刷新失败但有旧快照 | 保留旧活动与时间窗口，显示失败原因与上次成功时间 |
 
-当前活动卡只读，页面唯一执行入口是“开始”，活动区不提供卡内重试。
+当前活动卡只读，页面唯一执行入口是“开始”，活动区不提供卡内重试。存在活动 run 时，流程卡额外列出 Run 快照 `activeRuns` 的并发执行：按 Run 的 `profileId` 显示配置名（链式执行回退到逐配置名称），当前配置的条目高亮；其它配置的 run 不拦截本配置启动，同设备冲突由服务端租约返回 409。
 
 ### 原子提交与失败策略
 

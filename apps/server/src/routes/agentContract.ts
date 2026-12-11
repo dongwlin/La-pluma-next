@@ -77,7 +77,7 @@ export interface AgentOperationExecution {
 /** 清单中的一条能力定义；`advertised` 决定是否进入 manifest。 */
 export interface AgentOperationDefinition {
   id: string;
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE';
   path: string;
   description: string;
   tags: string[];
@@ -199,11 +199,18 @@ const runtimeDefault = (key: RuntimeDefaultKey): { 'x-la-pluma-runtime-default':
 
 const profileIdProperty: JsonSchema = {
   type: 'string',
-  minLength: 1,
-  maxLength: 64,
-  pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$',
-  default: 'default',
-  description: 'Saved connection profile id. Explicit connection fields override values loaded from this profile.'
+  minLength: 36,
+  maxLength: 36,
+  pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
+  description: 'Execution profile id (UUID v4); omitted values resolve to the active profile. Explicit connection fields override values loaded from this profile.'
+};
+
+const planIdProperty: JsonSchema = {
+  type: 'string',
+  minLength: 36,
+  maxLength: 36,
+  pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
+  description: 'Execution plan id (UUID v4).'
 };
 
 const runIdProperty: JsonSchema = {
@@ -476,7 +483,7 @@ export const AGENT_OPERATIONS: readonly RegisteredAgentOperation[] = Object.free
                 required: ['stage'],
                 properties: {
                   stage: { type: 'string', examples: ['CE-6'] },
-                  times: { type: ['integer', 'string'], description: 'Optional per-stage run count, passed as --times to that stage command.' }
+                  times: { type: ['integer', 'string'], description: 'Optional per-stage run count, passed as --times to that stage command. Omit it or pass 0 to fight without a run limit.' }
                 }
               }
             ]
@@ -564,7 +571,7 @@ export const AGENT_OPERATIONS: readonly RegisteredAgentOperation[] = Object.free
     id: 'stop_task',
     method: 'POST',
     path: '/api/agent/actions/stop',
-    description: 'Stop the currently running MAA task if any. Pass runId to guard the stop to one execution; accepted runs are canceled without touching the device. mode=after-combat defers a currently fighting Roguelike/Reclamation run: the response keeps run.state=running and returns pendingStop:{mode,requestedAt,deadline,combat} with deviceStopRequested=false, the run progress carries the same stopIntent, and the device stop is sent only after RoguelikeCombatEnd or the 600s cap. A repeated request returns the same pendingStop with alreadyPending=true. Every other target, including a run that is not in combat or whose combat state cannot be read from asst.log, falls back to an immediate stop.',
+    description: 'Stop the currently running MAA task if any. Pass runId to target one execution: only managed child processes registered by that run are signaled, so concurrent runs on other devices keep running. Accepted runs are canceled without touching the device. mode=after-combat defers a currently fighting Roguelike/Reclamation run: the response keeps run.state=running and returns pendingStop:{mode,requestedAt,deadline,combat} with deviceStopRequested=false, the run progress carries the same stopIntent, and the device stop is sent only after RoguelikeCombatEnd or the 600s cap. A repeated request returns the same pendingStop with alreadyPending=true. Every other target, including a run that is not in combat or whose combat state cannot be read from asst.log, falls back to an immediate stop.',
     tags: ['Execution'],
     safety: safety('low-risk-write', {
       idempotent: true,
@@ -586,13 +593,13 @@ export const AGENT_OPERATIONS: readonly RegisteredAgentOperation[] = Object.free
       properties: {
         runId: {
           ...runIdProperty,
-          description: 'Optional guard: only stop the current execution when its run id matches.'
+          description: 'Optional target: stop only the managed processes and schedule owned by this run id.'
         },
         mode: {
           type: 'string',
           enum: ['now', 'after-combat'],
           default: 'now',
-          description: 'Stop timing. after-combat only defers a running, current run_task Roguelike/Reclamation execution that is observed in combat; all other cases stop immediately.'
+          description: 'Stop timing. after-combat only defers a running run_task Roguelike/Reclamation execution that still has its own managed process and is observed in combat; all other cases stop immediately.'
         }
       }
     }
@@ -671,12 +678,14 @@ export const AGENT_OPERATIONS: readonly RegisteredAgentOperation[] = Object.free
     id: 'recent_logs',
     method: 'GET',
     path: '/api/agent/logs/recent',
-    description: 'Return recent in-memory MAA logs with optional line count.',
+    description: 'Return recent in-memory MAA logs with optional line count and run/profile filter.',
     tags: ['Logs'],
     query_schema: {
       type: 'object',
       properties: {
-        lines: { type: 'integer', minimum: 1, maximum: 500, default: 80, description: 'Maximum number of log lines to return.' }
+        lines: { type: 'integer', minimum: 1, maximum: 500, default: 80, description: 'Maximum number of log lines to return.' },
+        runId: { type: 'string', minLength: 1, maxLength: 128, description: 'Only return entries produced by this run.' },
+        profileId: profileIdProperty
       }
     }
   }),
@@ -768,6 +777,129 @@ export const AGENT_OPERATIONS: readonly RegisteredAgentOperation[] = Object.free
         profileId: profileIdProperty,
         clientType: { type: 'string', ...runtimeDefault('clientType') }
       }
+    }
+  }),
+  operation({
+    id: 'get_execution_profiles',
+    method: 'GET',
+    path: '/api/agent/execution-profiles',
+    description: 'Return the execution profile document: profiles, plans, activeProfileId, and revision.',
+    tags: ['Profiles']
+  }),
+  operation({
+    id: 'save_execution_profiles',
+    method: 'PUT',
+    path: '/api/agent/execution-profiles',
+    description: 'Replace the execution profile document with optimistic revision checking. Reports document save result and plan schedule registration separately.',
+    tags: ['Profiles'],
+    safety: lowRiskWrite(['update_execution_profiles']),
+    body_schema: {
+      type: 'object',
+      required: ['expectedRevision', 'document'],
+      properties: {
+        expectedRevision: { type: 'integer', minimum: 0 },
+        document: { type: 'object', description: 'Version 2 execution profile document without the revision field.' }
+      }
+    }
+  }),
+  operation({
+    id: 'set_active_execution_profile',
+    method: 'POST',
+    path: '/api/agent/execution-profiles/active',
+    description: 'Switch only activeProfileId while preserving the rest of the document.',
+    tags: ['Profiles'],
+    safety: lowRiskWrite(['switch_execution_profile']),
+    body_schema: {
+      type: 'object',
+      required: ['expectedRevision', 'profileId'],
+      properties: {
+        expectedRevision: { type: 'integer', minimum: 0 },
+        profileId: profileIdProperty
+      }
+    }
+  }),
+  operation({
+    id: 'create_execution_profile',
+    method: 'POST',
+    path: '/api/agent/execution-profiles/profiles',
+    description: 'Create an execution profile with a server-generated UUID and copy profiles/default.toml connection settings to profiles/<uuid>.toml.',
+    tags: ['Profiles'],
+    safety: lowRiskWrite(['create_execution_profile']),
+    body_schema: {
+      type: 'object',
+      required: ['expectedRevision', 'name'],
+      properties: {
+        expectedRevision: { type: 'integer', minimum: 0 },
+        name: { type: 'string', minLength: 1, maxLength: 64 },
+        taskFlow: { type: 'array', items: { type: 'object' } }
+      }
+    }
+  }),
+  operation({
+    id: 'delete_execution_profile',
+    method: 'DELETE',
+    path: '/api/agent/execution-profiles/profiles/{profileId}',
+    description: 'Remove an execution profile from the document by default; deleting its TOML and account data requires deleteData with confirmDeleteData=true.',
+    tags: ['Profiles'],
+    safety: consequential(['delete_execution_profile']),
+    path_schema: {
+      type: 'object',
+      required: ['profileId'],
+      properties: { profileId: profileIdProperty }
+    },
+    body_schema: {
+      type: 'object',
+      required: ['expectedRevision'],
+      properties: {
+        expectedRevision: { type: 'integer', minimum: 0 },
+        deleteData: { type: 'boolean', default: false },
+        confirmDeleteData: { type: 'boolean', default: false }
+      }
+    }
+  }),
+  operation({
+    id: 'list_execution_profile_import_candidates',
+    method: 'GET',
+    path: '/api/agent/execution-profiles/import-candidates',
+    description: 'List existing non-UUID maa-cli profiles that can be imported explicitly; no bulk import is performed automatically.',
+    tags: ['Profiles']
+  }),
+  operation({
+    id: 'import_execution_profile',
+    method: 'POST',
+    path: '/api/agent/execution-profiles/import',
+    description: 'Import one existing maa-cli profile as a new UUID execution profile.',
+    tags: ['Profiles'],
+    safety: lowRiskWrite(['import_execution_profile']),
+    body_schema: {
+      type: 'object',
+      required: ['expectedRevision', 'profileName'],
+      properties: {
+        expectedRevision: { type: 'integer', minimum: 0 },
+        profileName: { type: 'string', minLength: 1, maxLength: 64 },
+        name: { type: 'string', minLength: 1, maxLength: 64 }
+      }
+    }
+  }),
+  operation({
+    id: 'execute_execution_plan',
+    method: 'POST',
+    path: '/api/agent/execution-profiles/plans/{planId}/execute',
+    description: 'Execute an execution plan as one run_daily_chain Run. The chain holds the first profile device lease for its whole duration and each step additionally takes its own device lease. Profiles run serially in plan.profileIds order; failurePolicy=continue records the failure and starts the next profile, failurePolicy=stop leaves the rest pending. Stopping the Run never starts the next profile. The terminal summary keeps the full FlowExecutionSummary of every profile under result.summary.profiles; completion is decided by the Run terminal state, not by the HTTP response.',
+    tags: ['Profiles', 'Execution'],
+    safety: consequential(['run_execution_plan']),
+    execution: execution({
+      mode: 'sync',
+      waitForCompletion: true,
+      pollAction: 'get_current_run',
+      stopAction: 'stop_task',
+      conflictsWith: ['maa-execution'],
+      producesRun: true
+    }),
+    path_schema: {
+      type: 'object',
+      required: ['planId'],
+      properties: { planId: planIdProperty }
     }
   })
 ]);
@@ -1022,7 +1154,8 @@ export function buildOpenApiSpec(defaults: AgentRuntimeDefaults = {}): OpenApiDo
       { name: 'Activity' },
       { name: 'Execution' },
       { name: 'Logs' },
-      { name: 'Preview' }
+      { name: 'Preview' },
+      { name: 'Profiles' }
     ],
     paths,
     components: {
@@ -1339,6 +1472,41 @@ export function buildOpenApiSpec(defaults: AgentRuntimeDefaults = {}): OpenApiDo
           type: 'object',
           properties: {
             scheduleId: { type: ['string', 'null'] },
+            planId: { type: ['string', 'null'], description: 'Execution plan id; present for run_daily_chain.' },
+            currentProfileIndex: { type: ['integer', 'null'], minimum: 0 },
+            totalProfiles: { type: 'integer', minimum: 0 },
+            profiles: {
+              type: 'array',
+              description: 'Per-profile chain progress; top-level currentStep/currentTask/taskResults always describe the profile currently executing.',
+              items: {
+                type: 'object',
+                required: ['profileId', 'profileName', 'status'],
+                properties: {
+                  profileId: { type: 'string', format: 'uuid' },
+                  profileName: { type: 'string' },
+                  status: { type: 'string', enum: ['pending', 'running', 'succeeded', 'failed', 'stopped'] },
+                  message: { type: 'string' }
+                },
+                additionalProperties: true
+              }
+            },
+            taskResults: {
+              type: 'array',
+              description: 'Step results of the profile currently executing.',
+              items: {
+                type: 'object',
+                required: ['taskId', 'status'],
+                properties: {
+                  taskId: { type: 'string' },
+                  task: { type: ['string', 'null'] },
+                  status: {
+                    type: 'string',
+                    enum: ['pending', 'running', 'success', 'failed', 'skipped', 'stopped']
+                  }
+                },
+                additionalProperties: true
+              }
+            },
             currentStep: { type: ['integer', 'null'], minimum: -1 },
             totalSteps: { type: ['integer', 'null'], minimum: 0 },
             currentTask: {},
@@ -1405,6 +1573,11 @@ export function buildOpenApiSpec(defaults: AgentRuntimeDefaults = {}): OpenApiDo
           properties: {
             runId: runIdProperty,
             operationId: { type: 'string' },
+            profileId: {
+              type: 'string',
+              format: 'uuid',
+              description: 'Execution profile that submitted the run; omitted for records without profile metadata.'
+            },
             state: {
               type: 'string',
               enum: ['accepted', 'waiting', 'running', 'succeeded', 'failed', 'stopping', 'stopped', 'interrupted'],
@@ -1439,6 +1612,24 @@ export function buildOpenApiSpec(defaults: AgentRuntimeDefaults = {}): OpenApiDo
             isRunning: { type: 'boolean' },
             scheduleId: { type: ['string', 'null'] },
             runId: { type: ['string', 'null'], format: 'uuid' },
+            planId: { type: ['string', 'null'], description: 'Execution plan id while a run_daily_chain chain owns execution.' },
+            currentProfileIndex: { type: ['integer', 'null'], minimum: 0 },
+            totalProfiles: { type: 'integer', minimum: 0 },
+            profiles: {
+              type: 'array',
+              description: 'Per-profile chain progress; currentStep/currentTask/taskResults at the top level always describe the profile currently executing.',
+              items: {
+                type: 'object',
+                required: ['profileId', 'profileName', 'status'],
+                properties: {
+                  profileId: { type: 'string', format: 'uuid' },
+                  profileName: { type: 'string' },
+                  status: { type: 'string', enum: ['pending', 'running', 'succeeded', 'failed', 'stopped'] },
+                  message: { type: 'string' }
+                },
+                additionalProperties: true
+              }
+            },
             currentStep: { type: ['integer', 'null'], minimum: -1 },
             totalSteps: { type: 'integer', minimum: 0 },
             currentTask: { type: ['string', 'null'] },

@@ -32,13 +32,14 @@ const invalidSnapshotError = () => new ApiRequestError({
  */
 export async function readDashboardSnapshot(
   client: QueryClient,
+  profileId: string,
 ): Promise<DashboardBusinessSnapshot> {
   const results = await Promise.allSettled([
-    client.fetchQuery({ ...activityQueryOptions(), ...SNAPSHOT_READ_OPTIONS }),
+    client.fetchQuery({ ...activityQueryOptions(profileId), ...SNAPSHOT_READ_OPTIONS }),
     client.fetchQuery({ ...scheduleExecutionQueryOptions(), ...SNAPSHOT_READ_OPTIONS }),
-    client.fetchQuery({ ...trainingQueueQueryOptions(), ...SNAPSHOT_READ_OPTIONS }),
-    client.fetchQuery({ ...todayDropsQueryOptions(), ...SNAPSHOT_READ_OPTIONS }),
-    client.fetchQuery({ ...openTodayStagesQueryOptions(), ...SNAPSHOT_READ_OPTIONS }),
+    client.fetchQuery({ ...trainingQueueQueryOptions(profileId), ...SNAPSHOT_READ_OPTIONS }),
+    client.fetchQuery({ ...todayDropsQueryOptions(profileId), ...SNAPSHOT_READ_OPTIONS }),
+    client.fetchQuery({ ...openTodayStagesQueryOptions(profileId), ...SNAPSHOT_READ_OPTIONS }),
   ])
 
   const [activity, scheduleExecution, trainingQueue, todayDrops, openTodayStages] = results
@@ -48,7 +49,7 @@ export async function readDashboardSnapshot(
     trainingQueue: unwrapSettled(trainingQueue),
     todayDrops: unwrapSettled(todayDrops),
     openTodayStages: unwrapSettled(openTodayStages),
-  })
+  }, profileId)
 
   if (!snapshot) throw invalidSnapshotError()
   return snapshot
@@ -59,9 +60,9 @@ export async function readDashboardSnapshot(
  * 查询只保证同一时刻最多一次协调读取，成功后立即由 `dashboardStore`
  * 原子提交；`dashboardStore` 仍是唯一展示与持久化来源。
  */
-export const dashboardSnapshotQueryOptions = () => queryOptions({
-  queryKey: dashboardKeys.query('snapshot'),
-  queryFn: ({ client }) => readDashboardSnapshot(client),
+export const dashboardSnapshotQueryOptions = (profileId: string) => queryOptions({
+  queryKey: dashboardKeys.query('snapshot', profileId),
+  queryFn: ({ client }) => readDashboardSnapshot(client, profileId),
   staleTime: 0,
   gcTime: 0,
   retry: false,

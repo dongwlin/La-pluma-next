@@ -2,7 +2,9 @@
 // 显示/隐藏，若在它的 cleanup 中取消，切到其它 section 就会中断在途查找/测试。
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import {
+  getSettingsDeviceConnectionOwner,
   settingsDeviceConnectionOwner,
   type ConnectionTestState,
   type DeviceConnectionOwner,
@@ -20,9 +22,13 @@ export interface UseSettingsDeviceConnectionResult {
   readonly clearTestFeedback: () => void
 }
 
-export function useSettingsDeviceConnection(
-  owner: DeviceConnectionOwner = settingsDeviceConnectionOwner,
-): UseSettingsDeviceConnectionResult {
+const useSettingsDeviceConnectionOwner = (): DeviceConnectionOwner => {
+  const profileId = useCurrentExecutionProfileId()
+  return profileId ? getSettingsDeviceConnectionOwner(profileId) : settingsDeviceConnectionOwner
+}
+
+export function useSettingsDeviceConnection(): UseSettingsDeviceConnectionResult {
+  const owner = useSettingsDeviceConnectionOwner()
   const state = useSyncExternalStore(owner.subscribe, owner.getState, owner.getState)
 
   const discover = useCallback((adbPath: string) => {
@@ -60,9 +66,8 @@ export function useSettingsDeviceConnection(
  * 地址编辑等与设备面板无关的输入需要清除旧测试反馈；这里只暴露稳定动作，
  * 不订阅命令状态，避免把设备状态带进连接表单的渲染边界。
  */
-export function useClearConnectionTestFeedback(
-  owner: DeviceConnectionOwner = settingsDeviceConnectionOwner,
-): () => void {
+export function useClearConnectionTestFeedback(): () => void {
+  const owner = useSettingsDeviceConnectionOwner()
   return useCallback(() => {
     owner.clearTestFeedback()
   }, [owner])
@@ -71,8 +76,7 @@ export function useClearConnectionTestFeedback(
 /**
  * Activity 隐藏或页面真正卸载时结束设备命令的本地等待；section 切换不触发。
  */
-export function useDeviceConnectionActivityCleanup(
-  owner: DeviceConnectionOwner = settingsDeviceConnectionOwner,
-): void {
+export function useDeviceConnectionActivityCleanup(): void {
+  const owner = useSettingsDeviceConnectionOwner()
   useEffect(() => () => owner.cancelAll(), [owner])
 }

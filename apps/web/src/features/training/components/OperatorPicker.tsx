@@ -7,6 +7,7 @@ import { DialogBody, DialogFrame, DialogFrameFooter, EmptyState, InlineAlert, Lo
 import { Field, FieldGroup, FieldLabel } from '@/shared/ui/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/select'
 import { useFluidTabIndicator } from '@/shared/hooks/useFluidTabIndicator'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { trainingCandidatesQueryOptions, trainingStatusCountsQueryOptions } from '../model/queries'
 import { EMPTY_TRAINING_COUNTS } from '../model/statusCounts'
 import {
@@ -88,23 +89,24 @@ export default function OperatorPicker({
   } = useFluidTabIndicator(filters.status, isOpen)
 
   const rarityFilter = filters.rarity ? Number.parseInt(filters.rarity, 10) : null
+  const profileId = useCurrentExecutionProfileId()
   const candidateOptions = useMemo(
-    () => trainingCandidatesQueryOptions({
+    () => trainingCandidatesQueryOptions(profileId ?? '', {
       status: filters.status,
       rarity: rarityFilter,
       needsElite2: filters.needsElite2,
     }),
-    [filters.status, rarityFilter, filters.needsElite2],
+    [profileId, filters.status, rarityFilter, filters.needsElite2],
   )
   const countsOptions = useMemo(
-    () => trainingStatusCountsQueryOptions({
+    () => trainingStatusCountsQueryOptions(profileId ?? '', {
       rarity: rarityFilter,
       needsElite2: filters.needsElite2,
     }),
-    [rarityFilter, filters.needsElite2],
+    [profileId, rarityFilter, filters.needsElite2],
   )
-  const candidatesQuery = useQuery(candidateOptions)
-  const countsQuery = useQuery(countsOptions)
+  const candidatesQuery = useQuery({ ...candidateOptions, enabled: Boolean(profileId) })
+  const countsQuery = useQuery({ ...countsOptions, enabled: Boolean(profileId) })
   const operators = candidatesQuery.data?.operators ?? []
   const operatorsLoading = candidatesQuery.isPending
   const recognitionHint = operatorsLoading

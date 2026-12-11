@@ -42,12 +42,12 @@ export function buildDashboardFlowView({
     ? DASHBOARD_CONNECTION_CHECKING_TITLE
     : !automationAvailable
       ? '连接不可用'
-      : quickStartLoading
-        ? '正在启动今日流程'
-        : phase === 'waiting'
-          ? '等待继续'
-          : phase === 'running'
-            ? (runLabel || currentTask || '流程执行中')
+      : phase === 'waiting'
+        ? '等待继续'
+        : phase === 'running'
+          ? (runLabel || currentTask || '流程执行中')
+          : quickStartLoading
+            ? '正在启动运行计划'
             : phase === 'occupied'
               ? '设备被其他任务占用'
               : phase === 'unknown'
@@ -58,17 +58,17 @@ export function buildDashboardFlowView({
     ? DASHBOARD_CONNECTION_CHECKING_DESCRIPTION
     : !automationAvailable
       ? '连接恢复后可以继续操作'
-      : quickStartLoading
-        ? '正在读取任务配置并提交执行'
-        : phase === 'waiting'
-          ? '作业集等待下一关，请回到发起页面继续或停止'
-          : phase === 'running'
-            ? (runDetail || scheduleMessage || '自动化任务正在按计划推进')
+      : phase === 'waiting'
+        ? '作业集等待下一关，请回到发起页面继续或停止'
+        : phase === 'running'
+          ? (runDetail || scheduleMessage || '自动化任务正在按计划推进')
+          : quickStartLoading
+            ? '正在读取计划并提交执行'
             : phase === 'occupied'
               ? '设备被未纳管的执行占用，等待结束后再开始'
               : phase === 'unknown'
                 ? (observationError || '暂时无法确认执行状态，恢复连接后会自动刷新')
-                : (scheduleMessage || '设备待命，可以开始日常任务')
+                : (scheduleMessage || '设备待命，可以开始运行计划')
 
   return {
     isRunning,

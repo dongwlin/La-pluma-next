@@ -15,7 +15,7 @@ const TASK_PARAM_FIELDS: Record<TaskCommandId, TaskParamField[]> = {
     { key: 'start_game_enabled', label: '启动游戏客户端', type: 'checkbox', helper: '关闭后只连接设备并进入已有游戏的主界面，不会启动游戏客户端', helperPlacement: 'tooltip' }
   ],
   fight: [
-    { key: 'stages', label: '关卡', type: 'multi-stages', placeholder: '1-7 或 HD-7', timesPlaceholder: '次数', helper: '使用 HD-数字代表当前活动关卡；置顶关卡会优先执行。次数为该关卡的累计作战局数上限（连战中的每一局都计 1），留空表示不限制局数', helperPlacement: 'tooltip' },
+    { key: 'stages', label: '关卡', type: 'multi-stages', placeholder: '1-7 或 HD-7', timesPlaceholder: '次数', helper: '使用 HD-数字代表当前活动关卡；置顶关卡会优先执行。次数为该关卡的累计作战局数上限（连战中的每一局都计 1），留空或 0 表示不限制局数', helperPlacement: 'tooltip' },
     { key: 'drops', label: '掉落目标', type: 'text', placeholder: '30011=10,30062=5', helper: '任一物品达到目标数量后停止；格式为物品 ID=数量，多个目标用逗号分隔', helperPlacement: 'tooltip' },
     { key: 'medicine', label: '理智药', type: 'number', placeholder: '0', helper: '使用理智药数量', helperPlacement: 'tooltip' },
     { key: 'medicineExpireDays', label: '临期药天数', type: 'number', placeholder: '0', helper: '使用将在指定天数内过期的理智药；0 表示不使用临期药', helperPlacement: 'tooltip' },

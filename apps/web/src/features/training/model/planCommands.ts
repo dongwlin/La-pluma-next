@@ -12,6 +12,10 @@ import {
   type ConfigSettleResult,
 } from '@/features/user-config'
 import {
+  executionProfileTaskFlowConfigKey,
+  executionProfileTaskFlowPendingKey,
+} from '@/features/execution-profiles'
+import {
   applyTrainingPlan as defaultApplyTrainingPlan,
   generateTrainingPlan as defaultGenerateTrainingPlan,
   retryTrainingSync as defaultRetryTrainingSync,
@@ -131,6 +135,7 @@ export type TrainingPlanSyncOutcome =
  * 设置所有者；所有者自身不依赖 React 或某个页面实例。
  */
 export interface TrainingPlanQueueContext {
+  profileId: string | null
   getSnapshot(): TrainingQueueSnapshot | undefined
   /** 强制读取权威队列；失败返回 null，不抛给调用方。 */
   refetch(): Promise<TrainingQueueSnapshot | null>
@@ -143,9 +148,9 @@ export interface TrainingPlanQueueContext {
 export interface TrainingPlanOwnerOptions {
   generatePlan?: (options: TrainingPlanOptions) => Promise<ApiResponse>
   applyPlan?: (data: ApplyTrainingPlanData) => Promise<ApiResponse>
-  retrySync?: () => Promise<ApiResponse>
+  retrySync?: (profileId?: string) => Promise<ApiResponse>
   publish?: (invalidation: ResourceInvalidation) => void
-  settleAutomationConfig?: () => Promise<ConfigSettleResult>
+  settleAutomationConfig?: (profileId?: string | null) => Promise<ConfigSettleResult>
   readSettings?: () => TrainingSettingsOwnerState
   subscribeSettings?: (listener: () => void) => () => void
 }
@@ -227,9 +232,17 @@ const describeStalePlanMessage = (response: ApiResponse): string | null => {
   return TRAINING_PLAN_STALE_MESSAGE
 }
 
-const defaultSettleAutomationConfig = (): Promise<ConfigSettleResult> => (
-  userConfigCoordinator.settle([USER_CONFIG_KEYS.automationTasks])
-)
+const defaultSettleAutomationConfig = (profileId?: string | null): Promise<ConfigSettleResult> => {
+  const profileConfigKey = profileId ? executionProfileTaskFlowConfigKey(profileId) : null
+  return userConfigCoordinator.settle(
+    profileConfigKey
+      ? [USER_CONFIG_KEYS.automationTasks, profileConfigKey]
+      : [USER_CONFIG_KEYS.automationTasks],
+    profileConfigKey && profileId
+      ? { pendingKeys: { [profileConfigKey]: executionProfileTaskFlowPendingKey(profileId) } }
+      : undefined,
+  )
+}
 
 /**
  * 模块级计划所有者。
@@ -241,9 +254,9 @@ const defaultSettleAutomationConfig = (): Promise<ConfigSettleResult> => (
 export class TrainingPlanOwner {
   private readonly generatePlan: (options: TrainingPlanOptions) => Promise<ApiResponse>
   private readonly applyPlan: (data: ApplyTrainingPlanData) => Promise<ApiResponse>
-  private readonly retrySyncRequest: () => Promise<ApiResponse>
+  private readonly retrySyncRequest: (profileId?: string) => Promise<ApiResponse>
   private readonly publishInvalidation: (invalidation: ResourceInvalidation) => void
-  private readonly settleAutomationConfig: () => Promise<ConfigSettleResult>
+  private readonly settleAutomationConfig: (profileId?: string | null) => Promise<ConfigSettleResult>
   private readonly readSettings: () => TrainingSettingsOwnerState
   private readonly unsubscribeSettings: () => void
 
@@ -376,7 +389,7 @@ export class TrainingPlanOwner {
       if (!fresh.queue.length) throw new Error('养成队列为空，请先添加干员')
 
       const basis = captureTrainingPlanBasis(fresh.revision, this.readSettings().revision)
-      const response = await this.generatePlan({ mode })
+      const response = await this.generatePlan({ mode, profileId: context.profileId ?? undefined })
       if (request !== this.generation) {
         const message = TRAINING_PLAN_BASIS_CHANGED_MESSAGE
         if (!this.state.error) this.setError(message)
@@ -457,7 +470,7 @@ export class TrainingPlanOwner {
       // 避免旧保存后到覆盖刚刚应用的计划。
       let settled: ConfigSettleResult
       try {
-        settled = await this.settleAutomationConfig()
+        settled = await this.settleAutomationConfig(context.profileId)
       } catch {
         settled = { pendingKeys: [USER_CONFIG_KEYS.automationTasks] }
       }
@@ -479,6 +492,7 @@ export class TrainingPlanOwner {
       const response = await this.applyPlan({
         plan: todayPlan,
         settings: this.readSettings().settings,
+        profileId: context.profileId ?? undefined,
       })
       if (!response.success) {
         const staleMessage = describeStalePlanMessage(response)
@@ -568,7 +582,7 @@ export class TrainingPlanOwner {
     this.notify()
 
     try {
-      const response = await this.retrySyncRequest()
+      const response = await this.retrySyncRequest(context.profileId ?? undefined)
       const responseSync = readFlowSync(readResponseData(response).flowSync)
       const refreshed = await this.refreshQueue(context)
       if (!response.success && !responseSync) {

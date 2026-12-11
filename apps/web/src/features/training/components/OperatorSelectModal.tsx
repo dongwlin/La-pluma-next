@@ -6,6 +6,7 @@ import {
   operatorCatalogQueryOptions,
   type OperatorDetailed,
 } from '@/features/game-data'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { Button } from '@/shared/ui/button'
 import { DialogBody, DialogFrame, DialogFrameFooter, EmptyState, Loading, SearchField } from '@/shared/components'
 import { Field, FieldGroup, FieldLabel } from '@/shared/ui/field'
@@ -75,11 +76,18 @@ export default function OperatorSelectModal({
   const [professionFilter, setProfessionFilter] = useState<OperatorProfessionFilter>(DEFAULT_PROFESSION_FILTER)
   const [visibleLimit, setVisibleLimit] = useState(OPERATOR_RENDER_BATCH_SIZE)
   const [pendingSelection, setPendingSelection] = useState<OperatorPickerOption | null>(null)
+  const profileId = useCurrentExecutionProfileId()
 
-  const operBoxQuery = useQuery({ ...operBoxQueryOptions(), enabled: isOpen })
+  const operBoxQuery = useQuery({
+    ...operBoxQueryOptions(profileId ?? ''),
+    enabled: isOpen && Boolean(profileId),
+  })
   const ownedOperators = operBoxQuery.data?.data ?? EMPTY_OPERATORS
   const hasOwnedOperators = ownedOperators.length > 0
-  const catalogQuery = useQuery({ ...operatorCatalogQueryOptions(), enabled: isOpen })
+  const catalogQuery = useQuery({
+    ...operatorCatalogQueryOptions(profileId ?? ''),
+    enabled: isOpen && Boolean(profileId),
+  })
 
   const options = useMemo(() => {
     const source = hasOwnedOperators ? ownedOperators : catalogQuery.data ?? EMPTY_OPERATORS

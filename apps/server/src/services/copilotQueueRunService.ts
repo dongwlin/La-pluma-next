@@ -183,6 +183,7 @@ export interface CopilotQueueRunInput {
   failurePolicy: CopilotQueueFailurePolicy;
   options?: CopilotExecutionOptions;
   lifecycle?: CopilotQueueLifecycle;
+  profileId?: string;
 }
 
 export interface ContinueCopilotQueueInput {
@@ -192,6 +193,7 @@ export interface ContinueCopilotQueueInput {
 
 export interface CopilotQueueSession {
   runId: string;
+  profileId?: string;
   queueId: string;
   name: string;
   mode: CopilotQueueMode;
@@ -315,6 +317,7 @@ export async function assertCopilotQueueFilesReadable(
 
 function createSession({
   runId,
+  profileId,
   queueId,
   name,
   plan,
@@ -323,6 +326,7 @@ function createSession({
   options
 }: {
   runId: string;
+  profileId?: string;
   queueId: string;
   name: string;
   plan: CopilotQueuePlan;
@@ -332,6 +336,7 @@ function createSession({
 }): CopilotQueueSession {
   return {
     runId,
+    profileId,
     queueId,
     name,
     mode,
@@ -349,6 +354,7 @@ function createSession({
 
 async function prepareSession({
   runId,
+  profileId,
   queueId,
   name,
   entries,
@@ -357,6 +363,7 @@ async function prepareSession({
   options
 }: {
   runId: string;
+  profileId?: string;
   queueId: string;
   name: string;
   entries: readonly CopilotQueueEntryInput[];
@@ -370,7 +377,7 @@ async function prepareSession({
   } catch (error) {
     throw copilotQueueUnavailableError(queueId, error);
   }
-  const session = createSession({ runId, queueId, name, plan, mode, failurePolicy, options });
+  const session = createSession({ runId, profileId, queueId, name, plan, mode, failurePolicy, options });
   sessions.set(runId, session);
   return session;
 }
@@ -634,7 +641,8 @@ async function runManualAttempt(
       entries: [entry],
       options: session.options,
       failurePolicy: session.failurePolicy,
-      lifecycle: createSessionLifecycle(session, lifecycle)
+      lifecycle: createSessionLifecycle(session, lifecycle),
+      profileId: session.profileId
     });
     mergeOutcome(session, outcome);
 
@@ -678,9 +686,10 @@ export async function runContinuousCopilotQueue({
   mode,
   failurePolicy,
   options = {},
-  lifecycle = {}
+  lifecycle = {},
+  profileId
 }: CopilotQueueRunInput): Promise<CopilotQueueRunResult> {
-  const session = await prepareSession({ runId, queueId, name, entries, mode, failurePolicy, options });
+  const session = await prepareSession({ runId, profileId, queueId, name, entries, mode, failurePolicy, options });
   try {
     lifecycle.onPrepared?.(describePrepared(session));
     const outcome = await runtime.executeCopilotQueueEntries({
@@ -689,7 +698,8 @@ export async function runContinuousCopilotQueue({
       entries: session.entries,
       options: session.options,
       failurePolicy: session.failurePolicy,
-      lifecycle: createSessionLifecycle(session, lifecycle)
+      lifecycle: createSessionLifecycle(session, lifecycle),
+      profileId: session.profileId
     });
     mergeOutcome(session, outcome);
 
@@ -719,6 +729,7 @@ export async function startManualCopilotQueue(input: CopilotQueueRunInput): Prom
   const lifecycle = input.lifecycle || {};
   const session = await prepareSession({
     runId: input.runId,
+    profileId: input.profileId,
     queueId: input.queueId,
     name: input.name,
     entries: input.entries,

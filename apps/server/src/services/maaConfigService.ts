@@ -99,6 +99,23 @@ function normalizePreset(value: unknown): MaaConnectionPreset | undefined {
   return typeof value === 'string' ? CONNECTION_PRESET_ALIASES[value.trim().toLowerCase()] : undefined;
 }
 
+/** 执行侧读取 `[connection].preset`：只认已知预设名，其它值按未设置处理。 */
+export function normalizeMaaConnectionPreset(value: unknown): MaaConnectionPreset | null {
+  return normalizePreset(value) ?? null;
+}
+
+/**
+ * 由 maa-cli 自己管理设备运行时的预设。maa-cli 只为这两个预设创建外部应用，
+ * 启动前先 `open()`（必要时拉起会话或 App）再连接，结束时由 `close()` 停掉它。
+ * 因此对它们做 ADB 预检会在 maa-cli 的恢复逻辑之前误判为不可用。
+ */
+const SELF_MANAGED_CONNECTION_PRESETS: ReadonlySet<MaaConnectionPreset> = new Set(['Waydroid', 'PlayCover']);
+
+export function isSelfManagedConnectionPreset(preset: unknown): boolean {
+  const normalized = normalizePreset(preset);
+  return normalized !== undefined && SELF_MANAGED_CONNECTION_PRESETS.has(normalized);
+}
+
 function normalizeTouchMode(value: unknown): MaaTouchMode | undefined {
   return typeof value === 'string' ? TOUCH_MODE_ALIASES[value.trim().toLowerCase()] : undefined;
 }
@@ -346,21 +363,21 @@ export function mergeMaaProfileConnection(
 }
 
 /**
- * 读取 profile 的连接与实例选项视图。文件缺失或不可读时返回环境默认连接与
- * 空实例选项；已知字段归一别名，未知字段原样保留。
+ * 读取 profile 的连接与实例选项视图。已知字段归一别名，未知字段原样保留。
+ *
+ * 只有「文件不存在」可以回落环境默认连接（首次安装、尚未生成 TOML 的正常
+ * 状态）；读取失败与解析失败必须抛出，否则损坏的 TOML 会被当成默认设备，
+ * 连接、租约与日志目录全部悄悄指错。
  */
 export async function getProfile(profileName: unknown = 'default'): Promise<MaaProfileView> {
   const normalizedProfileName = validateMaaProfileName(profileName);
+  const configPath = await getConfigPath(normalizedProfileName);
+  let content: string;
   try {
-    const configPath = await getConfigPath(normalizedProfileName);
-    const content = await readFile(configPath, 'utf-8');
-    const profile = parseMaaProfile(content);
-    return {
-      connection: toConnectionView(profile),
-      instance_options: toInstanceOptionsView(profile)
-    };
-  } catch {
-    logger.debug('配置文件不存在，返回环境默认配置');
+    content = await readFile(configPath, 'utf-8');
+  } catch (error) {
+    if (!isMissingFileError(error)) throw error;
+    logger.debug('配置文件不存在，返回环境默认配置', { profileName: normalizedProfileName });
     return {
       connection: {
         adb_path: DEFAULT_ADB_PATH,
@@ -370,6 +387,16 @@ export async function getProfile(profileName: unknown = 'default'): Promise<MaaP
       instance_options: {}
     };
   }
+  const profile = parseMaaProfile(content);
+  return {
+    connection: toConnectionView(profile),
+    instance_options: toInstanceOptionsView(profile)
+  };
+}
+
+function isMissingFileError(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error
+    && (error as { code?: unknown }).code === 'ENOENT';
 }
 
 /** 兼容入口：只读取 connection 视图，供执行与预览侧解析连接参数。 */

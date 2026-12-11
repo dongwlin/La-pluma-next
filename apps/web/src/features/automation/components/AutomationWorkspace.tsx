@@ -7,26 +7,29 @@ import { DeviceMonitorLayout } from '@/features/device-mirror'
 import { dismissNotice, notify } from '@/shared/notifications'
 import { useAutomationAvailability } from '@/features/runtime-status'
 import { useUserConfig } from '@/features/user-config'
+import {
+  nextDefaultName,
+  useExecutionPlanActions,
+  useExecutionProfiles,
+  type ExecutionPlanPatch,
+} from '@/features/execution-profiles'
 import { useResourceInvalidation, type ResourceInvalidation } from '@/features/resource-invalidation'
 import { testConnection as testAdbConnection } from '@/features/settings'
+import AutomationPlanCard from './AutomationPlanCard'
 import AutomationTaskEditor from './AutomationTaskEditor'
+import AutomationRunOutcomeCard from './AutomationRunOutcomeCard'
 import AutomationTaskFlowPanel from './AutomationTaskFlowPanel'
-import AutomationScheduleCard from './AutomationScheduleCard'
 import NotificationSettings from './NotificationSettings'
 import { AVAILABLE_TASKS } from './automationTaskCatalog'
 import { useAutomationExecution } from '../hooks/useAutomationExecution'
-import { useTaskFlowSorting } from '../hooks/useTaskFlowSorting'
+import { useListSorting } from '../hooks/useListSorting'
 import {
-  automationConfigAdapter,
+  createAutomationConfigAdapter,
   createDefaultAutomationDraft,
   toPersistedTaskFlow,
   toPersistedTaskFlowItem,
+  type AutomationTaskFlowItem,
 } from '../model/automationConfig'
-import {
-  createDefaultScheduleEntries,
-  normalizeScheduleEntries,
-  type ScheduleTimeEntry,
-} from '../model/automationSchedule'
 import {
   addTaskToFlow as appendTaskToFlow,
   findTaskFlowValidationFailure,
@@ -55,6 +58,7 @@ const AUTOMATION_CONFIG_NOTICE_ID = 'automation-config-save'
 const AUTOMATION_CONNECTION_NOTICE_ID = 'automation-connection-test'
 const AUTOMATION_DELETED_TASK_NOTICE_ID = 'automation-deleted-task'
 const AUTOMATION_RESTORE_BLOCKED_NOTICE_ID = 'automation-restore-blocked'
+const EMPTY_PLANS = [] as const
 
 interface DeletedTaskSnapshot {
   task: TaskFlowItem
@@ -69,16 +73,38 @@ export default function AutomationWorkspace() {
   const shouldReduceMotion = useReducedMotion()
   const { isAvailable: automationAvailable, unavailableMessage } = useAutomationAvailability()
   const {
+    document: profilesDocument,
+    profiles,
+    activeProfileId,
+    loadState: profilesLoadState,
+    loadError: profilesLoadError,
+    reload: reloadProfiles,
+  } = useExecutionProfiles()
+  const planActions = useExecutionPlanActions()
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null)
+  const plans = profilesDocument?.plans ?? EMPTY_PLANS
+  useEffect(() => {
+    if (!selectedPlanId) return
+    if (!plans.some(plan => plan.id === selectedPlanId)) setSelectedPlanId(null)
+  }, [plans, selectedPlanId])
+  const automationConfigAdapter = useMemo(
+    () => createAutomationConfigAdapter(activeProfileId ?? ''),
+    [activeProfileId],
+  )
+  const {
     isRunning,
     isStopping,
     isSubmitting,
     run,
     progress: executionProgress,
+    chainProgress: executionChainProgress,
     summary: executionSummary,
+    chainSummary: executionChainSummary,
     scheduleSummary: executionScheduleSummary,
     submitFlow,
+    submitPlan,
     stop: stopTaskFlow,
-  } = useAutomationExecution({ notify })
+  } = useAutomationExecution({ notify, profileId: activeProfileId })
 
   const showSuccess = (msg: string) => {
     notify(msg, 'success')
@@ -97,21 +123,29 @@ export default function AutomationWorkspace() {
     channel: configChannel,
     retry: retryConfigSave,
     reload: reloadConfig,
-  } = useUserConfig(automationConfigAdapter)
+  } = useUserConfig(automationConfigAdapter, { autoHydrate: Boolean(activeProfileId) })
 
-  // 协调器持有 task flow 与 schedule 的唯一草稿；页面只派生图标/参数表单等展示字段。
+  const chainProfileIndex = executionChainProgress?.currentProfileIndex ?? null
+  const chainProfile = executionChainProgress && chainProfileIndex !== null
+    ? profiles.find(profile => (
+        profile.id === executionChainProgress.profiles[chainProfileIndex]?.profileId
+      )) ?? null
+    : null
+  const activeFlow: readonly AutomationTaskFlowItem[] | undefined = chainProfile
+    ? chainProfile.taskFlow as readonly AutomationTaskFlowItem[]
+    : configDraft?.taskFlow
   const taskFlow = useMemo<TaskFlowItem[]>(() => (
-    (configDraft?.taskFlow ?? []).map(item => {
+    (activeFlow ?? []).flatMap(rawItem => {
+      if (!isRecord(rawItem) || typeof rawItem.id !== 'string') return []
+      const item = rawItem as unknown as AutomationTaskFlowItem
       const commandId = item.commandId || item.id.split('-')[0]
       const originalTask = AVAILABLE_TASKS.find(task => task.id === item.commandId || task.id === commandId)
-      return {
+      return [{
         ...item,
         paramFields: originalTask?.paramFields ?? [],
-      }
+      }]
     })
-  ), [configDraft?.taskFlow])
-  const scheduleEnabled = configDraft?.schedule.enabled ?? false
-  const scheduleEntries = configDraft?.schedule.entries ?? createDefaultScheduleEntries()
+  ), [activeFlow])
   const isRetryingConfigSave = configSyncState === 'saving'
   const isFlowEditingLocked = isSubmitting || isRunning
 
@@ -156,12 +190,13 @@ export default function AutomationWorkspace() {
     const current = configChannel.getState().draft ?? createDefaultAutomationDraft()
     updateConfig({ ...current, taskFlow: toPersistedTaskFlow(nextFlow) })
   }, [configChannel, updateConfig])
-  const sorting = useTaskFlowSorting({
-    flow: taskFlow,
+  const sorting = useListSorting({
+    items: taskFlow,
     disabled: isFlowEditingLocked,
     onCommit: commitTaskFlowOrder,
+    describeItem: task => task.name,
   })
-  const displayedTaskFlow = sorting.displayedFlow
+  const displayedTaskFlow = sorting.displayedItems
 
   const activeTaskId = selectedTaskId && displayedTaskFlow.some(task => task.id === selectedTaskId)
     ? selectedTaskId
@@ -332,18 +367,11 @@ export default function AutomationWorkspace() {
     }
   }
 
-  const updateSchedule = (next: { enabled?: boolean; entries?: ScheduleTimeEntry[] }) => {
-    const current = currentDraft()
-    updateConfig({
-      ...current,
-      schedule: {
-        enabled: next.enabled ?? current.schedule.enabled,
-        entries: normalizeScheduleEntries(next.entries ?? current.schedule.entries),
-      },
-    })
-  }
-
   const executeTaskFlow = async () => {
+    if (!activeProfileId) {
+      void showError('请先创建并选择执行配置')
+      return
+    }
     if (!automationAvailable) {
       void showError(unavailableMessage)
       return
@@ -357,6 +385,47 @@ export default function AutomationWorkspace() {
     }
 
     await submitFlow(displayedTaskFlow)
+  }
+
+  const applyPlanChange = async (planId: string, patch: ExecutionPlanPatch) => {
+    const result = await planActions.updatePlan(planId, patch)
+    if (!result.ok) showError(result.message)
+    else if (result.warning) notify(result.warning, 'warning')
+  }
+
+  const createPlan = async () => {
+    const result = await planActions.createPlan({
+      name: nextDefaultName('默认计划', plans.map(plan => plan.name)),
+      profileIds: activeProfileId ? [activeProfileId] : [],
+      failurePolicy: 'stop',
+      schedule: { enabled: false, times: [], pausedTimes: [] },
+      timezoneProfileId: activeProfileId ?? null,
+    })
+    if (!result.ok) {
+      showError(result.message)
+      return
+    }
+    setSelectedPlanId(result.planId)
+    showSuccess('计划已创建')
+  }
+
+  const deletePlan = async (planId: string): Promise<boolean> => {
+    const result = await planActions.deletePlan(planId)
+    if (!result.ok) {
+      showError(result.message)
+      return false
+    }
+    if (selectedPlanId === planId) setSelectedPlanId(null)
+    showSuccess('计划已删除')
+    return true
+  }
+
+  const runPlan = async (planId: string) => {
+    if (!automationAvailable) {
+      showError(unavailableMessage)
+      return
+    }
+    await submitPlan(planId)
   }
 
   // 养成计划或队列同步成功后，经资源失效端口通知本页。应用计划前 training 已
@@ -401,6 +470,21 @@ export default function AutomationWorkspace() {
     }
   }, [reloadConfig])
 
+  if (!activeProfileId) {
+    return (
+      <DeviceMonitorLayout variant="standard">
+        <ConfigLoadCard
+          failed={profilesLoadState === 'failed'}
+          title="自动化配置"
+          loadingMessage="正在读取执行配置…"
+          failedMessage="执行配置暂时不可用"
+          error={profilesLoadError ?? (profilesLoadState === 'ready' ? '尚未创建执行配置，请先在顶部新建配置' : null)}
+          onRetry={reloadProfiles}
+        />
+      </DeviceMonitorLayout>
+    )
+  }
+
   if (configLoadState !== 'ready') {
     return (
       <DeviceMonitorLayout variant="standard">
@@ -420,35 +504,41 @@ export default function AutomationWorkspace() {
     <DeviceMonitorLayout
         variant="workbench"
         sequence={(
-          <AutomationTaskFlowPanel
-            tasks={displayedTaskFlow}
-            activeTaskId={activeTaskId}
-            execution={{
-              isRunning,
-              isStopping,
-              isSubmitting,
-              automationAvailable,
-              unavailableMessage,
-              taskResults,
-              currentStep,
-              displaySummary,
-              runId: run?.runId ?? null,
-              onExecute: executeTaskFlow,
-              onStop: stopTaskFlow,
-            }}
-            sorting={{
-              draggedIndex: sorting.draggedIndex,
-              announcement: sorting.announcement,
-              disabled: isFlowEditingLocked,
-              registerItem: sorting.registerItem,
-              onPointerDown: sorting.handlePointerDown,
-              onKeyDown: sorting.handleKeyDown,
-            }}
-            onSelectTask={selectTaskForEditing}
-            onAddTask={addTaskToFlow}
-            onRemoveTask={removeTaskFromFlow}
-            onToggleTask={toggleTaskEnabled}
-          />
+          <div className="automation-sequence-column" data-monitor-area="sequence">
+            <AutomationTaskFlowPanel
+              tasks={displayedTaskFlow}
+              activeTaskId={activeTaskId}
+              execution={{
+                isRunning,
+                isStopping,
+                isSubmitting,
+                automationAvailable,
+                unavailableMessage,
+                taskResults,
+                currentStep,
+                onExecute: executeTaskFlow,
+                onStop: stopTaskFlow,
+              }}
+              sorting={{
+                draggedIndex: sorting.draggedIndex,
+                announcement: sorting.announcement,
+                disabled: isFlowEditingLocked,
+                registerItem: sorting.registerItem,
+                onPointerDown: sorting.handlePointerDown,
+                onKeyDown: sorting.handleKeyDown,
+              }}
+              executionProfileName={executionChainProgress ? chainProfile?.name ?? null : null}
+              onSelectTask={selectTaskForEditing}
+              onAddTask={addTaskToFlow}
+              onRemoveTask={removeTaskFromFlow}
+              onToggleTask={toggleTaskEnabled}
+            />
+            <AutomationRunOutcomeCard
+              summary={displaySummary}
+              runId={run?.runId ?? null}
+              chainSummary={executionChainSummary}
+            />
+          </div>
         )}
         editor={(
           <AutomationTaskEditor
@@ -468,14 +558,22 @@ export default function AutomationWorkspace() {
         )}
         support={(
           <>
-            <AutomationScheduleCard
-              enabled={scheduleEnabled}
-              entries={scheduleEntries}
-              disabled={isRunning}
-              onChange={updateSchedule}
+            <AutomationPlanCard
+              plans={plans}
+              profiles={profiles}
+              selectedPlanId={selectedPlanId}
+              locked={isFlowEditingLocked}
+              saving={planActions.busy}
+              chainProgress={executionChainProgress}
+              onSelectPlan={setSelectedPlanId}
+              onCreatePlan={createPlan}
+              onDeletePlan={deletePlan}
+              onChangePlan={applyPlanChange}
+              onRunPlan={runPlan}
+              onStopPlan={stopTaskFlow}
+              isStoppingPlan={isStopping}
               onError={showError}
             />
-
             <NotificationSettings />
           </>
         )}

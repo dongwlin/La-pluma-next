@@ -16,6 +16,7 @@ import { useAutomationAvailability } from '@/features/runtime-status'
 import { DeviceMonitorLayout } from '@/features/device-mirror'
 import { isTerminalRunState } from '@/features/task-execution'
 import { operBoxQueryOptions } from '@/features/game-data'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { useUserConfig } from '@/features/user-config'
 import { resetCopilotSetProgress as resetCopilotSetProgressRequest, uploadCopilotFile } from '../api'
 import { useCombatExecution } from '../hooks/useCombatExecution'
@@ -74,6 +75,7 @@ import {
   invalidateCopilotSetPlan,
   loadCopilotPreview as loadCopilotPreviewData,
 } from '../model/queries'
+import { combatKeys } from '../model/queryKeys'
 import { normalizeCopilotInput, parseCopilotUri, splitCopilotInputToArgs } from '../utils/copilotUri'
 import type {
   CombatMode,
@@ -236,13 +238,24 @@ export default function CombatWorkspace() {
   // 用户重置进度后，旧 run 的逐项结果不再属于当前预览。
   const [dismissedRunId, setDismissedRunId] = useState<string | null>(null)
   const [isDiscoveryOpen, setIsDiscoveryOpen] = useState(false)
+  const profileId = useCurrentExecutionProfileId()
+  // 切换执行配置后，预览与逐项进度属于上一配置：取消在途读取、清空预览并丢弃计划缓存，
+  // 下次预览按新 profileId 重新读取，不沿用另一配置的作业进度。
+  const previousProfileIdRef = useRef<string | null | undefined>(undefined)
+  useEffect(() => {
+    const previous = previousProfileIdRef.current
+    previousProfileIdRef.current = profileId
+    if (previous === undefined || previous === profileId) return
+    clearCopilotPreview()
+    queryClient.removeQueries({ queryKey: combatKeys.query('copilot-set-plan') })
+  }, [clearCopilotPreview, profileId, queryClient])
   const stagesQuery = useQuery({
     ...copilotStageCatalogQueryOptions(),
     enabled: isDiscoveryOpen,
   })
   const operBoxQuery = useQuery({
-    ...operBoxQueryOptions(),
-    enabled: isDiscoveryOpen,
+    ...operBoxQueryOptions(profileId ?? ''),
+    enabled: isDiscoveryOpen && Boolean(profileId),
   })
   const operatorOptions = useMemo(
     () => buildOperatorFilterOptions(operBoxQuery.data ?? null),
@@ -287,6 +300,7 @@ export default function CombatWorkspace() {
     stop,
   } = useCombatExecution({
     notify,
+    profileId,
     stopOnFailure: advancedParams.copilot?.executionStrategy === 'stop',
   })
 
@@ -320,7 +334,7 @@ export default function CombatWorkspace() {
 
     setIsResettingProgress(true)
     try {
-      const result = await resetCopilotSetProgressRequest(preview.id)
+      const result = await resetCopilotSetProgressRequest(preview.id, profileId ?? undefined)
       if (!result.success) {
         throw new Error(getErrorMessage(result))
       }
@@ -410,7 +424,7 @@ export default function CombatWorkspace() {
 
     const raid = normalizeRaidValue(activeSetRun.raid ?? advancedParams.copilot?.raid)
     void (async () => {
-      const copilots = await refreshCopilotSet(setId, raid)
+      const copilots = await refreshCopilotSet(setId, raid, profileId ?? '')
       if (!copilots?.length) return
       const currentRaid = normalizeRaidValue(configChannel.getState().draft?.advancedParams.copilot?.raid)
       const selected = syncQueueSet(
@@ -421,7 +435,7 @@ export default function CombatWorkspace() {
       )
       saveSelectedCopilotIndexes(selected, setId)
     })()
-  }, [activeSetPreview, activeSetRun, advancedParams.copilot?.raid, configChannel, configLoadState, refreshCopilotSet, saveSelectedCopilotIndexes, syncQueueSet])
+  }, [activeSetPreview, activeSetRun, advancedParams.copilot?.raid, configChannel, configLoadState, profileId, refreshCopilotSet, saveSelectedCopilotIndexes, syncQueueSet])
 
   const buildCommandArgs = (task: CombatTask): string[] => buildCombatCommandArgs(task.id, {
     input: taskInputs[task.id] || '',
@@ -621,6 +635,7 @@ export default function CombatWorkspace() {
         input: rawValue ?? (taskInputs['copilot'] || ''),
         mode: panelStores.copilotPreviewMode.get(),
         raid,
+        profileId: profileId ?? '',
       })
       if (outcome.status === 'cancelled') {
         if (pendingPreviewRequestRef.current === requestId) {
@@ -661,6 +676,7 @@ export default function CombatWorkspace() {
     loadCopilotPreview,
     panelStores.copilotPreviewMode,
     copilotSetSelections,
+    profileId,
     saveSelectedCopilotIndexes,
     syncQueueSet,
     taskInputs,
@@ -686,6 +702,7 @@ export default function CombatWorkspace() {
     const outcome = await loadCopilotPreviewData(queryClient, {
       target,
       raid: normalizeRaidValue(advancedParams.copilot?.raid),
+      profileId: profileId ?? '',
     }, {
       signal: controller.signal,
       force: false,

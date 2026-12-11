@@ -393,7 +393,8 @@ export function createResourceUpdateService(ports: ResourceUpdateServicePorts = 
     const run = runWithLease({
       source: 'resource-update',
       taskName: '同步 MAA 资源',
-      command: 'hot-update'
+      command: 'hot-update',
+      deviceKey: null
     }, () => performUpdate(options));
     activeUpdate = run;
     try {

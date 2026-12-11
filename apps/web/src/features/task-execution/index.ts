@@ -13,6 +13,7 @@ export type { AgentRequestOptions, TaskConfig } from './api'
 export {
   ExecutionController,
   executionController,
+  isTrackedProfileMatch,
 } from './controller/executionController'
 export type {
   ExecutionControllerApi,
@@ -29,6 +30,13 @@ export { summarizeRunStatus } from './model/runStatus'
 export type { GlobalRunPhase, GlobalRunStatus } from './model/runStatus'
 
 export {
+  readRunChainCurrentProfileIndex,
+  readRunChainProgress,
+  readRunChainResultMessage,
+  readRunChainSummary,
+} from './model/chainRun'
+
+export {
   ACTIVE_RUN_STATES,
   TERMINAL_RUN_STATES,
   findRunById,
@@ -40,6 +48,10 @@ export {
 export type {
   ActiveRunState,
   AgentRun,
+  RunChainProfileProgress,
+  RunChainProfileResult,
+  RunChainProfileStatus,
+  RunChainSummary,
   RunError,
   RunLease,
   RunLeaseOwner,

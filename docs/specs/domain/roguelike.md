@@ -75,7 +75,7 @@ maa-cli 0.7.8 只认识部分主题、模式与参数；黑流树海、界园常
 - `taskConfig === null` 时保持 `command=roguelike|reclamation` 与空格分隔参数，停止、轮询与结果展示不变。
 - 主题或模式不在 CLI 枚举内，或设置了仅声明 Core 参数名的字段时，改用 `command=run`，首参为任务前缀，`taskConfig={name,type:'Roguelike'|'Reclamation',params}`；服务端复用既有动态任务通路生成临时任务文件。
 - Core 参数由字段表 `coreParam`/`coreType` 生成；与 Core 布尔语义相反的开关按 `coreInvert` 取反；CLI 与 Core 缺省不一致的字段在动态任务中显式补齐（如补 `stop_when_investment_full:true`、刷开局补空 `blackflow_start_animals`/`blackflow_start_rewards`）。
-- 动态任务仍落到 `run_task`，幂等键、Run 身份、停止与终态提示与 CLI 共用控制器。
+- 动态任务仍落到 `run_task`，幂等键、Run 身份、停止与终态提示与 CLI 共用控制器。提交体携带当前执行配置 `profileId`，服务端据此解析连接与设备租约；本页只观察和停止该配置发起的 run，切换配置后不展示上一配置的执行投影。
 - 服务端两条通路都校验：动态任务由 `validateGameTaskParams` 校验主题/模式组合、字段类型、常乐节点目标、黑流动物/奖励与重启锚点模式；CLI 由 `validateRoguelikeCommandArgs` 在创建 Run 前预检，越界返回 `AGENT_VALIDATION_TASK_ARGS_INVALID`。
 
 ## 执行进度

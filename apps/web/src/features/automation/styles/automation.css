@@ -135,7 +135,14 @@
   }
 
   .automation-sequence-column {
+    position: sticky;
+    top: var(--layout-content-sticky-top);
+    display: flex;
+    min-height: 0;
+    max-height: calc(var(--layout-viewport-height, 100dvh) - var(--layout-navbar-height) - 2rem);
+    flex-direction: column;
     grid-area: sequence;
+    gap: 1.125rem;
   }
 
   .automation-editor-column {
@@ -157,7 +164,7 @@
         "sequence support";
     }
 
-    .automation-workspace-grid > :is(.automation-sequence-column, .automation-editor-column) {
+    .automation-workspace-grid > .automation-editor-column {
       align-self: stretch;
     }
   }
@@ -170,13 +177,11 @@
   }
 
   .automation-sequence-panel {
-    position: sticky;
-    top: var(--layout-content-sticky-top);
-    max-height: calc(var(--layout-viewport-height, 100dvh) - var(--layout-navbar-height) - 2rem);
+    flex: 0 1 auto;
   }
 
   @media (900px <= width < 1024px) {
-    .automation-sequence-panel {
+    .automation-sequence-column {
       max-height: calc(
         var(--layout-viewport-height, 100dvh) -
         var(--layout-content-sticky-top) -
@@ -188,12 +193,17 @@
 
   .automation-sequence-surface {
     display: flex;
-    min-height: 0;
+    min-height: 12rem;
     flex-direction: column;
   }
 
-  .automation-sequence-surface > .automation-flow-header {
+  :where(.automation-sequence-surface) > .automation-flow-header,
+  :where(.automation-sequence-surface) > .automation-sequence-footer {
     flex: 0 0 auto;
+  }
+
+  :where(.automation-sequence-surface) > .automation-sequence-list {
+    flex: 1 1 auto;
   }
 
   .automation-sequence-empty,
@@ -237,6 +247,7 @@
   .automation-sequence-list {
     display: grid;
     min-height: 0;
+    align-content: start;
     gap: 0;
     overflow-y: auto;
     margin: 0.5rem 0.75rem 0.75rem;
@@ -615,7 +626,7 @@
 
   .automation-side-card-heading {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
     padding: 0.875rem 1rem;
@@ -637,7 +648,11 @@
     flex: 0 0 auto;
     align-items: center;
     gap: 0.5rem;
-    padding-top: 0.125rem;
+  }
+
+  .automation-plan-picker {
+    min-width: 0;
+    width: 10rem;
   }
 
   .automation-card-switch {
@@ -653,14 +668,278 @@
     border-top: 1px solid var(--border);
   }
 
-  .automation-schedule-body {
+  .automation-plan-body {
     display: grid;
-    gap: 0.625rem;
-    padding: 0.75rem 1rem;
+    gap: 0.875rem;
+    padding: 0.875rem 1rem;
   }
 
-  .automation-schedule-times {
+  .automation-plan-section {
     display: grid;
+    gap: 0.5rem;
+  }
+
+  .automation-plan-section.is-inline-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .automation-plan-section-label {
+    flex: 0 0 auto;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .automation-plan-section-control {
+    min-width: 0;
+    flex: 0 0 10rem;
+  }
+
+  .automation-plan-section + .automation-plan-section {
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .automation-plan-section-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .automation-plan-section-count {
+    color: var(--tertiary-foreground);
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+  }
+
+  .automation-plan-schedule-hint {
+    color: var(--tertiary-foreground);
+    font-size: 0.75rem;
+    line-height: 1.45;
+  }
+
+  .automation-plan-profiles {
+    display: grid;
+    gap: 0.125rem;
+  }
+
+  .automation-plan-profile-row {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: 1.375rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.25rem;
+  }
+
+  .automation-plan-profile-drag {
+    display: inline-flex;
+    width: 1.375rem;
+    height: 2rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-md);
+    color: var(--tertiary-foreground);
+    cursor: grab;
+  }
+
+  .automation-plan-profile-drag:active {
+    cursor: grabbing;
+  }
+
+  .automation-plan-profile-drag:disabled {
+    cursor: default;
+  }
+
+  .automation-plan-profile-chain {
+    display: inline-flex;
+    width: 1.375rem;
+    height: 2rem;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .automation-plan-profile-name {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--foreground);
+    font-size: 0.875rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .automation-plan-profile-row[data-chain-status="running"] .automation-plan-profile-name {
+    color: var(--primary-strong);
+    font-weight: 600;
+  }
+
+  .automation-plan-profile-row[data-chain-status="pending"] .automation-plan-profile-name {
+    color: var(--muted-foreground);
+  }
+
+  .automation-plan-profile-row.is-chain-inactive .automation-plan-profile-name {
+    color: var(--tertiary-foreground);
+  }
+
+  .automation-plan-profile-row.is-excluded .automation-plan-profile-name {
+    color: var(--tertiary-foreground);
+  }
+
+  .automation-plan-profile-row.is-excluded .automation-plan-profile-drag {
+    visibility: hidden;
+  }
+
+  .automation-plan-profile-row.is-chain-inactive .automation-plan-profile-drag {
+    visibility: visible;
+  }
+
+  .automation-plan-profile-row.is-dragging {
+    opacity: 0.42;
+  }
+
+  .automation-plan-footer {
+    justify-content: stretch;
+  }
+
+  .automation-plan-empty {
+    display: grid;
+    gap: 0.75rem;
+    padding: 1rem;
+  }
+
+  .automation-plan-chain {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  /* 结果卡在列高不足时收缩并内部滚动：链结果与失败原因随配置数增长，
+    不可收缩会顶出粘性列。 */
+  .automation-outcome-card {
+    min-width: 0;
+    min-height: 0;
+    flex: 0 1 auto;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+  }
+
+  .automation-outcome-chain {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.875rem 1rem;
+    border-top: 1px solid var(--automation-hairline);
+  }
+
+  .automation-outcome-chain-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .automation-plan-chain-item {
+    display: grid;
+    gap: 0.25rem;
+    padding: 0.5rem 0.625rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+  }
+
+  .automation-plan-chain-item.is-current {
+    border-color: color-mix(in srgb, var(--primary) 45%, var(--border));
+    background: color-mix(in srgb, var(--primary) 4%, transparent);
+  }
+
+  .automation-plan-chain-heading {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.375rem;
+    color: var(--foreground);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+
+  .automation-plan-chain-name {
+    min-width: 0;
+    overflow: hidden;
+    flex: 1;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .automation-plan-status-icon {
+    flex: 0 0 auto;
+    color: var(--tertiary-foreground);
+  }
+
+  .automation-plan-chain-item[data-chain-status="running"] .automation-plan-status-icon,
+  .automation-plan-profile-row[data-chain-status="running"] .automation-plan-status-icon {
+    color: var(--primary);
+  }
+
+  .automation-plan-chain-item[data-chain-status="succeeded"] .automation-plan-status-icon,
+  .automation-plan-profile-row[data-chain-status="succeeded"] .automation-plan-status-icon {
+    color: var(--success-text);
+  }
+
+  .automation-plan-chain-item[data-chain-status="failed"] .automation-plan-status-icon,
+  .automation-plan-profile-row[data-chain-status="failed"] .automation-plan-status-icon {
+    color: var(--destructive-text);
+  }
+
+  .automation-plan-chain-counts {
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    line-height: 1.45;
+  }
+
+  .automation-plan-chain-error {
+    color: var(--destructive-text);
+    font-size: 0.75rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  .automation-schedule-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .automation-schedule-chip {
+    display: inline-flex;
+    height: 2.25rem;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0 0.25rem 0 0.625rem;
+    border-radius: var(--radius-lg);
+    background: var(--muted);
+    transition: box-shadow 160ms ease;
+  }
+
+  /* 输入框自身的焦点环被压掉后，芯片环是唯一的焦点指示：2px 实色满足
+     非文本对比要求（WCAG 2.4.11），并在聚焦时不降低透明度。 */
+  .automation-schedule-chip:focus-within {
+    box-shadow: inset 0 0 0 2px var(--primary);
+  }
+
+  .automation-schedule-chip.is-off {
+    opacity: 0.5;
+  }
+
+  .automation-schedule-chip.is-off:focus-within {
+    opacity: 1;
   }
 
   .automation-time-input {
@@ -671,59 +950,46 @@
     text-align: center;
   }
 
-  .automation-schedule-time-row.is-off .automation-time-input {
-    opacity: 0.55;
+  /* 芯片内的时间输入要去掉 Input 原语的边框、内边距、底色与焦点环；它们都来自
+     utilities 层，page 层只有用 !important 才能压过。 */
+  .automation-schedule-chip .automation-time-input {
+    width: 3.5rem;
+    flex: 0 0 3.5rem;
+    border: 0 !important;
+    background: transparent !important;
+    padding: 0 !important;
+    color: var(--foreground) !important;
+    font-size: 0.8125rem !important;
+    letter-spacing: 0.02em !important;
+    text-align: left;
   }
 
-  .automation-schedule-row-remove,
-  .automation-schedule-row-remove-placeholder {
-    flex: 0 0 2rem;
+  .automation-schedule-chip .automation-time-input:focus,
+  .automation-schedule-chip .automation-time-input:focus-visible {
+    border: 0 !important;
+    outline: none !important;
+    box-shadow: none !important;
   }
 
-  .automation-schedule-row-remove {
+  .automation-schedule-chip-remove {
+    width: 1.5rem;
+    height: 1.5rem;
+    flex: 0 0 1.5rem;
+    border-radius: 9999px;
     color: var(--tertiary-foreground);
   }
 
-  .automation-schedule-row-remove:hover:not(:disabled) {
-    background: var(--muted);
-    color: var(--destructive);
-  }
-
-  .automation-schedule-row-remove-placeholder {
-    display: block;
-  }
-
-  .automation-schedule-paused {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.75rem 1rem;
-  }
-
-  .automation-schedule-paused-times {
+  .automation-schedule-chip-add {
+    align-self: center;
+    flex: 0 0 auto;
+    border-style: dashed !important;
+    border-radius: var(--radius-lg);
     color: var(--muted-foreground);
-    font-size: 0.875rem;
-    font-variant-numeric: tabular-nums;
   }
 
-  .automation-schedule-timezone {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    padding: 0 1rem 0.5rem;
-    color: var(--tertiary-foreground);
-    font-size: 0.75rem;
-    line-height: 1.45;
-  }
-
-  .automation-schedule-timezone > span {
-    min-width: 0;
-  }
-
-  .automation-schedule-add {
-    color: var(--muted-foreground);
+  .automation-schedule-chip-add:hover:not(:disabled) {
+    border-color: var(--primary) !important;
+    color: var(--primary);
   }
 
   .automation-notification-channel {
@@ -1053,10 +1319,14 @@
   }
 
   @media (width < 900px) {
-    .automation-sequence-panel,
+    .automation-sequence-column,
     .automation-editor-panel {
       position: static;
       max-height: none;
+    }
+
+    .automation-sequence-panel {
+      flex: 0 0 auto;
     }
 
     .automation-sequence-list {
@@ -1120,7 +1390,6 @@
 
   [data-page-kind="automation"] :is(
     .automation-editor-heading > span,
-    .automation-schedule-paused-times,
     .automation-sequence-node
   ) {
     font-variant-numeric: tabular-nums;
@@ -1184,7 +1453,7 @@
     .automation-run-button,
     .automation-stop-button,
     .automation-test-connection,
-    .automation-schedule-add
+    .automation-schedule-chip-add
   ):active:not(:disabled) {
     transform: scale(0.98);
     transition-duration: 100ms;

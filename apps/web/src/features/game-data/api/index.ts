@@ -46,16 +46,16 @@ const isOperBoxPayload = (payload: unknown): boolean =>
 
 const isAllOperatorsPayload = (payload: unknown): boolean => Array.isArray(payload)
 
-export async function getDepotData(signal?: AbortSignal): Promise<ApiResponse> {
-  return readApiResponse(`${API_BASE_URL}/agent/data/depot`, {
+export async function getDepotData(profileId: string, signal?: AbortSignal): Promise<ApiResponse> {
+  return readApiResponse(`${API_BASE_URL}/agent/data/depot?profileId=${encodeURIComponent(profileId)}`, {
     signal,
     validate: isDepotPayload,
     invalidPayloadMessage: '仓库数据格式不正确',
   })
 }
 
-export async function getOperBoxData(signal?: AbortSignal): Promise<ApiResponse> {
-  return readApiResponse(`${API_BASE_URL}/agent/data/operbox`, {
+export async function getOperBoxData(profileId: string, signal?: AbortSignal): Promise<ApiResponse> {
+  return readApiResponse(`${API_BASE_URL}/agent/data/operbox?profileId=${encodeURIComponent(profileId)}`, {
     signal,
     validate: isOperBoxPayload,
     invalidPayloadMessage: '干员识别结果格式不正确',

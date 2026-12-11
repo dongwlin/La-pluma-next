@@ -3,14 +3,15 @@ import { CircleMinus, CirclePlus, GraduationCap, ListPlus, LoaderCircle, Pin, Tr
 import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { FieldHint, NumberField } from '@/shared/components'
-import { generateTrainingPlan } from '@/features/training'
-import { loadUserConfig } from '@/features/user-config'
+import { generateTrainingPlan, getTrainingQueue } from '@/features/training'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import type { StageConfig, TaskFlowItem, TaskParamField } from '../types'
 import {
   buildSmartStages,
   findTrainingOperators,
   insertSmartStages,
   isSmartStage,
+  normalizeStageTimes,
   removeSmartStages,
   removeStageAt,
   resolveStageList,
@@ -61,6 +62,7 @@ export default function AutomationStageEditor({
   onError,
 }: AutomationStageEditorProps) {
   const [isSmartStageLoading, setIsSmartStageLoading] = useState(false)
+  const profileId = useCurrentExecutionProfileId()
   const stages = resolveStageList(task.params.stages)
   const controlsDisabled = isRunning || !task.enabled
   const stageControlsDisabled = controlsDisabled || isSmartStageLoading
@@ -106,13 +108,13 @@ export default function AutomationStageEditor({
         return
       }
 
-      const queueResult = await loadUserConfig('training-queue')
-      if (!queueResult.success || !queueResult.data?.queue?.length) {
+      const queueResult = await getTrainingQueue(profileId ?? undefined)
+      if (!queueResult.success || !queueResult.data?.queue.length) {
         onError('智能养成队列为空，请先添加干员')
         return
       }
 
-      const planResult = await generateTrainingPlan({ mode: 'current' })
+      const planResult = await generateTrainingPlan({ mode: 'current', profileId: profileId ?? undefined })
       if (!planResult.success || !planResult.data) {
         onError('生成刷取计划失败')
         return
@@ -151,7 +153,7 @@ export default function AutomationStageEditor({
           const isSmartStageRow = isSmartStage(stageItem)
           const isPinnedStage = typeof stageItem === 'object' && stageItem.pinned === true
           const stageName = typeof stageItem === 'string' ? stageItem : stageItem.stage
-          const stageTimes = typeof stageItem === 'string' ? '' : (stageItem.times || '')
+          const stageTimes = typeof stageItem === 'string' ? '' : normalizeStageTimes(stageItem.times)
           const canDeleteStage = stages.length > 1 && !isSmartStageRow
           const suggestionsId = `${fieldId}-${stageIndex}-suggestions`
 
@@ -205,7 +207,7 @@ export default function AutomationStageEditor({
                     label={`${field.label} ${stageIndex + 1} 执行次数`}
                     value={stageTimes}
                     onValueChange={value => updateStageTimes(stageIndex, value)}
-                    placeholder="0"
+                    placeholder="不限"
                     disabled={stageControlsDisabled || isSmartStageRow}
                     min="0"
                     autoComplete="off"

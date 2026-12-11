@@ -46,7 +46,8 @@ maa-cli 命令结束时的 `Summary` 报告块由服务端合并为一条记录�
 
 ## 实时流生命周期
 
-- `GET /api/agent/logs/recent?lines=200`，客户端每 1250ms 读取最近 200 条；服务端校验与返回上限见[日志文件边界与检查点](../../architecture/backend-integrations.md#日志文件边界与检查点)。
+- `GET /api/agent/logs/recent?lines=200`，客户端每 1250ms 读取最近 200 条；服务端校验与返回上限见[日志文件边界与检查点](../../architecture/backend-integrations.md#日志文件边界与检查点)。可选 `runId`/`profileId` 只返回该范围的记录；不带条件时保持整份缓冲的窗口语义（多设备共享、跨设备淘汰）。
+- 调试截图接口 `GET /api/agent/debug-screenshots` 与清理接口同样接受可选 `profileId`，缺省使用活动配置。
 - 响应为数组，每条记录带进程实例内稳定的 `id` 与递增 `sequence`；淘汰或清空不重用序号，重启使用新实例身份。
 - 每次成功读取整体替换窗口，不累计归档；相同源事实与信封保留原数组引用，避免空轮询驱动列表更新。
 - 没有 cursor/since/offset 或按 Run 回读接口；Run 筛选只作用于已加载窗口。实时缓冲不是完整 Run 归档，MAA 历史文件也不是实时缓冲的备份。
@@ -80,10 +81,10 @@ maa-cli 命令结束时的 `Summary` 报告块由服务端合并为一条记录�
 
 | 项目 | 契约 |
 | --- | --- |
-| 列表 | `GET /agent/logs/files`，服务端按修改时间倒序；路径标识选择 |
-| 内容 | `GET /agent/logs/files/:encodedPath?lines=1000`；文件尾部窗口，服务端读取上限见[日志文件边界与检查点](../../architecture/backend-integrations.md#日志文件边界与检查点) |
+| 列表 | `GET /agent/logs/files?profileId=<uuid>`，服务端按修改时间倒序；路径标识选择。日志按设备作用域存放，`profileId` 缺省时使用活动配置 |
+| 内容 | `GET /agent/logs/files/:encodedPath?lines=1000&profileId=<uuid>`；文件尾部窗口，服务端读取上限见[日志文件边界与检查点](../../architecture/backend-integrations.md#日志文件边界与检查点) |
 | 覆盖 | 文件尾部窗口，不承诺完整文件或完整 Run |
-| 清理 | `POST /agent/logs/cleanup {maxSizeMB:10}`；保留最新文件，从最旧开始删到总量不超过上限；最新文件超限时单独保留；确认后刷新列表 |
+| 清理 | `POST /agent/logs/cleanup?profileId=<uuid> {maxSizeMB:10}`；保留最新文件，从最旧开始删到总量不超过上限；最新文件超限时单独保留；确认后刷新列表。只清理该配置对应设备的目录 |
 
 - 列表与读取各持独立请求序号与 AbortController；新选择、返回实时或 Activity 隐藏取消旧读取，迟到响应不能覆盖新来源。
 - 列表首次读取显示加载态；刷新按钮手动重读，tracked Run 进入终态时自动重读一次。列表失败保留旧列表并在区域内展示错误；读取失败保留选择，允许重试或换文件。成功刷新会更新选中文件元数据，普通列表缺失不自动退出历史模式。

@@ -11,11 +11,13 @@ import {
 } from '../api'
 import type { WebrtcStatusData } from '../types'
 import { useAutomationAvailability } from '@/features/runtime-status'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { usePreviewStore } from '../store/previewStore'
 import { usePageVisible } from '@/shared/hooks/usePageVisible'
 
 export function usePreviewInfrastructure() {
   const { isAvailable: automationAvailable, unavailableMessage } = useAutomationAvailability()
+  const profileId = useCurrentExecutionProfileId()
   const previewMode = usePreviewStore(state => state.mode)
   const pageVisible = usePageVisible()
   const [webrtcStatus, setWebrtcStatus] = useState<WebrtcStatusData | null>(null)
@@ -128,13 +130,17 @@ export function usePreviewInfrastructure() {
       setWebrtcActionError(unavailableMessage)
       return undefined
     }
+    if (!profileId) {
+      setWebrtcActionError('请先创建并选择执行配置')
+      return undefined
+    }
     const actionRevision = ++actionRevisionRef.current
     operationInFlightRef.current = 'preview'
     statusRequestRevisionRef.current += 1
     setWebrtcLoading('preview')
     setWebrtcActionError(null)
     try {
-      const result = await startWebrtc('default', 'mumu-la-pluma', signal)
+      const result = await startWebrtc(profileId, 'mumu-la-pluma', signal)
       if (!result.success) throw new Error(getErrorMessage(result))
       if (!result.data?.signalingUrl) throw new Error('预览服务未返回信令地址')
       if (!mountedRef.current || signal?.aborted || actionRevision !== actionRevisionRef.current) return undefined
@@ -187,7 +193,8 @@ export function usePreviewInfrastructure() {
             usePreviewStore.getState().setMode('off')
             return stopWebrtcAgent()
           }
-          return startWebrtcAgent()
+          if (!profileId) return Promise.resolve({ success: false, message: '请先创建并选择执行配置' })
+          return startWebrtcAgent(profileId)
         },
         !!webrtcStatus?.agentRunning,
       ),

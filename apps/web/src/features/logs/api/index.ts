@@ -35,8 +35,12 @@ export async function clearRealtimeLogs(signal?: AbortSignal): Promise<ApiRespon
   return parseJsonResponse(response)
 }
 
-export async function getLogFiles(signal?: AbortSignal): Promise<ApiResponse> {
-  return readApiResponse(`${API_BASE_URL}/agent/logs/files`, {
+const withProfileQuery = (path: string, profileId?: string): string => (
+  profileId ? `${path}${path.includes('?') ? '&' : '?'}profileId=${encodeURIComponent(profileId)}` : path
+)
+
+export async function getLogFiles(profileId?: string, signal?: AbortSignal): Promise<ApiResponse> {
+  return readApiResponse(withProfileQuery(`${API_BASE_URL}/agent/logs/files`, profileId), {
     signal,
     validate: isLogFilesPayload,
     invalidPayloadMessage: '日志文件列表格式不正确',
@@ -46,14 +50,18 @@ export async function getLogFiles(signal?: AbortSignal): Promise<ApiResponse> {
 export async function readLogFile(
   filePath: string,
   lines: number = 1000,
+  profileId?: string,
   signal?: AbortSignal,
 ): Promise<ApiResponse> {
   const encodedPath = encodeURIComponent(filePath)
-  return readApiResponse(`${API_BASE_URL}/agent/logs/files/${encodedPath}?lines=${lines}`, {
-    signal,
-    validate: isLogFilePayload,
-    invalidPayloadMessage: '日志文件内容格式不正确',
-  })
+  return readApiResponse(
+    withProfileQuery(`${API_BASE_URL}/agent/logs/files/${encodedPath}?lines=${lines}`, profileId),
+    {
+      signal,
+      validate: isLogFilePayload,
+      invalidPayloadMessage: '日志文件内容格式不正确',
+    },
+  )
 }
 
 /**
@@ -63,9 +71,10 @@ export async function readLogFile(
  */
 export async function cleanupLogs(
   maxSizeMB: number = 10,
+  profileId?: string,
   signal?: AbortSignal,
 ): Promise<ApiResponse> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/agent/logs/cleanup`, {
+  const response = await fetchWithAuth(withProfileQuery(`${API_BASE_URL}/agent/logs/cleanup`, profileId), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

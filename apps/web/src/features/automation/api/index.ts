@@ -23,38 +23,21 @@ const isInfrastScheduleDocumentPayload = (payload: unknown): boolean => (
 /**
  * 获取当前活动信息
  *
- * `clientType` 省略时不拼查询串，由服务端按连接 profile 的 `client_type`
- * 解析；显式传入仍作为请求级覆盖。
+ * `clientType` 省略时不拼该查询参数，由服务端按 profileId 对应连接配置的
+ * `client_type` 解析；显式传入仍作为请求级覆盖。
  */
-export async function getActivity(clientType?: string, signal?: AbortSignal): Promise<ApiResponse> {
-  const query = clientType ? `?clientType=${encodeURIComponent(clientType)}` : ''
-  return readApiResponse(`${API_BASE_URL}/agent/activity${query}`, {
+export async function getActivity(
+  profileId: string,
+  clientType?: string,
+  signal?: AbortSignal,
+): Promise<ApiResponse> {
+  const params = new URLSearchParams({ profileId })
+  if (clientType) params.set('clientType', clientType)
+  return readApiResponse(`${API_BASE_URL}/agent/activity?${params}`, {
     signal,
     validate: isActivityPayload,
     invalidPayloadMessage: '活动信息格式不正确',
   })
-}
-
-export async function setupSchedule(
-  scheduleId: string = 'default',
-  times: string[],
-  taskFlow: TaskFlowWireItem[]
-): Promise<ApiResponse> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/agent/schedules`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ scheduleId, times, taskFlow }),
-  })
-  return parseJsonResponse(response)
-}
-
-export async function stopSchedule(scheduleId: string = 'default'): Promise<ApiResponse> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/agent/schedules/${scheduleId}`, {
-    method: 'DELETE',
-  })
-  return parseJsonResponse(response)
 }
 
 export async function getScheduleExecutionStatus(signal?: AbortSignal): Promise<ApiResponse> {
@@ -74,11 +57,12 @@ export async function getScheduleExecutionStatus(signal?: AbortSignal): Promise<
 export interface ScheduleExecutionOptions {
   waitForCompletion?: boolean
   idempotencyKey?: string
+  profileId?: string
   signal?: AbortSignal
 }
 
 export async function executeScheduleNow(
-  scheduleId: string = 'default',
+  scheduleId: string,
   taskFlow: TaskFlowWireItem[],
   options: ScheduleExecutionOptions = {},
 ): Promise<ApiResponse> {
@@ -87,6 +71,7 @@ export async function executeScheduleNow(
 
   const body: Record<string, unknown> = { taskFlow }
   if (options.waitForCompletion !== undefined) body.waitForCompletion = options.waitForCompletion
+  if (options.profileId) body.profileId = options.profileId
 
   const response = await fetchWithAuth(`${API_BASE_URL}/agent/schedules/${scheduleId}/execute`, {
     method: 'POST',

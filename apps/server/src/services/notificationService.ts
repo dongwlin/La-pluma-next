@@ -169,6 +169,9 @@ export interface NotificationTaskSkip {
 
 export interface TaskCompletionInfo {
   taskName?: string;
+  profileId?: string;
+  profileName?: string;
+  profileNameInTitle?: boolean;
   totalTasks?: number;
   successTasks?: number;
   failedTasks?: number;
@@ -815,6 +818,7 @@ function gameTaskDeferredLine(deferred: unknown): string | null {
 export function buildTaskCompletionMessage(taskInfo: TaskCompletionInfo = {}): TaskCompletionMessage {
   const {
     taskName = '自动化任务',
+    profileName,
     totalTasks = 0,
     successTasks = 0,
     failedTasks = 0,
@@ -859,7 +863,14 @@ export function buildTaskCompletionMessage(taskInfo: TaskCompletionInfo = {}): T
     title = '任务完成（游戏结果未确认）';
   }
 
+  if (taskInfo.profileNameInTitle === true && typeof profileName === 'string' && profileName) {
+    title = `${title} · ${profileName}`;
+  }
+
   let content = `*${taskName}* 执行完成`;
+  if (typeof profileName === 'string' && profileName) {
+    content += `\n👤 *执行配置*: ${profileName}`;
+  }
 
   if (normalizedActions.length > 0) {
     const statusIcons: Record<string, string> = { success: '✅', skipped: '⏭️', failed: '❌' };

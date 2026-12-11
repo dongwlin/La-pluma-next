@@ -8,6 +8,7 @@ import {
   type OperatorDetailed,
 } from '@/features/game-data'
 import { OperatorSelectModal, type OperatorPickerOption } from '@/features/training'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { Button } from '@/shared/ui/button'
 import { Field, FieldDescription, FieldLegend, FieldLabel } from '@/shared/ui/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/select'
@@ -106,9 +107,10 @@ function PlanOperatorAvatar({ operatorId }: PlanOperatorAvatarProps) {
 export default function OperProgressPlansEditor({ plans, disabled, onChange }: OperProgressPlansEditorProps) {
   const [pickerPlanIndex, setPickerPlanIndex] = useState<number | null>(null)
   const editorId = useId().replace(/:/g, '')
+  const profileId = useCurrentExecutionProfileId()
   const catalogQuery = useQuery({
-    ...operatorCatalogQueryOptions(),
-    enabled: plans.some(plan => plan.name.trim() !== ''),
+    ...operatorCatalogQueryOptions(profileId ?? ''),
+    enabled: Boolean(profileId) && plans.some(plan => plan.name.trim() !== ''),
   })
   const planOperatorIds = useMemo(
     () => plans.map(plan => resolveOperProgressOperatorId(catalogQuery.data ?? EMPTY_OPERATORS, plan)),

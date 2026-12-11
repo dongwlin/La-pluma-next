@@ -13,7 +13,7 @@
 | `features/<domain>/` | 自持领域组件、hooks、纯模型、API、类型、样式与状态所有者 | 以 `index.ts` 为唯一对外入口；域内相对 import；不依赖 `pages` 或 `app` |
 | `shared/` | 通用 UI、协议传输、Query 基础设施、路由词汇、通用 hooks 与纯函数 | 不感知业务域；`shared/api` 不新增业务端点，`shared/query` 不持有领域资源 |
 
-页面域为 [总览](../specs/domain/dashboard.md)、[自动化](../specs/domain/automation.md)、[作业](../specs/domain/combat.md)、[肉鸽](../specs/domain/roguelike.md)、[养成](../specs/domain/training.md)、[统计与识别](../specs/domain/statistics.md)、[日志](../specs/domain/logs.md)、[设置](../specs/domain/settings.md)，各域的面板、模型、命令与回归入口集中在对应文档。跨页能力是非页面微域：`task-execution`、`user-config`、`game-data`、`resource-invalidation`、`runtime-status`、[device-mirror](../specs/domain/device-preview.md)、`operator-quotes`；非页面域仍有明确业务边界，不能成为任意端点的集合。
+页面域为 [总览](../specs/domain/dashboard.md)、[自动化](../specs/domain/automation.md)、[作业](../specs/domain/combat.md)、[肉鸽](../specs/domain/roguelike.md)、[养成](../specs/domain/training.md)、[统计与识别](../specs/domain/statistics.md)、[日志](../specs/domain/logs.md)、[设置](../specs/domain/settings.md)，各域的面板、模型、命令与回归入口集中在对应文档。跨页能力是非页面微域：`execution-profiles`、`task-execution`、`user-config`、`game-data`、`resource-invalidation`、`runtime-status`、[device-mirror](../specs/domain/device-preview.md)、`operator-quotes`；非页面域仍有明确业务边界，不能成为任意端点的集合。
 
 允许领域之间按公开面单向协作，例如 `statistics → training` 使用队列与材料命令、`runtime-status → task-execution` 消费运行投影；不要求领域之间零 import。`task-execution` 是特殊下层，只能依赖自身与 `shared`。分层与页面职责约束以实现 `apps/web/scripts/guardrails.ts` 为准。
 
@@ -24,8 +24,9 @@
 | Run 身份、生命周期和终态 | 服务端 Run；前端 `ExecutionController` 持有提交意图、持久化身份、观察与按身份停止 | 页面订阅控制器；不从请求结束、断网、页面隐藏或旧进程字段推断完成 |
 | 后端健康与全局运行展示 | `runtime-status` 的健康探针写连接健康；`useRunStatusProjection` 从控制器写 `statusStore.runStatus` | 健康与运行分开；`tasks/status.isRunning` 不写运行字段 |
 | 运行环境诊断 | `runtime-status` 的诊断会话与面板 | 保留能力，当前无页面挂载；重新接入时沿用懒加载、单在途、可取消，且不进入 Query、`statusStore` 或持久化 |
-| 自动化、作业和肉鸽配置草稿与提交 | `user-config` 协调器按 key 管理通道，域适配器负责 wire 编解码与完整提交 | 页面不建第二份串行队列；自动化配置与 schedule 两步都成功才确认同步 |
-| 设置与养成配置、命令 | settings 的 `connectionConfig`、`autoUpdateConfig`、`deviceConnection`、`updateCommands`；training 的 `queueCommands`、`settingsCommands`、`planCommands`、`planValidity` | 模块级所有者裁决迟到结果、pending 与计划前提；表单只编辑、订阅、发送意图 |
+| 自动化、作业和肉鸽配置草稿与提交 | `user-config` 协调器按 key 管理通道，域适配器负责 wire 编解码与完整提交 | 页面不建第二份串行队列；自动化按当前执行配置 UUID 建通道，提交只写该配置的 taskFlow |
+| 执行配置文档与当前配置 | `execution-profiles` 的文档 Query、命令与顶栏切换器 | 页面、Zustand 与设置面板不复制当前配置或 profile 列表；切换写服务端 `activeProfileId` 并发布 `profile` 作用域 |
+| 设置与养成配置、命令 | settings 的 `connectionConfig`、`autoUpdateConfig`、`deviceConnection`、`updateCommands`；training 的 `queueCommands`、`settingsCommands`、`planCommands`、`planValidity` | 模块级所有者裁决迟到结果、pending 与计划前提；表单只编辑、订阅、发送意图；设置草稿按 profile UUID 分所有者 |
 | 服务端只读资源 | 所属领域的 Query 定义与 key | 不在页面或 Zustand 再存一份可写资源；配置草稿、Run、日志与 WebRTC 会话不放进 Query |
 | Dashboard 完整展示快照 | `snapshotRefresher`、`snapshot` 与 `dashboardStore` 投影 | 五路业务读取全部成功且载荷有效才原子提交；单路失败保留上一份完整快照 |
 | 实时与历史日志 | `realtimeLogStream`、`historyLogSession` 与日志命令 | 页面不另建轮询或缓冲；过滤、折叠与导出是独立纯模型 |
@@ -37,10 +38,15 @@
 
 `QueryProvider` 注入应用级唯一 QueryClient，页面重挂载不重建缓存。默认值、重试分类、各资源 key 与覆盖策略见[前端数据层](data.md)。
 
+- `execution-profiles` 唯一持有服务端执行配置文档、profile 列表与当前 `activeProfileId`，并负责创建/切换与当前配置 taskFlow 落盘；其他域只读取当前 UUID 或经其公开命令修改。
 - `game-data` 唯一持有仓库、持有干员、干员目录与图标版本；training 与 statistics 共用其公开面。
 - `training` 持有队列、候选、状态计数、设置、计划与材料命令；`statistics` 持有掉落、开放关卡与识别命令编排。
+- 账户级 Query（仓库、持有干员、目录、掉落、队列、候选/计数、活动、schedule 投影与总览快照）的 key 带当前 `profileId`；请求同时把该 `profileId` 传给服务端，切换配置后以新 key 读取，不展示上一配置的缓存。`placeholderData` 只复用同一 profile 的旧值。
+- 账户级命令（识别解析、队列增删排序与设置、计划生成/应用/同步、训练候选读取）同样绑定当前 `profileId`；没有当前配置时不提交写入。掉落、材料与干员报价等游戏级读取保持全局。
+- 执行提交同时把当前 `profileId` 写入请求体与执行身份；作业集、作业队列、通用任务与肉鸽按该配置解析连接与账户进度。执行身份记录的 `profileId` 参与页面归属判断：战斗、肉鸽与 Dashboard 只观察、继续和停止当前配置发起的 run，切换配置后上一配置的 run 不再出现在本页执行投影中。
+- Dashboard 从 Run 快照的 `activeRuns` 读取全部活动 run，并按 Run 的 `profileId`（链式执行回退到 `progress.profiles[].profileName`）展示各配置的并发状态与进度；当前配置的 run 单独标记，其它配置的 run 不阻止当前配置启动，设备冲突由服务端按设备租约拒绝。
 - `automation` 持有活动与 schedule 执行投影；Dashboard 经领域 Query 并发读取活动、schedule 执行、队列、今日掉落、今日开放关卡，协调读取强制新鲜且不叠加重试。
-- `settings` 持有连接、版本与配置目录；`device-mirror` 持有预览会话、截图采样、基础设施操作与设备采样。
+- `settings` 持有连接、版本与配置目录；连接与实例选项草稿按当前 profile UUID 分所有者，写入 `<uuid>.toml`；`device-mirror` 持有预览会话、截图采样、基础设施操作与设备采样。
 
 配置与命令写入不经过只读 Query 生命周期。写成功后领域命令刷新自己的缓存并经失效端口通知受影响资源，失败不发布虚假成功。失效 hook 在 Activity 隐藏时注销，恢复后按 revision 补发隐藏期间错过的失效；完整作用域映射见[前端数据层](data.md#4-共享资源归属与失效端口)。
 
@@ -76,6 +82,8 @@ API 路径相对于 `/api/agent`。
 | 作业集 `app`/`cli` 模式别名 | 服务端 `normalizeCopilotSetMode` 把缺省、`app`、`cli` 统一为 `continuous`；`combatConfig` 把旧 `app` 迁成 UI 的 `cli` | 持久化与外部请求兼容仍在，保留；`manual` 独立保留逐关等待 |
 | `la-pluma-copilot-queue-v1` 本地作业队列 | `copilotQueueStorage` 读写带版本信封 `{version:1, entries:[...]}`，`useCopilotQueue` 初始化读取、每次变更写回 | 独立本地键，保留；版本不符、损坏、缺字段、重复 URI 或超限时降级为空/截断，不清空旧数据；升级须新增版本或迁移 |
 | `maa-task-flow-execution` 旧断点 | `useAutomationExecution` 首份快照后调用 `migrateLegacyFlowCheckpoint`，是该键唯一生产读取路径 | 接受单条断点有效期 24 小时、最多 60 秒未来偏差；只关联已有 Run，不重提 |
+| `maa-task-flow`、`maa-schedule` 旧自动化草稿 | `automationConfig` 适配器只在 `maa-execution-profiles-v2` 不存在时读取一次，随后迁入当前配置并删除旧键 | 新草稿按 profile UUID 存于 `maa-execution-profiles-v2`；旧 pending 标记迁移到新键后由协调器提交 |
+| `automation-tasks` 服务端配置 | 迁移后服务端以 `execution-profiles` 文档为唯一来源；旧 key 仅由 training 的 settle 检查残留 pending | 新写入不再调用 `saveUserConfig('automation-tasks')` |
 | 未纳管的 Telegram 流程执行 | `telegramBotService` 直接调用 `schedulerService.executeScheduleNow`，没有 HTTP Run 包装；`runSnapshotService` 保留进程/schedule/lease 占用投影 | 保留外部占用识别；没有持有设备的 Run 时投影为 `external`，不能认领成页面 Run |
 
 `GET /runs/current` 仍保留顶层旧任务字段，并新增 `run`、`activeRuns`、`lastRun`、`occupancy`；新增字段不授权删除旧字段，空快照或观察失败也不能当作成功终态。

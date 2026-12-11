@@ -1,7 +1,14 @@
 import { execMaaCommand, execDynamicTask, execDynamicTasks } from '../services/maaExecutionService.ts';
-import { stopCurrentTask } from '../services/maaProcessService.ts';
-import { executeScheduleNow, getScheduledTaskFlowPlan, stopScheduleExecution } from '../services/schedulerService.ts';
+import { stopRunTask, stopUnownedTasks } from '../services/maaProcessService.ts';
+import type { MaaStopResult } from '../services/maaProcessService.ts';
+import {
+  executeScheduleNow,
+  getScheduledTaskFlowPlan,
+  getScheduleExecutionStatus,
+  stopScheduleExecution
+} from '../services/schedulerService.ts';
 import { loadUserConfig } from '../services/configStorageService.ts';
+import { getExecutionProfile, resolveActiveProfileId } from '../services/executionProfileService.ts';
 import {
   createDailyFlowExecutionError,
   executePreflightAgentTask,
@@ -98,7 +105,7 @@ import {
 import type { RoguelikeStopIntent } from '../services/roguelikeStopIntentService.ts';
 import { createLogger } from '../utils/logger.ts'
 import { withExecutionLogContext } from '../utils/logContext.ts'
-import { resolveRequestConnection } from './requestConnection.ts';
+import { resolveRequestConnection, resolveRequestProfileId } from './requestConnection.ts';
 import {
   isRecord,
   isStopped,
@@ -422,7 +429,14 @@ export async function executeTrackedAgentAction(
   const runId = reservation.run.runId;
   // 执行上下文跟随 Run 本身：请求返回后的子进程输出与后台收尾仍记录同一个
   // runId/operationId，不能把 HTTP 请求结束当作执行完成。
-  const executionLogContext = { runId, operationId };
+  const executionProfileId = isRecord(metadata) && typeof metadata.profileId === 'string'
+    ? metadata.profileId
+    : undefined;
+  const executionLogContext = {
+    runId,
+    operationId,
+    ...(executionProfileId ? { profileId: executionProfileId } : {})
+  };
   const admissionPersistenceError = await persistAgentRunMutation(
     runId,
     'Agent run 接受状态持久化失败，已阻止执行'
@@ -443,8 +457,8 @@ export async function executeTrackedAgentAction(
     if (run.state === 'stopping' || TERMINAL_RUN_STATES.has(run.state)) {
       // A stop landed between the pre-start gate and the spawn: kill what just started.
       try {
-        stopCurrentTask();
-        stopScheduleExecution();
+        stopRunTask(runId);
+        stopRunScheduleExecution(runId, operationId);
       } catch (error) {
         logger.error('停止已取消的执行进程失败', { runId, error: errorMessageOf(error) });
       }
@@ -601,6 +615,7 @@ interface StartDailyFlowBackgroundOptions {
   taskFlow: unknown[];
   lifecycle: TrackedExecutionLifecycle;
   runId: string;
+  profileId?: string;
   legacyBusyCode: string | null;
   acceptedResult: unknown;
 }
@@ -615,6 +630,7 @@ function startDailyFlowBackground({
   taskFlow,
   lifecycle,
   runId,
+  profileId,
   legacyBusyCode,
   acceptedResult
 }: StartDailyFlowBackgroundOptions): Promise<unknown> {
@@ -642,7 +658,7 @@ function startDailyFlowBackground({
           lifecycle.onStarted?.();
           resolve(acceptedResult);
         }
-      }, { runId });
+      }, { runId, profileId });
     } catch (error) {
       reject(error);
       return;
@@ -668,6 +684,7 @@ function startDailyFlowBackground({
 interface TrackedDailyFlowOptions {
   scheduleId: string;
   taskFlow: unknown[];
+  profileId?: string;
   waitForCompletion?: boolean;
   metadata?: unknown;
   legacyBusyCode?: string | null;
@@ -683,6 +700,7 @@ function executeTrackedDailyFlow(
   {
     scheduleId,
     taskFlow,
+    profileId,
     waitForCompletion = true,
     metadata,
     legacyBusyCode = null,
@@ -701,7 +719,7 @@ function executeTrackedDailyFlow(
     metadata,
     execute: async (lifecycle, { runId }) => {
       if (waitForCompletion) {
-        const result = await executeScheduleNow(scheduleId, taskFlow, lifecycle, { runId });
+        const result = await executeScheduleNow(scheduleId, taskFlow, lifecycle, { runId, profileId });
         const failure = createDailyFlowExecutionError(result);
         if (failure) throw mapLegacyBusyError(failure, legacyBusyCode);
         return { ...result, scheduleId, totalSteps, ...extraResult };
@@ -712,6 +730,7 @@ function executeTrackedDailyFlow(
         taskFlow,
         lifecycle,
         runId,
+        profileId,
         legacyBusyCode,
         acceptedResult: {
           success: true,
@@ -814,6 +833,7 @@ interface CopilotSetExecutionOptions {
   selectedIndexes: number[];
   options: Record<string, unknown>;
   waitForCompletion: boolean;
+  profileId?: string;
 }
 
 function executeContinuousCopilotSet(
@@ -824,20 +844,27 @@ function executeContinuousCopilotSet(
     raid,
     selectedIndexes,
     options,
-    waitForCompletion
+    waitForCompletion,
+    profileId
   }: CopilotSetExecutionOptions
 ): Promise<unknown> {
   return executeTrackedAgentAction(req, res, {
     operationId: 'run_copilot_set',
-    input: { setId, mode: 'continuous', raid, selectedIndexes, options },
-    metadata: { taskName: `作业集 ${setId}`, taskType: 'copilot-set', setId, mode: 'continuous' },
+    input: { setId, mode: 'continuous', raid, selectedIndexes, options, ...(profileId ? { profileId } : {}) },
+    metadata: {
+      taskName: `作业集 ${setId}`,
+      taskType: 'copilot-set',
+      setId,
+      mode: 'continuous',
+      ...(profileId ? { profileId } : {})
+    },
     waitForCompletion,
     successMessage: result => resultMessage(result) || '作业集执行完成',
     acceptedMessage: '作业集任务已接受',
     stoppedMessage: result => resultMessage(result) || '作业集已停止',
     execute: async (lifecycle, { runId }) => {
       if (waitForCompletion) {
-        return runContinuousCopilotSet({ runId, setId, raid, selectedIndexes, options, lifecycle });
+        return runContinuousCopilotSet({ runId, setId, raid, selectedIndexes, options, lifecycle, profileId });
       }
       return startCopilotBackground<CopilotSetPreparedInfo>({
         runId,
@@ -847,7 +874,8 @@ function executeContinuousCopilotSet(
           raid,
           selectedIndexes,
           options,
-          lifecycle: wrappedLifecycle
+          lifecycle: wrappedLifecycle,
+          profileId
         }),
         lifecycle,
         settleOnFinish: true,
@@ -875,13 +903,20 @@ function executeManualCopilotSet(
     raid,
     selectedIndexes,
     options,
-    waitForCompletion
+    waitForCompletion,
+    profileId
   }: CopilotSetExecutionOptions
 ): Promise<unknown> {
   return executeTrackedAgentAction(req, res, {
     operationId: 'run_copilot_set',
-    input: { setId, mode: 'manual', raid, selectedIndexes, options },
-    metadata: { taskName: `作业集 ${setId}`, taskType: 'copilot-set', setId, mode: 'manual' },
+    input: { setId, mode: 'manual', raid, selectedIndexes, options, ...(profileId ? { profileId } : {}) },
+    metadata: {
+      taskName: `作业集 ${setId}`,
+      taskType: 'copilot-set',
+      setId,
+      mode: 'manual',
+      ...(profileId ? { profileId } : {})
+    },
     waitForCompletion,
     settleOnReturn: false,
     successMessage: result => resultMessage(result) || '作业集执行完成',
@@ -889,7 +924,15 @@ function executeManualCopilotSet(
     stoppedMessage: result => resultMessage(result) || '作业集已停止',
     execute: async (lifecycle, { runId }) => {
       if (waitForCompletion) {
-        const outcome = await startManualCopilotSet({ runId, setId, raid, selectedIndexes, options, lifecycle });
+        const outcome = await startManualCopilotSet({
+          runId,
+          setId,
+          raid,
+          selectedIndexes,
+          options,
+          lifecycle,
+          profileId
+        });
         return outcome.result;
       }
       return startCopilotBackground<CopilotSetPreparedInfo>({
@@ -900,7 +943,8 @@ function executeManualCopilotSet(
           raid,
           selectedIndexes,
           options,
-          lifecycle: wrappedLifecycle
+          lifecycle: wrappedLifecycle,
+          profileId
         }),
         lifecycle,
         settleOnFinish: false,
@@ -1140,6 +1184,7 @@ interface CopilotQueueExecutionOptions {
   entries: CopilotQueueEntryInput[];
   options: Record<string, unknown>;
   waitForCompletion: boolean;
+  profileId?: string;
 }
 
 function queueMetadata(
@@ -1161,13 +1206,14 @@ function executeContinuousCopilotQueue(
     failurePolicy,
     entries,
     options,
-    waitForCompletion
+    waitForCompletion,
+    profileId
   }: CopilotQueueExecutionOptions
 ): Promise<unknown> {
   return executeTrackedAgentAction(req, res, {
     operationId: 'run_copilot_queue',
-    input: { queueId, name, mode: 'continuous', failurePolicy, entries, options },
-    metadata: queueMetadata(queueId, name, 'continuous', failurePolicy),
+    input: { queueId, name, mode: 'continuous', failurePolicy, entries, options, ...(profileId ? { profileId } : {}) },
+    metadata: { ...queueMetadata(queueId, name, 'continuous', failurePolicy), ...(profileId ? { profileId } : {}) },
     waitForCompletion,
     successMessage: result => resultMessage(result) || '作业队列执行完成',
     acceptedMessage: '作业队列任务已接受',
@@ -1182,7 +1228,8 @@ function executeContinuousCopilotQueue(
           mode: 'continuous',
           failurePolicy,
           options,
-          lifecycle
+          lifecycle,
+          profileId
         });
       }
       return startCopilotBackground<CopilotQueuePreparedInfo>({
@@ -1195,7 +1242,8 @@ function executeContinuousCopilotQueue(
           mode: 'continuous',
           failurePolicy,
           options,
-          lifecycle: wrappedLifecycle
+          lifecycle: wrappedLifecycle,
+          profileId
         }),
         lifecycle,
         settleOnFinish: true,
@@ -1225,13 +1273,14 @@ function executeManualCopilotQueue(
     failurePolicy,
     entries,
     options,
-    waitForCompletion
+    waitForCompletion,
+    profileId
   }: CopilotQueueExecutionOptions
 ): Promise<unknown> {
   return executeTrackedAgentAction(req, res, {
     operationId: 'run_copilot_queue',
-    input: { queueId, name, mode: 'manual', failurePolicy, entries, options },
-    metadata: queueMetadata(queueId, name, 'manual', failurePolicy),
+    input: { queueId, name, mode: 'manual', failurePolicy, entries, options, ...(profileId ? { profileId } : {}) },
+    metadata: { ...queueMetadata(queueId, name, 'manual', failurePolicy), ...(profileId ? { profileId } : {}) },
     waitForCompletion,
     settleOnReturn: false,
     successMessage: result => resultMessage(result) || '作业队列执行完成',
@@ -1247,7 +1296,8 @@ function executeManualCopilotQueue(
           mode: 'manual',
           failurePolicy,
           options,
-          lifecycle
+          lifecycle,
+          profileId
         });
         return outcome.result;
       }
@@ -1261,7 +1311,8 @@ function executeManualCopilotQueue(
           mode: 'manual',
           failurePolicy,
           options,
-          lifecycle: wrappedLifecycle
+          lifecycle: wrappedLifecycle,
+          profileId
         }),
         lifecycle,
         settleOnFinish: false,
@@ -1387,7 +1438,8 @@ export async function executeCopilotQueue(
     failurePolicy: request.failurePolicy,
     entries: request.entries,
     options: request.options,
-    waitForCompletion: request.waitForCompletion
+    waitForCompletion: request.waitForCompletion,
+    profileId: await readRequestProfileId(req.body)
   };
   if (request.mode === 'manual') return executeManualCopilotQueue(req, res, execution);
   return executeContinuousCopilotQueue(req, res, execution);
@@ -1463,6 +1515,7 @@ interface StartFightBackgroundOptions {
   runId: string;
   stages: readonly FightStageEntry[];
   options: FightRequestOptions;
+  profileId?: string;
   lifecycle: TrackedExecutionLifecycle;
   plan: unknown;
   acceptedResult: unknown;
@@ -1472,6 +1525,7 @@ function startFightBackground({
   runId,
   stages,
   options,
+  profileId,
   lifecycle,
   plan,
   acceptedResult
@@ -1494,6 +1548,7 @@ function startFightBackground({
     const task = executeFightStages({
       stages,
       options,
+      profileId,
       taskName: 'Agent: 理智作战',
       lifecycle: {
         onBeforeStart: () => lifecycle.onBeforeStart?.(),
@@ -1525,12 +1580,14 @@ function startFightBackground({
   });
 }
 
-async function loadAutomationTaskFlow(overrideTaskFlow: unknown = null): Promise<unknown[]> {
+async function loadAutomationTaskFlow(overrideTaskFlow: unknown = null, profileId?: string): Promise<unknown[]> {
   if (Array.isArray(overrideTaskFlow)) return overrideTaskFlow;
-  const saved = await loadUserConfig('automation-tasks');
-  if (!saved.success) return [];
-  const taskFlow = readField(saved.data, 'taskFlow');
-  return Array.isArray(taskFlow) ? taskFlow : [];
+  const profile = await getExecutionProfile(profileId ?? await resolveActiveProfileId());
+  return Array.isArray(profile.taskFlow) ? profile.taskFlow : [];
+}
+
+function readRequestProfileId(input: unknown): Promise<string | undefined> {
+  return resolveRequestProfileId({ body: input });
 }
 
 function sendStopSuccess(
@@ -1577,27 +1634,16 @@ function sendStopAlreadyTerminal(
   }, '任务已经结束');
 }
 
-function sendStopTargetNotCurrent(
-  res: ExecutionResponseWriter,
-  req: MaybeApiRequest,
-  requestedRunId: string,
-  run: AgentRunDto,
-  currentRunId: string | null
-): void {
-  if (run.state === 'stopping') {
-    sendSuccess(res, req, {
-      stopRequested: true,
-      deviceStopRequested: false,
-      alreadyStopping: true,
-      run
-    }, '任务正在终止');
-    return;
-  }
-  sendError(res, req, agentError('AGENT_RUN_NOT_CURRENT', '目标 run 不是当前执行，未发送终止命令', {
-    statusCode: 409,
-    details: { requestedRunId, currentRunId },
-    retryable: false
-  }));
+const SCHEDULE_BACKED_OPERATIONS: ReadonlySet<string> = new Set(['run_daily_flow', 'run_daily_chain']);
+
+/**
+ * 流程执行器是进程内单例并按 schedule.runId 标识当前流程：只有目标 Run 确实
+ * 持有流程时才下发流程停止，避免旧 Run 的停止请求中断另一条正在执行的流程。
+ */
+function stopRunScheduleExecution(runId: string, operationId: string): boolean {
+  if (!SCHEDULE_BACKED_OPERATIONS.has(operationId)) return false;
+  if (getScheduleExecutionStatus().runId !== runId) return false;
+  return stopScheduleExecution();
 }
 
 async function stopRequestedRun(
@@ -1667,12 +1713,6 @@ async function stopRequestedRun(
     }, '已取消尚未开始的执行');
   }
 
-  const currentRun = getCurrentAgentRun();
-  if (!currentRun || currentRun.runId !== requestedRunId) {
-    cancelRoguelikeStopIntent(requestedRunId);
-    return sendStopTargetNotCurrent(res, req, requestedRunId, requestedRun, currentRun?.runId || null);
-  }
-
   if (mode === 'after-combat') {
     const outcome = await beginRoguelikeStopIntent(requestedRunId);
     if (outcome.status !== 'immediate') {
@@ -1691,35 +1731,51 @@ async function stopRequestedRun(
     const latestRun = getAgentRun(requestedRunId);
     if (!latestRun) return sendStopRunNotFound(res, req, requestedRunId);
     if (TERMINAL_RUN_STATES.has(latestRun.state)) return sendStopAlreadyTerminal(res, req, latestRun);
-    const latestCurrent = getCurrentAgentRun();
-    if (!latestCurrent || latestCurrent.runId !== requestedRunId) {
-      cancelRoguelikeStopIntent(requestedRunId);
-      return sendStopTargetNotCurrent(res, req, requestedRunId, latestRun, latestCurrent?.runId || null);
-    }
   }
 
-  const task = stopCurrentTask();
-  const scheduleStopped = stopScheduleExecution();
-  const deviceStopRequested = task.success || scheduleStopped;
+  const alreadyStopping = requestedRun.state === 'stopping';
+  // 先记录 run 意图再发设备命令：执行器按 stopping 退出，进程退出按 stopped 结算。
   const { run } = requestAgentRunStop(requestedRunId);
+  const task = stopRunTask(requestedRunId);
+  const scheduleStopped = stopRunScheduleExecution(requestedRunId, requestedRun.operationId);
+  const deviceStopRequested = task.success || scheduleStopped;
   return sendStopSuccess(res, req, run.runId, {
     task,
     scheduleStopped,
     stopRequested: true,
     deviceStopRequested,
+    ...(alreadyStopping ? { alreadyStopping: true } : {}),
     run
-  }, '已发送终止请求');
+  }, alreadyStopping ? '任务正在终止' : '已发送终止请求');
 }
 
+function mergeStopResults(primary: MaaStopResult, secondary: MaaStopResult): MaaStopResult {
+  if (primary.success) return primary;
+  if (secondary.success) return secondary;
+  return primary.message === '当前没有正在运行的任务' ? secondary : primary;
+}
+
+/**
+ * 旧式无 `runId` 停止：只停止没有 Run 身份的受管进程（Telegram 指令、自动更新）
+ * 与当前 Run 自己的子进程/流程；设备并发时不能连带终止其它设备的执行。
+ */
 async function stopCurrentExecution(
   res: ExecutionResponseWriter,
   req: MaybeApiRequest
 ): Promise<unknown> {
   releaseAllRoguelikeStopIntents();
-  const task = stopCurrentTask();
-  const scheduleStopped = stopScheduleExecution();
-  const deviceStopRequested = task.success || scheduleStopped;
   const currentRun = getCurrentAgentRun();
+  const task = mergeStopResults(
+    stopUnownedTasks(),
+    currentRun ? stopRunTask(currentRun.runId) : { success: false, message: '当前没有正在运行的任务' }
+  );
+  const schedule = getScheduleExecutionStatus();
+  const scheduleOwnedByCurrent = currentRun !== null && schedule.runId === currentRun.runId;
+  const scheduleUnowned = schedule.isRunning && schedule.runId === null;
+  const scheduleStopped = scheduleOwnedByCurrent || scheduleUnowned
+    ? stopScheduleExecution()
+    : false;
+  const deviceStopRequested = task.success || scheduleStopped;
 
   if (currentRun?.operationId === 'run_copilot_set') {
     const setStop = requestCopilotSetRunStop(currentRun.runId);
@@ -1786,11 +1842,26 @@ export async function executeCopilotSet(
   }
   const { mode, raid, selectedIndexes, options, waitForCompletion } =
     normalizeCopilotSetExecutionRequest(req.body || {});
+  const profileId = await readRequestProfileId(req.body);
 
   if (mode === 'manual') {
-    return executeManualCopilotSet(req, res, { setId, raid, selectedIndexes, options, waitForCompletion });
+    return executeManualCopilotSet(req, res, {
+      setId,
+      raid,
+      selectedIndexes,
+      options,
+      waitForCompletion,
+      profileId
+    });
   }
-  return executeContinuousCopilotSet(req, res, { setId, raid, selectedIndexes, options, waitForCompletion });
+  return executeContinuousCopilotSet(req, res, {
+    setId,
+    raid,
+    selectedIndexes,
+    options,
+    waitForCompletion,
+    profileId
+  });
 }
 
 export async function continueCopilotSetAction(
@@ -1813,14 +1884,17 @@ export async function executeSchedule(
     return sendError(res, req, agentError('AGENT_VALIDATION_TASK_FLOW_INVALID', '任务流程格式无效', { statusCode: 400 }));
   }
   const waitForCompletion = parseWaitForCompletion(requestBody.waitForCompletion);
+  const profileId = await readRequestProfileId(requestBody);
   return executeTrackedDailyFlow(req, res, {
     scheduleId,
     taskFlow,
+    profileId,
     waitForCompletion,
     metadata: {
       taskName: `任务流程 ${scheduleId}`,
       taskType: 'schedule',
       scheduleId,
+      ...(profileId ? { profileId } : {}),
       trigger: 'schedule-api'
     },
     legacyBusyCode: 'AGENT_SCHEDULE_ALREADY_RUNNING',
@@ -1834,11 +1908,12 @@ export async function startGame(
 ): Promise<unknown> {
   const waitForCompletion = parseWaitForCompletion(readField(req.body, 'waitForCompletion'));
   const { clientType, address } = await resolveRequestConnection(req, { allowOverrides: true })
+  const profileId = await resolveRequestProfileId(req);
   return executeTrackedAgentAction(req, res, {
     operationId: 'start_game',
-    input: { clientType, address, waitForCompletion },
+    input: { ...(profileId ? { profileId } : {}), clientType, address, waitForCompletion },
     waitForCompletion,
-    metadata: { taskName: '启动游戏', taskType: 'agent' },
+    metadata: { taskName: '启动游戏', taskType: 'agent', ...(profileId ? { profileId } : {}) },
     execute: lifecycle => execMaaCommand(
       'startup',
       [clientType, '-a', address],
@@ -1846,7 +1921,9 @@ export async function startGame(
       'agent',
       waitForCompletion,
       false,
-      lifecycle
+      lifecycle,
+      undefined,
+      profileId
     ),
     successMessage: '游戏启动命令执行完成',
     acceptedMessage: '游戏启动命令已接受'
@@ -1863,8 +1940,9 @@ export async function runDailyFlow(
     taskFlow: overrideTaskFlow,
     waitForCompletion
   } = normalizeDailyFlowRequest(req.body || {});
-  const taskFlow = await loadAutomationTaskFlow(overrideTaskFlow);
-  const planResult = await getScheduledTaskFlowPlan(taskFlow);
+  const profileId = await readRequestProfileId(req.body);
+  const taskFlow = await loadAutomationTaskFlow(overrideTaskFlow, profileId);
+  const planResult = await getScheduledTaskFlowPlan(taskFlow, profileId);
   if (!planResult.success) {
     const planError = createDailyFlowExecutionError(planResult);
     return sendError(res, req, planError ?? planResult);
@@ -1891,11 +1969,13 @@ export async function runDailyFlow(
   return executeTrackedDailyFlow(req, res, {
     scheduleId,
     taskFlow,
+    profileId,
     waitForCompletion,
     metadata: {
       taskName: `今日流程 ${scheduleId}`,
       taskType: 'schedule',
       scheduleId,
+      ...(profileId ? { profileId } : {}),
       trigger: 'agent-api'
     },
     successMessage: '今日流程执行完成',
@@ -1960,17 +2040,19 @@ export async function runFight(
     return sendDryRun(res, req, plan);
   }
 
+  const profileId = await resolveRequestProfileId(req);
   return executeTrackedAgentAction(req, res, {
     operationId: 'fight',
-    input: { ...plan.semantic, waitForCompletion },
+    input: { ...plan.semantic, ...(profileId ? { profileId } : {}), waitForCompletion },
     waitForCompletion,
-    metadata: { taskName: 'Agent: 理智作战', taskType: 'agent', plan },
+    metadata: { taskName: 'Agent: 理智作战', taskType: 'agent', plan, ...(profileId ? { profileId } : {}) },
     execute: async (lifecycle, { runId }) => {
       if (!waitForCompletion) {
         return startFightBackground({
           runId,
           stages,
           options: stageOptions,
+          profileId,
           lifecycle,
           plan,
           acceptedResult: {
@@ -1988,6 +2070,7 @@ export async function runFight(
       const result = await executeFightStages({
         stages,
         options: stageOptions,
+        profileId,
         taskName: 'Agent: 理智作战',
         lifecycle,
         shouldStop: () => isAgentRunStopRequested(runId)
@@ -2133,7 +2216,8 @@ export async function runRoguelikeTaskWithCapture(
 ): Promise<unknown> {
   const acquireLease = ports.acquireLease || acquireMaaExecutionLease;
   const runWithLease = ports.runWithLease || runWithMaaExecutionLeaseContext;
-  const createCheckpoint = ports.createCheckpoint || createMaaLogCheckpoint;
+  const createCheckpoint = ports.createCheckpoint
+    || (() => createMaaLogCheckpoint({ profileId: leaseRequest.profileId ?? undefined }));
   const readLogSince = ports.readLogSince || readMaaLogSince;
   const startProgress = ports.startProgress || startRoguelikeProgressTracker;
   const finalizeProgress = ports.finalizeProgress || finalizeRoguelikeProgressTracker;
@@ -2251,14 +2335,33 @@ export async function runRoguelikeTaskWithCapture(
   }
 }
 
-function agentTaskDependencies(lifecycle: TrackedExecutionLifecycle): AgentTaskDependencies {
+function agentTaskDependencies(
+  lifecycle: TrackedExecutionLifecycle,
+  profileId?: string
+): AgentTaskDependencies {
   return {
     execMaaCommand: (execCommand, execArgs, execTaskName, execTaskType, shouldWait, silent = false) =>
-      execMaaCommand(execCommand, execArgs, execTaskName, execTaskType, shouldWait, silent, lifecycle),
+      execMaaCommand(
+        execCommand,
+        execArgs,
+        execTaskName,
+        execTaskType,
+        shouldWait,
+        silent,
+        lifecycle,
+        undefined,
+        profileId
+      ),
     execDynamicTask: (taskId, config: AgentTaskConfig, execTaskName, execTaskType, shouldWait, useUserResource) =>
-      execDynamicTask(taskId, config, execTaskName, execTaskType, shouldWait, useUserResource, { lifecycle }),
+      execDynamicTask(taskId, config, execTaskName, execTaskType, shouldWait, useUserResource, {
+        lifecycle,
+        ...(profileId ? { profileId } : {})
+      }),
     execDynamicTasks: (taskId, configs, execTaskName, execTaskType, shouldWait, useUserResource) =>
-      execDynamicTasks(taskId, configs, execTaskName, execTaskType, shouldWait, useUserResource, { lifecycle })
+      execDynamicTasks(taskId, configs, execTaskName, execTaskType, shouldWait, useUserResource, {
+        lifecycle,
+        ...(profileId ? { profileId } : {})
+      })
   };
 }
 
@@ -2270,24 +2373,32 @@ export async function runTask(
   // 非法请求直接走统一错误出口，不占用设备、不写入执行记录。
   const request = preflightAgentTaskRequest(isRecord(req.body) ? req.body : {});
   const waitForCompletion = request.waitForCompletion;
+  const profileId = await readRequestProfileId(req.body);
 
   return executeTrackedAgentAction(req, res, {
     operationId: 'run_task',
     input: { ...(isRecord(req.body) ? req.body : {}), waitForCompletion },
     waitForCompletion,
-    metadata: { taskName: request.taskName, taskType: request.taskType },
+    metadata: {
+      taskName: request.taskName,
+      taskType: request.taskType,
+      ...(profileId ? { profileId } : {})
+    },
     execute: async (lifecycle, { runId }) => {
       const target = resolveRoguelikeResultTarget(request);
       if (!target) {
-        return executePreflightAgentTask(request, agentTaskDependencies(lifecycle));
+        return executePreflightAgentTask(request, agentTaskDependencies(lifecycle, profileId));
       }
       return runRoguelikeTaskWithCapture({
         runId,
         target,
-        lease: roguelikeTaskLeaseRequest(request),
+        lease: { ...roguelikeTaskLeaseRequest(request), profileId: profileId ?? null },
         waitForCompletion,
         lifecycle,
-        execute: execLifecycle => executePreflightAgentTask(request, agentTaskDependencies(execLifecycle))
+        execute: execLifecycle => executePreflightAgentTask(
+          request,
+          agentTaskDependencies(execLifecycle, profileId)
+        )
       });
     },
     successMessage: '任务执行完成',

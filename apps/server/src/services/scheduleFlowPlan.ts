@@ -1,5 +1,6 @@
 import { DEFAULT_CLIENT_TYPE } from '../config/connectionDefaults.ts';
 import { normalizeGameTaskParams, validateGameTaskParams } from './gameTaskConfigService.ts';
+import { normalizeStageTimes } from './fightStageTimes.ts';
 
 // 流程计划与命令构建：只处理任务流程数据，不读取设备连接、用户配置或通知状态。
 // 公开入口保持 `unknown`，只校验到“对象数组”，字段级结构按调度任务契约在执行期读取，
@@ -148,6 +149,30 @@ function errorMessageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+export function explicitClientTypeOf(value: unknown): string | undefined {
+  const clientType = typeof value === 'string' ? value.trim() : '';
+  return clientType || undefined;
+}
+
+/**
+ * 任务流声明的客户端类型：启用的启动任务优先，其次关闭任务；未声明时返回 undefined。
+ * 链上每个配置共用同一台设备，后续任务必须跟随本配置声明的类型运行，
+ * 不能回落到连接 profile 的缺省值。
+ */
+export function resolveScheduledTaskFlowClientType(taskFlow: readonly ScheduledTask[]): string | undefined {
+  let closedownClientType: string | undefined;
+  for (const task of taskFlow) {
+    if (task.enabled === false) continue;
+    const commandId = task.commandId || String(task.id || '').split('-')[0];
+    if (commandId !== 'startup' && commandId !== 'closedown') continue;
+    const clientType = explicitClientTypeOf(task.params?.clientType);
+    if (!clientType) continue;
+    if (commandId === 'startup') return clientType;
+    closedownClientType ??= clientType;
+  }
+  return closedownClientType;
+}
+
 export function parseDropTargetEntries(value: unknown): string[] | null {
   if (value === undefined || value === null || value === '') return [];
 
@@ -173,7 +198,7 @@ function normalizeStageEntry(entry: ScheduledTaskStageEntry): NormalizedStageEnt
   if (typeof entry === 'string') return { stage: entry, times: '' };
   // 与既有构建一致：对象条目读取 stage；null 等无效条目按属性访问失败处理。
   if (typeof entry === 'object' && entry.stage) {
-    return { stage: entry.stage, times: entry.times ?? '' };
+    return { stage: entry.stage, times: normalizeStageTimes(entry.times) };
   }
   return { stage: '', times: '' };
 }
@@ -184,6 +209,18 @@ interface TaskTypeSource {
   id?: unknown;
 }
 
+/** 账户级 Core 任务：只能经 `run` + 动态任务执行，maa-cli 没有同名子命令。 */
+const DYNAMIC_TASK_TYPES_BY_COMMAND: Readonly<Record<string, string>> = Object.freeze({
+  award: 'Award',
+  infrast: 'Infrast',
+  recruit: 'Recruit',
+  mall: 'Mall',
+  depot: 'Depot',
+  operbox: 'OperBox',
+  operprogress: 'OperProgress',
+  switchtheme: 'SwitchTheme'
+});
+
 /** 预定义命令对应的 Core 任务类型；只有这些类型有可复用的参数约束。 */
 function resolveTaskValidationType(task: TaskTypeSource): string | null {
   if (typeof task.taskType === 'string' && task.taskType) return task.taskType;
@@ -192,7 +229,8 @@ function resolveTaskValidationType(task: TaskTypeSource): string | null {
     : String(task.id || '').split('-')[0];
   if (commandId === 'fight') return 'Fight';
   if (commandId === 'startup') return 'StartUp';
-  return null;
+  // 旧持久化或 API 写入的账户级条目可能没有 taskType，按命令补齐同一校验类型。
+  return DYNAMIC_TASK_TYPES_BY_COMMAND[commandId] ?? null;
 }
 
 function isPresent(value: unknown): boolean {
@@ -207,10 +245,18 @@ function normalizeStartUpParams(params: ScheduledTaskParams): Record<string, unk
   return dynamicParams;
 }
 
+function resolveDynamicTaskType(task: ScheduledTask, commandId: string): string | null {
+  if (typeof task.taskType === 'string' && task.taskType) return task.taskType;
+  return DYNAMIC_TASK_TYPES_BY_COMMAND[commandId] ?? null;
+}
+
 export function buildScheduledTaskCommand(
   task: ScheduledTask,
-  connectionDefaults: ScheduleConnectionDefaults = {}
+  connectionDefaults: ScheduleConnectionDefaults = {},
+  flowClientType?: string
 ): ScheduledTaskCommand {
+  const commandId = task.commandId || task.id.split('-')[0];
+  const dynamicTaskType = resolveDynamicTaskType(task, commandId);
   const validationType = resolveTaskValidationType(task);
   const normalizedParams = normalizeGameTaskParams(validationType ?? '', task.params || {});
   if (normalizedParams.error) throw new Error(normalizedParams.error);
@@ -219,9 +265,9 @@ export function buildScheduledTaskCommand(
     if (validationMessage) throw new Error(validationMessage);
   }
 
-  if (task.taskType) {
+  if (dynamicTaskType) {
     const params: ScheduledTaskParams = { ...normalizedParams.params };
-    if (task.taskType === 'Recruit') {
+    if (dynamicTaskType === 'Recruit') {
       if (params.preserve_tags === undefined && params.skip_robot === true) {
         params.preserve_tags = ['支援机械'];
       }
@@ -232,20 +278,20 @@ export function buildScheduledTaskCommand(
       }
       delete params.skip_robot;
     }
-    if (task.taskType === 'Infrast' && Number(params.mode) === 10000 && !String(params.filename || '').trim()) {
+    if (dynamicTaskType === 'Infrast' && Number(params.mode) === 10000 && !String(params.filename || '').trim()) {
       throw new Error('自定义换班需要填写排班文件路径');
     }
-    if (task.taskType === 'Infrast' && Number(params.mode) === 10000 && params.plan_index === undefined) {
+    if (dynamicTaskType === 'Infrast' && Number(params.mode) === 10000 && params.plan_index === undefined) {
       params.plan_index = 0;
     }
     const taskConfigParams: Record<string, unknown> = {};
     const taskConfig = {
       name: task.name,
-      type: task.taskType,
+      type: dynamicTaskType,
       params: taskConfigParams
     };
 
-    if (task.taskType === 'StartUp') {
+    if (dynamicTaskType === 'StartUp') {
       Object.assign(taskConfigParams, normalizeStartUpParams(params));
     } else {
       Object.keys(params).forEach(key => {
@@ -255,7 +301,7 @@ export function buildScheduledTaskCommand(
         if (typeof value === 'boolean') {
           taskConfigParams[key] = value;
         } else if (Array.isArray(value)) {
-          if (value.length > 0 || keepsEmptyArray(task.taskType, key)) {
+          if (value.length > 0 || keepsEmptyArray(dynamicTaskType, key)) {
             taskConfigParams[key] = value;
           }
         } else if (typeof value === 'string' && value.trim().startsWith('[') && value.trim().endsWith(']')) {
@@ -279,8 +325,6 @@ export function buildScheduledTaskCommand(
     };
   }
 
-  const commandId = task.commandId || task.id.split('-')[0];
-
   // `maa startup` 只能启动游戏；关闭启动开关时改走 MaaCore StartUp 动态任务。
   if (commandId === 'startup' && task.params.start_game_enabled === false) {
     return {
@@ -298,7 +342,9 @@ export function buildScheduledTaskCommand(
   const extraArgs: string[] = [];
 
   if (commandId === 'startup' || commandId === 'closedown') {
-    params = task.params.clientType || DEFAULT_CLIENT_TYPE;
+    params = explicitClientTypeOf(task.params.clientType)
+      || explicitClientTypeOf(flowClientType)
+      || DEFAULT_CLIENT_TYPE;
     const address = connectionDefaults.address;
     if (address) {
       extraArgs.push(`-a ${address}`);
@@ -308,7 +354,9 @@ export function buildScheduledTaskCommand(
     }
   } else if (commandId === 'fight') {
     const stages: ScheduledTaskStageEntry[] = task.params.stages
-      || [{ stage: task.params.stage || '', times: task.params.times || '' }];
+      || [{ stage: task.params.stage || '', times: normalizeStageTimes(task.params.times) }];
+    const fightClientType = explicitClientTypeOf(task.params.clientType)
+      ?? explicitClientTypeOf(flowClientType);
 
     const stageList = stages
       .map(normalizeStageEntry)
@@ -346,8 +394,8 @@ export function buildScheduledTaskCommand(
     dropTargets.forEach(target => {
       params += ` -D${target}`;
     });
-    if (task.params.clientType) {
-      params += ` --client-type ${task.params.clientType}`;
+    if (fightClientType) {
+      params += ` --client-type ${fightClientType}`;
     }
     if (task.params.DrGrandet) {
       params += ' --dr-grandet';
@@ -443,10 +491,11 @@ export function buildScheduledTaskFlowPlan(
 
   try {
     const flow = taskFlow as ScheduledTask[];
+    const flowClientType = resolveScheduledTaskFlowClientType(flow);
     const steps = flow
       .filter(task => task.enabled)
       .map((task, index): ScheduledTaskPlanStep => {
-        const { command, params, taskConfig } = buildScheduledTaskCommand(task, connectionDefaults);
+        const { command, params, taskConfig } = buildScheduledTaskCommand(task, connectionDefaults, flowClientType);
         const args = params ? params.split(' ').filter(Boolean) : [];
         const preActions = command === 'closedown' ? buildClosedownPreActions(task.params) : [];
         return {
