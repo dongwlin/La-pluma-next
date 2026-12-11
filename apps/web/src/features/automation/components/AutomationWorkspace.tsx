@@ -289,10 +289,14 @@ export default function AutomationWorkspace() {
     updateConfig({ ...current, taskFlow: toggleTaskFlowItemEnabled(current.taskFlow, index) })
   }
 
-  const exitTaskSelection = () => {
+  const exitTaskSelection = useCallback(() => {
     setSelectingTasks(false)
-    setCheckedTaskIds([])
-  }
+    setCheckedTaskIds(current => (current.length === 0 ? current : []))
+  }, [])
+
+  useEffect(() => {
+    if (isFlowEditingLocked) exitTaskSelection()
+  }, [exitTaskSelection, isFlowEditingLocked])
 
   const startTaskSelection = (taskIndex: number) => {
     if (isFlowEditingLocked) return
