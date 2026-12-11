@@ -95,10 +95,6 @@ export default function AutomationTaskFlowPanel({
     if (!execution.isSubmitting && !execution.isRunning) focusStopAfterStart.current = false
   }, [execution.isRunning, execution.isSubmitting])
 
-  useEffect(() => {
-    if (editingLocked) onExitSelection()
-  }, [editingLocked, onExitSelection])
-
   const menuTaskIndex = menuTaskId === null ? -1 : tasks.findIndex(task => task.id === menuTaskId)
 
   return (
