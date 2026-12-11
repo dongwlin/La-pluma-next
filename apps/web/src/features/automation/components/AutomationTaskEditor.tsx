@@ -71,7 +71,7 @@ export default function AutomationTaskEditor({
                   <span className="automation-flow-sequence">{String(taskIndex + 1).padStart(2, '0')}</span>
                   <span className="automation-flow-task-name">
                     <strong>{task.name}</strong>
-                    <small>{isCurrentTask ? '正在执行' : task.taskType || task.commandId}</small>
+                    {isCurrentTask && <small>正在执行</small>}
                   </span>
                 </div>
                 <div className="automation-flow-card-controls">
