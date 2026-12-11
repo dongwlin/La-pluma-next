@@ -3,6 +3,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import {
   AlertTriangle,
   Check,
+  Circle,
   GripVertical,
   ListPlus,
   LoaderCircle,
@@ -104,17 +105,31 @@ export default function AutomationTaskFlowPanel({
                 data-selected={isSelectedTask ? 'true' : 'false'}
                 data-execution-state={isCompletedStep ? 'completed' : executionState === 'pending' && execution.isRunning ? 'idle' : executionState}
               >
-              <button
-                type="button"
-                onPointerDown={(event) => sorting.onPointerDown(event, task.id)}
-                onKeyDown={(event) => sorting.onKeyDown(event, task.id)}
-                className={`automation-sequence-drag min-h-11 min-w-11 touch-none${execution.isRunning ? ' is-placeholder' : ''}`}
-                title={editingLocked ? '执行或启动期间不能排序' : '拖动排序，或使用上下方向键调整'}
-                aria-label={`调整${task.name}顺序，当前第 ${index + 1} 位`}
-                disabled={editingLocked}
-              >
-                <GripVertical size={16} strokeWidth={1.8} />
-              </button>
+              {execution.isRunning ? (
+                <span className="automation-sequence-status" aria-hidden="true">
+                  {isCurrentStep
+                    ? <LoaderCircle className="automation-sequence-status-icon automation-sequence-progress" size={15} strokeWidth={2.3} />
+                    : isCompletedStep
+                      ? <Check className="automation-sequence-status-icon" size={15} strokeWidth={2.6} />
+                      : executionState === 'failed'
+                        ? <AlertTriangle className="automation-sequence-status-icon" size={14} strokeWidth={2} />
+                        : executionState === 'skipped' || executionState === 'stopped'
+                          ? <Minus className="automation-sequence-status-icon" size={15} strokeWidth={2.6} />
+                          : <Circle className="automation-sequence-status-icon" size={13} strokeWidth={2} />}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onPointerDown={(event) => sorting.onPointerDown(event, task.id)}
+                  onKeyDown={(event) => sorting.onKeyDown(event, task.id)}
+                  className="automation-sequence-drag touch-none"
+                  title={editingLocked ? '执行或启动期间不能排序' : '拖动排序，或使用上下方向键调整'}
+                  aria-label={`调整${task.name}顺序，当前第 ${index + 1} 位`}
+                  disabled={editingLocked}
+                >
+                  <GripVertical size={16} strokeWidth={1.8} />
+                </button>
+              )}
               <Button
                 type="button"
                 variant="ghost"
@@ -123,25 +138,16 @@ export default function AutomationTaskFlowPanel({
                 aria-pressed={isSelectedTask}
                 aria-current={isCurrentStep ? 'step' : undefined}
                 disabled={editingLocked}
-                className="automation-sequence-select grid h-auto min-h-11 w-full justify-start px-0 text-left font-normal disabled:opacity-100"
+                className="automation-sequence-select h-auto w-full justify-start px-0 text-left font-normal disabled:opacity-100"
               >
-                <span className="automation-sequence-node" aria-hidden="true">
-                  <span>
-                      {isCompletedStep
-                        ? <Check size={11} strokeWidth={2.8} />
-                        : isCurrentStep
-                          ? <LoaderCircle className="automation-sequence-progress" size={13} strokeWidth={2.3} />
-                        : executionState === 'failed'
-                          ? <AlertTriangle size={12} strokeWidth={2} />
-                        : executionState === 'skipped' || executionState === 'stopped'
-                          ? <Minus size={12} strokeWidth={2} />
-                        : String(index + 1).padStart(2, '0')}
-                  </span>
-                </span>
                 <span className="automation-sequence-copy">
                   <strong data-automation-sequence-name>{task.name}</strong>
-                  <small data-automation-sequence-state-label>{describeFlowTaskExecutionState(executionState, execution.isRunning) || task.description}</small>
                 </span>
+                {execution.isRunning && (
+                  <span className="sr-only" data-automation-sequence-state-label>
+                    {describeFlowTaskExecutionState(executionState, execution.isRunning)}
+                  </span>
+                )}
               </Button>
               <span className="automation-sequence-enabled">
                 <Switch
@@ -160,7 +166,7 @@ export default function AutomationTaskFlowPanel({
                   onClick={() => onRemoveTask(index)}
                   disabled={editingLocked}
                   aria-hidden={editingLocked || undefined}
-                  className={`automation-sequence-delete min-h-11 min-w-11 hover:bg-destructive/10 hover:text-destructive disabled:opacity-0${editingLocked ? ' is-execution-hidden' : ''}`}
+                  className={`automation-sequence-delete hover:bg-destructive/10 hover:text-destructive disabled:opacity-0${editingLocked ? ' is-execution-hidden' : ''}`}
                   title="删除任务"
                   aria-label={`删除${task.name}`}
                 >
