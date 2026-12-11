@@ -1,4 +1,5 @@
 export { default as ExecutionProfileSwitcher } from './components/ExecutionProfileSwitcher'
+export { useExecutionProfileDialogs } from './components/useExecutionProfileDialogs'
 export {
   createExecutionProfile,
   deleteExecutionProfile,

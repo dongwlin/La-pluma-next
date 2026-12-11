@@ -425,15 +425,15 @@
 
   .la-pluma-more-sheet {
     box-sizing: border-box;
-    max-height: min(28rem, 78vh);
+    max-height: min(32rem, 86vh);
     padding: 0.75rem max(1rem, env(safe-area-inset-right)) max(1.25rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
     overflow: hidden;
     border-radius: 1.25rem 1.25rem 0 0;
   }
 
-  @supports (height: 78dvh) {
+  @supports (height: 86dvh) {
     .la-pluma-more-sheet {
-      max-height: min(28rem, 78dvh);
+      max-height: min(32rem, 86dvh);
     }
   }
 
@@ -538,6 +538,196 @@
     width: 1.5rem;
     height: 1.5rem;
     flex: 0 0 auto;
+  }
+
+  /* 「更多」抽屉：分段切换工作区导航与执行配置。 */
+  .la-pluma-more-drawer {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.75rem;
+    max-height: calc(min(32rem, 86dvh) - 2rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+
+  .la-pluma-more-drawer::-webkit-scrollbar {
+    display: none;
+  }
+
+  .la-pluma-more-drawer .la-pluma-more-tabs {
+    box-sizing: border-box;
+    display: flex;
+    width: 100%;
+    height: auto;
+    gap: 0.125rem;
+    padding: 0.1875rem;
+    border-radius: 0.75rem;
+    background: var(--muted);
+  }
+
+  .la-pluma-more-drawer .la-pluma-more-tabs .la-pluma-more-tab {
+    height: auto;
+    flex: 1 1 0;
+    min-height: 2.125rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0.5625rem;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .la-pluma-more-drawer .la-pluma-more-tabs .la-pluma-more-tab.is-active {
+    border: 0;
+    background: var(--card);
+    color: var(--foreground);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 18%), inset 0 0 0 0.5px var(--border);
+  }
+
+  .la-pluma-more-drawer .la-pluma-more-tabs .la-pluma-more-tab:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -3px;
+  }
+
+  .la-pluma-more-pane {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+    gap: 0.125rem;
+    margin-top: 0.75rem;
+  }
+
+  .la-pluma-more-pane[hidden] {
+    display: none;
+  }
+
+  .la-pluma-more-profile-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+  }
+
+  .la-pluma-more-profile-row {
+    appearance: none;
+    display: flex;
+    min-height: 3rem;
+    align-items: center;
+    gap: 0.625rem;
+    padding: 0 0.875rem;
+    border: 0;
+    border-radius: 0.75rem;
+    background: transparent;
+    color: var(--muted-foreground);
+    font: inherit;
+    font-size: 0.9375rem;
+    text-align: left;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: background 180ms ease, color 180ms ease;
+  }
+
+  .la-pluma-more-profile-row.is-current {
+    background: var(--muted);
+    color: var(--foreground);
+  }
+
+  .la-pluma-more-profile-row:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  .la-pluma-more-profile-row:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
+
+  .la-pluma-more-drawer .la-pluma-more-profile-list .la-pluma-more-profile-row svg {
+    flex: 0 0 auto;
+    color: var(--primary);
+  }
+
+  .la-pluma-more-profile-name {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .la-pluma-more-profile-note,
+  .la-pluma-more-profile-error {
+    padding: 0.75rem 0.875rem;
+    font-size: 0.875rem;
+    color: var(--muted-foreground);
+  }
+
+  .la-pluma-more-profile-error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .la-pluma-more-profile-error button {
+    appearance: none;
+    min-height: 2rem;
+    padding: 0 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.625rem;
+    background: var(--card);
+    color: var(--foreground);
+    font: inherit;
+    font-size: 0.8125rem;
+    cursor: pointer;
+  }
+
+  .la-pluma-more-rule {
+    height: 0;
+    margin: 0.25rem 0;
+    border-top: 0.5px solid var(--border);
+  }
+
+  .la-pluma-more-manage {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .la-pluma-more-manage-item {
+    appearance: none;
+    display: flex;
+    min-height: 2.75rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0 0.875rem;
+    border: 0;
+    border-radius: 0.625rem;
+    background: transparent;
+    color: var(--foreground);
+    font: inherit;
+    font-size: 0.875rem;
+    text-align: left;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .la-pluma-more-manage-item.is-danger {
+    color: var(--destructive);
+  }
+
+  .la-pluma-more-manage-item:disabled {
+    cursor: default;
+    opacity: 0.45;
+  }
+
+  .la-pluma-more-manage-item:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
   }
 
   @media (width < 1024px) {

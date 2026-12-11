@@ -19,7 +19,10 @@ export default function AppNavbar({ pageTitle }: AppNavbarProps) {
       <div className="la-pluma-navbar-inner" data-region="page-header">
         <h1 data-region="page-title" className="la-pluma-navbar-title">{pageTitle}</h1>
         <div className="la-pluma-navbar-actions">
-          <ExecutionProfileSwitcher />
+          {/* 小屏的配置切换在底部「更多」抽屉里，顶栏只保留桌面入口。 */}
+          <div className="max-lg:hidden">
+            <ExecutionProfileSwitcher />
+          </div>
           <ThemeToggle />
           <a
             href="https://github.com/dongwlin/La-pluma-next"

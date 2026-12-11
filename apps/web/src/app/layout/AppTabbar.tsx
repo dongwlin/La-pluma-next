@@ -1,17 +1,15 @@
 import { useEffect, useState } from 'react'
-import { Ellipsis, X } from 'lucide-react'
+import { Ellipsis } from 'lucide-react'
 import { BREAKPOINTS } from '@/shared/lib/breakpoints'
 import {
   Sheet,
-  SheetClose,
   SheetContent,
-  SheetHeader,
-  SheetTitle,
   SheetTrigger,
 } from '@/shared/ui/sheet'
 import { cn } from '@/shared/lib/utils'
 import type { AppTab } from '@/shared/navigation'
 import { appTabs, type AppTabDefinition } from '../router/tabs'
+import MoreSheetContent from './MoreSheetContent'
 
 const mobileTabs = appTabs.filter(tab => ['dashboard', 'automation', 'combat', 'config'].includes(tab.id))
 const overflowTabs = appTabs.filter(tab => !mobileTabs.some(primary => primary.id === tab.id))
@@ -97,17 +95,11 @@ export default function AppTabbar({ activeTab, onNavigate }: AppTabbarProps) {
             <Ellipsis aria-hidden="true" />
           </SheetTrigger>
           <SheetContent side="bottom" showCloseButton={false} className="la-pluma-more-sheet">
-            <SheetHeader className="la-pluma-more-sheet-header flex-row items-start justify-between gap-3.5 p-0 pt-0.5">
-              <SheetTitle>更多工作区</SheetTitle>
-              <SheetClose aria-label="关闭更多工作区" className="la-pluma-more-sheet-close">
-                <X aria-hidden="true" />
-              </SheetClose>
-            </SheetHeader>
-            <nav aria-label="更多功能" className="la-pluma-more-sheet-nav">
-              {overflowTabs.map(tab => (
-                <TabbarLink key={tab.id} tab={tab} active={activeTab === tab.id} onNavigate={navigateFromSheet} />
-              ))}
-            </nav>
+            <MoreSheetContent
+              activeTab={activeTab}
+              overflowTabs={overflowTabs}
+              onNavigate={navigateFromSheet}
+            />
           </SheetContent>
         </Sheet>
       </div>
