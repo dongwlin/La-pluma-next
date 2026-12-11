@@ -27,13 +27,11 @@ import {
   createAutomationConfigAdapter,
   createDefaultAutomationDraft,
   toPersistedTaskFlow,
-  toPersistedTaskFlowItem,
   type AutomationTaskFlowItem,
 } from '../model/automationConfig'
 import {
   addTaskToFlow as appendTaskToFlow,
   findTaskFlowValidationFailure,
-  insertTaskFlowItem,
   removeTaskFlowItem,
   toggleTaskFlowItemEnabled,
   updateTaskFlowParams,
@@ -57,13 +55,7 @@ const AUTOMATION_RESOURCE_SCOPES = ['automation-config', 'automation-schedule'] 
 const AUTOMATION_CONFIG_NOTICE_ID = 'automation-config-save'
 const AUTOMATION_CONNECTION_NOTICE_ID = 'automation-connection-test'
 const AUTOMATION_DELETED_TASK_NOTICE_ID = 'automation-deleted-task'
-const AUTOMATION_RESTORE_BLOCKED_NOTICE_ID = 'automation-restore-blocked'
 const EMPTY_PLANS = [] as const
-
-interface DeletedTaskSnapshot {
-  task: TaskFlowItem
-  index: number
-}
 
 const isConnectionTestStatus = (value: unknown): value is ConnectionTestStatus => (
   isRecord(value) && typeof value.success === 'boolean' && typeof value.message === 'string'
@@ -269,31 +261,9 @@ export default function AutomationWorkspace() {
     }
     const removedDisplayTask = taskFlow[index]
     if (removedDisplayTask) {
-      const snapshot = { task: removedDisplayTask, index }
-      notify(`已删除“${removedDisplayTask.name}”`, 'info', {
-        id: AUTOMATION_DELETED_TASK_NOTICE_ID,
-        action: { label: '恢复', onClick: () => restoreDeletedTask(snapshot) },
-      })
+      notify(`已删除“${removedDisplayTask.name}”`, 'info', { id: AUTOMATION_DELETED_TASK_NOTICE_ID })
     }
     updateConfig({ ...current, taskFlow: newFlow })
-  }
-
-  const restoreDeletedTask = (snapshot: DeletedTaskSnapshot) => {
-    if (isFlowEditingLockedRef.current) {
-      notify('执行或启动期间不能恢复已删除的任务', 'warning', {
-        id: AUTOMATION_RESTORE_BLOCKED_NOTICE_ID,
-      })
-      return
-    }
-    const current = currentDraft()
-    const newFlow = insertTaskFlowItem(
-      current.taskFlow,
-      toPersistedTaskFlowItem(snapshot.task),
-      snapshot.index,
-    )
-    updateConfig({ ...current, taskFlow: newFlow })
-    setSelectedTaskId(snapshot.task.id)
-    dismissNotice(AUTOMATION_DELETED_TASK_NOTICE_ID)
   }
 
   const removeTasksFromFlow = (indexes: readonly number[]) => {
