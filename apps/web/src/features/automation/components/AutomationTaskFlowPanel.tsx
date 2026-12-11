@@ -75,6 +75,11 @@ export default function AutomationTaskFlowPanel({
     if (editingLocked) return
     // 触屏不提供右键菜单：长按已经是进入多选的手势。
     if (window.matchMedia?.('(pointer: coarse)').matches) return
+    // 多选态只剩勾选与底部删除，右键菜单不再有意义。
+    if (selecting) {
+      event.preventDefault()
+      return
+    }
     event.preventDefault()
     setMenuAnchor({ x: event.clientX, y: event.clientY })
     setMenuTaskId(taskId)
