@@ -19,6 +19,7 @@ La Pluma Next 是一个面向《明日方舟》自动化的本地 Web 控制台�
 - 后端请求流向为 `routes → controllers → services → utils`，`app.ts` 只做应用装配，`server.ts` 负责传输与启动；分层约束以实现与 `apps/server/scripts/guardrails.ts` 为准，启动、就绪与关闭见[服务端运行时与持久化](backend-runtime.md)。
 - 服务端与 MAA CLI、ADB、日志、回调及 Telegram 的边界与失败语义见[后端外部集成](backend-integrations.md)。
 - 领域类型归各 `features/<domain>/types/`，不集中到 `shared/types/`。
+- `packages/maa-go/` 是独立 Go module，通过 purego 调用 MaaCore 的 C ABI；它不是 Node 包，不进入 pnpm workspace。Go module 由根 `go.work` 串联，用法与部署方式见 [maa-go README](../../packages/maa-go/README.md)，公开契约见其包注释 `doc.go`。
 
 ## 验证入口
 

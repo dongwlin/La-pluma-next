@@ -21,6 +21,7 @@
 | [服务端运行时与持久化](architecture/backend-runtime.md) | HTTP 装配顺序、探针与就绪、启动/关闭、执行准入与持久化不变量 |
 | [后端外部集成](architecture/backend-integrations.md) | MAA CLI、资源目录、ADB、日志、回调、Telegram 与失败语义 |
 | [前端数据层](architecture/data.md) | 配置持久化、Query 缓存与键、只读请求、共享资源归属与失效 |
+| [maa-go 绑定](../packages/maa-go/README.md) | 独立的 Go module：引入方式、最小用法与原生部署要求；公开契约见其包注释 |
 
 ## 领域与运行时契约
 
