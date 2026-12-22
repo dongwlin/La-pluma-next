@@ -29,3 +29,6 @@ study/
 
 # Local browser/agent verification artifacts
 .playwright-mcp/
+
+# 旧 TS 服务端临时备份（后续删除）
+/apps/server-ts/

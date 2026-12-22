@@ -1,0 +1,137 @@
+package usecase
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/plan"
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/profile"
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/run"
+)
+
+var (
+	ErrNotFound         = errors.New("not found")
+	ErrConflict         = errors.New("conflict")
+	ErrStateConflict    = errors.New("run state conflict")
+	ErrRevisionConflict = errors.New("setting revision conflict")
+	ErrCoreUnavailable  = errors.New("core unavailable")
+)
+
+type CoreEvent struct {
+	Type      string
+	TaskChain string
+	Details   json.RawMessage
+	Raw       json.RawMessage
+	AtMs      int64
+}
+
+type CorePort interface {
+	Available() bool
+	StartTask(ctx context.Context, taskType string, params json.RawMessage) error
+	Stop(ctx context.Context) error
+	WaitIdle(ctx context.Context) error
+	Events() <-chan CoreEvent
+	Close(ctx context.Context) error
+}
+
+type IdempotencyRecord struct {
+	Scope       string
+	Key         string
+	RunID       string
+	InputHash   string
+	CreatedAtMs int64
+}
+
+type EventWrite struct {
+	Type        string
+	PayloadJSON json.RawMessage
+	AtMs        int64
+}
+
+type RunUpdate struct {
+	RunID           string
+	FromState       string
+	ToState         string
+	StartedAtMs     *int64
+	FinishedAtMs    *int64
+	UpdatedAtMs     int64
+	ResultJSON      *json.RawMessage
+	ErrorJSON       *json.RawMessage
+	RecoveryJSON    *json.RawMessage
+	ProgressJSON    *json.RawMessage
+	StopIntent      *string
+	ClearStopIntent bool
+	StartIntent     *bool
+	Events          []EventWrite
+}
+
+type RunListFilter struct {
+	Active        bool
+	Terminal      bool
+	AfterSequence int64
+	Limit         int
+}
+
+type RecoveredRun struct {
+	ID            string
+	PreviousState string
+}
+
+type RunRepository interface {
+	FindIdempotency(ctx context.Context, scope, key string) (IdempotencyRecord, bool, error)
+	DeviceBusy(ctx context.Context, deviceKey string) (bool, error)
+	CreateRun(ctx context.Context, item *run.Run, idem *IdempotencyRecord, initialEvents []EventWrite) error
+	GetRun(ctx context.Context, id string) (*run.Run, error)
+	ListRuns(ctx context.Context, filter RunListFilter) ([]*run.Run, bool, error)
+	UpdateRun(ctx context.Context, update RunUpdate) (int64, error)
+	AppendEvents(ctx context.Context, runID string, events []EventWrite, progressJSON *json.RawMessage, updatedAtMs int64) (int64, error)
+	ListEvents(ctx context.Context, runID string, afterSeq int64, limit int) ([]run.Event, error)
+	RecoverInterrupted(ctx context.Context, nowMs int64) ([]RecoveredRun, error)
+}
+
+type SettingRecord struct {
+	Namespace    string
+	Revision     int64
+	DocumentJSON json.RawMessage
+	UpdatedAtMs  int64
+}
+
+type SettingsRepository interface {
+	GetSetting(ctx context.Context, namespace string) (SettingRecord, bool, error)
+	PutSetting(ctx context.Context, namespace string, document json.RawMessage, expectedRevision *int64, nowMs int64) (SettingRecord, error)
+}
+
+type ProfileRepository interface {
+	ListProfiles(ctx context.Context) ([]profile.Profile, error)
+	GetProfile(ctx context.Context, id string) (*profile.Profile, error)
+	CreateProfile(ctx context.Context, item *profile.Profile) error
+	UpdateProfile(ctx context.Context, item *profile.Profile) error
+	DeleteProfile(ctx context.Context, id string) ([]string, error)
+	SetActiveProfile(ctx context.Context, id string, nowMs int64) error
+	ProfileNameExists(ctx context.Context, name, excludeID string) (bool, error)
+	HasActiveRunForProfile(ctx context.Context, id string) (bool, error)
+	CountProfiles(ctx context.Context) (int, error)
+	ActiveProfile(ctx context.Context) (*profile.Profile, error)
+}
+
+type PlanRepository interface {
+	FindIdempotency(ctx context.Context, scope, key string) (IdempotencyRecord, bool, error)
+	ListPlans(ctx context.Context) ([]plan.Plan, error)
+	GetPlan(ctx context.Context, id string) (*plan.Plan, error)
+	CreatePlan(ctx context.Context, item *plan.Plan) error
+	UpdatePlan(ctx context.Context, item *plan.Plan) error
+	DeletePlan(ctx context.Context, id string) error
+	HasActiveRunForPlan(ctx context.Context, id string) (bool, error)
+	PutPlanSchedule(ctx context.Context, planID string, schedule plan.Schedule) error
+}
+
+type SnapshotRecord struct {
+	Kind         string
+	CapturedAtMs int64
+	PayloadJSON  json.RawMessage
+}
+
+type RecognitionRepository interface {
+	GetSnapshot(ctx context.Context, profileID, kind string) (*SnapshotRecord, bool, error)
+}

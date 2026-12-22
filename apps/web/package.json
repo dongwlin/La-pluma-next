@@ -21,6 +21,7 @@
     "cn": "^0.5.2",
     "framer-motion": "^12.29.2",
     "lucide-react": "^1.23.0",
+    "openapi-fetch": "^0.17.0",
     "pinyin-pro": "^3.29.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

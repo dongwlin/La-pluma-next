@@ -2,7 +2,7 @@
 
 ## 环境与常用命令
 
-使用 Node.js 24+、pnpm 12+ 与 Go 1.25+；依赖只在仓库根目录安装，只保留根 `pnpm-lock.yaml`，不引入子包锁文件。Go 代码按 module 各自持有 `go.mod`、`go.sum`，根 `go.work` 只用于本地串联，不合并依赖文件。以下命令均在仓库根目录执行。
+使用 Node.js 24+、pnpm 12+ 与 Go 1.26.10+；依赖只在仓库根目录安装，只保留根 `pnpm-lock.yaml`，不引入子包锁文件。Go 代码按 module 各自持有 `go.mod`、`go.sum`，根 `go.work` 只用于本地串联，不合并依赖文件。以下命令均在仓库根目录执行。
 
 | 目的 | 命令 |
 | --- | --- |
@@ -13,7 +13,9 @@
 | 样式检查 | `pnpm --filter la-pluma-next-client stylelint` |
 | 生产启动 | `pnpm start` |
 | Go 绑定构建与静态检查 | `CGO_ENABLED=0 go build ./packages/maa-go/...`；`CGO_ENABLED=0 go vet ./packages/maa-go/...` |
-| Go 格式检查 | `gofmt -l packages/maa-go` |
+| Go 服务端构建与静态检查 | `CGO_ENABLED=0 go build ./apps/server/...`；`CGO_ENABLED=0 go vet ./apps/server/...` |
+| Go 服务端护栏 | `go run ./apps/server/internal/archcheck` |
+| Go 格式检查 | `gofmt -l packages/maa-go apps/server` |
 
 ## 开发工作流
 
@@ -33,7 +35,7 @@
 
 | 目录 | 该目录 AGENTS.md 覆盖什么 | 什么任务下需要读它 |
 | --- | --- | --- |
-| `apps/server/` | 服务端分层与控制器边界、执行与回调、持久化与运行时、类型与依赖护栏 | 修改 `apps/server/` 的 API、执行与调度、设备连接或存储 |
+| `apps/server/` | Go 服务端分层与所有权、CorePort/回调边界、SQLite/迁移、Huma API 与安全守卫 | 修改 `apps/server/` 的 Go 骨架、API、执行、迁移或存储 |
 | `apps/web/` | 前端分层与所有权、状态与生命周期、UI/样式/PWA 规则、按改动选择验证 | 修改 `apps/web/` 的页面、领域、共享组件、样式或构建配置 |
 | `packages/maa-go/` | 分层所有权、MaaCore C ABI 声明与符号策略、并发不变量 | 修改 Go 绑定、native 层或绑定文档 |
 

@@ -1,6 +1,6 @@
 packages:
   - apps/web
-  - apps/server
+  - apps/server-ts
 
 allowBuilds:
   esbuild: true

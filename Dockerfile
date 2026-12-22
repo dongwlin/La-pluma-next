@@ -16,7 +16,7 @@ WORKDIR /app
 
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/web/package.json ./apps/web/
-COPY apps/server/package.json ./apps/server/
+COPY apps/server-ts/package.json ./apps/server-ts/
 
 # store 挂载复用同一个本地 builder 的下载；CI 的跨 runner 复用依靠 registry 层缓存。
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
@@ -80,19 +80,19 @@ RUN set -eux; \
 
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/web/package.json ./apps/web/
-COPY apps/server/package.json ./apps/server/
+COPY apps/server-ts/package.json ./apps/server-ts/
 
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --prod --filter la-pluma-next-server... \
     --registry=${NPM_REGISTRY}
 
-COPY apps/server/ ./apps/server/
+COPY apps/server-ts/ ./apps/server-ts/
 
 COPY --from=frontend-builder /app/apps/web/dist ./apps/web/dist
 
-RUN mkdir -p /app/apps/server/data/user-configs /app/server \
-    && mv /app/apps/server/data /app/server/data \
-    && ln -s /app/server/data /app/apps/server/data
+RUN mkdir -p /app/apps/server-ts/data/user-configs /app/server \
+    && mv /app/apps/server-ts/data /app/server/data \
+    && ln -s /app/server/data /app/apps/server-ts/data
 
 # 运行期可写目录全部在 /app 下并归应用用户所有；容器以 root 启动只为修复挂载卷
 # 属主，随后由 entrypoint 用 setpriv 降权，应用进程始终以 PUID:PGID 运行。
@@ -121,6 +121,6 @@ ENV NODE_ENV=production \
 HEALTHCHECK --interval=30s --timeout=10s --start-period=600s --retries=3 \
     CMD scheme=http; if [ -n "$LA_PLUMA_HTTPS_CERT_PATH" ]; then scheme=https; fi; curl -fk "$scheme://localhost:${PORT:-3000}/health" || exit 1
 
-WORKDIR /app/apps/server
+WORKDIR /app/apps/server-ts
 ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["node", "src/server.ts"]

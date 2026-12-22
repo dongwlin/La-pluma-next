@@ -31,6 +31,10 @@
     "build": "pnpm -r build",
     "verify": "pnpm -r verify",
     "screenshots:readme": "node scripts/visual-docker.mjs --config apps/web/scripts/browser/screenshots/playwright.config.ts",
-    "start": "pnpm --filter la-pluma-next-server start"
+    "start": "pnpm --filter la-pluma-next-server start",
+    "generate:api": "node scripts/generate-api-client.ts"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0"
   }
 }
