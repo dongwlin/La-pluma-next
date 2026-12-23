@@ -14,11 +14,12 @@
 
 ## 执行与 CorePort
 
-- `usecase.CorePort` 是消费者侧端口；当前 `adapters/maacore` 只提供不可用占位；接入 `packages/maa-go` 的真实 Session 在后续阶段完成。不得在生产路径保留 fake Core 实现。
+- `usecase.CorePort` 是消费者侧端口；`adapters/maacore` 经 `packages/maa-go` 维护一个长期 `Core`/`Session`：Open/LoadResource 只在启动做一次，按 profile 连接参数重建 Session；事件泵只转发 `Event` 副本，Session fault 会标记 Core 毒化并通知设备服务；`adapters/adb` 负责 ADB 探活与 `exec-out screencap -p` 截图。不得在生产路径保留 fake Core 实现。
 - `runs.state` 八状态与 `Step` 七状态以 `domain/run` 为准：终态不可变，重复终态幂等，越级冲突；`queued → running` 与 `start_intent=1` 同事务；终态或启动恢复清 0。
 - 一次只 append/start 一个 Core task；成功来自 `TaskChainCompleted` 加 idle 屏障，`AllTasksCompleted` 只是辅助。停止保留 `now`/`afterCombat` 意图、`stopping` 幂等、`stop-before-start` 屏障与 remaining `not_started`；启动时所有非终态 Run 转 `interrupted`，不自动续跑。
 - `run_events.seq` 与 `runs.revision` 同源：state/terminal 事件与 Run 行同事务写入；progress 不改变终态。结构化日志写内存 ring，不写 DB 大字段。
 - 设备执行权按 `connection.address` 派生的 `deviceKey` 分片；同设备 busy 同步 `409 execution.busy` 且不消耗幂等键；进程内全局 Core FIFO 队列按 `admit_seq` 严格排序。
+- 设备状态只有 `idle`/`unknown`：启动与 Core 会话故障后为 `unknown`，`/readiness` 503 且执行准入关闭；`POST /api/device/reconcile` 只做 ADB 探活、截图与确认（不调用 Core）后置 `idle`；`POST /api/device/connect` 负责 Core 连接；`GET /api/device/screenshot` 返回 PNG。
 
 ## 持久化与迁移
 
@@ -33,7 +34,7 @@
 - `2xx` 返回裸资源；错误统一 `application/problem+json`（RFC 9457），`errors[]` 只含 `pointer/code/message`，不得回显请求值；Huma 的 `NewError` 与 `NewErrorWithContext` 均已覆盖，`detail`/`message` 也不回显原始值。
 - 默认只绑 `127.0.0.1`；非回环必须配置 `LA_PLUMA_TOKEN`/`LA_PLUMA_TOKENS`/`LA_PLUMA_TOKEN_FILE`，角色仅 `admin`/`execute`/`read`，常量时间比较；无 token 本地模式还需回环 RemoteAddr、字面回环 Host、无转发头，`--allow-local-admin` 才放开代理。默认不挂 CORS，显式 allowlist 不带 credentials；`/api` 响应 `no-store`。
 - `Idempotency-Key` 对 `POST /api/runs` 与 `POST /api/plans/{planId}/execute` 必填，作用域按 tokenId/profileId 或 planId/planRevision 隔离；`dryRun` 只返回预览不落库；`medicine>0`/`stone>0` 需 `allowResourceConsumption` 与 admin 并写审计日志。
-- 设备/维护/通知端点按后续 gate 加入；未实现端点返回 `404` problem+json，不保留旧 `/api/agent` 兼容。
+- 设备端点 `/api/device`、`/api/device/reconcile`、`/api/device/connect`、`/api/device/screenshot` 已注册；维护/通知端点按后续 gate 加入；未实现端点返回 `404` problem+json，不保留旧 `/api/agent` 兼容。
 
 ## 验证
 

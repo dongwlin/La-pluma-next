@@ -95,6 +95,33 @@ func (a *API) registerOperations() error {
 		return err
 	}
 	if err := registerOp(a, operationConfig{
+		OperationID: "device-get", Method: http.MethodGet, Path: "/api/device",
+		Summary: "读取设备状态与 Core 状态", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+	}, a.handleDeviceGet); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "device-reconcile", Method: http.MethodPost, Path: "/api/device/reconcile",
+		Summary: "对账设备（ADB 探活与截图）", Role: config.RoleExecute, Safety: "device", Idempotency: "idempotent",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
+	}, a.handleDeviceReconcile); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "device-connect", Method: http.MethodPost, Path: "/api/device/connect",
+		Summary: "连接当前设备", Role: config.RoleExecute, Safety: "device", Idempotency: "idempotent",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
+	}, a.handleDeviceConnect); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "device-screenshot", Method: http.MethodGet, Path: "/api/device/screenshot",
+		Summary: "获取设备当前截图 PNG", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusServiceUnavailable},
+	}, a.handleDeviceScreenshot); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
 		OperationID: "config-get", Method: http.MethodGet, Path: "/api/config/{namespace}",
 		Summary: "读取配置 namespace", Role: config.RoleRead, Safety: "read", Idempotency: "none",
 		Errors: []int{http.StatusNotFound},

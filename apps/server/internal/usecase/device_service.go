@@ -1,0 +1,379 @@
+package usecase
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/profile"
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/clock"
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
+)
+
+const (
+	DeviceStateUnknown = "unknown"
+	DeviceStateIdle    = "idle"
+)
+
+type DeviceCoreView struct {
+	Available bool   `json:"available"`
+	Version   string `json:"version,omitempty"`
+	Connected bool   `json:"connected"`
+	Poisoned  bool   `json:"poisoned"`
+}
+
+type DeviceErrorView struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type DeviceView struct {
+	DeviceKey    string           `json:"deviceKey"`
+	State        string           `json:"state"`
+	Address      string           `json:"address"`
+	ADBPath      string           `json:"adbPath"`
+	Config       string           `json:"config"`
+	ClientType   string           `json:"clientType"`
+	Connected    bool             `json:"connected"`
+	Core         DeviceCoreView   `json:"core"`
+	ReconciledAt *string          `json:"reconciledAt,omitempty"`
+	LastError    *DeviceErrorView `json:"lastError,omitempty"`
+}
+
+type DeviceService struct {
+	core      CorePort
+	probe     DeviceProbePort
+	profiles  ProfileRepository
+	clock     clock.Clock
+	logger    *slog.Logger
+	defaults  profile.Connection
+	interrupt ActiveRunInterrupter
+
+	mu           sync.Mutex
+	state        string
+	address      string
+	adbPath      string
+	config       string
+	clientType   string
+	deviceKey    string
+	profileID    string
+	reconciledAt *int64
+	lastError    *DeviceErrorView
+	coreState    CoreState
+	started      bool
+}
+
+func NewDeviceService(core CorePort, probe DeviceProbePort, profiles ProfileRepository, c clock.Clock, logger *slog.Logger, defaults profile.Connection) *DeviceService {
+	return &DeviceService{
+		core: core, probe: probe, profiles: profiles, clock: c, logger: logger,
+		defaults: defaults, state: DeviceStateUnknown, coreState: core.State(),
+	}
+}
+
+func (s *DeviceService) SetInterrupter(interrupter ActiveRunInterrupter) {
+	s.mu.Lock()
+	s.interrupt = interrupter
+	s.mu.Unlock()
+}
+
+func (s *DeviceService) Start(ctx context.Context) {
+	s.mu.Lock()
+	if s.started {
+		s.mu.Unlock()
+		return
+	}
+	s.started = true
+	s.mu.Unlock()
+	go func() {
+		faults := s.core.Faults()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case item, ok := <-faults:
+				if !ok {
+					return
+				}
+				s.handleCoreFault(item)
+			}
+		}
+	}()
+}
+
+func (s *DeviceService) handleCoreFault(item CoreFault) {
+	message := strings.TrimSpace(item.Error)
+	if len(message) > 256 {
+		message = message[:256]
+	}
+	code := "execution.core_fault"
+	if item.Reason == "session_fault" {
+		code = "execution.core_fault"
+	}
+	s.mu.Lock()
+	s.state = DeviceStateUnknown
+	s.lastError = &DeviceErrorView{Code: code, Message: message}
+	s.coreState.Available = false
+	s.coreState.Poisoned = true
+	s.coreState.Connected = false
+	interrupter := s.interrupt
+	address := s.address
+	s.mu.Unlock()
+	if s.logger != nil {
+		s.logger.Warn("core session fault; device marked unknown", "address", address)
+	}
+	if interrupter != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		interrupter.InterruptActive(ctx, "engine_poisoned", message)
+	}
+}
+
+func (s *DeviceService) Reconciled() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state == DeviceStateIdle
+}
+
+func (s *DeviceService) profileFor(ctx context.Context, profileID string, required bool) (*profile.Profile, *fault.Error) {
+	if strings.TrimSpace(profileID) == "" {
+		active, err := s.profiles.ActiveProfile(ctx)
+		if err != nil {
+			if errors.Is(err, ErrNotFound) {
+				if !required {
+					return nil, nil
+				}
+				return nil, fault.BadRequest("validation.invalid_argument", "缺少执行配置", "未设置激活配置")
+			}
+			return nil, fault.Internal("读取执行配置失败")
+		}
+		return active, nil
+	}
+	normalized, idErr := profile.NormalizeID(profileID)
+	if idErr != nil {
+		return nil, fault.BadRequest("validation.invalid_argument", "配置 id 不合法", "profileId 必须是 UUIDv4")
+	}
+	item, err := s.profiles.GetProfile(ctx, normalized)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil, fault.NotFound("profile.not_found", "配置不存在", "未找到指定执行配置")
+		}
+		return nil, fault.Internal("读取执行配置失败")
+	}
+	return item, nil
+}
+
+func effectiveProfile(item *profile.Profile, defaults profile.Connection) (profile.Connection, map[string]any) {
+	options := map[string]any{}
+	if item == nil {
+		return fillConnectionDefaults(defaults, defaults), options
+	}
+	if item.InstanceOptions != nil {
+		options = item.InstanceOptions
+	}
+	return fillConnectionDefaults(item.Connection, defaults), options
+}
+
+func fillConnectionDefaults(conn profile.Connection, defaults profile.Connection) profile.Connection {
+	if strings.TrimSpace(conn.ADBPath) == "" {
+		conn.ADBPath = defaults.ADBPath
+	}
+	if strings.TrimSpace(conn.Address) == "" {
+		conn.Address = defaults.Address
+	}
+	if strings.TrimSpace(conn.Config) == "" {
+		conn.Config = defaults.Config
+	}
+	if strings.TrimSpace(conn.ClientType) == "" {
+		conn.ClientType = defaults.ClientType
+	}
+	if strings.TrimSpace(conn.ClientType) == "" {
+		conn.ClientType = "Official"
+	}
+	return conn
+}
+
+func coreConnectionFor(conn profile.Connection, options map[string]any) CoreConnection {
+	return CoreConnection{
+		ADBPath: conn.ADBPath, Address: conn.Address, Config: conn.Config,
+		ClientType: conn.ClientType, InstanceOptions: options,
+	}
+}
+
+func (s *DeviceService) buildView(conn profile.Connection, state, deviceKey string, reconciledAt int64, lastError *DeviceErrorView, coreState CoreState) DeviceView {
+	view := DeviceView{
+		DeviceKey: deviceKey, State: state,
+		Address: conn.Address, ADBPath: conn.ADBPath, Config: conn.Config, ClientType: conn.ClientType,
+		Connected: coreState.Connected,
+		Core: DeviceCoreView{
+			Available: coreState.Available, Version: coreState.Version,
+			Connected: coreState.Connected, Poisoned: coreState.Poisoned,
+		},
+		LastError: lastError,
+	}
+	if deviceKey == "" && strings.TrimSpace(conn.Address) != "" {
+		view.DeviceKey = deriveDeviceKey(conn.Address)
+	}
+	if reconciledAt > 0 {
+		text := isoMillis(reconciledAt)
+		view.ReconciledAt = &text
+	}
+	return view
+}
+
+func (s *DeviceService) View(ctx context.Context) (DeviceView, *fault.Error) {
+	item, profileErr := s.profileFor(ctx, "", false)
+	if profileErr != nil {
+		return DeviceView{}, profileErr
+	}
+	conn, _ := effectiveProfile(item, s.defaults)
+	s.mu.Lock()
+	state := s.state
+	deviceKey := s.deviceKey
+	if deviceKey == "" {
+		deviceKey = deriveDeviceKey(conn.Address)
+	}
+	var reconciled int64
+	if s.reconciledAt != nil {
+		reconciled = *s.reconciledAt
+	}
+	var lastErr *DeviceErrorView
+	if s.lastError != nil {
+		copied := *s.lastError
+		lastErr = &copied
+	}
+	s.mu.Unlock()
+	currentCore := s.core.State()
+	s.mu.Lock()
+	s.coreState = currentCore
+	s.mu.Unlock()
+	return s.buildView(conn, state, deviceKey, reconciled, lastErr, currentCore), nil
+}
+
+func (s *DeviceService) Reconcile(ctx context.Context, profileID string, confirm *bool) (DeviceView, *fault.Error) {
+	if confirm != nil && !*confirm {
+		return DeviceView{}, fault.Validation("/confirm", "validation.invalid_argument", "设备对账需要用户确认")
+	}
+	item, profileErr := s.profileFor(ctx, profileID, strings.TrimSpace(profileID) != "")
+	if profileErr != nil {
+		return DeviceView{}, profileErr
+	}
+	conn, _ := effectiveProfile(item, s.defaults)
+	probe, probeErr := s.probe.Probe(ctx, conn.ADBPath, conn.Address)
+	if probeErr != nil || probe.State != "device" {
+		s.recordLastError("device.reconcile_failed", "ADB 探活未发现可执行设备")
+		if s.logger != nil {
+			s.logger.Warn("device reconcile probe failed", "state", probe.State, "address", conn.Address)
+		}
+		return DeviceView{}, fault.Unavailable("device.reconcile_failed", "设备对账失败", "ADB 探活未发现可执行设备")
+	}
+	if _, shotErr := s.probe.Screenshot(ctx, conn.ADBPath, conn.Address); shotErr != nil {
+		s.recordLastError("device.reconcile_failed", "设备截图失败")
+		if s.logger != nil {
+			s.logger.Warn("device reconcile screenshot failed", "state", probe.State, "address", conn.Address)
+		}
+		return DeviceView{}, fault.Unavailable("device.reconcile_failed", "设备对账失败", "设备截图失败")
+	}
+	now := clock.NowMillis(s.clock)
+	deviceKey := deriveDeviceKey(conn.Address)
+	s.mu.Lock()
+	s.address = conn.Address
+	s.adbPath = conn.ADBPath
+	s.config = conn.Config
+	s.clientType = conn.ClientType
+	s.deviceKey = deviceKey
+	if item != nil {
+		s.profileID = item.ID
+	}
+	s.state = DeviceStateIdle
+	s.reconciledAt = &now
+	s.lastError = nil
+	cachedCore := s.coreState
+	s.mu.Unlock()
+	if s.logger != nil {
+		s.logger.Info("device reconciled", "deviceKey", deviceKey, "address", conn.Address)
+	}
+	return s.buildView(conn, DeviceStateIdle, deviceKey, now, nil, cachedCore), nil
+}
+
+func (s *DeviceService) recordLastError(code, message string) {
+	s.mu.Lock()
+	s.lastError = &DeviceErrorView{Code: code, Message: message}
+	s.mu.Unlock()
+}
+
+func (s *DeviceService) Connect(ctx context.Context, profileID string) (DeviceView, *fault.Error) {
+	if !s.Reconciled() {
+		return DeviceView{}, fault.Unavailable("device.reconcile_required", "设备尚未对账", "设备状态未知，请先完成对账")
+	}
+	item, profileErr := s.profileFor(ctx, profileID, strings.TrimSpace(profileID) != "")
+	if profileErr != nil {
+		return DeviceView{}, profileErr
+	}
+	conn, options := effectiveProfile(item, s.defaults)
+	if err := s.core.EnsureConnection(ctx, coreConnectionFor(conn, options)); err != nil {
+		s.recordLastError("device.connect_failed", "Core 未能连接当前设备")
+		if s.logger != nil {
+			s.logger.Warn("device connect failed", "address", conn.Address)
+		}
+		return DeviceView{}, fault.Unavailable("device.connect_failed", "设备连接失败", "Core 未能连接当前设备")
+	}
+	now := clock.NowMillis(s.clock)
+	deviceKey := deriveDeviceKey(conn.Address)
+	s.mu.Lock()
+	s.address = conn.Address
+	s.adbPath = conn.ADBPath
+	s.config = conn.Config
+	s.clientType = conn.ClientType
+	s.deviceKey = deviceKey
+	if item != nil {
+		s.profileID = item.ID
+	}
+	s.reconciledAt = &now
+	s.lastError = nil
+	coreState := s.core.State()
+	s.coreState = coreState
+	s.mu.Unlock()
+	return s.buildView(conn, DeviceStateIdle, deviceKey, now, nil, coreState), nil
+}
+
+func (s *DeviceService) Screenshot(ctx context.Context, profileID string) ([]byte, *fault.Error) {
+	item, profileErr := s.profileFor(ctx, profileID, strings.TrimSpace(profileID) != "")
+	if profileErr != nil {
+		return nil, profileErr
+	}
+	conn, _ := effectiveProfile(item, s.defaults)
+	data, err := s.probe.Screenshot(ctx, conn.ADBPath, conn.Address)
+	if err != nil {
+		if s.logger != nil {
+			s.logger.Warn("device screenshot failed", "address", conn.Address)
+		}
+		return nil, fault.Unavailable("device.screenshot_failed", "设备截图失败", "ADB 未能返回有效截图")
+	}
+	return data, nil
+}
+
+func (s *RunService) connectionForStep(ctx context.Context, snapshot RunInputSnapshot, index int) CoreConnection {
+	if snapshot.PlanID == "" && snapshot.Connection != nil {
+		conn := fillConnectionDefaults(*snapshot.Connection, profile.Connection{})
+		return coreConnectionFor(conn, snapshot.InstanceOptions)
+	}
+	profileID := snapshot.ProfileID
+	if index >= 0 && index < len(snapshot.Steps) && strings.TrimSpace(snapshot.Steps[index].ProfileID) != "" {
+		profileID = snapshot.Steps[index].ProfileID
+	}
+	if profileID != "" && s.profiles != nil {
+		if item, err := s.profiles.GetProfile(ctx, profileID); err == nil && item != nil {
+			conn, options := effectiveProfile(item, profile.Connection{})
+			return coreConnectionFor(conn, options)
+		}
+	}
+	var conn profile.Connection
+	if snapshot.Connection != nil {
+		conn = *snapshot.Connection
+	}
+	conn = fillConnectionDefaults(conn, profile.Connection{})
+	return coreConnectionFor(conn, snapshot.InstanceOptions)
+}

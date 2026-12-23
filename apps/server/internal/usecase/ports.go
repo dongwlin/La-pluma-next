@@ -20,19 +20,63 @@ var (
 
 type CoreEvent struct {
 	Type      string
+	What      string
 	TaskChain string
+	TaskID    int64
 	Details   json.RawMessage
 	Raw       json.RawMessage
 	AtMs      int64
 }
 
+type CoreConnection struct {
+	ADBPath         string
+	Address         string
+	Config          string
+	ClientType      string
+	InstanceOptions map[string]any
+}
+
+type CoreState struct {
+	Available bool
+	Version   string
+	Connected bool
+	Poisoned  bool
+}
+
+type CoreFault struct {
+	Reason string
+	Error  string
+}
+
 type CorePort interface {
 	Available() bool
+	EnsureConnection(ctx context.Context, connection CoreConnection) error
 	StartTask(ctx context.Context, taskType string, params json.RawMessage) error
 	Stop(ctx context.Context) error
 	WaitIdle(ctx context.Context) error
 	Events() <-chan CoreEvent
+	Faults() <-chan CoreFault
+	State() CoreState
 	Close(ctx context.Context) error
+}
+
+type DeviceProbe struct {
+	State   string
+	Message string
+	Devices string
+}
+
+type DeviceProbePort interface {
+	Probe(ctx context.Context, adbPath, address string) (DeviceProbe, error)
+	Screenshot(ctx context.Context, adbPath, address string) ([]byte, error)
+}
+
+type DeviceGate interface {
+	Reconciled() bool
+}
+
+type ActiveRunInterrupter interface {
+	InterruptActive(ctx context.Context, source, reason string)
 }
 
 type IdempotencyRecord struct {

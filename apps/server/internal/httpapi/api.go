@@ -21,6 +21,7 @@ type Dependencies struct {
 	RunService     *usecase.RunService
 	ProfileService *usecase.ProfileService
 	PlanService    *usecase.PlanService
+	DeviceService  *usecase.DeviceService
 	ConfigService  *usecase.ConfigService
 	LogsService    *usecase.LogsService
 	TaskCatalog    *usecase.TaskCatalog

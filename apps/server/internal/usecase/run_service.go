@@ -24,10 +24,13 @@ type queueEntry struct {
 }
 
 type runHandle struct {
-	stopCh   chan struct{}
-	stopOnce sync.Once
-	modeMu   sync.Mutex
-	mode     string
+	stopCh chan string
+	modeMu sync.Mutex
+	mode   string
+}
+
+func newRunHandle() *runHandle {
+	return &runHandle{stopCh: make(chan string, 4)}
 }
 
 func (h *runHandle) notify(mode string) {
@@ -37,7 +40,18 @@ func (h *runHandle) notify(mode string) {
 	h.modeMu.Lock()
 	h.mode = mode
 	h.modeMu.Unlock()
-	h.stopOnce.Do(func() { close(h.stopCh) })
+	select {
+	case h.stopCh <- mode:
+	default:
+		select {
+		case <-h.stopCh:
+		default:
+		}
+		select {
+		case h.stopCh <- mode:
+		default:
+		}
+	}
 }
 
 func (h *runHandle) getMode() string {
@@ -55,18 +69,25 @@ type RunService struct {
 	logs     *LogsService
 	settings SettingsRepository
 
-	mu       sync.Mutex
-	queue    []queueEntry
-	admitSeq int64
-	wake     chan struct{}
-	closed   bool
-	ctx      context.Context
-	cancel   context.CancelFunc
-	wg       sync.WaitGroup
-	started  bool
+	mu         sync.Mutex
+	queue      []queueEntry
+	admitSeq   int64
+	wake       chan struct{}
+	closed     bool
+	draining   bool
+	deviceGate DeviceGate
+	ctx        context.Context
+	cancel     context.CancelFunc
+	wg         sync.WaitGroup
+	started    bool
 
 	handleMu sync.Mutex
 	handles  map[string]*runHandle
+
+	evalMu   sync.Mutex
+	waiter   *coreWaiter
+	waiterID string
+	waiterAt int
 
 	createMu sync.Mutex
 }
@@ -93,6 +114,12 @@ func (s *RunService) saveSetting(ctx context.Context, namespace string, document
 	return s.settings.PutSetting(ctx, namespace, document, nil, now)
 }
 
+func (s *RunService) SetDeviceGate(gate DeviceGate) {
+	s.mu.Lock()
+	s.deviceGate = gate
+	s.mu.Unlock()
+}
+
 func (s *RunService) Start(ctx context.Context) {
 	s.mu.Lock()
 	if s.started {
@@ -101,9 +128,10 @@ func (s *RunService) Start(ctx context.Context) {
 	}
 	s.started = true
 	s.ctx, s.cancel = context.WithCancel(ctx)
-	s.wg.Add(1)
+	s.wg.Add(2)
 	s.mu.Unlock()
 	go s.worker()
+	go s.coreEventPump(s.ctx)
 }
 
 func (s *RunService) Close(ctx context.Context) {
@@ -157,7 +185,7 @@ func (s *RunService) notify() {
 }
 
 func (s *RunService) registerHandle(runID string) *runHandle {
-	handle := &runHandle{stopCh: make(chan struct{})}
+	handle := newRunHandle()
 	s.handleMu.Lock()
 	s.handles[runID] = handle
 	s.handleMu.Unlock()
@@ -384,10 +412,13 @@ func (s *RunService) CreateRun(ctx context.Context, input CreateRunInput) (Creat
 	if deviceKey == "" {
 		deviceKey = "unknown-device"
 	}
+	connectionSnapshot := activeProfile.Connection
+	optionsSnapshot := activeProfile.InstanceOptions
 	snapshot := RunInputSnapshot{
 		ProfileID: activeProfile.ID, ProfileName: activeProfile.Name,
 		Steps: compiled, OnFailure: input.OnFailure,
 		PauseAfterEach: input.PauseAfterEach, AllowResourceConsumption: input.AllowResourceConsumption,
+		Connection: &connectionSnapshot, InstanceOptions: optionsSnapshot,
 	}
 	profileID := activeProfile.ID
 	result, createErr := s.createFromSnapshot(ctx, createParams{

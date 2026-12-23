@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/profile"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/run"
 )
 
@@ -50,6 +51,36 @@ type RunInputSnapshot struct {
 	PauseAfterEach           bool                 `json:"pauseAfterEach"`
 	AllowResourceConsumption bool                 `json:"allowResourceConsumption"`
 	TimezoneClientType       string               `json:"timezoneClientType,omitempty"`
+	Connection               *profile.Connection  `json:"connection,omitempty"`
+	InstanceOptions          map[string]any       `json:"instanceOptions,omitempty"`
+}
+
+func (s *RunInputSnapshot) UnmarshalJSON(data []byte) error {
+	type alias RunInputSnapshot
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	if revision, ok := raw["planRevision"]; ok && len(revision) > 0 {
+		trimmed := strings.TrimSpace(string(revision))
+		if trimmed != "null" && !strings.HasPrefix(trimmed, "\"") {
+			encoded, err := json.Marshal(trimmed)
+			if err != nil {
+				return err
+			}
+			raw["planRevision"] = encoded
+		}
+	}
+	normalized, err := json.Marshal(raw)
+	if err != nil {
+		return err
+	}
+	var decoded alias
+	if err := json.Unmarshal(normalized, &decoded); err != nil {
+		return err
+	}
+	*s = RunInputSnapshot(decoded)
+	return nil
 }
 
 type executionSnapshot struct {

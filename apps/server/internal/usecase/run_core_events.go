@@ -1,0 +1,178 @@
+package usecase
+
+import (
+	"context"
+	"encoding/json"
+	"sync"
+	"time"
+
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/run"
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/clock"
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/logging"
+)
+
+type coreWaiter struct {
+	ch        chan CoreEvent
+	done      chan struct{}
+	once      sync.Once
+	runID     string
+	stepIndex int
+}
+
+func (w *coreWaiter) close() {
+	if w == nil {
+		return
+	}
+	w.once.Do(func() { close(w.done) })
+}
+
+func (s *RunService) openWaiter(runID string, stepIndex int) *coreWaiter {
+	waiter := &coreWaiter{
+		ch: make(chan CoreEvent, 4096), done: make(chan struct{}),
+		runID: runID, stepIndex: stepIndex,
+	}
+	s.evalMu.Lock()
+	s.waiter = waiter
+	s.evalMu.Unlock()
+	return waiter
+}
+
+func (s *RunService) closeWaiter(waiter *coreWaiter) {
+	if waiter == nil {
+		return
+	}
+	s.evalMu.Lock()
+	if s.waiter == waiter {
+		s.waiter = nil
+	}
+	s.evalMu.Unlock()
+	waiter.close()
+}
+
+func (s *RunService) coreEventPump(ctx context.Context) {
+	defer s.wg.Done()
+	if s.core == nil {
+		return
+	}
+	events := s.core.Events()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case event, ok := <-events:
+			if !ok {
+				s.deliverCoreEvent(ctx, CoreEvent{Type: "CoreClosed", AtMs: clock.NowMillis(s.clock)}, false)
+				return
+			}
+			s.deliverCoreEvent(ctx, event, true)
+		}
+	}
+}
+
+func (s *RunService) deliverCoreEvent(ctx context.Context, event CoreEvent, writeLog bool) {
+	s.evalMu.Lock()
+	waiter := s.waiter
+	s.evalMu.Unlock()
+	if waiter == nil {
+		return
+	}
+	if writeLog {
+		s.logCoreEvent(ctx, waiter.runID, waiter.stepIndex, event)
+	}
+	select {
+	case waiter.ch <- event:
+	case <-waiter.done:
+	case <-ctx.Done():
+	}
+}
+
+func (s *RunService) logCoreEvent(ctx context.Context, runID string, stepIndex int, event CoreEvent) {
+	message := ""
+	if len(event.Details) > 0 {
+		message = string(event.Details)
+		if len(message) > 512 {
+			message = message[:512]
+		}
+	}
+	index := stepIndex
+	subTask := ""
+	if event.Type == "SubTaskExtraInfo" || event.Type == "SubTaskError" || event.Type == "SubTaskStart" || event.Type == "SubTaskCompleted" || event.Type == "SubTaskStopped" {
+		subTask = event.What
+	}
+	s.appendLog(ctx, logging.Record{
+		Ts: clock.NowMillis(s.clock), Level: "info", Source: "core", RunID: runID,
+		StepIndex: &index, TaskChain: event.TaskChain, What: event.Type, SubTask: subTask, Message: message,
+	})
+}
+
+func (s *RunService) InterruptActive(ctx context.Context, source, reason string) {
+	if s == nil || s.repo == nil {
+		return
+	}
+	items, _, err := s.repo.ListRuns(ctx, RunListFilter{Active: true, Limit: 200})
+	if err != nil {
+		return
+	}
+	_ = reason
+	now := clock.NowMillis(s.clock)
+	for _, item := range items {
+		if item.State.Terminal() {
+			continue
+		}
+		recovery, _ := json.Marshal(map[string]any{
+			"source": source, "previousState": string(item.State), "deviceState": "unknown",
+		})
+		errorPayload, _ := json.Marshal(&run.ErrorInfo{
+			Code: "execution.interrupted", Message: "执行引擎故障，Run 已中断且不会自动续跑", Retryable: false,
+		})
+		stateEvent, _ := json.Marshal(map[string]any{"state": "interrupted", "previousState": string(item.State)})
+		terminalEvent, _ := json.Marshal(map[string]any{"state": "interrupted", "reason": source})
+		update := RunUpdate{
+			RunID: item.ID, FromState: string(item.State), ToState: string(run.StateInterrupted),
+			FinishedAtMs: &now, UpdatedAtMs: now,
+			ErrorJSON: rawMessagePtr(errorPayload), RecoveryJSON: rawMessagePtr(recovery),
+			StartIntent: boolPtr(false), ClearStopIntent: true,
+			Events: []EventWrite{
+				{Type: run.EventState, PayloadJSON: stateEvent, AtMs: now},
+				{Type: run.EventTerminal, PayloadJSON: terminalEvent, AtMs: now},
+			},
+		}
+		if _, updateErr := s.repo.UpdateRun(ctx, update); updateErr == nil {
+			s.appendLog(ctx, logging.Record{
+				Ts: now, Level: "error", Source: "app", RunID: item.ID, Msg: "run interrupted by engine fault",
+				Fields: map[string]any{"source": source},
+			})
+		}
+	}
+}
+
+func (s *RunService) Shutdown(ctx context.Context) {
+	s.mu.Lock()
+	s.draining = true
+	s.mu.Unlock()
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		items, _, err := s.repo.ListRuns(ctx, RunListFilter{Active: true, Limit: 200})
+		if err != nil {
+			return
+		}
+		if len(items) == 0 {
+			return
+		}
+		for _, item := range items {
+			if item.State == run.StateStopping {
+				continue
+			}
+			_, _, _ = s.StopRun(ctx, item.ID, "now")
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}

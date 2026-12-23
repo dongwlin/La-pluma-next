@@ -10,9 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/adb"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/maacore"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/sqlite"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/profile"
@@ -78,7 +80,7 @@ func Run(ctx context.Context, opts Options) error {
 
 	logsBuffer := logging.NewBuffer(5000)
 	logsService := usecase.NewLogsService(logsBuffer)
-	core := maacore.NewUnavailable()
+	core := openCore(cfg, p.DataDir, logger)
 	runService := usecase.NewRunService(store, store, store, core, c, logger, logsService)
 	if _, recoverErr := runService.RecoverStartup(ctx); recoverErr != nil {
 		return errors.New(recoverErr.Error())
@@ -87,6 +89,10 @@ func Run(ctx context.Context, opts Options) error {
 		ADBPath: defaultADBPath(cfg), Address: defaultADBAddress(cfg),
 		Config: defaultConfigName(), ClientType: cfg.ClientType,
 	}
+	deviceService := usecase.NewDeviceService(core, adb.New(), store, c, logger, defaults)
+	runService.SetDeviceGate(deviceService)
+	deviceService.SetInterrupter(runService)
+	deviceService.Start(context.Background())
 	profileService := usecase.NewProfileService(store, c, defaults, p.DataDir, cfg.MAAConfigDir)
 	planService := usecase.NewPlanService(store, store, runService, store, store, c, logger, cfg.ClientType)
 	configService := usecase.NewConfigService(store)
@@ -95,30 +101,100 @@ func Run(ctx context.Context, opts Options) error {
 	ready := &atomic.Bool{}
 	api, err := httpapi.New(httpapi.Dependencies{
 		Config: cfg, RunService: runService, ProfileService: profileService,
-		PlanService: planService, ConfigService: configService, LogsService: logsService,
-		TaskCatalog: taskCatalog, Logger: logger, Build: opts.Build,
-		Readiness: func() bool { return ready.Load() },
+		PlanService: planService, DeviceService: deviceService, ConfigService: configService,
+		LogsService: logsService, TaskCatalog: taskCatalog, Logger: logger, Build: opts.Build,
+		Readiness: func() bool {
+			return ready.Load() && core.Available() && deviceService.Reconciled()
+		},
 	})
 	if err != nil {
 		return fmt.Errorf("build http api: %w", err)
 	}
 	server := lpnruntime.New(cfg, api.Handler(), logger, ready)
-	runService.Start(ctx)
+	runService.Start(context.Background())
 	if err := server.Start(); err != nil {
 		runService.Close(context.Background())
 		return err
 	}
 	<-ctx.Done()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	_ = server.Shutdown(shutdownCtx)
-	runCloseCtx, runCancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer runCancel()
+	stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	runService.Shutdown(stopCtx)
+	stopCancel()
+	httpCtx, httpCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	_ = server.Shutdown(httpCtx)
+	httpCancel()
+	runCloseCtx, runCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	runService.Close(runCloseCtx)
+	runCancel()
 	coreCtx, coreCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer coreCancel()
-	_ = core.Close(coreCtx)
+	if closeErr := core.Close(coreCtx); closeErr != nil {
+		logger.Error("core close failed", "error", closeErr.Error())
+		return closeErr
+	}
 	return nil
+}
+
+func openCore(cfg config.Config, dataDir string, logger *slog.Logger) usecase.CorePort {
+	userDir := filepath.Join(dataDir, "maa")
+	if err := os.MkdirAll(userDir, 0o755); err != nil {
+		logger.Warn("prepare maa user dir failed", "error", err.Error())
+		return maacore.NewUnavailable()
+	}
+	libraryPath := resolveCoreLibrary(cfg.CoreDir)
+	resourceRoot := resolveResourceRoot(cfg.ResourceDir, cfg.CoreDir)
+	if libraryPath == "" || resourceRoot == "" {
+		logger.Warn("maa core paths are not configured; core unavailable")
+		return maacore.NewUnavailable()
+	}
+	core, err := maacore.Open(maacore.Options{
+		LibraryPath: libraryPath, UserDir: userDir, ResourceRoot: resourceRoot,
+	})
+	if err != nil {
+		logger.Warn("open maa core failed; core unavailable", "error", err.Error())
+		return maacore.NewUnavailable()
+	}
+	logger.Info("maa core loaded", "version", core.Version())
+	return core
+}
+
+func resolveCoreLibrary(coreDir string) string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(coreDir, "MaaCore.dll")
+	}
+	name := "libMaaCore.so"
+	if runtime.GOOS == "darwin" {
+		name = "libMaaCore.dylib"
+	}
+	if strings.TrimSpace(coreDir) == "" {
+		return ""
+	}
+	if info, err := os.Stat(coreDir); err == nil && !info.IsDir() {
+		return coreDir
+	}
+	for _, candidate := range []string{filepath.Join(coreDir, name), filepath.Join(coreDir, "lib", name)} {
+		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			return candidate
+		}
+	}
+	return filepath.Join(coreDir, "lib", name)
+}
+
+func resolveResourceRoot(resourceDir, coreDir string) string {
+	if strings.TrimSpace(resourceDir) == "" {
+		resourceDir = coreDir
+	}
+	if strings.TrimSpace(resourceDir) == "" {
+		return ""
+	}
+	if info, err := os.Stat(filepath.Join(resourceDir, "resource")); err == nil && info.IsDir() {
+		return resourceDir
+	}
+	cleaned := filepath.Clean(resourceDir)
+	if filepath.Base(cleaned) == "resource" {
+		return filepath.Dir(cleaned)
+	}
+	return resourceDir
 }
 
 func runRecovery(ctx context.Context, cfg config.Config, logger *slog.Logger) error {

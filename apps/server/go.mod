@@ -4,6 +4,7 @@ go 1.26.10
 
 require (
 	github.com/danielgtaylor/huma/v2 v2.41.0
+	github.com/dongwlin/La-pluma-next/packages/maa-go v0.0.0
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/google/uuid v1.6.0
 	github.com/invopop/jsonschema v0.14.0
@@ -13,6 +14,8 @@ require (
 	github.com/uptrace/bun/dialect/sqlitedialect v1.3.0
 	modernc.org/sqlite v1.64.0
 )
+
+replace github.com/dongwlin/La-pluma-next/packages/maa-go => ../../packages/maa-go
 
 require (
 	github.com/bahlo/generic-list-go v0.2.0 // indirect

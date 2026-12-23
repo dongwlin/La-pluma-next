@@ -32,11 +32,14 @@ func (s *PlanService) compilePlan(ctx context.Context, item plan.Plan, profileIt
 	if marksErr != nil {
 		return RunInputSnapshot{}, fault.Internal("读取每日任务标记失败")
 	}
+	connectionSnapshot := profileItems[0].Connection
 	snapshot := RunInputSnapshot{
 		PlanID: item.ID, PlanRevision: item.Revision,
 		Profiles:           make([]RunProfileSnapshot, 0, len(profileItems)),
 		OnFailure:          plan.NormalizeFailurePolicy(item.FailurePolicy),
 		TimezoneClientType: timezoneClientType,
+		Connection:         &connectionSnapshot,
+		InstanceOptions:    profileItems[0].InstanceOptions,
 	}
 	for _, profileItem := range profileItems {
 		snapshot.Profiles = append(snapshot.Profiles, RunProfileSnapshot{

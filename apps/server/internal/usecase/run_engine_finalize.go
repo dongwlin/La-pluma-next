@@ -184,7 +184,11 @@ func (s *RunService) finishStepUnknown(ctx context.Context, item run.Run, snapsh
 	progressJSON, _ := json.Marshal(executionSnapshot{Progress: buildProgress(snapshot, steps, string(run.StateRunning), ""), Steps: steps})
 	_, _ = s.repo.AppendEvents(ctx, item.ID, []EventWrite{{Type: run.EventStep, PayloadJSON: eventPayload, AtMs: now}}, rawMessagePtr(progressJSON), now)
 	if step.Required {
-		recovery := map[string]any{"source": "engine_step_unknown", "previousState": string(item.State), "deviceState": "unknown"}
+		source := run.RecoveryEnginePoisoned
+		if info == nil || info.Code != "execution.core_fault" {
+			source = "engine_step_unknown"
+		}
+		recovery := map[string]any{"source": source, "previousState": string(item.State), "deviceState": "unknown"}
 		interruptErr := &run.ErrorInfo{Code: "execution.unknown_result", Message: "步骤结果无法确认，已中断且不会重试", Retryable: false}
 		s.finalizeRun(ctx, item, snapshot, steps, run.StateInterrupted, run.CompletionNone, interruptErr, recovery, now)
 	}

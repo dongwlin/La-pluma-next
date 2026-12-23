@@ -122,8 +122,14 @@ func Load(opts ...Option) (Config, error) {
 		dataDir = abs
 	}
 	c.DataDir = dataDir
-	c.CoreDir = os.Getenv("LA_PLUMA_CORE_DIR")
-	c.ResourceDir = os.Getenv("LA_PLUMA_RESOURCE_DIR")
+	c.CoreDir = strings.TrimSpace(os.Getenv("LA_PLUMA_CORE_DIR"))
+	c.ResourceDir = strings.TrimSpace(os.Getenv("LA_PLUMA_RESOURCE_DIR"))
+	if c.CoreDir == "" {
+		c.CoreDir = defaultMaaDataDir(c)
+	}
+	if c.ResourceDir == "" {
+		c.ResourceDir = c.CoreDir
+	}
 	c.CORSOrigins = splitList(os.Getenv("LA_PLUMA_CORS_ORIGINS"))
 
 	tokens, source, err := loadTokens()
@@ -245,6 +251,19 @@ func parseTokensJSON(raw []byte) ([]Token, error) {
 		tokens = append(tokens, Token{ID: id, Token: entry.Token, Role: role})
 	}
 	return tokens, nil
+}
+
+func defaultMaaDataDir(c Config) string {
+	if value := strings.TrimSpace(c.MAADataDir); value != "" {
+		return value
+	}
+	if xdg := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); xdg != "" {
+		return filepath.Join(xdg, "maa")
+	}
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		return filepath.Join(home, ".local", "share", "maa")
+	}
+	return ""
 }
 
 func isLoopbackHost(host string) bool {
