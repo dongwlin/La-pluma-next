@@ -243,8 +243,8 @@ func normalizeInfrast(params map[string]any) (map[string]any, *ParamError) {
 	}
 	if value, ok := params["threshold"]; ok && !isOmitted(value) {
 		f, ok := coerceFloat(value)
-		if !ok {
-			return nil, paramErr("threshold", "threshold 必须是数字")
+		if !ok || f < 0 || f > 1 {
+			return nil, paramErr("threshold", "threshold 必须是 0 至 1 的数字")
 		}
 		params["threshold"] = f
 	}
@@ -265,6 +265,13 @@ func normalizeInfrast(params map[string]any) (map[string]any, *ParamError) {
 			return nil, err
 		}
 	}
+	if drones, ok := params["drones"].(string); ok && drones != "" {
+		switch drones {
+		case "_NotUse", "Money", "SyntheticJade":
+		default:
+			return nil, paramErr("drones", "drones 必须是 _NotUse、Money 或 SyntheticJade")
+		}
+	}
 	for _, key := range []string{"plan_index"} {
 		if _, _, err := normalizeIntField(params, key); err != nil {
 			return nil, err
@@ -273,10 +280,19 @@ func normalizeInfrast(params map[string]any) (map[string]any, *ParamError) {
 	for _, key := range []string{
 		"replenish", "continue_training", "dorm_notstationed_enabled", "dorm_trust_enabled",
 		"reception_message_board", "reception_clue_exchange", "reception_send_clue",
+		"fiammetta_recovery_enabled", "use_pinus_sylvestris", "use_perception_information",
+		"use_worldly_plight", "use_abyssal_hunter",
 	} {
 		if err := normalizeBoolField(params, key); err != nil {
 			return nil, err
 		}
+	}
+	if value, ok := params["fiammetta_targets"]; ok && !isOmitted(value) {
+		list, ok := normalizeStringArray(value)
+		if !ok {
+			return nil, paramErr("fiammetta_targets", "fiammetta_targets 必须是字符串数组")
+		}
+		params["fiammetta_targets"] = list
 	}
 	filename, _ := params["filename"].(string)
 	if mode == 10000 && strings.TrimSpace(filename) == "" {

@@ -142,9 +142,15 @@ func initializeSteps(snapshot RunInputSnapshot) []run.Step {
 			state = run.StepSkipped
 			reason = def.SkipReason
 		}
+		profileID := def.ProfileID
+		if profileID == "" {
+			profileID = snapshot.ProfileID
+		}
 		steps = append(steps, run.Step{
 			Index: index, Name: def.Name, Type: def.Type, Params: def.Params,
 			Required: def.Required, State: state, Reason: reason, SourceTaskKey: def.SourceTaskKey,
+			ProfileID: profileID, MarkKey: def.MarkKey, MarkPeriod: def.MarkPeriod,
+			MarkToken: def.MarkToken, DailyOnce: def.DailyOnce, Dynamic: def.Dynamic,
 		})
 	}
 	return steps
@@ -153,11 +159,17 @@ func initializeSteps(snapshot RunInputSnapshot) []run.Step {
 func (s *RunService) parseExecutionSnapshot(item run.Run, snapshot RunInputSnapshot) (executionSnapshot, *fault.Error) {
 	if len(item.ProgressJSON) > 0 {
 		var parsed executionSnapshot
-		if err := json.Unmarshal(item.ProgressJSON, &parsed); err == nil && len(parsed.Steps) == len(snapshot.Steps) {
+		if err := json.Unmarshal(item.ProgressJSON, &parsed); err == nil && len(parsed.Steps) >= len(snapshot.Steps) {
 			for i := range parsed.Steps {
 				parsed.Steps[i].Index = i
 				if parsed.Steps[i].State == "" {
 					parsed.Steps[i].State = run.StepNotStarted
+				}
+				if parsed.Steps[i].ProfileID == "" && i < len(snapshot.Steps) {
+					parsed.Steps[i].ProfileID = snapshot.Steps[i].ProfileID
+				}
+				if parsed.Steps[i].ProfileID == "" {
+					parsed.Steps[i].ProfileID = snapshot.ProfileID
 				}
 			}
 			return parsed, nil

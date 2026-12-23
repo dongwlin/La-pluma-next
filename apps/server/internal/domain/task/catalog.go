@@ -124,9 +124,9 @@ type recruitParams struct {
 }
 
 type infrastParams struct {
-	Mode                  *int     `json:"mode,omitempty"`
+	Mode                  *int     `json:"mode,omitempty" jsonschema:"enum=0,enum=10000,enum=20000,description=0 常规 10000 自定义 20000 队列轮换"`
 	Facility              []string `json:"facility,omitempty"`
-	Drones                string   `json:"drones,omitempty"`
+	Drones                string   `json:"drones,omitempty" jsonschema:"enum=_NotUse,enum=Money,enum=SyntheticJade"`
 	Threshold             *float64 `json:"threshold,omitempty"`
 	Replenish             *bool    `json:"replenish,omitempty"`
 	Filename              string   `json:"filename,omitempty"`
@@ -137,6 +137,12 @@ type infrastParams struct {
 	ReceptionMessageBoard *bool    `json:"reception_message_board,omitempty"`
 	ReceptionClueExchange *bool    `json:"reception_clue_exchange,omitempty"`
 	ReceptionSendClue     *bool    `json:"reception_send_clue,omitempty"`
+	FiammettaRecovery     *bool    `json:"fiammetta_recovery_enabled,omitempty"`
+	FiammettaTargets      []string `json:"fiammetta_targets,omitempty"`
+	UsePinusSylvestris    *bool    `json:"use_pinus_sylvestris,omitempty"`
+	UsePerceptionInfo     *bool    `json:"use_perception_information,omitempty"`
+	UseWorldlyPlight      *bool    `json:"use_worldly_plight,omitempty"`
+	UseAbyssalHunter      *bool    `json:"use_abyssal_hunter,omitempty"`
 }
 
 type mallParams struct {

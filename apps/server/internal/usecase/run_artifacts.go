@@ -20,11 +20,11 @@ func (s *RunService) captureProjection(ctx context.Context, runID string, snapsh
 	if artifact == nil {
 		return
 	}
-	profileID := profileIDForStep(snapshot, index)
+	profileID := stepProfileID(snapshot, steps[index], index)
 	if profileID == "" {
 		return
 	}
-	connection := s.connectionForStep(ctx, snapshot, index)
+	connection := s.connectionForProfile(ctx, snapshot, profileID)
 	clientType := connection.ClientType
 	if clientType == "" {
 		clientType = "Official"

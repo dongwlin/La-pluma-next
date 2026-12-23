@@ -214,6 +214,12 @@ type Step struct {
 	Data          json.RawMessage `json:"data,omitempty"`
 	Progress      json.RawMessage `json:"progress,omitempty"`
 	SourceTaskKey string          `json:"sourceTaskKey,omitempty"`
+	ProfileID     string          `json:"profileId,omitempty"`
+	MarkKey       string          `json:"markKey,omitempty"`
+	MarkPeriod    string          `json:"markPeriod,omitempty"`
+	MarkToken     string          `json:"markToken,omitempty"`
+	DailyOnce     bool            `json:"dailyOnce,omitempty"`
+	Dynamic       json.RawMessage `json:"dynamic,omitempty"`
 	StartedAtMs   *int64          `json:"-"`
 	FinishedAtMs  *int64          `json:"-"`
 }

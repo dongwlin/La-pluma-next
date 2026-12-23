@@ -23,6 +23,7 @@ type PlanService struct {
 	logger            *slog.Logger
 	defaultClientType string
 	scheduler         ScheduleSyncer
+	data              *DataService
 }
 
 func NewPlanService(repo PlanRepository, profiles ProfileRepository, runs *RunService, settings SettingsRepository, snapshots RecognitionRepository, c clock.Clock, logger *slog.Logger, defaultClientType string) *PlanService {
@@ -34,6 +35,10 @@ func NewPlanService(repo PlanRepository, profiles ProfileRepository, runs *RunSe
 
 func (s *PlanService) SetScheduler(syncer ScheduleSyncer) {
 	s.scheduler = syncer
+}
+
+func (s *PlanService) SetDataService(data *DataService) {
+	s.data = data
 }
 
 type PlanCreateInput struct {

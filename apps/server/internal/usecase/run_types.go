@@ -34,6 +34,7 @@ type RunStepSnapshot struct {
 	MarkPeriod    string          `json:"markPeriod,omitempty"`
 	MarkToken     string          `json:"markToken,omitempty"`
 	DailyOnce     bool            `json:"dailyOnce,omitempty"`
+	Dynamic       json.RawMessage `json:"dynamic,omitempty"`
 }
 
 type RunProfileSnapshot struct {
@@ -263,6 +264,13 @@ func profileIDForStep(snapshot RunInputSnapshot, index int) string {
 	return snapshot.ProfileID
 }
 
+func stepProfileID(snapshot RunInputSnapshot, step run.Step, index int) string {
+	if id := strings.TrimSpace(step.ProfileID); id != "" {
+		return id
+	}
+	return profileIDForStep(snapshot, index)
+}
+
 func profileNameForID(snapshot RunInputSnapshot, profileID string) string {
 	if profileID != "" {
 		for _, item := range snapshot.Profiles {
@@ -278,11 +286,18 @@ func profileNameForID(snapshot RunInputSnapshot, profileID string) string {
 }
 
 func stepLogFields(snapshot RunInputSnapshot, index int, fields map[string]any) map[string]any {
+	return stepLogFieldsForProfile(snapshot, profileIDForStep(snapshot, index), fields)
+}
+
+func stepLogFieldsForStep(snapshot RunInputSnapshot, step run.Step, index int, fields map[string]any) map[string]any {
+	return stepLogFieldsForProfile(snapshot, stepProfileID(snapshot, step, index), fields)
+}
+
+func stepLogFieldsForProfile(snapshot RunInputSnapshot, profileID string, fields map[string]any) map[string]any {
 	out := make(map[string]any, len(fields)+2)
 	for key, value := range fields {
 		out[key] = value
 	}
-	profileID := profileIDForStep(snapshot, index)
 	if profileID != "" {
 		out["profileId"] = profileID
 		if name := profileNameForID(snapshot, profileID); name != "" {

@@ -292,12 +292,19 @@ func profileProgressStatus(profileID string, definitions []RunStepSnapshot, step
 	hasRunning := false
 	hasProgress := false
 	hasPending := false
-	for index := range definitions {
-		if definitions[index].ProfileID != profileID {
+	for index := range steps {
+		step := steps[index]
+		stepProfile := step.ProfileID
+		if stepProfile == "" && index < len(definitions) {
+			stepProfile = definitions[index].ProfileID
+		}
+		if stepProfile == "" && len(definitions) > 0 {
+			stepProfile = definitions[0].ProfileID
+		}
+		if stepProfile != profileID {
 			continue
 		}
 		total++
-		step := steps[index]
 		switch step.State {
 		case run.StepRunning:
 			hasRunning = true

@@ -40,35 +40,31 @@ func (s *RunService) handleOutcome(ctx context.Context, runID string, snapshot R
 	}
 	s.appendLog(ctx, logging.Record{
 		Ts: now, Level: level, Source: "app", RunID: runID, StepIndex: &steps[index].Index,
-		Msg: "step finished", Fields: stepLogFields(snapshot, index, map[string]any{"state": string(outcome.state), "type": steps[index].Type}),
+		Msg: "step finished", Fields: stepLogFieldsForStep(snapshot, steps[index], index, map[string]any{"state": string(outcome.state), "type": steps[index].Type}),
 	})
 	if outcome.state == run.StepSucceeded {
-		s.recordMark(ctx, snapshot, steps[index].Index)
+		s.recordMark(ctx, snapshot, steps[index])
 	}
 }
 
-func (s *RunService) recordMark(ctx context.Context, snapshot RunInputSnapshot, index int) {
-	if index < 0 || index >= len(snapshot.Steps) {
+func (s *RunService) recordMark(ctx context.Context, snapshot RunInputSnapshot, step run.Step) {
+	if step.MarkKey == "" && !step.DailyOnce {
 		return
 	}
-	def := snapshot.Steps[index]
-	if def.MarkKey == "" && !def.DailyOnce {
-		return
-	}
-	key := def.MarkKey
+	key := step.MarkKey
 	if key == "" {
-		key = def.SourceTaskKey
+		key = step.SourceTaskKey
 	}
 	if key == "" {
 		return
 	}
-	period := def.MarkPeriod
+	period := step.MarkPeriod
 	if period == "" {
 		period = "daily"
 	}
 	now := s.clock.Now()
 	day, _ := gameDay(now, snapshot.TimezoneClientType)
-	token := def.MarkToken
+	token := step.MarkToken
 	if token == "" {
 		token = day
 		if period == "weekly" {
@@ -90,9 +86,9 @@ func (s *RunService) recordMark(ctx context.Context, snapshot RunInputSnapshot, 
 		profilesMap = map[string]any{}
 		document["profiles"] = profilesMap
 	}
-	profileKey := snapshot.ProfileID
-	if profileKey == "" && index < len(snapshot.Steps) {
-		profileKey = snapshot.Steps[index].ProfileID
+	profileKey := step.ProfileID
+	if profileKey == "" {
+		profileKey = snapshot.ProfileID
 	}
 	if profileKey == "" {
 		return

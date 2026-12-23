@@ -373,14 +373,13 @@ func (s *DeviceService) Screenshot(ctx context.Context, profileID string) ([]byt
 	return data, nil
 }
 
-func (s *RunService) connectionForStep(ctx context.Context, snapshot RunInputSnapshot, index int) CoreConnection {
+func (s *RunService) connectionForProfile(ctx context.Context, snapshot RunInputSnapshot, targetProfileID string) CoreConnection {
 	if snapshot.PlanID == "" && snapshot.Connection != nil {
 		conn := fillConnectionDefaults(*snapshot.Connection, profile.Connection{})
 		return coreConnectionFor(conn, snapshot.InstanceOptions)
 	}
-	targetProfileID := snapshot.ProfileID
-	if index >= 0 && index < len(snapshot.Steps) && strings.TrimSpace(snapshot.Steps[index].ProfileID) != "" {
-		targetProfileID = snapshot.Steps[index].ProfileID
+	if strings.TrimSpace(targetProfileID) == "" {
+		targetProfileID = snapshot.ProfileID
 	}
 	for _, profileItem := range snapshot.Profiles {
 		if profileItem.ProfileID == targetProfileID && profileItem.Connection != nil {

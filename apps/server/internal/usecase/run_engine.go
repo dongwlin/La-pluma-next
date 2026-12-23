@@ -195,8 +195,8 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 			Progress: buildProgress(snapshot, steps, string(run.StateRunning), ""),
 			Steps:    steps,
 		})
-		stepProfileID := profileIDForStep(snapshot, nextIndex)
-		waiter := s.openWaiter(runID, nextIndex, stepProfileID, *step)
+		profileID := stepProfileID(snapshot, *step, nextIndex)
+		waiter := s.openWaiter(runID, nextIndex, profileID, *step)
 		if _, appendErr := s.repo.AppendEvents(ctx, runID, []EventWrite{{Type: run.EventStep, PayloadJSON: stepEvent, AtMs: now}}, rawMessagePtr(progressJSON), now); appendErr != nil {
 			s.closeWaiter(waiter)
 			s.captureProjection(ctx, runID, snapshot, waiter, steps, nextIndex, run.StepFailed, &run.ErrorInfo{
@@ -209,9 +209,9 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 		}
 		s.appendLog(ctx, logging.Record{
 			Ts: now, Level: "info", Source: "app", RunID: runID, StepIndex: &step.Index,
-			Msg: "step started", Fields: stepLogFields(snapshot, nextIndex, map[string]any{"type": step.Type, "name": step.Name}),
+			Msg: "step started", Fields: stepLogFieldsForStep(snapshot, *step, nextIndex, map[string]any{"type": step.Type, "name": step.Name}),
 		})
-		connection := s.connectionForStep(ctx, snapshot, nextIndex)
+		connection := s.connectionForProfile(ctx, snapshot, profileID)
 		if connectErr := s.core.EnsureConnection(ctx, connection); connectErr != nil {
 			s.closeWaiter(waiter)
 			info := &run.ErrorInfo{Code: "execution.connect_failed", Message: "Core 未能连接当前设备", Retryable: false}
@@ -259,6 +259,9 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 		finishedNow := clock.NowMillis(s.clock)
 		s.captureProjection(ctx, runID, snapshot, waiter, steps, nextIndex, outcome.state, outcome.err, finishedNow)
 		s.handleOutcome(ctx, runID, snapshot, steps, nextIndex, outcome, finishedNow, startTimeOf(step))
+		if outcome.state == run.StepSucceeded && outcome.stopMode == "" {
+			steps = s.expandDynamicSteps(ctx, runID, snapshot, steps, nextIndex, clock.NowMillis(s.clock))
+		}
 		if outcome.state == run.StepSucceeded && snapshot.PauseAfterEach && outcome.stopMode == "" {
 			remaining := false
 			for _, candidate := range steps {

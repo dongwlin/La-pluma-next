@@ -117,6 +117,7 @@ func Run(ctx context.Context, opts Options) error {
 	infrastService := usecase.NewInfrastService(files.NewInfrastFileStore(cfg.ResolvedMAAConfigDir()))
 	scheduler := usecase.NewScheduler(planService, store, store, c, logger, logsService, cfg.ClientType)
 	planService.SetScheduler(scheduler)
+	planService.SetDataService(dataService)
 	profileService.SetScheduler(scheduler)
 	scheduler.SetAdmissionGate(deviceService.Reconciled)
 	deviceService.SetReadyHook(scheduler.StartClock)
