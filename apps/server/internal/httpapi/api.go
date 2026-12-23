@@ -30,6 +30,7 @@ type Dependencies struct {
 	CopilotService      *usecase.CopilotService
 	InfrastService      *usecase.InfrastService
 	NotificationService *usecase.NotificationService
+	MaintenanceService  *usecase.MaintenanceService
 	TaskCatalog         *usecase.TaskCatalog
 	Logger              *slog.Logger
 	Build               string

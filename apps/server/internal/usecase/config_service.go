@@ -157,37 +157,11 @@ func (s *ConfigService) validateConfigDocument(ctx context.Context, namespace st
 			}
 		}
 	case "maintenance":
-		if value, exists := obj["coreChannel"]; exists && value != nil {
-			text, ok := value.(string)
-			if !ok || (text != "stable" && text != "beta" && text != "alpha") {
-				return nil, fault.Validation("/coreChannel", "validation.invalid_argument", "coreChannel 必须是 stable、beta 或 alpha")
-			}
+		normalized, maintenanceErr := NormalizeMaintenanceDocument(obj)
+		if maintenanceErr != nil {
+			return nil, maintenanceErr
 		}
-		if value, exists := obj["autoUpdate"]; exists && value != nil {
-			settings, ok := value.(map[string]any)
-			if !ok {
-				return nil, fault.Validation("/autoUpdate", "validation.invalid_argument", "autoUpdate 必须是对象")
-			}
-			for _, key := range []string{"enabled", "updateCore"} {
-				if raw, exists := settings[key]; exists && raw != nil {
-					if _, ok := raw.(bool); !ok {
-						return nil, fault.Validation("/autoUpdate/"+key, "validation.invalid_argument", key+" 必须是布尔值")
-					}
-				}
-			}
-		}
-		if value, exists := obj["resourceSource"]; exists && value != nil {
-			source, ok := value.(map[string]any)
-			if !ok {
-				return nil, fault.Validation("/resourceSource", "validation.invalid_argument", "resourceSource 必须是对象")
-			}
-			if raw, exists := source["source"]; exists && raw != nil {
-				text, ok := raw.(string)
-				if !ok || (text != "git" && text != "mirrorchyan") {
-					return nil, fault.Validation("/resourceSource/source", "validation.invalid_argument", "source 必须是 git 或 mirrorchyan")
-				}
-			}
-		}
+		return encodeObject(normalized), nil
 	}
 	return encodeObject(obj), nil
 }

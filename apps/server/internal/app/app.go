@@ -17,6 +17,7 @@ import (
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/adb"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/files"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/maacore"
+	maintenanceadapter "github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/maintenance"
 	notifyadapter "github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/notify"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/prts"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/sqlite"
@@ -36,6 +37,8 @@ type Options struct {
 	AllowLocalAdmin bool
 	Build           string
 }
+
+var ErrRestartRequired = errors.New("maintenance restart required")
 
 type recoveryState struct {
 	ErrorCode  string `json:"errorCode"`
@@ -63,6 +66,9 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 	defer func() { _ = instanceLock.Release() }()
+	cfg.CoreDir, cfg.ResourceDir = usecase.ResolveActiveMaintenanceDirs(
+		cfg.DataDir, cfg.CoreDir, cfg.ResourceDir, cfg.ResourceDirExplicit,
+	)
 	c := clock.System{}
 	store, err := sqlite.OpenAndMigrate(ctx, sqlite.MigrateOptions{Config: cfg, Paths: p, Clock: c, Logger: logger})
 	if err != nil {
@@ -118,6 +124,21 @@ func Run(ctx context.Context, opts Options) error {
 	infrastService := usecase.NewInfrastService(files.NewInfrastFileStore(cfg.ResolvedMAAConfigDir()))
 	notificationService := usecase.NewNotificationService(store, c, logger)
 	notifyadapter.RegisterChannels(notificationService)
+	maintenanceService := usecase.NewMaintenanceService(
+		store, maintenanceadapter.New(maintenanceadapter.Options{}), c, logger,
+		usecase.MaintenanceOptions{DataDir: p.DataDir, CoreDir: cfg.CoreDir, ResourceDir: resourceRoot},
+	)
+	maintenanceService.SetRunRepository(store)
+	restartSignals := make(chan struct{}, 1)
+	maintenanceService.SetRestartHook(func() {
+		select {
+		case restartSignals <- struct{}{}:
+		default:
+		}
+	})
+	if initErr := maintenanceService.Init(ctx); initErr != nil {
+		return errors.New(initErr.Detail)
+	}
 	scheduler := usecase.NewScheduler(planService, store, store, c, logger, logsService, cfg.ClientType)
 	planService.SetScheduler(scheduler)
 	planService.SetDataService(dataService)
@@ -134,8 +155,8 @@ func Run(ctx context.Context, opts Options) error {
 		LogsService: logsService, AssetService: assetService, DataService: dataService,
 		TrainingService: trainingService, CopilotService: copilotService,
 		InfrastService: infrastService, NotificationService: notificationService,
-		TaskCatalog: taskCatalog,
-		Logger:      logger, Build: opts.Build,
+		MaintenanceService: maintenanceService, TaskCatalog: taskCatalog,
+		Logger: logger, Build: opts.Build,
 		Readiness: func() bool {
 			return ready.Load() && core.Available() && deviceService.Reconciled()
 		},
@@ -149,7 +170,15 @@ func Run(ctx context.Context, opts Options) error {
 		runService.Close(context.Background())
 		return err
 	}
-	<-ctx.Done()
+	restartRequested := false
+	select {
+	case <-ctx.Done():
+	case <-restartSignals:
+		restartRequested = true
+	}
+	maintenanceCtx, maintenanceCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	maintenanceService.Shutdown(maintenanceCtx)
+	maintenanceCancel()
 	schedulerCtx, schedulerCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	scheduler.Close(schedulerCtx)
 	schedulerCancel()
@@ -166,7 +195,13 @@ func Run(ctx context.Context, opts Options) error {
 	defer coreCancel()
 	if closeErr := core.Close(coreCtx); closeErr != nil {
 		logger.Error("core close failed", "error", closeErr.Error())
+		if restartRequested {
+			return ErrRestartRequired
+		}
 		return closeErr
+	}
+	if restartRequested {
+		return ErrRestartRequired
 	}
 	return nil
 }

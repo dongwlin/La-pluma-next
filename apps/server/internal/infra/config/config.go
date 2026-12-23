@@ -35,28 +35,30 @@ type LegacyPaths struct {
 }
 
 type Config struct {
-	Host            string
-	Port            int
-	BasePath        string
-	DataDir         string
-	CoreDir         string
-	ResourceDir     string
-	MAAConfigDir    string
-	MAADataDir      string
-	MAAStateDir     string
-	GameAssetDir    string
-	ClientType      string
-	ADBPath         string
-	ADBAddress      string
-	PRTSBaseURL     string
-	Tokens          []Token
-	TokenSource     string
-	LocalMode       bool
-	CORSOrigins     []string
-	HTTPS           HTTPSConfig
-	WebRTC          WebRTCConfig
-	Legacy          LegacyPaths
-	AllowLocalAdmin bool
+	Host                string
+	Port                int
+	BasePath            string
+	DataDir             string
+	CoreDir             string
+	CoreDirExplicit     bool
+	ResourceDir         string
+	ResourceDirExplicit bool
+	MAAConfigDir        string
+	MAADataDir          string
+	MAAStateDir         string
+	GameAssetDir        string
+	ClientType          string
+	ADBPath             string
+	ADBAddress          string
+	PRTSBaseURL         string
+	Tokens              []Token
+	TokenSource         string
+	LocalMode           bool
+	CORSOrigins         []string
+	HTTPS               HTTPSConfig
+	WebRTC              WebRTCConfig
+	Legacy              LegacyPaths
+	AllowLocalAdmin     bool
 }
 
 type HTTPSConfig struct {
@@ -127,7 +129,9 @@ func Load(opts ...Option) (Config, error) {
 	}
 	c.DataDir = dataDir
 	c.CoreDir = strings.TrimSpace(os.Getenv("LA_PLUMA_CORE_DIR"))
+	c.CoreDirExplicit = c.CoreDir != ""
 	c.ResourceDir = strings.TrimSpace(os.Getenv("LA_PLUMA_RESOURCE_DIR"))
+	c.ResourceDirExplicit = c.ResourceDir != ""
 	if c.CoreDir == "" {
 		c.CoreDir = defaultMaaDataDir(c)
 	}

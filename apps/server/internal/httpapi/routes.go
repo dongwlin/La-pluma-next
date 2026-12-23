@@ -389,6 +389,29 @@ func (a *API) registerOperations() error {
 	}, a.handleNotificationsTest); err != nil {
 		return err
 	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "maintenance-diagnostics-get", Method: http.MethodGet, Path: "/api/maintenance/diagnostics",
+		Summary: "读取维护任务与激活版本诊断", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusInternalServerError},
+	}, a.handleMaintenanceDiagnostics); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "maintenance-core-update", Method: http.MethodPost, Path: "/api/maintenance/core-update",
+		Summary: "触发 MaaCore 在线更新维护任务", Role: config.RoleAdmin, Safety: "admin", Idempotency: "none",
+		DefaultStatus: http.StatusAccepted,
+		Errors:        []int{http.StatusBadRequest, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusInternalServerError},
+	}, a.handleMaintenanceCoreUpdate); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "maintenance-resource-update", Method: http.MethodPost, Path: "/api/maintenance/resource-update",
+		Summary: "触发 MAA 资源在线更新维护任务", Role: config.RoleAdmin, Safety: "admin", Idempotency: "none",
+		DefaultStatus: http.StatusAccepted,
+		Errors:        []int{http.StatusBadRequest, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusInternalServerError},
+	}, a.handleMaintenanceResourceUpdate); err != nil {
+		return err
+	}
 	return nil
 }
 
