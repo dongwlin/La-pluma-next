@@ -35,7 +35,7 @@
 | 类型 | `tsc -b` / `typecheck` |
 | Lint 与格式 | `oxlint` / `stylelint` |
 | 客户端构建与预缓存 | `build`、`check-precache` |
-| 服务端语法 | `check` |
+| 服务端静态检查 | `gofmt`、`go build`、`go vet`、`archcheck` |
 | 路由响应、持久化格式、执行生命周期、停止与恢复 | 真实链路观察 + 人工核对 |
 | 视觉、断点、弹层、动画、主题 | 浏览器人工核对 |
 

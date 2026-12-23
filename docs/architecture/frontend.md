@@ -46,7 +46,7 @@
 - 执行提交同时把当前 `profileId` 写入请求体与执行身份；作业集、作业队列、通用任务与肉鸽按该配置解析连接与账户进度。执行身份记录的 `profileId` 参与页面归属判断：战斗、肉鸽与 Dashboard 只观察、继续和停止当前配置发起的 run，切换配置后上一配置的 run 不再出现在本页执行投影中。
 - Dashboard 从 Run 快照的 `activeRuns` 读取全部活动 run，并按 Run 的 `profileId`（链式执行回退到 `progress.profiles[].profileName`）展示各配置的并发状态与进度；当前配置的 run 单独标记，其它配置的 run 不阻止当前配置启动，设备冲突由服务端按设备租约拒绝。
 - `automation` 持有活动与 schedule 执行投影；Dashboard 经领域 Query 并发读取活动、schedule 执行、队列、今日掉落、今日开放关卡，协调读取强制新鲜且不叠加重试。
-- `settings` 持有连接、版本与配置目录；连接与实例选项草稿按当前 profile UUID 分所有者，写入 `<uuid>.toml`；`device-mirror` 持有预览会话、截图采样、基础设施操作与设备采样。
+- `settings` 持有连接、实例选项、资源源、版本与诊断状态；连接/实例选项按当前 profile UUID 分所有者并写服务端 profile，资源源/渠道/自动更新写维护配置文档；`device-mirror` 持有预览会话、快照与状态采样。
 
 配置与命令写入不经过只读 Query 生命周期。写成功后领域命令刷新自己的缓存并经失效端口通知受影响资源，失败不发布虚假成功。失效 hook 在 Activity 隐藏时注销，恢复后按 revision 补发隐藏期间错过的失效；完整作用域映射见[前端数据层](data.md#4-共享资源归属与失效端口)。
 
@@ -69,56 +69,22 @@ Activity 隐藏保留页面 React 状态并清理 Effects；它与真正卸载�
 
 ## 兼容入口与移除规则
 
-旧接口中仍有消费者或兼容承诺的入口必须保留。只有确认已无消费者且支持窗口结束，才可删除兼容代码；“未声明移除日期”不等于窗口结束。
+旧 `/api/agent/*` 端点已由 Go API 取代；前端保留的是界面模型与本地状态兼容，不是旧 HTTP 路由的兼容层。
 
-API 路径相对于 `/api/agent`。
+| 兼容项 | 现状与处理 |
+| --- | --- |
+| Run 旧模型字段（`AgentRun`、`RunSnapshot`、`RunProgress`、`StopMode`/`RunStopIntent`） | `task-execution/api` 将服务端裸 Run 投影为旧组件模型（`queued→accepted`、`paused→waiting` 等），组件契约不改；新调用必须使用服务端 `runId` 与 `run.not_found`/`run.state_conflict` 语义 |
+| `stopTask()` 与旧停止导出 | 公开导出保留作兼容层：列出活动 Run 后逐个立即停止；新代码一律 `stopRun(runId)`，页面按当前 profile 的 tracked Run 停止 |
+| 旧任务/配置适配 | `execution-profiles`、`automation`、`combat`、`roguelike`、training 等把 Go wire 数据适配为旧 UI 模型；旧任务字段（多关卡 Fight、CloseDown 识别开关、`commandId`/camelCase 参数、Roguelike CLI 形状）在保存/提交时归一为 Go TaskFlow/Step，不恢复 CLI 字符串执行 |
+| 作业集 `app`/`cli` 模式别名 | 前端映射为 `continuous`，`manual` 保留逐项 `paused` + `continue`/`skip`；本地元数据 key `la-pluma-combat-run-meta-v1` 仅作展示映射，服务端 Run 是终态唯一来源 |
+| `la-pluma-copilot-queue-v1` 本地作业队列 | 保留 `{version:1,entries:[...]}` 信封、版本校验与 50 项上限，不清空损坏/未知版本旧数据；升级须新增版本或迁移 |
+| `maa-task-flow-execution` 旧断点 | 仅由 `useAutomationExecution` 首份快照后只读迁移一次，接受 24 小时内既有 Run 关联，不触发启动或重试 |
+| `maa-task-flow`、`maa-schedule` 旧草稿 | 仅在旧 `maa-execution-profiles-v2` 不存在时读取并迁入当前配置，随后从本地移除 |
+| 旧 `automation-tasks` 配置 | 仅服务端迁移输入；新写入走 profile taskFlow，不再调用旧 `/config/automation` 保存任务流 |
+| 旧 SQLite/JSON 数据 | 旧 JSON 只读迁移（见[迁移手册](../guides/migration.md)）；历史 Run 的旧 operation/错误码字段缺失按展示缺省处理，不推断成功 |
+| 旧 `/api/agent` 调用方 | 不保留兼容路由；按 [HTTP API](../api/http.md) 迁移到 `/api/*`，未定义路由返回 `request.not_found` |
 
-| 兼容项 | 已核实的消费者或契约 | 支持窗口与结论 |
-| --- | --- | --- |
-| `GET /tasks/status`、`getTaskStatus` | `useBackendStatusMonitor` 用于首次、focus、online 与周期健康检查（空闲 30s、忙时 2s，串行） | 生产消费者仍在，保留；旧 `isRunning` 不作前端运行状态来源 |
-| `GET /schedules/execution`、`getScheduleExecutionStatus` | automation 的 `scheduleExecutionQueryOptions`；Dashboard 完整快照仍消费 | 保留；自动化页改用 Run 不代表该投影无人使用 |
-| `stopTask()` 与不带 `runId` 的 `POST /actions/stop` | `task-execution` 公开面仍导出 `stopTask`；API 支持无 body 的旧调用；服务端仍分派到当前执行停止 | 生产前端已无调用，但公开契约与旧调用方兼容仍在，保留；新调用使用 `stopRun(runId)` |
-| schedule 与 copilot-set 的同步默认值 | schedule API 省略 `waitForCompletion` 时保持同步；copilot API 保留可选字段与服务端默认 `true` | 保留；新 hook 显式传 `false`，不能改掉旧默认值 |
-| 作业集 `app`/`cli` 模式别名 | 服务端 `normalizeCopilotSetMode` 把缺省、`app`、`cli` 统一为 `continuous`；`combatConfig` 把旧 `app` 迁成 UI 的 `cli` | 持久化与外部请求兼容仍在，保留；`manual` 独立保留逐关等待 |
-| `la-pluma-copilot-queue-v1` 本地作业队列 | `copilotQueueStorage` 读写带版本信封 `{version:1, entries:[...]}`，`useCopilotQueue` 初始化读取、每次变更写回 | 独立本地键，保留；版本不符、损坏、缺字段、重复 URI 或超限时降级为空/截断，不清空旧数据；升级须新增版本或迁移 |
-| `maa-task-flow-execution` 旧断点 | `useAutomationExecution` 首份快照后调用 `migrateLegacyFlowCheckpoint`，是该键唯一生产读取路径 | 接受单条断点有效期 24 小时、最多 60 秒未来偏差；只关联已有 Run，不重提 |
-| `maa-task-flow`、`maa-schedule` 旧自动化草稿 | `automationConfig` 适配器只在 `maa-execution-profiles-v2` 不存在时读取一次，随后迁入当前配置并删除旧键 | 新草稿按 profile UUID 存于 `maa-execution-profiles-v2`；旧 pending 标记迁移到新键后由协调器提交 |
-| `automation-tasks` 服务端配置 | 迁移后服务端以 `execution-profiles` 文档为唯一来源；旧 key 仅由 training 的 settle 检查残留 pending | 新写入不再调用 `saveUserConfig('automation-tasks')` |
-| 未纳管的 Telegram 流程执行 | `telegramBotService` 直接调用 `schedulerService.executeScheduleNow`，没有 HTTP Run 包装；`runSnapshotService` 保留进程/schedule/lease 占用投影 | 保留外部占用识别；没有持有设备的 Run 时投影为 `external`，不能认领成页面 Run |
-
-`GET /runs/current` 仍保留顶层旧任务字段，并新增 `run`、`activeRuns`、`lastRun`、`occupancy`；新增字段不授权删除旧字段，空快照或观察失败也不能当作成功终态。
-
-### 旧自动化断点的接受与恢复
-
-旧键没有 `runId`，任务列表和本地索引不足以作为执行身份。迁移只在 `useAutomationExecution` 当前挂载取得第一份快照后处理一次，不创建执行意图、不恢复页面逐项循环。
-
-接受规则：
-
-1. JSON 必须是对象，`version` 缺省或为 `1`，`isExecuting=true`。
-2. `tasks` 必须是非空数组，每项至少有非空 `id` 或 `commandId`；可选 `name`、`enabled` 按类型读取。
-3. `startTime` 转数字后必须有限且大于零，不超过当前时间加 60 秒，距当前不超过 24 小时。
-4. `currentIndex` 只有整数且在 `[-1, tasks.length]` 内才保留，否则归一为 `-1`；索引错误不自动重启任务。
-
-身份关联按快照裁决：
-
-- schedule 正在运行时必须携带能在快照中找到的 `runId`，且该 Run 是活动的 `run_daily_flow`；缺身份按未纳管冲突处理。
-- 没有运行中的 schedule 时，优先关联唯一的日常流程活动 Run；多个日常 Run、身份与当前已跟踪身份不同、或只有其他活动 Run 时，按冲突处理。
-- 无活动 Run 时只检查 `lastRun`：必须是日常流程终态，开始时间不晚于断点时间加 60 秒，完成时间不早于断点时间；不扫描历史。
-- 成功关联后调用 `observeRun`；无匹配、无效、过期、版本不支持或冲突都提示未重新提交。
-
-非空旧键解析后尝试删除，匹配成功与失败都清理；存储不可用时返回无迁移结果，删除失败用 `removed:false` 表达。迁移只能观察已有 Run，不能触发启动或自动重试。故障恢复应先确认服务端占用与身份，再由用户明确开始新执行。
-
-服务端 Run 终态保留期见[服务端运行时与持久化](backend-runtime.md#run-存储与幂等记录)。24 小时是接受上限，不承诺一定可恢复；无法确认时清理旧断点并提示重新开始。
-
-### 后续移除与回滚
-
-兼容项只有同时满足以下条件才能在独立变更中移除：
-
-1. 搜索生产源码、公开导出、脚本、测试、服务端内部调用与已记录的外部消费者，确认无消费者；测试存在不是生产消费者，但能证明仍维护的承诺。
-2. 已有明确支持窗口且窗口结束；本地持久化格式还需覆盖升级后首次访问与长期未打开页面的用户。
-3. 提供替代入口、失效/清理行为与回归证据，并同步 API、配置和生命周期文档；删除公开 API 与删除内部转发分别审计。
-
-回滚前端时应保留服务端 Run 记录、配置草稿与 pending 标记，先观察并确认当前执行；不要为恢复旧 UI 清空存储、重放启动请求或调用泛化停止。
+兼容项只有在生产源码、公开导出与支持窗口均确认无消费者后才能移除；本地持久化升级需覆盖升级后首次访问与长期未打开页面，清空存储、重放启动或删除服务端 Run 记录不被接受。回滚前端时保留服务端 Run、配置与 pending 标记，先观察当前执行；不把旧 UI 缺失字段当作重提理由。
 
 ## 主题
 

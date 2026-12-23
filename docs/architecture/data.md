@@ -222,7 +222,7 @@ await queryClient.invalidateQueries({ queryKey: statisticsKeys.resource('drops')
 ### 2.6 新增资源
 
 ```ts
-const result = await readApiData<DepotPayload>('/api/agent/data/depot', { signal, validate: isDepotPayload })
+const result = await readApiData<DepotPayload>('/api/data/depot?profileId=' + profileId, { signal, validate: isDepotPayload })
 ```
 
 - `queryFn` 必须把 Query 的 `signal` 传到 `fetch`；接入后由 Query 的 signal、取消与 revert 裁决竞态，不在页面另建 request id/generation guard。
@@ -262,20 +262,20 @@ const result = await readApiData<DepotPayload>('/api/agent/data/depot', { signal
 
 ### 3.1 只读端点与校验
 
-所有函数保留原位置参数，只在末尾追加 `signal?: AbortSignal`。账户级读取在既有筛选参数之后、`signal` 之前接收 `profileId`，并以查询参数传给服务端；省略时服务端回退 `activeProfileId`。游戏级读取（`/agent/data/operators`、材料与掉落基准）不接收 `profileId`。
+所有函数保留原位置参数，只在末尾追加 `signal?: AbortSignal`。账户级读取在既有筛选参数之后、`signal` 之前接收 `profileId`，并以查询参数 `profileId=` 传给 Go API；省略时服务端解析 active profile。游戏级读取（`/api/data/operators`、`/api/training/operators`）不接收 `profileId`。
 
 | 域 | 端点 | 载荷校验要点 |
 | --- | --- | --- |
-| game-data | `GET /agent/data/depot?profileId=`、`/operbox?profileId=`、`/operators` | `null` 或 `items`/`data` 数组；`allOpers`、`operTotal`、`recognition` 可选；目录为数组且保持全局 |
-| statistics | `GET /agent/drops/today?profileId=`、`/drops/statistics?days=&profileId=`、`/stages/open-today?profileId=` | 今日为日记录对象或旧版数组；统计要求 `total` 四数值、`items`/`stages` 对象，`dailyTrend` 可选；开放关卡为 `open`/`closed` 数组 |
-| training | `GET /agent/training/operators?profileId=`、`/training/queue?profileId=` | 前者为 `operators` 数组或旧版顶层数组；后者为 `queue` 数组 |
-| automation | `GET /agent/activity?profileId=`、`/schedules/execution` | 活动 DTO 的 `status`/`clientType`/`available`/`message`、可空字段、`stages`、`failure`、可选 `completion`；schedule 为对象 |
-| settings | `GET /agent/version`、`/config-directory`、`/config/maa/:profileName`、`/config/resource-source` | 版本三字符串（`updateChannels` 可缺失）；目录为非空字符串或 `{path}`；配置兼容旧版扁平 connection，`preset` 由服务端归一；资源源为两个布尔、`source` 与两个来源对象 |
-| logs | `GET /agent/logs/recent`、`/logs/files`、`/logs/files/:path` | 数组；历史读取 `content` 为字符串 |
-| combat | `GET /agent/copilot/search`、`/copilot/stages`、`/paradox/search`、`/copilots/:id`、`/copilot-sets/:id`、`/copilot-sets/:id/plan` | `copilots`/`data`/`items`/`entries` 数组；单作业与作业集为 PRTS 代理对象 |
-| device-mirror | `GET /agent/webrtc/status`、`/device-stats` | 对象；设备采样为 `null` 或对象 |
+| game-data | `GET /api/data/depot?profileId=`、`/operbox?profileId=`、`/operators` | 快照在无数据时适配为 `null` 或 `items`/`data` 对象；`allOpers`、`operTotal`、`recognition` 可选；目录为数组且全局 |
+| statistics | `GET /api/data/drops?profileId=&from=&to=`、`/drops/stats?groupBy=&from=&to=&profileId=`、`/stages/open?profileId=` | 今日按开放关卡返回的 gameDate 查询；统计适配 `total` 四数值、`items`/`stages`、`dailyTrend`；开放关卡为 `open`/`closed` 数组 |
+| training | `GET /api/training/operators?status=&profileId=`、`/training/queue?profileId=` | 前者为 `operators` 数组与 `recognition`；后者为 `queue` 数组与 `revision`/`flowSync` |
+| automation | `GET /api/data/activity?profileId=`、`/api/runs?state=active|terminal` | 活动适配 `status`/`clientType`/`available`/`message`/`stages`/`failure`；调度执行投影由活动/终态 Run 派生 |
+| settings | `GET /api/version`、`/api/device`、`/api/maintenance/diagnostics`、`/api/config/maintenance`、`/api/profiles` | 版本/设备/诊断组合为版本与核心状态；连接与实例来自 active profile；资源源来自维护文档 |
+| logs | `GET /api/logs?limit=&runId=`、`/api/runs?limit=50` | 实时/历史均为 `{items,nextCursor}`；历史文件列表由 Run 列表合成，内容按 runId 读日志 |
+| combat | `GET /api/copilots?document=&level=&operator=&orderBy=&page=&limit=`、`/api/copilots/:id`、`/api/copilot-sets/:id?raid=&profileId=`、`POST /api/copilots/import` | `copilots`/内容/`items`/`entries` 对象；导入返回受管路径 |
+| device-mirror | `GET /api/device/preview`、`/api/device/screenshot?source=preview`、`POST /api/device/preview/ticket` | 对象；设备统计适配层无端点返回 `null` |
 
-设备发现、连接测试、打开目录、`fetch-training-materials` 与截图是有副作用的显式命令，不建立 Query，也不自动重试。图标与头像 helper 只构造同源 `/game-assets` URL，带 `?v=<epoch>`，由浏览器缓存，不进入 Query；epoch 存 `laPlumaItemIconVersion`，资源更新成功后推进。
+设备对账/连接测试、打开目录提示、识别命令与截图是显式命令或动作，不建立 Query，也不自动重试；识别结果读取才进入只读 Query。图标与头像 helper 只构造同源 `/game-assets` URL，带 `?v=<epoch>`，由浏览器缓存，不进入 Query；epoch 存 `laPlumaItemIconVersion`，资源更新成功后推进。
 
 ### 3.2 旧消费者兼容
 
@@ -359,7 +359,7 @@ publishResourceInvalidation({
 | 自动化 | `automation-config`、`automation-schedule` | 等通道空闲后 `reload({force:true})`；pending 失败草稿保留本地并提示；采用服务端副本时保留本设备独有的禁用时间点 |
 | 总览 | `dashboard-snapshot` | 完整快照刷新（`force`），五项全部有效才提交，单路失败保留旧快照与 `lastUpdate`；当前配置变化时先清空旧 profile 的持久化快照 |
 | 统计 | `depot`、`operbox`、`catalog`、`drops` | 按作用域失效对应资源；识别快照由命令所有者写入发起命令时冻结的 profile 的 Query key 并发布，“继续解析”沿用同一 profile |
-| 设置 | `profile` | 连接/实例选项按当前 profile UUID 读取 `<uuid>.toml`；切换后重建对应草稿所有者 |
+| 设置 | `profile` | 连接/实例选项读取 `/api/profiles` 的 active/指定 profile，写入 `PUT /api/profiles/{id}`；资源源从维护配置文档读取；切换后重建草稿所有者 |
 
 Activity 隐藏会清理订阅 Effect，恢复时补发一次合成事件；真正卸载后重挂载由首屏读取负责，不重放历史事件。
 

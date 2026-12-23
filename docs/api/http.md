@@ -1,0 +1,117 @@
+# HTTP API 与 OpenAPI
+
+本文件说明 Go 服务端的 HTTP 契约、鉴权、Run 执行与领域端点分组；字段级 schema 与枚举以运行中的 `GET /api/openapi.json` 和 `GET /api/task-types` 为唯一事实来源。
+
+## 基础约定
+
+- Base path 默认 `/`；设置 `LA_PLUMA_BASE_PATH` 后 API 仍挂在**根路径** `/api`、`/health`、`/readiness`、`/game-assets`、`/webrtc-signaling`，前端壳挂在 base path 下。
+- 成功响应 `2xx` 返回裸资源对象（无 `{success,data}` envelope）；错误统一 `application/problem+json`（RFC 9457），包含 `type`、`title`、`status`、`detail?`、`instance`、`code`、`requestId`、`retryable` 与可选 `errors[]`（只含 `pointer`/`code`/`message`，不回显请求值）。所有 `/api` 响应 `Cache-Control: no-store`，成功与失败都带 `X-Request-Id`。
+- 鉴权：`Authorization: Bearer <token>`。设置 `LA_PLUMA_TOKEN`（等价 `id=default, role=admin`）或 `LA_PLUMA_TOKENS`/`LA_PLUMA_TOKEN_FILE`（JSON `{"tokens":[{"id","token","role"}]}`，角色 `admin`/`execute`/`read`）。非回环监听必须配置 token；无 token 的本地模式只允许回环来源、字面回环 Host 且无转发头。角色要求在每个 operation 声明：`read` 只读，`execute` 可创建/停止 Run 与设备操作，`admin` 可改配置、计划、通知、维护更新等。
+- 默认不启用 CORS；显式 `LA_PLUMA_CORS_ORIGINS` 仅启用 allowlist 且不带 credentials。CORS 不是鉴权。
+- 任务目录：`GET /api/task-types` 返回可用 Core 任务类型及其 JSON Schema、安全级别、结果类型；`GET /api/task-types/{type}` 返回单项。`Custom`/`SingleStep` 标为 deferred，不进入前端目录。
+
+### 错误示例
+
+```json
+{
+  "type": "https://la-pluma.local/problems/run-not-found",
+  "title": "Run 不存在",
+  "status": 404,
+  "detail": "未找到指定 Run",
+  "instance": "/api/runs/00000000-0000-4000-8000-000000000000",
+  "code": "run.not_found",
+  "requestId": "…",
+  "retryable": false
+}
+```
+
+稳定错误码按命名空间区分，例如 `auth.unauthorized`、`auth.forbidden`、`auth.signaling_forbidden`、`validation.invalid_argument`、`config.revision_conflict`、`training.revision_conflict`、`training.plan_stale`、`run.not_found`、`run.state_conflict`、`execution.busy`、`execution.requires_resource_consent`、`preview.weak_credentials`、`maintenance.update_in_progress`。旧 `/api/agent/*` 已删除，未定义路径返回 `request.not_found`。
+
+## 接口分组
+
+### 元信息与探针
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET /health` | 进程存活；`{"status":"ok"}`，无需 token |
+| `GET /readiness` | 服务可服务状态；`{"status":"ready"}` 或无 503 `{"status":"not_ready"}`，无需 token，`no-store` |
+| `GET /api/version` | 构建标识与 `apiVersion` |
+| `GET /api/task-types`、`/api/task-types/{type}` | Core 任务目录与参数 schema |
+| `GET /api/openapi.json` | OpenAPI 文档（`application/openapi+json`）；operation 带 `x-lpn-role`/`x-lpn-safety`/`x-lpn-idempotency` |
+
+### Run 与执行
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `POST /api/runs` | 创建并排队单个 profile 的 Run。请求体 `{steps:[{name?,type,params,required?,sourceTaskKey?,dailyOnce?,daysOfWeek?}], profileId?, onFailure?:"stop"|"continue", pauseAfterEach?, allowResourceConsumption?, dryRun?}`。必填 `Idempotency-Key` 头（1–128 位可见 ASCII 标识）；`dryRun:true` 返回 200 `PlanPreview` 不落库；`Fight` 中 `medicine>0` 或 `stone>0` 需 admin + `allowResourceConsumption:true`。状态枚举：`queued`、`running`、`paused`、`stopping`、`succeeded`、`failed`、`stopped`、`interrupted`；`paused` 仅在 `pauseAfterEach` 的步骤边界产生，关闭页面/断网不会完成或自动重试 Run。 |
+| `GET /api/runs` | 列表查询，支持 `state=active`/`state=terminal`（省略为全部，其它值 422）、`limit`（1–200）、`cursor`；返回 `{items,nextCursor}` |
+| `GET /api/runs/{runId}` | 完整 Run 资源：`id`、`operationId`、`state`、`profileId`、`planId`、`deviceKey`、`createdAt`、`startedAt`、`finishedAt`、`plan`、`progress`、`result`、`error`、`recovery`、`revision`、`links`。终态只由服务端状态决定 |
+| `GET /api/runs/{runId}/events` | 增量事件/工具结果与游标 |
+| `POST /api/runs/{runId}/stop` | 停止 Run，`{mode:"now"|"afterCombat"}`；`afterCombat` 仅 Roguelike/Reclamation 可用；幂等；`stopping` 与 `paused` 处理见服务端状态机 |
+| `POST /api/runs/{runId}/continue` | 继续 `paused` Run（`pauseAfterEach` 的下一项）；冲突返回 `run.state_conflict` |
+| `POST /api/runs/{runId}/skip` | 跳过 `paused` Run 的下一项/剩余项并继续或结算 |
+
+Run `progress` 按步骤投影 `steps[]`、`currentStep`（1 基）、`totalSteps`、`currentType`、`planId`/`profiles[]`、`stopIntent`、`fight`、`roguelike`（含 `blackflow`）、`reclamation`、`copilot`、`operProgress`、`switchTheme`；`result` 包含 `completion`、`steps[]` 与 `summary`（`total/succeeded/failed/skipped/stopped/unknown`）。大结果外置到 `<LA_PLUMA_DATA_DIR>/results/<runId>.json.gz` 并记 `result_ref`，不影响终态。
+
+### Profile、Plan 与配置
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET/POST /api/profiles` | 列出/创建执行配置；创建返回 `Location` 与资源 |
+| `GET/PUT/DELETE /api/profiles/{profileId}` | 读取/更新/删除 profile；删除可选 `deleteData` + `confirmDeleteData` |
+| `POST /api/profiles/{profileId}/activate` | 切换当前 active profile（至多且至少一个 active） |
+| `GET /api/profiles/import-candidates`、`POST /api/profiles/import` | 列出/导入 MAA 配置目录中非 UUID 的既有 profile TOML（只读输入） |
+| `GET/POST /api/plans`、`GET/PUT/DELETE /api/plans/{planId}` | 计划 CRUD |
+| `GET/PUT /api/plans/{planId}/schedule` | 计划定时（`enabled`、`times`、`pausedTimes` 等） |
+| `POST /api/plans/{planId}/execute` | 以 `run_daily_chain` 执行计划；必填幂等键；按 `profileIds` 串行并保留链进度摘要 |
+| `GET/PUT /api/config/{namespace}` | namespace 仅 `ui`、`automation`、`notifications`、`preview`、`maintenance`；PUT 接受 `{document, revision?}`，revision 冲突返回 `config.revision_conflict`；`ui` 校验 `operatorId` 属于干员目录，`maintenance` 归一资源源/Core 渠道/自动更新；凭据不回显在日志/错误 |
+
+`POST /api/runs` 的 `steps` 直接是 Core 任务类型与参数（如 `Fight`、`Recruit`、`Infrast`、`Roguelike`、`Reclamation`、`Copilot`、`SSSCopilot`、`ParadoxCopilot`、`Depot`、`OperBox`、`OperProgress`、`SwitchTheme`、`StartUp`、`CloseDown` 等）。`UserDataUpdate`/`DepotMaintain` 是任务流伪任务，不进入 `/api/task-types`，不能直接提交单步。任务流参数、周计划与 `dailyOnce` 在通过 plan/taskFlow 执行时由计划编译器展开为 Step 与标记。
+
+### 领域端点
+
+- **数据**：`GET /api/data/operators`（只读干员目录）、`GET /api/data/depot`、`GET /api/data/operbox`（按 `profileId` 读取快照，无快照返回空数组/缺失状态）、`GET /api/data/drops`、`GET /api/data/drops/stats?groupBy=stage|item`、`GET /api/data/stages/open`、`GET /api/data/activity`。
+- **养成**：`GET /api/training/operators`、`GET/PUT /api/training/queue`、`POST /api/training/plan`、`POST /api/training/apply`。队列按 profile 隔离，`revision` 由队列成员与精英目标计算；应用计划校验 revision/游戏日/客户端类型并写 profile taskFlow。
+- **Copilot**：`GET /api/copilots?document=&level=&operator=&orderBy=&page=&limit=`、`GET /api/copilots/{id}`、`GET /api/copilot-sets/{id}?raid=&profileId=`、`POST /api/copilots/import`（`{name,content}`，2 MiB 上限，导入到服务端受管目录）。
+- **设备与预览**：`GET /api/device`、`POST /api/device/reconcile`（`confirm:true`；ADB 探活与截图，不调用 Core）、`POST /api/device/connect`（Core 连接）、`GET /api/device/screenshot`（PNG；`source=preview` 取缓存快照）、`GET /api/device/preview`、`POST /api/device/preview/ticket`（弱口令 409、上游不可用 503）。信令网关仅暴露 `/webrtc-signaling/api/login` 与 `/webrtc-signaling/connect_client`（一次性票据、Origin/Host/Sec-Fetch-Site 守卫），其余路径 404。
+- **日志**：`GET /api/logs?runId=&level=&taskchain=&subtask=&profileId=&from=&to=&keyword=&cursor=&limit=`；有 `runId` 且有 JSONL 文件时读 `<LA_PLUMA_DATA_DIR>/logs/<runId>.jsonl`，否则查有界内存 ring；日志保留 7 天/500 MB。
+- **基建排班**：`GET /api/infrast/schedules`、`GET /api/infrast/schedules/{name}`、`PUT /api/infrast/schedules/{name}`；名称相对 `MAA_CONFIG_DIR/infrast/`，路径逃逸/符号链接拒绝。
+- **通知**：`GET/PUT /api/notifications`、`POST /api/notifications/test`；渠道注册顺序 `feishu` → `telegram`，扩展字段原样往返，凭据不回显。
+- **维护**：`GET /api/maintenance/diagnostics`、`POST /api/maintenance/core-update`、`POST /api/maintenance/resource-update`；单飞 409、阶段与 `lastJob` 见维护说明，成功后进程退出 75。
+
+## 使用示例
+
+```bash
+TOKEN=change-me
+BASE=http://127.0.0.1:3000
+
+# 任务目录
+curl -H "Authorization: Bearer $TOKEN" "$BASE/api/task-types" | jq .
+
+# dryRun 预览：不取得设备、不落库
+curl -X POST "$BASE/api/runs" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: preview-1' \
+  -d '{"steps":[{"name":"理智作战","type":"Fight","params":{"stage":"1-7","times":1}}],"dryRun":true}'
+
+# 创建 Run
+curl -X POST "$BASE/api/runs" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: run-1' \
+  -d '{"steps":[{"name":"理智作战","type":"Fight","params":{"stage":"1-7","times":1}}],"profileId":"<uuid>"}'
+
+# 查询状态与停止
+curl -H "Authorization: Bearer $TOKEN" "$BASE/api/runs/<runId>"
+curl -X POST "$BASE/api/runs/<runId>/stop" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"mode":"after-combat"}'
+
+# 设备对账与连接
+curl -X POST "$BASE/api/device/reconcile" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"confirm":true}'
+curl -X POST "$BASE/api/device/connect" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{}'
+```
+
+真实设备执行依赖 MaaCore 与 ADB，HTTP 返回只表示受理或当前快照；完成只以 `GET /api/runs/{runId}` 的终态为准。代码内契约文档见[服务端运行时与持久化](../architecture/backend-runtime.md)、[执行身份与生命周期](../architecture/execution.md)。
