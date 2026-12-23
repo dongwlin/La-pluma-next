@@ -16,6 +16,9 @@ func NewTaskResolver(configDir string) *TaskResolver {
 }
 
 func (r *TaskResolver) Resolve(taskType string, params json.RawMessage) (json.RawMessage, error) {
+	if taskType == "Copilot" {
+		return promoteSingleCopilotFile(params)
+	}
 	if taskType != "Infrast" {
 		return params, nil
 	}
@@ -52,6 +55,39 @@ func (r *TaskResolver) Resolve(taskType string, params json.RawMessage) (json.Ra
 		return nil, err
 	}
 	fields["filename"] = encodedFilename
+	return json.Marshal(fields)
+}
+
+func promoteSingleCopilotFile(params json.RawMessage) (json.RawMessage, error) {
+	trimmed := strings.TrimSpace(string(params))
+	if trimmed == "" || trimmed == "null" {
+		return params, nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(params, &fields); err != nil {
+		return nil, errors.New("task params must be a JSON object")
+	}
+	if rawList, ok := fields["copilot_list"]; ok && strings.TrimSpace(string(rawList)) != "" && strings.TrimSpace(string(rawList)) != "null" {
+		return params, nil
+	}
+	rawFilename, ok := fields["filename"]
+	if !ok {
+		return params, nil
+	}
+	var filename string
+	if err := json.Unmarshal(rawFilename, &filename); err != nil {
+		return nil, errors.New("filename must be a string")
+	}
+	filename = strings.TrimSpace(filename)
+	if filename == "" {
+		return params, nil
+	}
+	list, err := json.Marshal([]map[string]any{{"id": 0, "filename": filename}})
+	if err != nil {
+		return nil, err
+	}
+	delete(fields, "filename")
+	fields["copilot_list"] = list
 	return json.Marshal(fields)
 }
 
