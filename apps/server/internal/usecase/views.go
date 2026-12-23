@@ -120,8 +120,11 @@ func PlanViewFrom(item plan.Plan) PlanView {
 	}
 	return PlanView{
 		ID: item.ID, Name: item.Name, ProfileIDs: profileIDs,
-		FailurePolicy:     plan.NormalizeFailurePolicy(item.FailurePolicy),
-		Schedule:          ScheduleView{Enabled: item.Schedule.Enabled, Times: times, PausedTimes: paused},
+		FailurePolicy: plan.NormalizeFailurePolicy(item.FailurePolicy),
+		Schedule: ScheduleView{
+			Enabled: item.Schedule.Enabled, Times: times, PausedTimes: paused,
+			RegisteredAt: isoPtr(item.Schedule.RegisteredAtMs), LastError: item.Schedule.LastError,
+		},
 		TimezoneProfileID: item.TimezoneProfileID, PlanRevision: item.Revision,
 		CreatedAt: isoMillis(item.CreatedAtMs), UpdatedAt: isoMillis(item.UpdatedAtMs),
 	}

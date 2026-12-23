@@ -8,6 +8,7 @@ import (
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/plan"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/profile"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/run"
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/logging"
 )
 
 var (
@@ -168,6 +169,22 @@ type PlanRepository interface {
 	DeletePlan(ctx context.Context, id string) error
 	HasActiveRunForPlan(ctx context.Context, id string) (bool, error)
 	PutPlanSchedule(ctx context.Context, planID string, schedule plan.Schedule) error
+	UpdatePlanScheduleRegistration(ctx context.Context, planID string, registeredAtMs *int64, lastError *string) error
+}
+
+type ScheduleSyncer interface {
+	ReconcilePlan(ctx context.Context, planID string)
+	ReconcileAll(ctx context.Context)
+}
+
+type TaskParamResolver interface {
+	Resolve(taskType string, params json.RawMessage) (json.RawMessage, error)
+}
+
+type LogFileStore interface {
+	Append(record logging.Record) error
+	QueryRun(runID string, afterSeq uint64, limit int) ([]logging.Record, bool, error)
+	Prune(nowMs int64, maxAgeMs int64, maxBytes int64)
 }
 
 type SnapshotRecord struct {

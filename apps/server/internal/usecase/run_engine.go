@@ -109,7 +109,24 @@ func (s *RunService) executeQueued(ctx context.Context, runID string) {
 		}
 		return
 	}
-	s.appendLog(ctx, logging.Record{Ts: now, Level: "info", Source: "app", RunID: runID, Msg: "run started"})
+	startFields := map[string]any{"operationId": item.OperationID}
+	if snapshot.PlanID != "" {
+		startFields["planId"] = snapshot.PlanID
+	}
+	if snapshot.ProfileID != "" {
+		startFields["profileId"] = snapshot.ProfileID
+		if snapshot.ProfileName != "" {
+			startFields["profileName"] = snapshot.ProfileName
+		}
+	} else if len(snapshot.Profiles) > 0 {
+		startFields["profileId"] = snapshot.Profiles[0].ProfileID
+		if snapshot.Profiles[0].ProfileName != "" {
+			startFields["profileName"] = snapshot.Profiles[0].ProfileName
+		}
+	}
+	s.appendLog(ctx, logging.Record{
+		Ts: now, Level: "info", Source: "app", RunID: runID, Msg: "run started", Fields: startFields,
+	})
 	handle := s.registerHandle(runID)
 	defer s.unregisterHandle(runID, handle)
 	s.executeRunning(ctx, runID, snapshot, steps, handle)
@@ -178,7 +195,8 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 			Progress: buildProgress(snapshot, steps, string(run.StateRunning), ""),
 			Steps:    steps,
 		})
-		waiter := s.openWaiter(runID, nextIndex)
+		stepProfileID := profileIDForStep(snapshot, nextIndex)
+		waiter := s.openWaiter(runID, nextIndex, stepProfileID)
 		if _, appendErr := s.repo.AppendEvents(ctx, runID, []EventWrite{{Type: run.EventStep, PayloadJSON: stepEvent, AtMs: now}}, rawMessagePtr(progressJSON), now); appendErr != nil {
 			s.closeWaiter(waiter)
 			s.finishStepUnknown(ctx, *item, snapshot, steps, nextIndex, &run.ErrorInfo{
@@ -188,7 +206,7 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 		}
 		s.appendLog(ctx, logging.Record{
 			Ts: now, Level: "info", Source: "app", RunID: runID, StepIndex: &step.Index,
-			Msg: "step started", Fields: map[string]any{"type": step.Type, "name": step.Name},
+			Msg: "step started", Fields: stepLogFields(snapshot, nextIndex, map[string]any{"type": step.Type, "name": step.Name}),
 		})
 		connection := s.connectionForStep(ctx, snapshot, nextIndex)
 		if connectErr := s.core.EnsureConnection(ctx, connection); connectErr != nil {
@@ -204,7 +222,20 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 			s.finalizePreStartStop(ctx, runID, snapshot, steps, nextIndex, handle)
 			return
 		}
-		if startErr := s.core.StartTask(ctx, step.Type, step.Params); startErr != nil {
+		taskParams := step.Params
+		if s.params != nil {
+			resolved, resolveErr := s.params.Resolve(step.Type, step.Params)
+			if resolveErr != nil {
+				s.closeWaiter(waiter)
+				info := &run.ErrorInfo{Code: "execution.task_file_invalid", Message: "任务文件路径不合法", Retryable: false}
+				if !s.finishFailedStep(ctx, runID, snapshot, steps, nextIndex, info, "", clock.NowMillis(s.clock), startTimeOf(step)) {
+					return
+				}
+				continue
+			}
+			taskParams = resolved
+		}
+		if startErr := s.core.StartTask(ctx, step.Type, taskParams); startErr != nil {
 			s.closeWaiter(waiter)
 			code := "execution.core_rejected"
 			if errors.Is(startErr, ErrCoreUnavailable) {

@@ -37,7 +37,7 @@ func NewBuffer(capacity int) *Buffer {
 	return &Buffer{capacity: capacity, records: make([]Record, 0, capacity)}
 }
 
-func (b *Buffer) Append(record Record) uint64 {
+func (b *Buffer) Append(record Record) Record {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.seq++
@@ -51,7 +51,7 @@ func (b *Buffer) Append(record Record) uint64 {
 		copy(b.records, b.records[1:])
 		b.records[len(b.records)-1] = record
 	}
-	return record.Seq
+	return record
 }
 
 type Filter struct {
@@ -79,33 +79,7 @@ func (b *Buffer) Query(filter Filter) []Record {
 	}
 	out := make([]Record, 0, limit)
 	for _, record := range b.records {
-		if record.Seq <= filter.AfterSeq {
-			continue
-		}
-		if filter.RunID != "" && record.RunID != filter.RunID {
-			continue
-		}
-		if filter.Level != "" && !levelMatches(record.Level, filter.Level) {
-			continue
-		}
-		if filter.TaskChain != "" && record.TaskChain != filter.TaskChain {
-			continue
-		}
-		if filter.SubTask != "" && record.SubTask != filter.SubTask {
-			continue
-		}
-		if filter.ProfileID != "" {
-			if value, ok := record.Fields["profileId"].(string); !ok || value != filter.ProfileID {
-				continue
-			}
-		}
-		if filter.SinceMs > 0 && record.Ts < filter.SinceMs {
-			continue
-		}
-		if filter.UntilMs > 0 && record.Ts > filter.UntilMs {
-			continue
-		}
-		if filter.Keyword != "" && !keywordMatches(record, filter.Keyword) {
+		if !MatchFilter(record, filter) {
 			continue
 		}
 		out = append(out, record)
@@ -114,6 +88,39 @@ func (b *Buffer) Query(filter Filter) []Record {
 		}
 	}
 	return out
+}
+
+func MatchFilter(record Record, filter Filter) bool {
+	if record.Seq <= filter.AfterSeq {
+		return false
+	}
+	if filter.RunID != "" && record.RunID != filter.RunID {
+		return false
+	}
+	if filter.Level != "" && !levelMatches(record.Level, filter.Level) {
+		return false
+	}
+	if filter.TaskChain != "" && record.TaskChain != filter.TaskChain {
+		return false
+	}
+	if filter.SubTask != "" && record.SubTask != filter.SubTask {
+		return false
+	}
+	if filter.ProfileID != "" {
+		if value, ok := record.Fields["profileId"].(string); !ok || value != filter.ProfileID {
+			return false
+		}
+	}
+	if filter.SinceMs > 0 && record.Ts < filter.SinceMs {
+		return false
+	}
+	if filter.UntilMs > 0 && record.Ts > filter.UntilMs {
+		return false
+	}
+	if filter.Keyword != "" && !keywordMatches(record, filter.Keyword) {
+		return false
+	}
+	return true
 }
 
 func (b *Buffer) LastSeq() uint64 {
@@ -140,6 +147,11 @@ func keywordMatches(record Record, keyword string) bool {
 	parts := []string{record.Msg, record.What, record.SubTask, record.Message, record.TaskChain}
 	for _, part := range parts {
 		if strings.Contains(strings.ToLower(part), needle) {
+			return true
+		}
+	}
+	if len(record.Fields) > 0 {
+		if encoded, err := json.Marshal(record.Fields); err == nil && strings.Contains(strings.ToLower(string(encoded)), needle) {
 			return true
 		}
 	}

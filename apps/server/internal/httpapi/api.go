@@ -24,6 +24,7 @@ type Dependencies struct {
 	DeviceService  *usecase.DeviceService
 	ConfigService  *usecase.ConfigService
 	LogsService    *usecase.LogsService
+	AssetService   *usecase.AssetService
 	TaskCatalog    *usecase.TaskCatalog
 	Logger         *slog.Logger
 	Build          string
@@ -67,6 +68,11 @@ func New(deps Dependencies) (*API, error) {
 	router.Get("/health", instance.healthHandler)
 	router.Get("/readiness", instance.readinessHandler)
 	router.Get("/api/openapi.json", instance.openapiHandler)
+	router.Get("/", instance.handleWebIndex)
+	router.Get("/index.html", instance.handleWebIndex)
+	router.Get("/assets/app.js", instance.handleWebAppJS)
+	router.Get("/assets/style.css", instance.handleWebStyle)
+	router.Get("/game-assets/{kind}/{file}", instance.handleGameAsset)
 	registry.add(routeRule{Method: http.MethodGet, Path: "/api/openapi.json", Role: "", OperationID: "openapi-get"})
 
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {

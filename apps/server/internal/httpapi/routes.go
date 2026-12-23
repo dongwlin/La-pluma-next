@@ -89,6 +89,12 @@ func (a *API) registerOperations() error {
 		return err
 	}
 	if err := registerOp(a, operationConfig{
+		OperationID: "data-operators-list", Method: http.MethodGet, Path: "/api/data/operators",
+		Summary: "列出只读干员目录", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+	}, a.handleOperatorsList); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
 		OperationID: "logs-list", Method: http.MethodGet, Path: "/api/logs",
 		Summary: "查询结构化日志", Role: config.RoleRead, Safety: "read", Idempotency: "none",
 	}, a.handleLogs); err != nil {

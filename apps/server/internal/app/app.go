@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/adb"
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/files"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/maacore"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/sqlite"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/profile"
@@ -79,9 +80,15 @@ func Run(ctx context.Context, opts Options) error {
 	defer func() { _ = store.Close() }()
 
 	logsBuffer := logging.NewBuffer(5000)
-	logsService := usecase.NewLogsService(logsBuffer)
+	logStore, err := files.NewLogStore(p.LogsDir)
+	if err != nil {
+		return err
+	}
+	logStore.Prune(c.Now().UnixMilli(), int64(7*24*time.Hour/time.Millisecond), 500<<20)
+	logsService := usecase.NewLogsService(logsBuffer, logStore)
 	core := openCore(cfg, p.DataDir, logger)
 	runService := usecase.NewRunService(store, store, store, core, c, logger, logsService)
+	runService.SetTaskParamResolver(files.NewTaskResolver(cfg.ResolvedMAAConfigDir()))
 	if _, recoverErr := runService.RecoverStartup(ctx); recoverErr != nil {
 		return errors.New(recoverErr.Error())
 	}
@@ -94,15 +101,25 @@ func Run(ctx context.Context, opts Options) error {
 	deviceService.SetInterrupter(runService)
 	deviceService.Start(context.Background())
 	profileService := usecase.NewProfileService(store, c, defaults, p.DataDir, cfg.MAAConfigDir)
+	profileService.SetSettings(store)
 	planService := usecase.NewPlanService(store, store, runService, store, store, c, logger, cfg.ClientType)
 	configService := usecase.NewConfigService(store)
+	assetService := usecase.NewAssetService(files.NewAssetStore(resolveResourceRoot(cfg.ResourceDir, cfg.CoreDir), cfg.GameAssetDir))
+	configService.SetOperatorDirectory(assetService)
+	scheduler := usecase.NewScheduler(planService, store, store, c, logger, logsService, cfg.ClientType)
+	planService.SetScheduler(scheduler)
+	profileService.SetScheduler(scheduler)
+	scheduler.SetAdmissionGate(deviceService.Reconciled)
+	deviceService.SetReadyHook(scheduler.StartClock)
+	scheduler.SyncAll(ctx)
 	taskCatalog := usecase.NewTaskCatalog()
 
 	ready := &atomic.Bool{}
 	api, err := httpapi.New(httpapi.Dependencies{
 		Config: cfg, RunService: runService, ProfileService: profileService,
 		PlanService: planService, DeviceService: deviceService, ConfigService: configService,
-		LogsService: logsService, TaskCatalog: taskCatalog, Logger: logger, Build: opts.Build,
+		LogsService: logsService, AssetService: assetService, TaskCatalog: taskCatalog,
+		Logger: logger, Build: opts.Build,
 		Readiness: func() bool {
 			return ready.Load() && core.Available() && deviceService.Reconciled()
 		},
@@ -117,6 +134,9 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 	<-ctx.Done()
+	schedulerCtx, schedulerCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	scheduler.Close(schedulerCtx)
+	schedulerCancel()
 	stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	runService.Shutdown(stopCtx)
 	stopCancel()

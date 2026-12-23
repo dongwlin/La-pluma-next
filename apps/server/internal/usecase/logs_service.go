@@ -12,14 +12,23 @@ import (
 
 type LogsService struct {
 	buffer *logging.Buffer
+	files  LogFileStore
 }
 
-func NewLogsService(buffer *logging.Buffer) *LogsService {
-	return &LogsService{buffer: buffer}
+func NewLogsService(buffer *logging.Buffer, stores ...LogFileStore) *LogsService {
+	service := &LogsService{buffer: buffer}
+	if len(stores) > 0 {
+		service.files = stores[0]
+	}
+	return service
 }
 
 func (s *LogsService) Append(record logging.Record) uint64 {
-	return s.buffer.Append(record)
+	stored := s.buffer.Append(record)
+	if s.files != nil && stored.RunID != "" {
+		_ = s.files.Append(stored)
+	}
+	return stored.Seq
 }
 
 type LogQuery struct {
@@ -80,11 +89,36 @@ func (s *LogsService) Query(ctx context.Context, query LogQuery) (LogPage, *faul
 	if !ok {
 		return LogPage{}, fault.Validation("/cursor", "validation.invalid_argument", "cursor 不合法")
 	}
-	items := s.buffer.Query(logging.Filter{
+	filter := logging.Filter{
 		RunID: query.RunID, Level: query.Level, TaskChain: query.TaskChain, SubTask: query.SubTask,
 		ProfileID: query.ProfileID, SinceMs: query.SinceMs, UntilMs: query.UntilMs,
 		Keyword: query.Keyword, AfterSeq: cursor.Seq, Limit: limit,
-	})
+	}
+	if query.RunID != "" && s.files != nil {
+		records, found, err := s.files.QueryRun(query.RunID, cursor.Seq, 0)
+		if err != nil {
+			return LogPage{}, fault.Internal("读取日志文件失败")
+		}
+		if found {
+			items := make([]logging.Record, 0, limit)
+			for _, record := range records {
+				if !logging.MatchFilter(record, filter) {
+					continue
+				}
+				items = append(items, record)
+				if len(items) == limit {
+					break
+				}
+			}
+			next := cursor
+			if len(items) > 0 {
+				last := items[len(items)-1]
+				next = logCursor{Ts: last.Ts, RunID: last.RunID, Seq: last.Seq}
+			}
+			return LogPage{Items: items, NextCursor: encodeCursor(next)}, nil
+		}
+	}
+	items := s.buffer.Query(filter)
 	next := cursor
 	if len(items) > 0 {
 		last := items[len(items)-1]
@@ -94,4 +128,10 @@ func (s *LogsService) Query(ctx context.Context, query LogQuery) (LogPage, *faul
 		next = logCursor{Seq: s.buffer.LastSeq()}
 	}
 	return LogPage{Items: items, NextCursor: encodeCursor(next)}, nil
+}
+
+func (s *LogsService) Prune(nowMs, maxAgeMs, maxBytes int64) {
+	if s.files != nil {
+		s.files.Prune(nowMs, maxAgeMs, maxBytes)
+	}
 }

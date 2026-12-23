@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>La Pluma Next 控制台</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <strong>La Pluma Next</strong>
+      <span class="badge">最小 Web</span>
+    </div>
+    <div class="identity" id="identity">
+      <img id="identity-avatar" alt="" src="" hidden>
+      <div class="identity-copy">
+        <strong id="identity-name">阿米娅</strong>
+        <span id="identity-quote">今天也请多指教</span>
+      </div>
+    </div>
+    <div class="token-box">
+      <span class="token-status" id="token-status">本地模式</span>
+      <input id="token-input" type="password" placeholder="API Token" autocomplete="off">
+      <button id="token-save" type="button">保存 Token</button>
+      <button id="token-clear" type="button">清除</button>
+    </div>
+  </header>
+  <nav class="tabs" id="tabs">
+    <button type="button" data-tab="daily" class="active">日常</button>
+    <button type="button" data-tab="runs">运行</button>
+    <button type="button" data-tab="logs">日志</button>
+    <button type="button" data-tab="settings">设置</button>
+    <button type="button" data-tab="device">设备</button>
+  </nav>
+  <main>
+    <section id="view-device" class="view" hidden>
+      <div class="card">
+        <div class="card-head">
+          <h2>设备状态</h2>
+          <div class="actions">
+            <button type="button" id="device-refresh">刷新</button>
+            <button type="button" id="device-reconcile" class="primary">对账</button>
+            <button type="button" id="device-connect">连接 Core</button>
+            <button type="button" id="device-screenshot-btn">加载截图</button>
+          </div>
+        </div>
+        <div id="device-view" class="kv-grid"></div>
+        <div class="screenshot-wrap"><img id="device-screenshot" alt="设备截图" hidden></div>
+      </div>
+    </section>
+
+    <section id="view-daily" class="view">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2>执行配置</h2>
+            <button type="button" id="profiles-refresh">刷新</button>
+          </div>
+          <div id="profile-list" class="list"></div>
+          <details class="subform">
+            <summary>新建执行配置</summary>
+            <form id="profile-create-form" class="form-grid">
+              <label>名称 <input name="name" required maxlength="64" placeholder="官服"></label>
+              <label>ADB 地址 <input name="address" placeholder="127.0.0.1:16384"></label>
+              <label>ADB 路径 <input name="adbPath" placeholder="/usr/bin/adb"></label>
+              <label>连接配置 <input name="config" placeholder="CompatPOSIXShell"></label>
+              <label>客户端类型
+                <select name="clientType">
+                  <option value="Official">Official</option>
+                  <option value="Bilibili">Bilibili</option>
+                  <option value="Txwy">Txwy</option>
+                  <option value="YoStarEN">YoStarEN</option>
+                  <option value="YoStarJP">YoStarJP</option>
+                  <option value="YoStarKR">YoStarKR</option>
+                </select>
+              </label>
+              <div class="wide"><button type="submit" class="primary">创建配置</button></div>
+            </form>
+          </details>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2 id="taskflow-title">任务流程</h2>
+            <div class="actions">
+              <select id="task-type-add"></select>
+              <button type="button" id="taskflow-add">添加</button>
+              <button type="button" id="taskflow-save" class="primary">保存任务流</button>
+            </div>
+          </div>
+          <div id="taskflow-list" class="list"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>执行计划与定时</h2>
+          <button type="button" id="plans-refresh">刷新</button>
+        </div>
+        <div id="plan-list" class="list"></div>
+        <details class="subform">
+          <summary>新建计划</summary>
+          <form id="plan-create-form" class="form-grid">
+            <label>计划名称 <input name="name" required maxlength="64" placeholder="每日计划"></label>
+            <label>失败策略
+              <select name="failurePolicy">
+                <option value="stop">stop</option>
+                <option value="continue">continue</option>
+              </select>
+            </label>
+            <label>启用定时 <input name="scheduleEnabled" type="checkbox"></label>
+            <label>执行时间（逗号分隔 HH:mm） <input name="times" placeholder="08:00, 20:00"></label>
+            <div class="wide profile-checks" id="plan-profile-checks"></div>
+            <div class="wide"><button type="submit" class="primary">创建计划</button></div>
+          </form>
+        </details>
+      </div>
+    </section>
+
+    <section id="view-runs" class="view" hidden>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2>运行列表</h2>
+            <button type="button" id="runs-refresh">刷新</button>
+          </div>
+          <div id="run-list" class="list"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>Run 详情</h2>
+            <div class="actions">
+              <select id="run-stop-mode">
+                <option value="now">now</option>
+                <option value="afterCombat">afterCombat</option>
+              </select>
+              <button type="button" id="run-stop">停止</button>
+              <button type="button" id="run-continue">继续</button>
+              <button type="button" id="run-skip">跳过</button>
+              <button type="button" id="run-retry">重试</button>
+            </div>
+          </div>
+          <div id="run-detail" class="detail"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-logs" class="view" hidden>
+      <div class="card">
+        <div class="card-head">
+          <h2>结构化日志</h2>
+          <div class="actions">
+            <input id="log-run-id" placeholder="runId">
+            <select id="log-level">
+              <option value="">全部级别</option>
+              <option value="debug">debug+</option>
+              <option value="info">info+</option>
+              <option value="warn">warn+</option>
+              <option value="error">error</option>
+            </select>
+            <input id="log-keyword" placeholder="关键字">
+            <button type="button" id="log-search" class="primary">查询</button>
+            <button type="button" id="log-more">加载更多</button>
+          </div>
+        </div>
+        <div id="log-table-wrap" class="log-table-wrap"></div>
+      </div>
+    </section>
+
+    <section id="view-settings" class="view" hidden>
+      <div class="card narrow">
+        <h2>干员身份与签名</h2>
+        <div class="identity-preview">
+          <img id="settings-avatar" alt="">
+          <div>
+            <strong id="settings-operator-name">阿米娅</strong>
+            <p id="settings-effective-quote">今天也请多指教</p>
+            <small id="settings-quote-source">干员台词</small>
+          </div>
+        </div>
+        <form id="settings-form" class="form-grid">
+          <label class="wide">筛选干员 <input id="operator-search" placeholder="按名称或 ID 搜索"></label>
+          <label class="wide">选择干员 <select id="settings-operator" size="8"></select></label>
+          <label class="wide">个性签名（留空时显示干员台词）
+            <textarea id="settings-signature" rows="3" maxlength="200"></textarea>
+          </label>
+          <div class="wide actions"><button type="submit" class="primary">保存设置</button></div>
+        </form>
+      </div>
+    </section>
+  </main>
+  <div id="toast" class="toast" hidden></div>
+  <script src="/assets/app.js" defer></script>
+</body>
+</html>

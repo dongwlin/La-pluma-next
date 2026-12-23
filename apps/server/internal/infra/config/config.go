@@ -44,6 +44,7 @@ type Config struct {
 	MAAConfigDir    string
 	MAADataDir      string
 	MAAStateDir     string
+	GameAssetDir    string
 	ClientType      string
 	ADBPath         string
 	ADBAddress      string
@@ -87,6 +88,7 @@ func Load(opts ...Option) (Config, error) {
 		MAAConfigDir: envOr("MAA_CONFIG_DIR", ""),
 		MAADataDir:   envOr("MAA_DATA_DIR", ""),
 		MAAStateDir:  envOr("MAA_STATE_DIR", ""),
+		GameAssetDir: envOr("LA_PLUMA_GAME_ASSET_DIR", ""),
 		Legacy: LegacyPaths{
 			AgentRunStore:                os.Getenv("LA_PLUMA_AGENT_RUN_STORE"),
 			DropRecordsDir:               os.Getenv("LA_PLUMA_DROP_RECORDS_DIR"),
@@ -324,4 +326,17 @@ func splitList(value string) []string {
 		out = append(out, p)
 	}
 	return out
+}
+
+func (c Config) ResolvedMAAConfigDir() string {
+	if strings.TrimSpace(c.MAAConfigDir) != "" {
+		return c.MAAConfigDir
+	}
+	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
+		return filepath.Join(xdg, "maa")
+	}
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		return filepath.Join(home, ".config", "maa")
+	}
+	return ""
 }

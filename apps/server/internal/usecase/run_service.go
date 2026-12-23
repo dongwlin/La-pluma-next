@@ -68,6 +68,7 @@ type RunService struct {
 	logger   *slog.Logger
 	logs     *LogsService
 	settings SettingsRepository
+	params   TaskParamResolver
 
 	mu         sync.Mutex
 	queue      []queueEntry
@@ -118,6 +119,10 @@ func (s *RunService) SetDeviceGate(gate DeviceGate) {
 	s.mu.Lock()
 	s.deviceGate = gate
 	s.mu.Unlock()
+}
+
+func (s *RunService) SetTaskParamResolver(resolver TaskParamResolver) {
+	s.params = resolver
 }
 
 func (s *RunService) Start(ctx context.Context) {

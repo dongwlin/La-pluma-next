@@ -136,6 +136,9 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {
 			w.Header().Set("Cache-Control", "no-store")
 		}
+		if strings.HasPrefix(r.URL.Path, "/game-assets/") {
+			w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		}
 		next.ServeHTTP(w, r)
 	})
 }

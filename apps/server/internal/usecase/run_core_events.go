@@ -17,6 +17,7 @@ type coreWaiter struct {
 	once      sync.Once
 	runID     string
 	stepIndex int
+	profileID string
 }
 
 func (w *coreWaiter) close() {
@@ -26,10 +27,10 @@ func (w *coreWaiter) close() {
 	w.once.Do(func() { close(w.done) })
 }
 
-func (s *RunService) openWaiter(runID string, stepIndex int) *coreWaiter {
+func (s *RunService) openWaiter(runID string, stepIndex int, profileID string) *coreWaiter {
 	waiter := &coreWaiter{
 		ch: make(chan CoreEvent, 4096), done: make(chan struct{}),
-		runID: runID, stepIndex: stepIndex,
+		runID: runID, stepIndex: stepIndex, profileID: profileID,
 	}
 	s.evalMu.Lock()
 	s.waiter = waiter
@@ -77,7 +78,7 @@ func (s *RunService) deliverCoreEvent(ctx context.Context, event CoreEvent, writ
 		return
 	}
 	if writeLog {
-		s.logCoreEvent(ctx, waiter.runID, waiter.stepIndex, event)
+		s.logCoreEvent(ctx, waiter.runID, waiter.stepIndex, waiter.profileID, event)
 	}
 	select {
 	case waiter.ch <- event:
@@ -86,7 +87,7 @@ func (s *RunService) deliverCoreEvent(ctx context.Context, event CoreEvent, writ
 	}
 }
 
-func (s *RunService) logCoreEvent(ctx context.Context, runID string, stepIndex int, event CoreEvent) {
+func (s *RunService) logCoreEvent(ctx context.Context, runID string, stepIndex int, profileID string, event CoreEvent) {
 	message := ""
 	if len(event.Details) > 0 {
 		message = string(event.Details)
@@ -99,9 +100,27 @@ func (s *RunService) logCoreEvent(ctx context.Context, runID string, stepIndex i
 	if event.Type == "SubTaskExtraInfo" || event.Type == "SubTaskError" || event.Type == "SubTaskStart" || event.Type == "SubTaskCompleted" || event.Type == "SubTaskStopped" {
 		subTask = event.What
 	}
+	level := "info"
+	switch event.Type {
+	case "TaskChainError", "SubTaskError":
+		level = "warn"
+	case "SessionFault", "CoreClosed":
+		level = "error"
+	}
+	fields := map[string]any{}
+	if profileID != "" {
+		fields["profileId"] = profileID
+	}
+	if event.TaskChain != "" {
+		fields["taskchain"] = event.TaskChain
+	}
+	if event.What != "" {
+		fields["what"] = event.What
+	}
 	s.appendLog(ctx, logging.Record{
-		Ts: clock.NowMillis(s.clock), Level: "info", Source: "core", RunID: runID,
+		Ts: clock.NowMillis(s.clock), Level: level, Source: "core", RunID: runID,
 		StepIndex: &index, TaskChain: event.TaskChain, What: event.Type, SubTask: subTask, Message: message,
+		Fields: fields,
 	})
 }
 

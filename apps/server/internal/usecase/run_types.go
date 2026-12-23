@@ -32,12 +32,15 @@ type RunStepSnapshot struct {
 	SkipReason    string          `json:"skipReason,omitempty"`
 	MarkKey       string          `json:"markKey,omitempty"`
 	MarkPeriod    string          `json:"markPeriod,omitempty"`
+	MarkToken     string          `json:"markToken,omitempty"`
 	DailyOnce     bool            `json:"dailyOnce,omitempty"`
 }
 
 type RunProfileSnapshot struct {
-	ProfileID   string `json:"profileId"`
-	ProfileName string `json:"profileName"`
+	ProfileID       string              `json:"profileId"`
+	ProfileName     string              `json:"profileName"`
+	Connection      *profile.Connection `json:"connection,omitempty"`
+	InstanceOptions map[string]any      `json:"instanceOptions,omitempty"`
 }
 
 type RunInputSnapshot struct {
@@ -251,6 +254,45 @@ func fixedZoneForClientType(clientType string) *time.Location {
 	default:
 		return time.FixedZone("UTC+8", 8*3600)
 	}
+}
+
+func profileIDForStep(snapshot RunInputSnapshot, index int) string {
+	if index >= 0 && index < len(snapshot.Steps) && strings.TrimSpace(snapshot.Steps[index].ProfileID) != "" {
+		return snapshot.Steps[index].ProfileID
+	}
+	return snapshot.ProfileID
+}
+
+func profileNameForID(snapshot RunInputSnapshot, profileID string) string {
+	if profileID != "" {
+		for _, item := range snapshot.Profiles {
+			if item.ProfileID == profileID {
+				return item.ProfileName
+			}
+		}
+	}
+	if snapshot.ProfileID == profileID || profileID == "" {
+		return snapshot.ProfileName
+	}
+	return ""
+}
+
+func stepLogFields(snapshot RunInputSnapshot, index int, fields map[string]any) map[string]any {
+	out := make(map[string]any, len(fields)+2)
+	for key, value := range fields {
+		out[key] = value
+	}
+	profileID := profileIDForStep(snapshot, index)
+	if profileID != "" {
+		out["profileId"] = profileID
+		if name := profileNameForID(snapshot, profileID); name != "" {
+			out["profileName"] = name
+		}
+	}
+	if snapshot.PlanID != "" {
+		out["planId"] = snapshot.PlanID
+	}
+	return out
 }
 
 func gameDay(date time.Time, clientType string) (string, int) {

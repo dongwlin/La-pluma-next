@@ -1,0 +1,105 @@
+package usecase
+
+import (
+	"context"
+	"errors"
+
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/plan"
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/run"
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/clock"
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/logging"
+)
+
+func (s *PlanService) Execute(ctx context.Context, planID string, input PlanExecuteInput) (CreateRunResult, *fault.Error) {
+	if !idempotencyKeyPattern.MatchString(input.IdempotencyKey) {
+		return CreateRunResult{}, fault.BadRequest("validation.invalid_argument", "幂等键不合法", "Idempotency-Key 必须为 1 至 128 位的可见标识")
+	}
+	return s.executePlan(ctx, planID, input.TokenID, input.TokenRole, input.IdempotencyKey, "plan", nil)
+}
+
+func (s *PlanService) ExecuteScheduled(ctx context.Context, planID, slot, timezone string) (CreateRunResult, *fault.Error) {
+	return s.executePlan(ctx, planID, "scheduler", "admin", "cron:"+slot, "cron", map[string]any{
+		"scheduleId": planID, "time": slot, "timezone": timezone,
+	})
+}
+
+func (s *PlanService) executePlan(ctx context.Context, planID, tokenID, tokenRole, idempotencyKey, kind string, extra map[string]any) (CreateRunResult, *fault.Error) {
+	item, err := s.repo.GetPlan(ctx, planID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return CreateRunResult{}, fault.NotFound("plan.not_found", "计划不存在", "未找到指定计划")
+		}
+		return CreateRunResult{}, fault.Internal("读取计划失败")
+	}
+	profileItems, profilesErr := s.planProfiles(ctx, item.ProfileIDs)
+	if profilesErr != nil {
+		return CreateRunResult{}, profilesErr
+	}
+	if len(profileItems) == 0 {
+		return CreateRunResult{}, fault.Validation("/profileIds", "validation.invalid_argument", "计划没有可用配置")
+	}
+	item.Revision = plan.ComputeRevision(*item, profileItems)
+	scope := idempotencyScope(tokenID, "plans.execute", item.ID, item.Revision)
+	if existing, found, lookupErr := s.repo.FindIdempotency(ctx, scope, idempotencyKey); lookupErr == nil && found {
+		view, viewErr := s.runs.GetRun(ctx, existing.RunID)
+		if viewErr != nil {
+			return CreateRunResult{}, viewErr
+		}
+		return CreateRunResult{Run: &view, Replayed: true}, nil
+	}
+	snapshot, compileErr := s.compilePlan(ctx, *item, profileItems)
+	if compileErr != nil {
+		return CreateRunResult{}, compileErr
+	}
+	medicine, stone := planResourceConsumption(snapshot)
+	if medicine > 0 || stone > 0 {
+		if tokenRole != "admin" {
+			return CreateRunResult{}, fault.Forbidden("auth.forbidden", "权限不足", "计划包含资源消耗步骤，需要 admin token")
+		}
+	}
+	deviceKey := deriveDeviceKey(profileItems[0].Connection.Address)
+	if deviceKey == "" {
+		deviceKey = "unknown-device"
+	}
+	planIDValue := item.ID
+	profileIDValue := profileItems[0].ID
+	trigger := map[string]any{"kind": kind, "planId": item.ID, "planRevision": item.Revision, "tokenId": tokenID}
+	for key, value := range extra {
+		trigger[key] = value
+	}
+	result, createErr := s.runs.createFromSnapshot(ctx, createParams{
+		tokenID: tokenID, idempotencyKey: idempotencyKey, scope: scope,
+		profileID: &profileIDValue, planID: &planIDValue, deviceKey: deviceKey,
+		operationID: run.OperationRunDailyChain, snapshot: snapshot, trigger: trigger,
+	})
+	if createErr != nil {
+		return CreateRunResult{}, createErr
+	}
+	if (medicine > 0 || stone > 0) && result.Run != nil {
+		s.runs.appendLog(ctx, logging.Record{
+			Ts: clock.NowMillis(s.clock), Level: "warn", Source: "app", RunID: result.Run.ID,
+			Msg: "resource consumption authorized", Fields: map[string]any{
+				"planId": item.ID, "medicine": medicine, "stone": stone, "tokenId": tokenID,
+			},
+		})
+	}
+	return result, nil
+}
+
+func planResourceConsumption(snapshot RunInputSnapshot) (int, int) {
+	medicine := 0
+	stone := 0
+	for _, step := range snapshot.Steps {
+		if step.Type != "Fight" {
+			continue
+		}
+		params := parseNormalizedParams(step.Params)
+		if params == nil {
+			continue
+		}
+		medicine += numericParam(params, "medicine")
+		stone += numericParam(params, "stone")
+	}
+	return medicine, stone
+}

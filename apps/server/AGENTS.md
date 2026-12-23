@@ -14,12 +14,13 @@
 
 ## 执行与 CorePort
 
-- `usecase.CorePort` 是消费者侧端口；`adapters/maacore` 经 `packages/maa-go` 维护一个长期 `Core`/`Session`：Open/LoadResource 只在启动做一次，按 profile 连接参数重建 Session；事件泵只转发 `Event` 副本，Session fault 会标记 Core 毒化并通知设备服务；`adapters/adb` 负责 ADB 探活与 `exec-out screencap -p` 截图。不得在生产路径保留 fake Core 实现。
+- `usecase.CorePort` 是消费者侧端口；`adapters/maacore` 经 `packages/maa-go` 维护一个长期 `Core`/`Session`：Open/LoadResource 只在启动做一次，按 profile 连接参数重建 Session；事件泵只转发 `Event` 副本，Session fault 会标记 Core 毒化并通知设备服务；`adapters/adb` 负责 ADB 探活与 `exec-out screencap -p` 截图；`adapters/files` 负责每 Run JSONL 日志、MAA 配置目录相对任务文件解析与只读干员/游戏资源读取。不得在生产路径保留 fake Core 实现。
 - `runs.state` 八状态与 `Step` 七状态以 `domain/run` 为准：终态不可变，重复终态幂等，越级冲突；`queued → running` 与 `start_intent=1` 同事务；终态或启动恢复清 0。
 - 一次只 append/start 一个 Core task；成功来自 `TaskChainCompleted` 加 idle 屏障，`AllTasksCompleted` 只是辅助。停止保留 `now`/`afterCombat` 意图、`stopping` 幂等、`stop-before-start` 屏障与 remaining `not_started`；启动时所有非终态 Run 转 `interrupted`，不自动续跑。
-- `run_events.seq` 与 `runs.revision` 同源：state/terminal 事件与 Run 行同事务写入；progress 不改变终态。结构化日志写内存 ring，不写 DB 大字段。
+- `run_events.seq` 与 `runs.revision` 同源：state/terminal 事件与 Run 行同事务写入；progress 不改变终态。结构化日志写内存 ring 与每 Run JSONL（`<LA_PLUMA_DATA_DIR>/logs/<runId>.jsonl`，保留 7 天/500MB），不写 DB 大字段；`/api/logs?runId=` 读取 JSONL 历史，其余查询读取实时 ring。
 - 设备执行权按 `connection.address` 派生的 `deviceKey` 分片；同设备 busy 同步 `409 execution.busy` 且不消耗幂等键；进程内全局 Core FIFO 队列按 `admit_seq` 严格排序。
 - 设备状态只有 `idle`/`unknown`：启动与 Core 会话故障后为 `unknown`，`/readiness` 503 且执行准入关闭；`POST /api/device/reconcile` 只做 ADB 探活、截图与确认（不调用 Core）后置 `idle`；`POST /api/device/connect` 负责 Core 连接；`GET /api/device/screenshot` 返回 PNG。
+- 调度器 `usecase.Scheduler` 使用 `robfig/cron/v3`：按 `Plan.timezoneProfileId`（缺省计划首 profile）的 clientType 时区注册 `plan_schedules` 的启用时间点，`pausedTimes` 不注册；启动重建注册但不启动时钟，设备 reconcile 后才接受触发；创建/更新/删除 plan 或 profile 变更后对账，注册失败写 `last_error`，触发复用 `run_daily_chain` 幂等并按 `cron:<slot>` 去重，失败只记日志不补跑。周计划/每日一次在编译期按 `taskFlow.daysOfWeek`/`dailyOnce` 与 `daily_task_marks` 判断，成功事实只写内部 `daily_task_marks`（保留最近 35 个游戏日），跳过项进入 result/progress 的 `skipped` + `reason`。
 
 ## 持久化与迁移
 
@@ -33,8 +34,8 @@
 - 唯一 HTTP 栈为 chi + Huma v2：Huma 注册 `/api/...` 完整路径；`GET /api/openapi.json` 由 Huma `OpenAPI()` 生成，是契约源。operationId 唯一、OpenAPI 计数与注册数一致、chi 路由存在在启动时自检。
 - `2xx` 返回裸资源；错误统一 `application/problem+json`（RFC 9457），`errors[]` 只含 `pointer/code/message`，不得回显请求值；Huma 的 `NewError` 与 `NewErrorWithContext` 均已覆盖，`detail`/`message` 也不回显原始值。
 - 默认只绑 `127.0.0.1`；非回环必须配置 `LA_PLUMA_TOKEN`/`LA_PLUMA_TOKENS`/`LA_PLUMA_TOKEN_FILE`，角色仅 `admin`/`execute`/`read`，常量时间比较；无 token 本地模式还需回环 RemoteAddr、字面回环 Host、无转发头，`--allow-local-admin` 才放开代理。默认不挂 CORS，显式 allowlist 不带 credentials；`/api` 响应 `no-store`。
-- `Idempotency-Key` 对 `POST /api/runs` 与 `POST /api/plans/{planId}/execute` 必填，作用域按 tokenId/profileId 或 planId/planRevision 隔离；`dryRun` 只返回预览不落库；`medicine>0`/`stone>0` 需 `allowResourceConsumption` 与 admin 并写审计日志。
-- 设备端点 `/api/device`、`/api/device/reconcile`、`/api/device/connect`、`/api/device/screenshot` 已注册；维护/通知端点按后续 gate 加入；未实现端点返回 `404` problem+json，不保留旧 `/api/agent` 兼容。
+- `Idempotency-Key` 对 `POST /api/runs` 与 `POST /api/plans/{planId}/execute` 必填，作用域按 tokenId/profileId 或 planId/planRevision 隔离；`dryRun` 只返回预览不落库；`medicine>0`/`stone>0` 需 `allowResourceConsumption` 与 admin 并写审计日志（计划编译出资源消耗步骤时执行同样要求 admin）。
+- 设备端点 `/api/device`、`/api/device/reconcile`、`/api/device/connect`、`/api/device/screenshot` 已注册；`GET /api/data/operators` 提供只读干员目录，`/game-assets/{kind}/{file}` 提供同源头像/图标（`LA_PLUMA_GAME_ASSET_DIR` 覆盖或 MAA 资源 template）；`/api/config/ui` 的 `operatorId` 默认 `char_002_amiya` 并校验目录存在，`signature` 空白时回退干员台词；`/` 与 `/assets/*` 由内嵌最小 Web 提供。维护/通知端点按后续 gate 加入；未实现端点返回 `404` problem+json，不保留旧 `/api/agent` 兼容。
 
 ## 验证
 

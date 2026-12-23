@@ -7,17 +7,27 @@ import (
 	"math"
 	"strings"
 
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/operator"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
 )
 
 var ConfigNamespaces = []string{"ui", "automation", "notifications", "preview", "maintenance"}
 
+type OperatorDirectory interface {
+	HasOperator(ctx context.Context, id string) bool
+}
+
 type ConfigService struct {
-	store SettingsRepository
+	store     SettingsRepository
+	operators OperatorDirectory
 }
 
 func NewConfigService(store SettingsRepository) *ConfigService {
 	return &ConfigService{store: store}
+}
+
+func (s *ConfigService) SetOperatorDirectory(directory OperatorDirectory) {
+	s.operators = directory
 }
 
 func (s *ConfigService) Namespaces() []string {
@@ -53,7 +63,7 @@ func (s *ConfigService) Put(ctx context.Context, namespace string, document json
 	if !validateNamespace(namespace) {
 		return SettingRecord{}, fault.NotFound("config.namespace_not_found", "配置类型不存在", "namespace 不在可配置集合中")
 	}
-	normalized, err := validateConfigDocument(namespace, document)
+	normalized, err := s.validateConfigDocument(ctx, namespace, document)
 	if err != nil {
 		return SettingRecord{}, err
 	}
@@ -90,22 +100,31 @@ func encodeObject(obj map[string]any) json.RawMessage {
 	return data
 }
 
-func validateConfigDocument(namespace string, raw json.RawMessage) (json.RawMessage, *fault.Error) {
+func (s *ConfigService) validateConfigDocument(ctx context.Context, namespace string, raw json.RawMessage) (json.RawMessage, *fault.Error) {
 	obj, ok := decodeObject(raw)
 	if !ok {
 		return nil, fault.Validation("/", "validation.invalid_argument", "配置文档必须是 JSON 对象")
 	}
 	switch namespace {
 	case "ui":
-		if value, exists := obj["operatorId"]; exists && value != nil {
-			if text, ok := value.(string); !ok || strings.TrimSpace(text) == "" {
+		operatorValue, exists := obj["operatorId"]
+		if !exists || operatorValue == nil {
+			obj["operatorId"] = operator.DefaultID
+		} else {
+			text, ok := operatorValue.(string)
+			if !ok || strings.TrimSpace(text) == "" {
 				return nil, fault.Validation("/operatorId", "validation.invalid_argument", "operatorId 必须是非空字符串")
 			}
-		}
-		if value, exists := obj["signature"]; exists && value != nil {
-			if _, ok := value.(string); !ok {
-				return nil, fault.Validation("/signature", "validation.invalid_argument", "signature 必须是字符串")
+			text = strings.TrimSpace(text)
+			if s.operators != nil && !s.operators.HasOperator(ctx, text) {
+				return nil, fault.Validation("/operatorId", "validation.invalid_argument", "operatorId 不在干员目录中")
 			}
+			obj["operatorId"] = text
+		}
+		if value, exists := obj["signature"]; !exists || value == nil {
+			obj["signature"] = ""
+		} else if _, ok := value.(string); !ok {
+			return nil, fault.Validation("/signature", "validation.invalid_argument", "signature 必须是字符串")
 		}
 		for _, key := range []string{"combatTasks", "roguelikeTasks"} {
 			if value, exists := obj[key]; exists && value != nil {

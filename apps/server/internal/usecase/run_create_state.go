@@ -103,9 +103,20 @@ func (s *RunService) createFromSnapshot(ctx context.Context, params createParams
 		}
 		return CreateRunResult{}, fault.Internal("创建 Run 失败")
 	}
+	createdFields := map[string]any{
+		"profileId": nullableStringValue(params.profileID), "operationId": params.operationID,
+		"deviceKey": params.deviceKey,
+	}
+	if params.profileID != nil {
+		if name := profileNameForID(params.snapshot, *params.profileID); name != "" {
+			createdFields["profileName"] = name
+		}
+	}
+	if params.snapshot.PlanID != "" {
+		createdFields["planId"] = params.snapshot.PlanID
+	}
 	s.appendLog(ctx, logging.Record{
-		Ts: now, Level: "info", Source: "app", RunID: runID, Msg: "run created",
-		Fields: map[string]any{"profileId": nullableStringValue(params.profileID), "operationId": params.operationID, "deviceKey": params.deviceKey},
+		Ts: now, Level: "info", Source: "app", RunID: runID, Msg: "run created", Fields: createdFields,
 	})
 	s.enqueue(runID)
 	view, viewErr := s.projectRun(*item)

@@ -23,10 +23,20 @@ type ProfileService struct {
 	defaults     profile.Connection
 	dataDir      string
 	maaConfigDir string
+	settings     SettingsRepository
+	scheduler    ScheduleSyncer
 }
 
 func NewProfileService(repo ProfileRepository, c clock.Clock, defaults profile.Connection, dataDir, maaConfigDir string) *ProfileService {
 	return &ProfileService{repo: repo, clock: c, defaults: defaults, dataDir: dataDir, maaConfigDir: maaConfigDir}
+}
+
+func (s *ProfileService) SetSettings(store SettingsRepository) {
+	s.settings = store
+}
+
+func (s *ProfileService) SetScheduler(syncer ScheduleSyncer) {
+	s.scheduler = syncer
 }
 
 type ProfileCreateInput struct {
@@ -216,6 +226,9 @@ func (s *ProfileService) Create(ctx context.Context, input ProfileCreateInput) (
 		}
 		return ProfileView{}, fault.Internal("创建配置失败")
 	}
+	if s.scheduler != nil {
+		s.scheduler.ReconcileAll(ctx)
+	}
 	return ProfileViewFrom(*created), nil
 }
 
@@ -270,6 +283,9 @@ func (s *ProfileService) Update(ctx context.Context, profileID string, input Pro
 		}
 		return ProfileView{}, fault.Internal("更新配置失败")
 	}
+	if s.scheduler != nil {
+		s.scheduler.ReconcileAll(ctx)
+	}
 	return ProfileViewFrom(updated), nil
 }
 
@@ -308,6 +324,10 @@ func (s *ProfileService) Delete(ctx context.Context, profileID string, deleteDat
 			return DeleteProfileResult{}, fault.NotFound("profile.not_found", "配置不存在", "未找到指定执行配置")
 		}
 		return DeleteProfileResult{}, fault.Internal("删除配置失败")
+	}
+	s.cleanupProfileSettings(ctx, profileID)
+	if s.scheduler != nil {
+		s.scheduler.ReconcileAll(ctx)
 	}
 	if deleteData {
 		if s.dataDir != "" {

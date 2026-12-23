@@ -12,9 +12,11 @@ import (
 )
 
 type Schedule struct {
-	Enabled     bool     `json:"enabled"`
-	Times       []string `json:"times"`
-	PausedTimes []string `json:"pausedTimes"`
+	Enabled        bool     `json:"enabled"`
+	Times          []string `json:"times"`
+	PausedTimes    []string `json:"pausedTimes"`
+	RegisteredAtMs *int64   `json:"registeredAtMs,omitempty"`
+	LastError      *string  `json:"lastError,omitempty"`
 }
 
 type Plan struct {
@@ -62,7 +64,10 @@ func NormalizeSchedule(value Schedule) Schedule {
 		}
 		filteredPaused = append(filteredPaused, t)
 	}
-	return Schedule{Enabled: value.Enabled, Times: times, PausedTimes: filteredPaused}
+	return Schedule{
+		Enabled: value.Enabled, Times: times, PausedTimes: filteredPaused,
+		RegisteredAtMs: value.RegisteredAtMs, LastError: value.LastError,
+	}
 }
 
 func NormalizeFailurePolicy(value string) string {

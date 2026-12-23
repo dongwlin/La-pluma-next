@@ -51,6 +51,7 @@ type DeviceService struct {
 	logger    *slog.Logger
 	defaults  profile.Connection
 	interrupt ActiveRunInterrupter
+	readyHook func()
 
 	mu           sync.Mutex
 	state        string
@@ -77,6 +78,21 @@ func (s *DeviceService) SetInterrupter(interrupter ActiveRunInterrupter) {
 	s.mu.Lock()
 	s.interrupt = interrupter
 	s.mu.Unlock()
+}
+
+func (s *DeviceService) SetReadyHook(hook func()) {
+	s.mu.Lock()
+	s.readyHook = hook
+	s.mu.Unlock()
+}
+
+func (s *DeviceService) notifyReady() {
+	s.mu.Lock()
+	hook := s.readyHook
+	s.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 }
 
 func (s *DeviceService) Start(ctx context.Context) {
@@ -295,6 +311,7 @@ func (s *DeviceService) Reconcile(ctx context.Context, profileID string, confirm
 	if s.logger != nil {
 		s.logger.Info("device reconciled", "deviceKey", deviceKey, "address", conn.Address)
 	}
+	s.notifyReady()
 	return s.buildView(conn, DeviceStateIdle, deviceKey, now, nil, cachedCore), nil
 }
 
@@ -336,6 +353,7 @@ func (s *DeviceService) Connect(ctx context.Context, profileID string) (DeviceVi
 	coreState := s.core.State()
 	s.coreState = coreState
 	s.mu.Unlock()
+	s.notifyReady()
 	return s.buildView(conn, DeviceStateIdle, deviceKey, now, nil, coreState), nil
 }
 
@@ -360,12 +378,18 @@ func (s *RunService) connectionForStep(ctx context.Context, snapshot RunInputSna
 		conn := fillConnectionDefaults(*snapshot.Connection, profile.Connection{})
 		return coreConnectionFor(conn, snapshot.InstanceOptions)
 	}
-	profileID := snapshot.ProfileID
+	targetProfileID := snapshot.ProfileID
 	if index >= 0 && index < len(snapshot.Steps) && strings.TrimSpace(snapshot.Steps[index].ProfileID) != "" {
-		profileID = snapshot.Steps[index].ProfileID
+		targetProfileID = snapshot.Steps[index].ProfileID
 	}
-	if profileID != "" && s.profiles != nil {
-		if item, err := s.profiles.GetProfile(ctx, profileID); err == nil && item != nil {
+	for _, profileItem := range snapshot.Profiles {
+		if profileItem.ProfileID == targetProfileID && profileItem.Connection != nil {
+			conn := fillConnectionDefaults(*profileItem.Connection, profile.Connection{})
+			return coreConnectionFor(conn, profileItem.InstanceOptions)
+		}
+	}
+	if targetProfileID != "" && s.profiles != nil {
+		if item, err := s.profiles.GetProfile(ctx, targetProfileID); err == nil && item != nil {
 			conn, options := effectiveProfile(item, profile.Connection{})
 			return coreConnectionFor(conn, options)
 		}

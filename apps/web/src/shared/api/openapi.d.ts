@@ -17,6 +17,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/data/operators": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出只读干员目录 */
+        get: operations["data-operators-list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/device": {
         parameters: {
             query?: never;
@@ -486,6 +503,19 @@ export interface components {
             items: components["schemas"]["Record"][] | null;
             nextCursor: string;
         };
+        OperatorListBody: {
+            items: components["schemas"]["OperatorView"][] | null;
+        };
+        OperatorView: {
+            avatarUrl: string;
+            id: string;
+            name: string;
+            position?: string;
+            profession?: string;
+            quote: string;
+            /** Format: int64 */
+            rarity?: number;
+        };
         PlanCreateBody: {
             /** @enum {string} */
             failurePolicy?: "stop" | "continue";
@@ -902,6 +932,35 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "data-operators-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorListBody"];
+                };
+            };
+            /** @description Error */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };

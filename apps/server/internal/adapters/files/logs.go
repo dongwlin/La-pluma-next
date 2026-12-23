@@ -1,0 +1,180 @@
+package files
+
+import (
+	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/logging"
+)
+
+type LogStore struct {
+	dir     string
+	mu      sync.Mutex
+	appends uint64
+}
+
+func NewLogStore(dir string) (*LogStore, error) {
+	if strings.TrimSpace(dir) == "" {
+		return nil, errors.New("files: log directory is required")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	return &LogStore{dir: dir}, nil
+}
+
+func (s *LogStore) filePath(runID string) string {
+	return filepath.Join(s.dir, safeFileName(runID)+".jsonl")
+}
+
+func safeFileName(value string) string {
+	if value != "" && len(value) <= 128 {
+		valid := true
+		for _, ch := range value {
+			if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' || ch == '.' {
+				continue
+			}
+			valid = false
+			break
+		}
+		if valid && !strings.Contains(value, "..") {
+			return value
+		}
+	}
+	sum := sha256.Sum256([]byte(value))
+	return "sha256-" + hex.EncodeToString(sum[:16])
+}
+
+func (s *LogStore) Append(record logging.Record) error {
+	if strings.TrimSpace(record.RunID) == "" {
+		return nil
+	}
+	line, err := json.Marshal(record)
+	if err != nil {
+		return err
+	}
+	line = append(line, '\n')
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	file, err := os.OpenFile(s.filePath(record.RunID), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, writeErr := file.Write(line)
+	closeErr := file.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	s.appends++
+	if s.appends%256 == 0 {
+		s.pruneLocked(time.Now().UnixMilli(), int64(7*24*time.Hour/time.Millisecond), 500<<20)
+	}
+	return nil
+}
+
+func (s *LogStore) QueryRun(runID string, afterSeq uint64, limit int) ([]logging.Record, bool, error) {
+	file, err := os.Open(s.filePath(runID))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	defer file.Close()
+	records := make([]logging.Record, 0)
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		var record logging.Record
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			continue
+		}
+		if record.Seq <= afterSeq {
+			continue
+		}
+		records = append(records, record)
+		if limit > 0 && len(records) >= limit {
+			break
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, true, err
+	}
+	return records, true, nil
+}
+
+func (s *LogStore) Prune(nowMs int64, maxAgeMs int64, maxBytes int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pruneLocked(nowMs, maxAgeMs, maxBytes)
+}
+
+func (s *LogStore) pruneLocked(nowMs, maxAgeMs, maxBytes int64) {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return
+	}
+	type fileEntry struct {
+		path    string
+		size    int64
+		modTime int64
+	}
+	files := make([]fileEntry, 0, len(entries))
+	cutoff := nowMs - maxAgeMs
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".jsonl") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		modTime := info.ModTime().UnixMilli()
+		path := filepath.Join(s.dir, entry.Name())
+		if maxAgeMs > 0 && modTime < cutoff {
+			_ = os.Remove(path)
+			continue
+		}
+		files = append(files, fileEntry{path: path, size: info.Size(), modTime: modTime})
+	}
+	if maxBytes <= 0 {
+		return
+	}
+	total := int64(0)
+	for _, file := range files {
+		total += file.size
+	}
+	if total <= maxBytes {
+		return
+	}
+	sort.SliceStable(files, func(i, j int) bool {
+		if files[i].modTime != files[j].modTime {
+			return files[i].modTime < files[j].modTime
+		}
+		return files[i].path < files[j].path
+	})
+	for _, file := range files {
+		if total <= maxBytes {
+			break
+		}
+		if err := os.Remove(file.path); err == nil {
+			total -= file.size
+		}
+	}
+}

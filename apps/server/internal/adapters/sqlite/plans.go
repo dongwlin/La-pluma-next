@@ -49,9 +49,11 @@ func (s *Store) loadPlan(ctx context.Context, executor sqlExecutor, planID strin
 	rows.Close()
 	var enabled int
 	var timesJSON, pausedJSON string
+	var registeredAt sql.NullInt64
+	var lastError sql.NullString
 	err = executor.QueryRowContext(ctx,
-		`SELECT enabled, times_json, paused_times_json FROM plan_schedules WHERE plan_id = ?`, planID).
-		Scan(&enabled, &timesJSON, &pausedJSON)
+		`SELECT enabled, times_json, paused_times_json, registered_at_ms, last_error FROM plan_schedules WHERE plan_id = ?`, planID).
+		Scan(&enabled, &timesJSON, &pausedJSON, &registeredAt, &lastError)
 	if err == nil {
 		var times, paused []string
 		if err := json.Unmarshal([]byte(timesJSON), &times); err != nil {
@@ -60,7 +62,10 @@ func (s *Store) loadPlan(ctx context.Context, executor sqlExecutor, planID strin
 		if err := json.Unmarshal([]byte(pausedJSON), &paused); err != nil {
 			return nil, err
 		}
-		item.Schedule = plan.Schedule{Enabled: enabled == 1, Times: times, PausedTimes: paused}
+		item.Schedule = plan.Schedule{
+			Enabled: enabled == 1, Times: times, PausedTimes: paused,
+			RegisteredAtMs: nullableInt64(registeredAt), LastError: nullableString(lastError),
+		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -218,4 +223,21 @@ func (s *Store) PutPlanSchedule(ctx context.Context, planID string, schedule pla
 			planID, boolInt(schedule.Enabled), string(timesJSON), string(pausedJSON))
 		return err
 	})
+}
+
+func (s *Store) UpdatePlanScheduleRegistration(ctx context.Context, planID string, registeredAtMs *int64, lastError *string) error {
+	result, err := s.SQL.ExecContext(ctx,
+		`UPDATE plan_schedules SET registered_at_ms = ?, last_error = ? WHERE plan_id = ?`,
+		nullableInt64Pointer(registeredAtMs), nullablePointer(lastError), planID)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return usecase.ErrNotFound
+	}
+	return nil
 }

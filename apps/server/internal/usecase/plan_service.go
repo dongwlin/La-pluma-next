@@ -2,14 +2,12 @@ package usecase
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"strings"
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/plan"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/profile"
-	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/run"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/clock"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/id"
@@ -24,6 +22,7 @@ type PlanService struct {
 	clock             clock.Clock
 	logger            *slog.Logger
 	defaultClientType string
+	scheduler         ScheduleSyncer
 }
 
 func NewPlanService(repo PlanRepository, profiles ProfileRepository, runs *RunService, settings SettingsRepository, snapshots RecognitionRepository, c clock.Clock, logger *slog.Logger, defaultClientType string) *PlanService {
@@ -31,6 +30,10 @@ func NewPlanService(repo PlanRepository, profiles ProfileRepository, runs *RunSe
 		repo: repo, profiles: profiles, runs: runs, settings: settings, snapshots: snapshots,
 		clock: c, logger: logger, defaultClientType: defaultClientType,
 	}
+}
+
+func (s *PlanService) SetScheduler(syncer ScheduleSyncer) {
+	s.scheduler = syncer
 }
 
 type PlanCreateInput struct {
@@ -236,7 +239,10 @@ func (s *PlanService) Create(ctx context.Context, input PlanCreateInput) (PlanVi
 		}
 		return PlanView{}, fault.Internal("创建计划失败")
 	}
-	return s.withRevision(ctx, *item)
+	if s.scheduler != nil {
+		s.scheduler.ReconcilePlan(ctx, item.ID)
+	}
+	return s.Get(ctx, item.ID)
 }
 
 func (s *PlanService) Update(ctx context.Context, planID string, input PlanUpdateInput) (PlanView, *fault.Error) {
@@ -296,7 +302,10 @@ func (s *PlanService) Update(ctx context.Context, planID string, input PlanUpdat
 		}
 		updated.Schedule = *schedule
 	}
-	return s.withRevision(ctx, updated)
+	if s.scheduler != nil {
+		s.scheduler.ReconcilePlan(ctx, planID)
+	}
+	return s.Get(ctx, planID)
 }
 
 func (s *PlanService) Delete(ctx context.Context, planID string) *fault.Error {
@@ -318,6 +327,9 @@ func (s *PlanService) Delete(ctx context.Context, planID string) *fault.Error {
 			return fault.NotFound("plan.not_found", "计划不存在", "未找到指定计划")
 		}
 		return fault.Internal("删除计划失败")
+	}
+	if s.scheduler != nil {
+		s.scheduler.ReconcilePlan(ctx, planID)
 	}
 	return nil
 }
@@ -349,60 +361,8 @@ func (s *PlanService) PutSchedule(ctx context.Context, planID string, input plan
 		return ScheduleView{}, fault.Internal("更新计划定时失败")
 	}
 	item.Schedule = normalized
-	view, viewErr := s.withRevision(ctx, *item)
-	if viewErr != nil {
-		return ScheduleView{}, viewErr
+	if s.scheduler != nil {
+		s.scheduler.ReconcilePlan(ctx, planID)
 	}
-	return view.Schedule, nil
+	return s.GetSchedule(ctx, planID)
 }
-
-func (s *PlanService) Execute(ctx context.Context, planID string, input PlanExecuteInput) (CreateRunResult, *fault.Error) {
-	if !idempotencyKeyPattern.MatchString(input.IdempotencyKey) {
-		return CreateRunResult{}, fault.BadRequest("validation.invalid_argument", "幂等键不合法", "Idempotency-Key 必须为 1 至 128 位的可见标识")
-	}
-	item, err := s.repo.GetPlan(ctx, planID)
-	if err != nil {
-		if errors.Is(err, ErrNotFound) {
-			return CreateRunResult{}, fault.NotFound("plan.not_found", "计划不存在", "未找到指定计划")
-		}
-		return CreateRunResult{}, fault.Internal("读取计划失败")
-	}
-	profileItems, profilesErr := s.planProfiles(ctx, item.ProfileIDs)
-	if profilesErr != nil {
-		return CreateRunResult{}, profilesErr
-	}
-	if len(profileItems) == 0 {
-		return CreateRunResult{}, fault.Validation("/profileIds", "validation.invalid_argument", "计划没有可用配置")
-	}
-	item.Revision = plan.ComputeRevision(*item, profileItems)
-	scope := idempotencyScope(input.TokenID, "plans.execute", item.ID, item.Revision)
-	if existing, found, lookupErr := s.repo.FindIdempotency(ctx, scope, input.IdempotencyKey); lookupErr == nil && found {
-		view, viewErr := s.runs.GetRun(ctx, existing.RunID)
-		if viewErr != nil {
-			return CreateRunResult{}, viewErr
-		}
-		return CreateRunResult{Run: &view, Replayed: true}, nil
-	}
-	snapshot, compileErr := s.compilePlan(ctx, *item, profileItems)
-	if compileErr != nil {
-		return CreateRunResult{}, compileErr
-	}
-	deviceKey := deriveDeviceKey(profileItems[0].Connection.Address)
-	if deviceKey == "" {
-		deviceKey = "unknown-device"
-	}
-	planIDValue := item.ID
-	profileIDValue := profileItems[0].ID
-	result, createErr := s.runs.createFromSnapshot(ctx, createParams{
-		tokenID: input.TokenID, idempotencyKey: input.IdempotencyKey, scope: scope,
-		profileID: &profileIDValue, planID: &planIDValue, deviceKey: deviceKey,
-		operationID: run.OperationRunDailyChain, snapshot: snapshot,
-		trigger: map[string]any{"kind": "plan", "planId": item.ID, "planRevision": item.Revision, "tokenId": input.TokenID},
-	})
-	if createErr != nil {
-		return CreateRunResult{}, createErr
-	}
-	return result, nil
-}
-
-var _ = json.Marshal

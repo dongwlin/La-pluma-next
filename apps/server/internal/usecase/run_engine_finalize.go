@@ -40,7 +40,7 @@ func (s *RunService) handleOutcome(ctx context.Context, runID string, snapshot R
 	}
 	s.appendLog(ctx, logging.Record{
 		Ts: now, Level: level, Source: "app", RunID: runID, StepIndex: &steps[index].Index,
-		Msg: "step finished", Fields: map[string]any{"state": string(outcome.state), "type": steps[index].Type},
+		Msg: "step finished", Fields: stepLogFields(snapshot, index, map[string]any{"state": string(outcome.state), "type": steps[index].Type}),
 	})
 	if outcome.state == run.StepSucceeded {
 		s.recordMark(ctx, snapshot, steps[index].Index)
@@ -66,14 +66,17 @@ func (s *RunService) recordMark(ctx context.Context, snapshot RunInputSnapshot, 
 	if period == "" {
 		period = "daily"
 	}
-	day, weekday := gameDay(s.clock.Now(), snapshot.TimezoneClientType)
-	token := day
-	if period == "weekly" {
-		local := s.clock.Now().In(fixedZoneForClientType(snapshot.TimezoneClientType)).Add(-4 * time.Hour)
-		year, week := local.ISOWeek()
-		token = formatYearWeek(year, week)
+	now := s.clock.Now()
+	day, _ := gameDay(now, snapshot.TimezoneClientType)
+	token := def.MarkToken
+	if token == "" {
+		token = day
+		if period == "weekly" {
+			local := now.In(fixedZoneForClientType(snapshot.TimezoneClientType)).Add(-4 * time.Hour)
+			year, week := local.ISOWeek()
+			token = formatYearWeek(year, week)
+		}
 	}
-	_ = weekday
 	record, found, err := s.storeSetting(ctx, "daily_task_marks")
 	if err != nil {
 		return
@@ -105,6 +108,7 @@ func (s *RunService) recordMark(ctx context.Context, snapshot RunInputSnapshot, 
 		profileMarks[key] = taskMarks
 	}
 	taskMarks[token] = true
+	pruneProfileMarks(profileMarks, day)
 	encoded, err := json.Marshal(document)
 	if err != nil {
 		return
@@ -257,6 +261,6 @@ func (s *RunService) finalizeRun(ctx context.Context, item run.Run, snapshot Run
 	}
 	s.appendLog(ctx, logging.Record{
 		Ts: now, Level: level, Source: "app", RunID: item.ID, Msg: "run finished",
-		Fields: map[string]any{"state": string(target), "completion": string(completion)},
+		Fields: map[string]any{"state": string(target), "completion": string(completion), "planId": snapshot.PlanID},
 	})
 }

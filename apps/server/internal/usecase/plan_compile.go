@@ -14,19 +14,28 @@ import (
 
 func (s *PlanService) compilePlan(ctx context.Context, item plan.Plan, profileItems []profile.Profile) (RunInputSnapshot, *fault.Error) {
 	timezoneProfile := profileItems[0]
-	if item.TimezoneProfileID != nil {
+	if item.TimezoneProfileID != nil && *item.TimezoneProfileID != "" {
+		found := false
 		for _, candidate := range profileItems {
 			if candidate.ID == *item.TimezoneProfileID {
 				timezoneProfile = candidate
+				found = true
 				break
 			}
+		}
+		if !found {
+			candidate, err := s.profiles.GetProfile(ctx, *item.TimezoneProfileID)
+			if err != nil {
+				return RunInputSnapshot{}, fault.Validation("/timezoneProfileId", "validation.invalid_argument", "timezoneProfileId 引用了不存在的配置")
+			}
+			timezoneProfile = *candidate
 		}
 	}
 	timezoneClientType := timezoneProfile.Connection.ClientTypeOrDefault(s.defaultClientType)
 	now := s.clock.Now()
+	local := now.In(fixedZoneForClientType(timezoneClientType)).Add(-4 * time.Hour)
 	day, weekday := gameDay(now, timezoneClientType)
-	_, isoWeek := now.In(fixedZoneForClientType(timezoneClientType)).Add(-4 * time.Hour).ISOWeek()
-	year, _ := now.In(fixedZoneForClientType(timezoneClientType)).Add(-4 * time.Hour).ISOWeek()
+	year, isoWeek := local.ISOWeek()
 	weekToken := formatYearWeek(year, isoWeek)
 	marks, marksErr := s.loadMarks(ctx)
 	if marksErr != nil {
@@ -42,8 +51,11 @@ func (s *PlanService) compilePlan(ctx context.Context, item plan.Plan, profileIt
 		InstanceOptions:    profileItems[0].InstanceOptions,
 	}
 	for _, profileItem := range profileItems {
+		connectionValue := profileItem.Connection
 		snapshot.Profiles = append(snapshot.Profiles, RunProfileSnapshot{
 			ProfileID: profileItem.ID, ProfileName: profileItem.Name,
+			Connection:      &connectionValue,
+			InstanceOptions: profileItem.InstanceOptions,
 		})
 	}
 	for _, profileItem := range profileItems {
@@ -113,6 +125,7 @@ func (s *PlanService) compileEntry(ctx context.Context, item plan.Plan, profileI
 	if entry.DailyOnce {
 		step.MarkKey = entry.ID
 		step.MarkPeriod = "daily"
+		step.MarkToken = day
 		step.DailyOnce = true
 	}
 	return []RunStepSnapshot{step}, nil
@@ -270,10 +283,12 @@ func (s *PlanService) expandUserDataUpdate(profileItem profile.Profile, entry pr
 		due := true
 		markKey := ""
 		markPeriod := ""
+		markToken := ""
 		if interval != "everyTime" {
 			due = !markExists(marks, profileItem.ID, candidate.markKey, token)
 			markKey = candidate.markKey
 			markPeriod = interval
+			markToken = token
 		}
 		if !due {
 			continue
@@ -282,7 +297,7 @@ func (s *PlanService) expandUserDataUpdate(profileItem profile.Profile, entry pr
 		steps = append(steps, RunStepSnapshot{
 			Name: entry.Name, Type: candidate.typ, Params: paramsBytes,
 			Required: entry.IsRequired(), SourceTaskKey: entry.ID, ProfileID: profileItem.ID,
-			MarkKey: markKey, MarkPeriod: markPeriod,
+			MarkKey: markKey, MarkPeriod: markPeriod, MarkToken: markToken,
 		})
 	}
 	if len(steps) == 0 {
