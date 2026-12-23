@@ -116,7 +116,7 @@ export async function getOperBoxData(profileId: string, signal?: AbortSignal): P
           return {
             id: typeof record.id === 'string' ? record.id : '',
             name: typeof record.name === 'string' ? record.name : '',
-            owned: record.owned === true,
+            owned: record.owned === true || record.own === true,
             ...(isRecord(record.names) ? { names: record.names as Record<string, string> } : {}),
             ...(typeof record.rarity === 'number' ? { rarity: record.rarity } : {}),
           }

@@ -133,7 +133,11 @@ function mapRoguelikeSnapshot(
   const observed = wire.observed === true
   const degraded = wire.degraded === true
   const recentRuns = Array.isArray(wire.recentRuns) ? wire.recentRuns : []
-  const recentEvents = Array.isArray(wire.recentEvents) ? wire.recentEvents : []
+  const recentEvents = Array.isArray(wire.recentEvents)
+    ? wire.recentEvents
+    : Array.isArray(wire.events)
+      ? wire.events
+      : []
   const settlement = isRecord(wire.settlement) ? wire.settlement : null
   const investment = isRecord(wire.investment) ? wire.investment : null
   const combat = isRecord(wire.combat) ? wire.combat : null
@@ -164,8 +168,9 @@ function mapRoguelikeSnapshot(
     total: finiteNumber(investment.total),
     deposit: finiteNumber(investment.deposit),
   } : null
+  const rawPhase = text(wire.phase)
   const phase = command === 'reclamation'
-    ? 'exploring'
+    ? (rawPhase === 'starting' || rawPhase === 'exploring' || rawPhase === 'ended' ? rawPhase : 'unknown')
     : observed
       ? (combat?.inCombat === true ? 'exploring' : (text(wire.currentNode) || finiteNumber(wire.currentFloor) !== null ? 'exploring' : 'unknown'))
       : 'unknown'
@@ -194,7 +199,7 @@ function mapRoguelikeSnapshot(
     lastEventKind,
     lastEventName: lastEvent ? text(lastEvent.name) : null,
     lastEventAt: lastEvent ? text(lastEvent.at) : null,
-    combatCount: recentEvents.filter(entry => isRecord(entry) && (entry.type === 'StageInfo' || entry.type === 'StageInfoError')).length,
+    combatCount: recentEvents.filter(entry => isRecord(entry) && (entry.type === 'StageInfo' || entry.type === 'StageInfoError' || entry.name === 'StageInfo' || entry.name === 'StageInfoError')).length,
     investment: investmentOld,
     recentRounds: mapRecentRuns(recentRuns),
     ...(blackflow ? { blackflow } : {}),
@@ -208,12 +213,14 @@ function mapRoguelikeSummary(
   wire: JsonRecord,
   run: WireRunView,
   stepState: string,
+  command: 'roguelike' | 'reclamation',
 ): JsonRecord {
-  const command: 'roguelike' | 'reclamation' = (
-    wire.theme !== undefined && wire.recentRuns === undefined && wire.phase !== undefined
-  ) ? 'reclamation' : 'roguelike'
   const status = run.state === 'stopped' ? 'stopped' : stepStatusForResult(stepState)
-  const recentEvents = Array.isArray(wire.recentEvents) ? wire.recentEvents : []
+  const recentEvents = Array.isArray(wire.recentEvents)
+    ? wire.recentEvents
+    : Array.isArray(wire.events)
+      ? wire.events
+      : []
   const recentRuns = Array.isArray(wire.recentRuns) ? wire.recentRuns : []
   const settlement = isRecord(wire.settlement) ? wire.settlement : null
   const investment = isRecord(wire.investment) ? wire.investment : null
@@ -271,7 +278,7 @@ function mapRoguelikeSummary(
       outcome: text(strategy.outcome),
       succeeded: typeof strategy.succeeded === 'boolean' ? strategy.succeeded : null,
     } : null,
-    combats: recentEvents.filter(entry => isRecord(entry) && entry.type === 'StageInfo').length,
+    combats: recentEvents.filter(entry => isRecord(entry) && (entry.type === 'StageInfo' || entry.name === 'StageInfo')).length,
     taskChain: {
       started: stepState !== 'not_started',
       completed: stepState === 'succeeded',
@@ -313,7 +320,12 @@ function mapStepResults(
     })
     if (status === 'failed') errors.push({ task: name, error: message ?? '执行失败' })
     if ((type === 'Roguelike' || type === 'Reclamation') && isRecord(raw.data) && !roguelikeSummary) {
-      roguelikeSummary = mapRoguelikeSummary(raw.data, { id: '' } as WireRunView, taskState)
+      roguelikeSummary = mapRoguelikeSummary(
+        raw.data,
+        { id: '' } as WireRunView,
+        taskState,
+        type === 'Reclamation' ? 'reclamation' : 'roguelike',
+      )
     }
   }
   return { taskResults, actions, errors, roguelikeSummary }

@@ -291,17 +291,27 @@ export async function saveResourceSource(config: Record<string, unknown>): Promi
 export async function testConnection(adbPath?: string, address?: string, signal?: AbortSignal): Promise<ApiResponse> {
   void adbPath
   void address
-  const result = await fetchJson<Record<string, unknown>>(`${API_BASE_URL}/device/reconcile`, {
+  const reconcile = await fetchJson<Record<string, unknown>>(`${API_BASE_URL}/device/reconcile`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ confirm: true }),
     signal,
   })
-  if (!result.success) return result
+  if (!reconcile.success) return reconcile
+  const connect = await fetchJson<Record<string, unknown>>(`${API_BASE_URL}/device/connect`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+    signal,
+  })
+  if (!connect.success) return connect
+  const device = isRecord(connect.data) ? connect.data : {}
+  const core = isRecord(device.core) ? device.core : {}
+  const version = typeof core.version === 'string' && core.version ? `（Core ${core.version}）` : ''
   return {
     success: true,
-    data: { success: true, message: '设备对账与连接测试通过' },
-    meta: result.meta,
+    data: { success: true, message: `设备对账与 Core 连接测试通过${version}` },
+    meta: connect.meta,
   }
 }
 

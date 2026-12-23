@@ -60,7 +60,12 @@ export async function parseOperBoxData(profileId: string, signal?: AbortSignal):
     if (!parsed.success) return parsed
     const data = isRecord(parsed.data) ? parsed.data : {}
     const owned = Array.isArray(data.data) ? data.data : []
-    const allOpers = Array.isArray(data.allOpers) ? data.allOpers : []
+    const allOpers = Array.isArray(data.allOpers)
+      ? data.allOpers.map(entry => {
+          if (!isRecord(entry)) return entry
+          return entry.owned === undefined && entry.own !== undefined ? { ...entry, owned: entry.own === true } : entry
+        })
+      : []
     const recognition = isRecord(data.recognition) ? data.recognition : null
     const timestamp = typeof data.timestamp === 'string' ? data.timestamp : typeof data.capturedAt === 'string' ? data.capturedAt : ''
     if (!timestamp && owned.length === 0) {

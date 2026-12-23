@@ -6,11 +6,11 @@ import {
 } from '@/shared/notifications'
 import {
   executionController as defaultExecutionController,
-  executePredefinedTask,
   isActiveRunState,
   isTerminalRunState,
   isTrackedProfileMatch,
   readSubmittedRunId,
+  submitRunStep,
   useExecutionSnapshot,
   type AgentRun,
   type ExecutionController,
@@ -152,20 +152,24 @@ export function useRoguelikeExecution({
     return () => window.clearTimeout(timer)
   }, [isRunning, isWaitingForCombat, notify, stopAcknowledged, trackedRun?.state])
 
-  const execute = useCallback(async ({ command, params, taskConfig, taskName }: RoguelikeExecutionRequest) => {
+  const execute = useCallback(async ({ taskConfig, taskName }: RoguelikeExecutionRequest) => {
     if (isRunning || controller.getState().submission === 'pending') return
 
+    if (!taskConfig || !taskConfig.type) {
+      notify('执行失败: 任务配置缺失', 'error', { id: EXECUTION_NOTICE_ID })
+      return
+    }
+
+    const taskType = taskConfig.type
     try {
       const result = await controller.submitExecution(
         'run_task',
-        ({ idempotencyKey }) => executePredefinedTask(
-          command,
-          params,
-          taskConfig,
-          null,
-          taskName,
-          'roguelike',
-          false,
+        ({ idempotencyKey }) => submitRunStep(
+          {
+            name: taskName || taskConfig.name,
+            type: taskType,
+            params: taskConfig.params,
+          },
           { idempotencyKey, ...(profileId ? { profileId } : {}) },
         ),
         { scope: ROGUELIKE_EXECUTION_SCOPE, profileId },
