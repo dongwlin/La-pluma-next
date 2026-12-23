@@ -53,6 +53,20 @@
         <div id="device-view" class="kv-grid"></div>
         <div class="screenshot-wrap"><img id="device-screenshot" alt="设备截图" hidden></div>
       </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>设备预览</h2>
+          <div class="actions">
+            <input id="preview-device-id" value="mumu-la-pluma" placeholder="deviceId">
+            <button type="button" id="preview-refresh">刷新状态</button>
+            <button type="button" id="preview-snapshot-btn">加载快照</button>
+            <button type="button" id="preview-ticket-btn">获取信令票据</button>
+          </div>
+        </div>
+        <div id="preview-view" class="kv-grid"></div>
+        <div class="screenshot-wrap"><img id="preview-image" alt="预览快照" hidden></div>
+        <div id="preview-ticket" class="detail"></div>
+      </div>
     </section>
 
     <section id="view-daily" class="view">
@@ -282,6 +296,8 @@
           <div class="actions">
             <button type="button" id="data-run-depot">执行仓库识别</button>
             <button type="button" id="data-run-operbox">执行干员识别</button>
+            <button type="button" id="data-export-arkplanner">导出 ArkPlanner</button>
+            <button type="button" id="data-export-lolicon">导出 Lolicon</button>
             <button type="button" id="data-refresh">刷新全部</button>
           </div>
         </div>
@@ -381,6 +397,99 @@
           </label>
           <div class="wide actions"><button type="submit" class="primary">保存设置</button></div>
         </form>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>通知渠道</h2>
+          <div class="actions">
+            <button type="button" id="notifications-refresh">刷新</button>
+            <button type="button" id="notifications-save" class="primary">保存通知</button>
+          </div>
+        </div>
+        <form id="notifications-form" class="form-grid">
+          <label class="wide"><input name="enabled" type="checkbox"> 启用通知</label>
+          <label><input name="feishuEnabled" type="checkbox"> 启用飞书（主渠道）</label>
+          <label>飞书 appId <input name="feishuAppId"></label>
+          <label>飞书 appSecret <input name="feishuAppSecret" type="password"></label>
+          <label>飞书 chatId <input name="feishuChatId"></label>
+          <label>飞书 openId <input name="feishuOpenId"></label>
+          <label>飞书消息类型
+            <select name="feishuMsgType">
+              <option value="text">text</option>
+              <option value="interactive">interactive</option>
+              <option value="image">image</option>
+            </select>
+          </label>
+          <label><input name="telegramEnabled" type="checkbox"> 启用 Telegram（出站）</label>
+          <label>Telegram botToken <input name="telegramBotToken" type="password"></label>
+          <label>Telegram chatId <input name="telegramChatId"></label>
+          <div class="wide actions">
+            <button type="button" id="notifications-test-feishu">测试飞书</button>
+            <button type="button" id="notifications-test-telegram">测试 Telegram</button>
+          </div>
+        </form>
+        <div class="muted">凭据保存在服务端 settings.notifications，不会写入日志或错误响应；未启用任何渠道时通知不会发送。</div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>在线更新与诊断</h2>
+          <div class="actions">
+            <button type="button" id="maintenance-refresh">刷新诊断</button>
+            <button type="button" id="maintenance-save" class="primary">保存更新设置</button>
+          </div>
+        </div>
+        <form id="maintenance-form" class="form-grid">
+          <label>Core 更新渠道
+            <select name="coreChannel">
+              <option value="stable">stable</option>
+              <option value="beta">beta</option>
+              <option value="alpha">alpha</option>
+            </select>
+          </label>
+          <label>资源源
+            <select name="resourceSourceKind">
+              <option value="git">Git / 本地路径</option>
+              <option value="local">本地目录</option>
+              <option value="mirrorchyan">MirrorChyan</option>
+            </select>
+          </label>
+          <label>Git 地址 <input name="gitUrl"></label>
+          <label>Git 分支 <input name="gitBranch" placeholder="留空默认分支"></label>
+          <label>本地资源目录 <input name="localPath"></label>
+          <label>MirrorChyan CDK <input name="mirrorChyanCdk" type="password" placeholder="留空保留已保存凭据"></label>
+          <label>MirrorChyan 检查间隔（秒） <input name="mirrorChyanInterval" type="number" min="0" value="600"></label>
+          <label><input name="resourceAutoUpdate" type="checkbox"> 资源源自动更新</label>
+          <label><input name="autoUpdateEnabled" type="checkbox"> 启用自动更新（每 6h）</label>
+          <label><input name="autoUpdateCore" type="checkbox" checked> 自动更新 Core</label>
+          <label>指定 Core 版本 <input name="coreVersion" placeholder="留空使用渠道最新版本"></label>
+          <label>校验 SHA-256 <input name="maintenanceSha256" placeholder="可选 64 位十六进制"></label>
+          <div class="wide actions">
+            <button type="button" id="maintenance-core-update" class="primary">触发 Core 更新</button>
+            <button type="button" id="maintenance-resource-update">触发资源更新</button>
+          </div>
+        </form>
+        <div id="maintenance-diagnostics" class="detail"></div>
+        <div class="muted">在线更新以独立维护 Job 运行；成功后服务以退出码 75 退出并由容器/systemd 重启加载新版本，失败保留旧版本。CLI 自更新已移除，请通过外部镜像更新应用本身。</div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>预览设置</h2>
+          <div class="actions">
+            <button type="button" id="preview-settings-refresh">刷新</button>
+            <button type="button" id="preview-settings-save" class="primary">保存预览设置</button>
+          </div>
+        </div>
+        <form id="preview-settings-form" class="form-grid">
+          <label>默认模式
+            <select name="defaultMode">
+              <option value="snapshot">snapshot</option>
+              <option value="live">live</option>
+              <option value="off">off</option>
+            </select>
+          </label>
+          <label>快照间隔（秒，1-60） <input name="snapshotIntervalSeconds" type="number" min="1" max="60" value="10"></label>
+        </form>
+        <div class="muted">快照由服务端按间隔生成，页面轮询最新帧；实时预览需要预装 ScrcpyOverWebRTC 信令服务并显式修改默认密码。默认凭据 admin/admin123 存在时拒绝启动实时预览。</div>
       </div>
     </section>
   </main>

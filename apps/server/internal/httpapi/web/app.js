@@ -31,7 +31,37 @@ const state = {
   data: {},
   infrastSchedules: [],
   infrastName: '',
+  notificationsDoc: {},
+  notificationsRevision: 0,
+  maintenanceDoc: {},
+  maintenanceRevision: 0,
+  maintenanceDiagnostics: null,
+  previewConfigDoc: {},
+  previewConfigRevision: 0,
+  previewState: null,
+  previewTimer: null,
+  previewSnapshotUrl: null,
 };
+
+const pseudoTaskOptions = [
+  {
+    type: 'UserDataUpdate',
+    title: '数据更新',
+    examples: [{ params: { updateOperBox: true, updateDepot: true, triggerInterval: 'everyTime' } }],
+  },
+  {
+    type: 'DepotMaintain',
+    title: '库存保持',
+    examples: [{
+      params: {
+        updateDepot: true, skipDuringActivity: false, skipDuringResourceCollection: false,
+        onlyFirstInsufficientPlan: false, sortByProgress: false, countDualChipAsChipPack: false,
+        useAutoSeries: false, useMedicine: true, useStone: true, useExpiringMedicine: false,
+        planList: [{ stage: '1-7', dropId: '30012', dropCount: 10, useMedicine: false, medicineCount: 0, useStone: false, stoneCount: 0 }],
+      },
+    }],
+  },
+];
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => Array.from(document.querySelectorAll(selector));
@@ -184,7 +214,8 @@ function switchTab(tab) {
   $$('#tabs button').forEach((button) => button.classList.toggle('active', button.dataset.tab === tab));
   $$('.view').forEach((section) => { section.hidden = section.id !== 'view-' + tab; });
   stopRunPolling();
-  if (tab === 'device') loadDevice().catch(showError);
+  stopPreviewPolling();
+  if (tab === 'device') { loadDevice().then(() => loadPreview()).then(() => { startPreviewPolling(); loadPreviewFrame().catch(() => {}); }).catch(showError); }
   if (tab === 'daily') loadDaily().catch(showError);
   if (tab === 'runs') { loadRuns().catch(showError); startRunPolling(); }
   if (tab === 'copilot') { renderCopilotSearch(); renderCopilotQueue(); }
@@ -193,7 +224,12 @@ function switchTab(tab) {
   if (tab === 'data') { loadData().catch(showError); }
   if (tab === 'infrast') { loadInfrast().catch(showError); }
   if (tab === 'logs') { if (!state.logItems.length) searchLogs(true).catch(showError); }
-  if (tab === 'settings') { renderSettingsOperators(); }
+  if (tab === 'settings') {
+    renderSettingsOperators();
+    loadNotifications().catch(showError);
+    loadMaintenance().catch(showError);
+    loadPreviewSettings().catch(showError);
+  }
 }
 
 function showError(error) {
@@ -247,6 +283,75 @@ async function loadScreenshot() {
   image.hidden = false;
 }
 
+function stopPreviewPolling() {
+  if (state.previewTimer) {
+    clearInterval(state.previewTimer);
+    state.previewTimer = null;
+  }
+}
+
+function startPreviewPolling() {
+  stopPreviewPolling();
+  const interval = Math.max(1, Number(state.previewState?.snapshotIntervalSeconds || 10)) * 1000;
+  state.previewTimer = setInterval(() => {
+    if (state.tab !== 'device') return;
+    loadPreview().catch(() => {});
+    loadPreviewFrame().catch(() => {});
+  }, interval);
+}
+
+async function loadPreview() {
+  const view = await api('/api/device/preview');
+  state.previewState = view;
+  renderPreview();
+}
+
+function renderPreview() {
+  const view = state.previewState;
+  const container = $('#preview-view');
+  if (!view) { container.innerHTML = '<div class="muted">尚未读取预览状态。</div>'; return; }
+  const snapshot = view.snapshot || {};
+  const live = view.live || {};
+  const entries = [
+    ['默认模式 / 间隔', `${view.defaultMode || 'snapshot'} · ${view.snapshotIntervalSeconds || 10}s`],
+    ['快照', snapshot.available ? '可用' : '等待首次快照'],
+    ['快照时间', snapshot.capturedAt || '—'],
+    ['快照尺寸', snapshot.width && snapshot.height ? `${snapshot.width}×${snapshot.height}` : '未观测'],
+    ['快照新鲜', snapshot.fresh ? '是' : '否'],
+    ['快照错误', snapshot.error ? `${snapshot.error.code}: ${snapshot.error.message}` : '—'],
+    ['实时信令', live.reachable ? '可达' : '不可达'],
+    ['实时服务', live.serverRunning ? (live.managed ? '运行中（本服务托管）' : '运行中（外部）') : '未运行'],
+    ['实时设备', (live.devices || []).join('、') || '——'],
+    ['观看者', live.viewers ?? 0],
+    ['默认弱口令', live.weakCredentials ? '是（拒绝启动实时预览，请先改密）' : '否'],
+    ['说明', live.note || '—'],
+  ];
+  container.innerHTML = entries.map(([label, value]) => `<div class="kv"><small>${esc(label)}</small>${esc(value ?? '—')}</div>`).join('');
+}
+
+async function loadPreviewFrame() {
+  const blob = await apiBlob('/api/device/screenshot?source=preview');
+  if (state.previewSnapshotUrl) URL.revokeObjectURL(state.previewSnapshotUrl);
+  state.previewSnapshotUrl = URL.createObjectURL(blob);
+  const image = $('#preview-image');
+  image.src = state.previewSnapshotUrl;
+  image.hidden = false;
+}
+
+async function issuePreviewTicket() {
+  const deviceId = ($('#preview-device-id').value || '').trim() || 'mumu-la-pluma';
+  const ticket = await api('/api/device/preview/ticket', { method: 'POST', body: { deviceId } });
+  const container = $('#preview-ticket');
+  container.innerHTML = `<div class="kv-grid">
+    <div class="kv"><small>一次性票据</small><code>${esc(ticket.token)}</code></div>
+    <div class="kv"><small>有效期</small>${esc(ticket.expiresInMs)}ms</div>
+    <div class="kv"><small>设备</small>${esc(ticket.deviceId || deviceId)}</div>
+    <div class="kv"><small>同源 WebSocket</small>${esc(ticket.websocket || '')}</div>
+  </div>
+  <div class="muted">票据一次性且 15 秒过期，只用于同源 /webrtc-signaling/connect_client；上游 token 不会下发浏览器。完整实时画面请使用支持 WebRTC 的客户端，并确认已预装 ScrcpyOverWebRTC 服务且修改默认密码。</div>`;
+  showToast('已签发预览票据（15 秒内有效）');
+}
+
 function activeProfile() {
   return state.profiles.find((item) => item.active)
     || state.profiles.find((item) => item.id === state.activeProfileId)
@@ -297,7 +402,9 @@ function renderProfiles() {
 
 function renderTaskTypeOptions() {
   const select = $('#task-type-add');
-  select.innerHTML = state.taskTypes.map((info) => `<option value="${esc(info.type)}">${esc(info.title || info.type)} (${esc(info.type)})</option>`).join('');
+  const coreOptions = state.taskTypes.map((info) => `<option value="${esc(info.type)}">${esc(info.title || info.type)} (${esc(info.type)})</option>`);
+  const pseudoOptions = pseudoTaskOptions.map((info) => `<option value="${esc(info.type)}">${esc(info.title)} (${esc(info.type)} · 伪任务)</option>`);
+  select.innerHTML = coreOptions.concat(pseudoOptions).join('');
 }
 
 function renderTaskFlow() {
@@ -368,7 +475,8 @@ function addTaskToFlow() {
   if (!activeProfile()) { showToast('请先创建执行配置', true); return; }
   syncFlowFromDom();
   const type = $('#task-type-add').value;
-  const info = state.taskTypes.find((item) => item.type === type);
+  const info = state.taskTypes.find((item) => item.type === type)
+    || pseudoTaskOptions.find((item) => item.type === type);
   if (!info) return;
   const base = type.toLowerCase().replace(/[^a-z0-9]+/g, '') || 'task';
   let id = `${base}-${Date.now()}`;
@@ -731,6 +839,233 @@ async function saveSettings() {
   showToast('设置已保存');
 }
 
+function cloneJson(value) {
+  return JSON.parse(JSON.stringify(value === undefined ? {} : value));
+}
+
+function nestedObject(target, key) {
+  if (!target[key] || typeof target[key] !== 'object' || Array.isArray(target[key])) target[key] = {};
+  return target[key];
+}
+
+function renderNotificationsForm() {
+  const form = $('#notifications-form');
+  if (!form) return;
+  const document = state.notificationsDoc || {};
+  const channels = document.channels || {};
+  const feishu = channels.feishu || {};
+  const telegram = channels.telegram || {};
+  form.enabled.checked = Boolean(document.enabled);
+  form.feishuEnabled.checked = Boolean(feishu.enabled);
+  form.feishuAppId.value = feishu.appId || '';
+  form.feishuAppSecret.value = feishu.appSecret || '';
+  form.feishuChatId.value = feishu.chatId || '';
+  form.feishuOpenId.value = feishu.openId || '';
+  form.feishuMsgType.value = feishu.msgType || 'text';
+  form.telegramEnabled.checked = Boolean(telegram.enabled);
+  form.telegramBotToken.value = telegram.botToken || '';
+  form.telegramChatId.value = telegram.chatId || '';
+}
+
+async function loadNotifications() {
+  const record = await api('/api/notifications');
+  state.notificationsDoc = record.document || {};
+  state.notificationsRevision = record.revision || 0;
+  renderNotificationsForm();
+}
+
+async function saveNotifications() {
+  const form = $('#notifications-form');
+  const document = cloneJson(state.notificationsDoc);
+  document.enabled = form.enabled.checked;
+  const channels = nestedObject(document, 'channels');
+  const feishu = nestedObject(channels, 'feishu');
+  feishu.enabled = form.feishuEnabled.checked;
+  feishu.appId = form.feishuAppId.value.trim();
+  feishu.appSecret = form.feishuAppSecret.value;
+  feishu.chatId = form.feishuChatId.value.trim();
+  feishu.openId = form.feishuOpenId.value.trim();
+  feishu.msgType = form.feishuMsgType.value || 'text';
+  const telegram = nestedObject(channels, 'telegram');
+  telegram.enabled = form.telegramEnabled.checked;
+  telegram.botToken = form.telegramBotToken.value.trim();
+  telegram.chatId = form.telegramChatId.value.trim();
+  const body = { document };
+  if (state.notificationsRevision) body.revision = state.notificationsRevision;
+  const record = await api('/api/notifications', { method: 'PUT', body });
+  state.notificationsDoc = record.document || document;
+  state.notificationsRevision = record.revision || state.notificationsRevision;
+  renderNotificationsForm();
+  showToast('通知配置已保存');
+}
+
+async function testNotificationChannel(channel) {
+  const result = await api('/api/notifications/test', { method: 'POST', body: { channel } });
+  showToast(result.message || '测试消息已发送');
+}
+
+function defaultMaintenanceDoc() {
+  return {
+    coreChannel: 'stable',
+    resourceSource: {
+      autoUpdate: false, warnOnUpdateFailure: false, source: 'git',
+      git: { backend: 'git', branch: null, url: 'https://github.com/MaaAssistantArknights/MaaResource.git' },
+      mirrorchyan: { cdk: false, checkInterval: 600 }, local: { path: '' },
+    },
+    autoUpdate: { enabled: false, updateCore: true },
+    lastJob: null,
+  };
+}
+
+function renderMaintenanceForm() {
+  const form = $('#maintenance-form');
+  if (!form) return;
+  const document = state.maintenanceDoc || {};
+  const source = document.resourceSource || {};
+  const git = source.git || {};
+  const local = source.local || {};
+  const mirror = source.mirrorchyan || {};
+  const auto = document.autoUpdate || {};
+  form.coreChannel.value = document.coreChannel || 'stable';
+  form.resourceSourceKind.value = source.source || 'git';
+  form.gitUrl.value = git.url || '';
+  form.gitBranch.value = git.branch || '';
+  form.localPath.value = local.path || '';
+  form.mirrorChyanCdk.value = '';
+  form.mirrorchyanInterval.value = mirror.checkInterval ?? 600;
+  form.resourceAutoUpdate.checked = Boolean(source.autoUpdate);
+  form.autoUpdateEnabled.checked = Boolean(auto.enabled);
+  form.autoUpdateCore.checked = auto.updateCore !== false;
+}
+
+async function loadMaintenance() {
+  const configResult = await api('/api/config/maintenance').catch(() => null);
+  if (configResult) {
+    state.maintenanceDoc = configResult.document || {};
+    state.maintenanceRevision = configResult.revision || 0;
+  } else {
+    state.maintenanceDoc = defaultMaintenanceDoc();
+    state.maintenanceRevision = 0;
+  }
+  state.maintenanceDiagnostics = await api('/api/maintenance/diagnostics');
+  renderMaintenanceForm();
+  renderMaintenanceDiagnostics();
+}
+
+function renderMaintenanceDiagnostics() {
+  const container = $('#maintenance-diagnostics');
+  if (!container) return;
+  const diagnostics = state.maintenanceDiagnostics;
+  if (!diagnostics) { container.innerHTML = '<div class="muted">尚未读取维护诊断。</div>'; return; }
+  const job = diagnostics.lastJob;
+  const active = (pointer) => pointer ? `${pointer.version} · ${pointer.path} · ${pointer.activatedAt} · ${pointer.sha256 ? pointer.sha256.slice(0, 12) : '无摘要'}` : '未切换';
+  let html = `<h3>维护任务诊断</h3><div class="kv-grid">
+    <div class="kv"><small>进行中</small>${diagnostics.active ? '是' : '否'}</div>
+    <div class="kv"><small>最近任务阶段</small>${esc(job?.stage || '无')}</div>
+    <div class="kv"><small>类型 / 触发</small>${esc(job?.kind || '—')} / ${esc(job?.trigger || '—')}</div>
+    <div class="kv"><small>版本 / 上一版本</small>${esc(job?.version || '—')} / ${esc(job?.previousVersion || '—')}</div>
+    <div class="kv"><small>运行时版本</small>${esc(job?.runtimeVersion || '—')}</div>
+    <div class="kv"><small>SHA-256</small>${esc(job?.sha256 ? job.sha256.slice(0, 16) + '…' : '—')}</div>
+    <div class="kv"><small>开始 / 结束</small>${esc(job?.startedAt || '—')} / ${esc(job?.finishedAt || '—')}</div>
+    <div class="kv"><small>错误</small>${esc(job?.error ? `${job.error.code}: ${job.error.message}` : '—')}</div>
+    <div class="kv"><small>Core active</small>${esc(active(diagnostics.coreActive))}</div>
+    <div class="kv"><small>资源 active</small>${esc(active(diagnostics.resourceActive))}</div>
+  </div>`;
+  const auto = state.maintenanceDoc?.autoUpdate || {};
+  if (auto.lastError) html += `<div class="muted">自动更新最近错误：${esc(auto.lastError)} · ${esc(auto.lastErrorAt || '')}</div>`;
+  container.innerHTML = html;
+}
+
+function buildMaintenanceDocument() {
+  const form = $('#maintenance-form');
+  const document = cloneJson(Object.keys(state.maintenanceDoc || {}).length ? state.maintenanceDoc : defaultMaintenanceDoc());
+  document.coreChannel = form.coreChannel.value;
+  const source = nestedObject(document, 'resourceSource');
+  const sourceKind = form.resourceSourceKind.value;
+  source.source = sourceKind;
+  source.autoUpdate = form.resourceAutoUpdate.checked;
+  const git = nestedObject(source, 'git');
+  git.url = form.gitUrl.value.trim() || git.url || 'https://github.com/MaaAssistantArknights/MaaResource.git';
+  git.branch = form.gitBranch.value.trim() || null;
+  const local = nestedObject(source, 'local');
+  local.path = form.localPath.value.trim();
+  const mirror = nestedObject(source, 'mirrorchyan');
+  const typedCdk = form.mirrorChyanCdk.value.trim();
+  if (typedCdk) mirror.cdk = typedCdk;
+  if (mirror.cdk === undefined) mirror.cdk = false;
+  mirror.checkInterval = Math.max(0, Number(form.mirrorchyanInterval.value || 600));
+  const auto = nestedObject(document, 'autoUpdate');
+  auto.enabled = form.autoUpdateEnabled.checked;
+  auto.updateCore = form.autoUpdateCore.checked;
+  return document;
+}
+
+async function saveMaintenance() {
+  const document = buildMaintenanceDocument();
+  const body = { document };
+  if (state.maintenanceRevision) body.revision = state.maintenanceRevision;
+  const record = await api('/api/config/maintenance', { method: 'PUT', body });
+  state.maintenanceDoc = record.document || document;
+  state.maintenanceRevision = record.revision || state.maintenanceRevision;
+  renderMaintenanceForm();
+  state.maintenanceDiagnostics = await api('/api/maintenance/diagnostics');
+  renderMaintenanceDiagnostics();
+  showToast('更新设置已保存');
+}
+
+async function triggerCoreUpdate() {
+  const form = $('#maintenance-form');
+  const channel = form.coreChannel.value || 'stable';
+  const version = form.coreVersion.value.trim();
+  const sha256 = form.maintenanceSha256.value.trim();
+  const body = { channel };
+  if (version) body.version = version;
+  if (sha256) body.sha256 = sha256;
+  const job = await api('/api/maintenance/core-update', { method: 'POST', body });
+  showToast(`Core 更新任务已受理：${job.id} (${job.stage})`);
+  setTimeout(() => loadMaintenance().catch(() => {}), 800);
+}
+
+async function triggerResourceUpdate() {
+  const form = $('#maintenance-form');
+  const sha256 = form.maintenanceSha256.value.trim();
+  const body = {};
+  if (sha256) body.sha256 = sha256;
+  const job = await api('/api/maintenance/resource-update', { method: 'POST', body });
+  showToast(`资源更新任务已受理：${job.id} (${job.stage})`);
+  setTimeout(() => loadMaintenance().catch(() => {}), 800);
+}
+
+function renderPreviewSettingsForm() {
+  const form = $('#preview-settings-form');
+  if (!form) return;
+  const document = state.previewConfigDoc || {};
+  form.defaultMode.value = document.defaultMode || 'snapshot';
+  form.snapshotIntervalSeconds.value = document.snapshotIntervalSeconds ?? 10;
+}
+
+async function loadPreviewSettings() {
+  const record = await api('/api/config/preview').catch(() => null);
+  state.previewConfigDoc = record?.document || { defaultMode: 'snapshot', snapshotIntervalSeconds: 10 };
+  state.previewConfigRevision = record?.revision || 0;
+  renderPreviewSettingsForm();
+}
+
+async function savePreviewSettings() {
+  const form = $('#preview-settings-form');
+  const document = Object.assign(cloneJson(state.previewConfigDoc || {}), {
+    defaultMode: form.defaultMode.value || 'snapshot',
+    snapshotIntervalSeconds: Math.max(1, Math.min(60, Number(form.snapshotIntervalSeconds.value || 10))),
+  });
+  const body = { document };
+  if (state.previewConfigRevision) body.revision = state.previewConfigRevision;
+  const record = await api('/api/config/preview', { method: 'PUT', body });
+  state.previewConfigDoc = record.document || document;
+  state.previewConfigRevision = record.revision || state.previewConfigRevision;
+  renderPreviewSettingsForm();
+  showToast('预览设置已保存');
+}
+
 
 function localDateString(date) {
   const year = date.getFullYear();
@@ -761,6 +1096,16 @@ async function createRun(steps, extra = {}) {
   return run;
 }
 
+function renderCopilotMatch(match) {
+  if (!match) return '';
+  const labels = { ready: '可直接执行', borrow: '可借支援', train: '需培养', check: '需核对', blocked: '编队不足' };
+  const parts = [];
+  if (Array.isArray(match.missing) && match.missing.length) parts.push('缺少：' + match.missing.join('、'));
+  if (Array.isArray(match.training) && match.training.length) parts.push('需培养：' + match.training.join('、'));
+  if (Array.isArray(match.check) && match.check.length) parts.push('需核对：' + match.check.join('、'));
+  return `<div class="muted">Box 联动：${esc(labels[match.mode] || match.mode || '未知')} · ${esc(match.totalSlots ?? 0)} 个槽位${parts.length ? ' · ' + esc(parts.join('；')) : ''}</div>`;
+}
+
 function renderCopilotDetail() {
   const container = $('#copilot-detail');
   const detail = state.copilotDetail;
@@ -772,6 +1117,7 @@ function renderCopilotDetail() {
       <div class="kv"><small>难度</small>${esc(detail.recommendedMode || '—')}</div>
       <div class="kv"><small>干员</small>${esc(detail.operators || '—')}</div>
     </div>
+    ${renderCopilotMatch(detail.match)}
     ${detail.details ? `<pre>${esc(detail.details)}</pre>` : ''}`;
 }
 
@@ -788,6 +1134,7 @@ function renderCopilotSearch() {
           <div class="item-head"><span class="item-title">${esc(item.name || ('作业 #' + item.id))}</span>
             <span class="actions"><button type="button" data-copilot-view="${esc(String(item.id))}">详情</button><button type="button" data-copilot-add="${esc(String(item.id))}" data-copilot-title="${esc(item.name || '')}" data-copilot-stage="${esc(item.stage || '')}">加入队列</button></span></div>
           <div class="muted">${esc(item.stage || item.stageId || '—')} · ${esc(item.operators || '')}</div>
+          ${renderCopilotMatch(item.match)}
           <div class="muted">${itemEntries.map((entry) => esc(entry.mode) + (entry.completed ? ' 已完成' : '')).join(' / ')}</div>
         </div>`;
       }).join('') || '<div class="item muted">作业集为空。</div>';
@@ -806,6 +1153,7 @@ function renderCopilotSearch() {
     </div>
     <div class="muted">${esc(item.stageCode || item.stageId || '—')} · 作者 ${esc(item.uploader || '—')} · 热度 ${esc(item.hotScore ?? 0)} · 访问 ${esc(item.views ?? 0)}</div>
     <div class="muted">${esc((item.operators || []).join('、'))}</div>
+    ${renderCopilotMatch(item.match)}
   </div>`).join('');
 }
 
@@ -819,6 +1167,7 @@ function renderCopilotQueue() {
     <div class="item-head"><span class="item-title">${esc(item.title || item.id)}</span>
       <span class="actions"><span class="muted">${esc(item.stage || '')}${item.isRaid ? ' · 突袭' : ''}</span><button type="button" class="danger" data-copilot-remove="${index}">移除</button></span></div>
     <div class="muted">${esc(item.filename)}</div>
+    ${renderCopilotMatch(item.match)}
   </div>`).join('');
 }
 
@@ -854,7 +1203,7 @@ async function addCopilotToQueue(id, title, stage) {
   });
   state.copilotQueue.push({
     id: String(id), title: detail.title || title || ('作业 ' + id),
-    stage: detail.stage || stage || '', filename: imported.path, isRaid: false,
+    stage: detail.stage || stage || '', filename: imported.path, isRaid: false, match: detail.match || null,
   });
   renderCopilotQueue();
   showToast('已加入队列：' + (detail.title || id));
@@ -1228,6 +1577,36 @@ async function createRecognitionRun(type) {
   showToast(label + '已创建 Run：' + run.id + '，完成后在数据页刷新');
 }
 
+function downloadJsonFile(filename, payload) {
+  const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportDepot(format) {
+  const depot = state.data.depot;
+  const items = (depot && Array.isArray(depot.items) ? depot.items : []).filter((item) => Number(item.count) >= 0);
+  if (!items.length) throw new Error('仓库快照为空，请先执行仓库识别');
+  if (format === 'arkplanner') {
+    downloadJsonFile('depot-arkplanner.json', {
+      '@type': '@penguin-statistics/depot',
+      items: items.map((item) => ({ id: String(item.id), have: Number(item.count), name: item.name || '' })),
+    });
+    showToast('已导出 ArkPlanner 格式');
+    return;
+  }
+  const flat = {};
+  items.forEach((item) => { flat[String(item.id)] = Number(item.count); });
+  downloadJsonFile('depot-lolicon.json', flat);
+  showToast('已导出 Lolicon 格式');
+}
+
 function renderInfrastList() {
   const container = $('#infrast-list');
   if (!state.infrastSchedules.length) {
@@ -1314,7 +1693,17 @@ function renderRoguelikeBlock(rl, title = 'Roguelike 进度') {
     ${events.length ? `<div class="muted">最近事件：${events.slice(-8).map((event) => esc(event.type) + ':' + esc(event.name) + (event.option ? '(' + esc(event.option) + ')' : '')).join(' → ')}</div>` : ''}
     ${runs.length ? `<table><thead><tr><th>局</th><th>结果</th><th>层</th><th>分数</th></tr></thead><tbody>${runs.map((item) => `<tr><td>${esc(item.index)}</td><td>${esc(item.result)}</td><td>${esc(item.floor ?? '—')}</td><td>${esc(item.score ?? '—')}</td></tr>`).join('')}</tbody></table>` : ''}
     ${settlement ? `<details class="subform"><summary>结算详情</summary><pre>${esc(JSON.stringify(settlement, null, 2))}</pre></details>` : ''}
-    ${blackflow ? `<details class="subform"><summary>BlackFlow 进度</summary><pre>${esc(JSON.stringify(blackflow, null, 2))}</pre></details>` : ''}`;
+    ${blackflow ? `<details class="subform"><summary>BlackFlow 进度</summary>
+      <div class="kv-grid">
+        <div class="kv"><small>层 / 当前节点</small>${esc(blackflow.floor ?? '未观测')} / ${esc(blackflow.currentNode?.name || blackflow.currentNode?.id || '未观测')}</div>
+        <div class="kv"><small>行动点</small>${blackflow.actionPoints ? esc(blackflow.actionPoints.before ?? '—') + ' → ' + esc(blackflow.actionPoints.after ?? '—') : '未观测'}</div>
+        <div class="kv"><small>最近路由</small>${blackflow.lastRoute ? esc(blackflow.lastRoute.movement || '—') + ' → ' + esc(blackflow.lastRoute.target?.name || blackflow.lastRoute.target?.id || '—') + (blackflow.lastRoute.safetyMargin !== undefined ? ' · 安全余量 ' + esc(blackflow.lastRoute.safetyMargin) : '') : '未观测'}</div>
+        <div class="kv"><small>策略</small>${blackflow.strategy ? esc(blackflow.strategy.profile || '—') + ' · ' + esc(blackflow.strategy.outcome || '—') + ' · ' + esc(blackflow.strategy.nextAction || '') : '未观测'}</div>
+      </div>
+      ${(blackflow.milestones || []).length ? `<div class="muted">里程碑：${blackflow.milestones.map((item) => esc(item.id) + ':' + esc(item.status) + '(层 ' + esc(item.floor ?? '—') + ')').join(' / ')}</div>` : ''}
+      ${(blackflow.warnings || []).length ? `<div class="muted">警告：${blackflow.warnings.map((item) => esc(item.code) + (item.message ? '(' + esc(item.message) + ')' : '')).join(' / ')}</div>` : ''}
+      <details><summary>原始 JSON</summary><pre>${esc(JSON.stringify(blackflow, null, 2))}</pre></details>
+    </details>` : ''}`;
 }
 
 function renderReclamationBlock(rc) {
@@ -1340,9 +1729,43 @@ function renderCopilotBlock(cp) {
   </div>` + (items.length ? `<table><thead><tr><th>#</th><th>文件</th><th>关卡</th><th>状态</th><th>错误</th></tr></thead><tbody>${items.map((item) => `<tr><td>${esc(item.stepIndex ?? '')}:${esc(item.itemIndex)}</td><td>${esc((item.filename || '').split('/').pop())}</td><td>${esc(item.stage || '—')}</td><td>${esc(item.status)}</td><td>${esc(item.error || '')}</td></tr>`).join('')}</tbody></table>` : '<div class="muted">暂无条目。</div>');
 }
 
+function renderOperProgressBlock(op) {
+  if (!op) return '';
+  const details = Array.isArray(op.details) ? op.details : [];
+  const summary = op.summary;
+  return `<h3>干员培养进度</h3>
+    <div class="kv-grid">
+      <div class="kv"><small>观测</small>${op.observed ? '已观测' : '未观测'}</div>
+      <div class="kv"><small>明细数</small>${esc(details.length)}</div>
+      <div class="kv"><small>汇总 成功/失败/跳过</small>${summary ? `${esc(summary.success)} / ${esc(summary.failed)} / ${esc(summary.skipped)}` : '未观测'}</div>
+    </div>
+    ${details.length ? `<table><thead><tr><th>时间</th><th>干员</th><th>职业</th><th>结果</th><th>详情</th><th>目标</th></tr></thead><tbody>${details.map((item) => `<tr>
+      <td class="nowrap">${esc(item.at)}</td><td>${esc(item.name || '—')}</td><td>${esc(item.role || '—')}</td><td>${esc(item.result || '—')}</td><td>${esc(item.resultDetail || '—')}</td>
+      <td>${[item.elite !== undefined ? '精' + item.elite : '', item.skillLevel !== undefined ? '技能' + item.skillLevel : '', Array.isArray(item.skillMastery) && item.skillMastery.some((v) => v > 0) ? '专精' + item.skillMastery.join('/') : ''].filter(Boolean).join(' · ') || '—'}</td>
+    </tr>`).join('')}</tbody></table>` : ''}
+    ${summary && Array.isArray(summary.finished) && summary.finished.length ? `<div class="muted">已完成：${summary.finished.map((plan) => esc(plan.name) + '(' + [plan.elite ? '精' + plan.elite : '', plan.skillLevel ? '技能' + plan.skillLevel : '', plan.skillMastery?.some((v) => v > 0) ? '专精' + plan.skillMastery.join('/') : ''].filter(Boolean).join(',') + ')').join('、')}</div>` : ''}`;
+}
+
+function renderSwitchThemeBlock(theme) {
+  if (!theme) return '';
+  const notFound = Array.isArray(theme.notFound) ? theme.notFound : [];
+  return `<h3>主题切换</h3><div class="kv-grid">
+    <div class="kv"><small>状态</small>${esc(theme.status || '—')}</div>
+    <div class="kv"><small>观测</small>${theme.observed ? '已观测' : '未观测'}</div>
+    <div class="kv"><small>目标主题</small>${esc((theme.themes || []).join(' / ') || '—')}</div>
+    <div class="kv"><small>当前动作</small>${esc(theme.currentAction || '—')}</div>
+    <div class="kv"><small>跳过</small>${theme.skipped ? '是（无可切换主题）' : '否'}</div>
+    <div class="kv"><small>未找到</small>${esc(notFound.join('、') || '—')}</div>
+  </div>`;
+}
+
 function renderStructuredProgress(progress) {
   if (!progress) return '';
-  return [renderFightBlock(progress.fight), renderRoguelikeBlock(progress.roguelike), renderReclamationBlock(progress.reclamation), renderCopilotBlock(progress.copilot)].filter(Boolean).join('');
+  return [
+    renderFightBlock(progress.fight), renderRoguelikeBlock(progress.roguelike),
+    renderReclamationBlock(progress.reclamation), renderCopilotBlock(progress.copilot),
+    renderOperProgressBlock(progress.operProgress), renderSwitchThemeBlock(progress.switchTheme),
+  ].filter(Boolean).join('');
 }
 
 function renderRunResult(result) {
@@ -1374,6 +1797,10 @@ function renderRunResult(result) {
       detail = renderReclamationBlock(data);
     } else if (step.type === 'Copilot' || step.type === 'SSSCopilot' || step.type === 'ParadoxCopilot') {
       detail = renderCopilotBlock(data);
+    } else if (step.type === 'OperProgress') {
+      detail = renderOperProgressBlock(data);
+    } else if (step.type === 'SwitchTheme') {
+      detail = renderSwitchThemeBlock(data);
     } else {
       detail = `<pre>${esc(JSON.stringify(data, null, 2))}</pre>`;
     }
@@ -1554,6 +1981,26 @@ function bindEvents() {
     if (!button) return;
     openInfrast(button.dataset.infrastOpen).catch(showError);
   });
+
+  $('#preview-refresh').addEventListener('click', () => loadPreview().catch(showError));
+  $('#preview-snapshot-btn').addEventListener('click', () => { loadPreview().then(() => loadPreviewFrame()).catch(showError); });
+  $('#preview-ticket-btn').addEventListener('click', () => issuePreviewTicket().catch(showError));
+
+  $('#data-export-arkplanner').addEventListener('click', () => { try { exportDepot('arkplanner'); } catch (error) { showError(error); } });
+  $('#data-export-lolicon').addEventListener('click', () => { try { exportDepot('lolicon'); } catch (error) { showError(error); } });
+
+  $('#notifications-refresh').addEventListener('click', () => loadNotifications().catch(showError));
+  $('#notifications-save').addEventListener('click', () => saveNotifications().catch(showError));
+  $('#notifications-test-feishu').addEventListener('click', () => testNotificationChannel('feishu').catch(showError));
+  $('#notifications-test-telegram').addEventListener('click', () => testNotificationChannel('telegram').catch(showError));
+
+  $('#maintenance-refresh').addEventListener('click', () => loadMaintenance().catch(showError));
+  $('#maintenance-save').addEventListener('click', () => saveMaintenance().catch(showError));
+  $('#maintenance-core-update').addEventListener('click', () => triggerCoreUpdate().catch(showError));
+  $('#maintenance-resource-update').addEventListener('click', () => triggerResourceUpdate().catch(showError));
+
+  $('#preview-settings-refresh').addEventListener('click', () => loadPreviewSettings().catch(showError));
+  $('#preview-settings-save').addEventListener('click', () => savePreviewSettings().catch(showError));
 }
 
 function initialize() {

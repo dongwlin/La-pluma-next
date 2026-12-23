@@ -238,6 +238,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/device/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取简化预览状态与快照信息 */
+        get: operations["device-preview-get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/device/preview/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 签发一次性预览信令票据 */
+        post: operations["device-preview-ticket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/device/reconcile": {
         parameters: {
             query?: never;
@@ -318,6 +352,92 @@ export interface paths {
         get: operations["logs-list"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/maintenance/core-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 触发 MaaCore 在线更新维护任务 */
+        post: operations["maintenance-core-update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/maintenance/diagnostics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取维护任务与激活版本诊断 */
+        get: operations["maintenance-diagnostics-get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/maintenance/resource-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 触发 MAA 资源在线更新维护任务 */
+        post: operations["maintenance-resource-update"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取通知渠道配置 */
+        get: operations["notifications-get"];
+        /** 保存通知渠道配置 */
+        put: operations["notifications-put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 发送通知渠道测试消息 */
+        post: operations["notifications-test"];
         delete?: never;
         options?: never;
         head?: never;
@@ -743,6 +863,7 @@ export interface components {
             observed: boolean;
             strategy: components["schemas"]["BlackFlowStrategy"];
             updatedAt: string | null;
+            warnings?: components["schemas"]["BlackFlowWarning"][] | null;
         };
         BlackFlowResolution: {
             at: string | null;
@@ -759,6 +880,7 @@ export interface components {
             actionPointsBefore: number | null;
             arrived: boolean;
             at: string | null;
+            decisiveMilestoneIds?: string[] | null;
             /** Format: int64 */
             exactCost: number | null;
             /** Format: int64 */
@@ -767,15 +889,28 @@ export interface components {
             movement: string | null;
             /** Format: int64 */
             predictedCost: number | null;
+            reasonCategory?: string;
+            /** Format: int64 */
+            safetyMargin?: number;
             target: components["schemas"]["BlackFlowNode"];
+            usesInferredEdge?: boolean;
         };
         BlackFlowStrategy: {
             at: string | null;
+            /** Format: int64 */
+            cultivatedAnimals?: number;
+            cultivatedAnimalTypes?: string[] | null;
+            cultivationTarget?: string;
             nextAction: string | null;
             outcome: string | null;
             profile: string | null;
             succeeded: boolean | null;
             terminationReason: string | null;
+        };
+        BlackFlowWarning: {
+            at: string;
+            code: string;
+            message?: string;
         };
         ConfigPutBody: {
             document: {
@@ -813,6 +948,7 @@ export interface components {
             /** Format: double */
             hotScore?: number;
             id: string;
+            match?: components["schemas"]["CopilotMatchSummary"];
             operatorDetails?: components["schemas"]["CopilotOperatorDetail"][] | null;
             operatorNames?: string[] | null;
             operators?: string;
@@ -853,6 +989,14 @@ export interface components {
             /** Format: int64 */
             stepIndex?: number;
         };
+        CopilotMatchSummary: {
+            check: string[] | null;
+            missing: string[] | null;
+            mode: string;
+            /** Format: int64 */
+            totalSlots: number;
+            training: string[] | null;
+        };
         CopilotOperatorDetail: {
             /** Format: int64 */
             elite?: number;
@@ -882,6 +1026,7 @@ export interface components {
             /** Format: double */
             hotScore: number;
             id: string;
+            match?: components["schemas"]["CopilotMatchSummary"];
             operatorDetails?: components["schemas"]["CopilotOperatorDetail"][] | null;
             operators?: string[] | null;
             recommendedMode?: string;
@@ -935,6 +1080,7 @@ export interface components {
             groupNames?: string[] | null;
             /** Format: int64 */
             id: number;
+            match?: components["schemas"]["CopilotMatchSummary"];
             name: string;
             operatorDetails?: components["schemas"]["CopilotOperatorDetail"][] | null;
             operators?: string;
@@ -1240,6 +1386,56 @@ export interface components {
             items: components["schemas"]["Record"][] | null;
             nextCursor: string;
         };
+        MaintenanceActivePointer: {
+            activatedAt: string;
+            path: string;
+            sha256?: string;
+            version: string;
+        };
+        MaintenanceCoreUpdateBody: {
+            channel?: string;
+            sha256?: string;
+            version?: string;
+        };
+        MaintenanceDiagnostics: {
+            active: boolean;
+            coreActive: components["schemas"]["MaintenanceActivePointer"];
+            lastJob: components["schemas"]["MaintenanceJobView"];
+            resourceActive: components["schemas"]["MaintenanceActivePointer"];
+        };
+        MaintenanceJobError: {
+            code: string;
+            message: string;
+        };
+        MaintenanceJobView: {
+            channel?: string;
+            error?: components["schemas"]["MaintenanceJobError"];
+            finishedAt?: string;
+            id: string;
+            kind: string;
+            previousVersion?: string;
+            runtimeVersion?: string;
+            sha256?: string;
+            stage: string;
+            startedAt?: string;
+            trigger?: string;
+            updatedAt?: string;
+            version?: string;
+        };
+        MaintenanceResourceUpdateBody: {
+            sha256?: string;
+        };
+        NotificationsTestBody: {
+            channel: string;
+            config?: {
+                [key: string]: unknown;
+            };
+        };
+        NotificationTestResult: {
+            channel: string;
+            message: string;
+            success: boolean;
+        };
         OpenStagesView: {
             allResourceStagesOpen: boolean;
             clientType: string;
@@ -1277,6 +1473,42 @@ export interface components {
             profileId: string;
             recognition: components["schemas"]["RecognitionSummary"];
             timestamp: string | null;
+        };
+        OperProgress: {
+            details: components["schemas"]["OperProgressDetail"][] | null;
+            observed: boolean;
+            summary: components["schemas"]["OperProgressSummary"];
+        };
+        OperProgressDetail: {
+            at: string;
+            /** Format: int64 */
+            elite?: number;
+            name?: string;
+            result?: string;
+            resultDetail?: string;
+            role?: string;
+            /** Format: int64 */
+            skillLevel?: number;
+            skillMastery?: number[] | null;
+        };
+        OperProgressPlan: {
+            /** Format: int64 */
+            elite?: number;
+            name: string;
+            role?: string;
+            /** Format: int64 */
+            skillLevel?: number;
+            skillMastery?: number[] | null;
+        };
+        OperProgressSummary: {
+            at?: string;
+            /** Format: int64 */
+            failed: number;
+            finished: components["schemas"]["OperProgressPlan"][] | null;
+            /** Format: int64 */
+            skipped: number;
+            /** Format: int64 */
+            success: number;
         };
         PlanCreateBody: {
             /** @enum {string} */
@@ -1334,6 +1566,67 @@ export interface components {
             schedule: components["schemas"]["ScheduleView"];
             timezoneProfileId: string | null;
             updatedAt: string;
+        };
+        PreviewIssue: {
+            code: string;
+            message: string;
+        };
+        PreviewLiveState: {
+            devices: string[] | null;
+            deviceViewers?: {
+                [key: string]: number;
+            };
+            managed: boolean;
+            note?: string;
+            /** Format: int64 */
+            port: number;
+            reachable: boolean;
+            serverRunning: boolean;
+            signalingUrl: string;
+            /** Format: int64 */
+            viewers: number;
+            weakCredentials: boolean;
+        };
+        PreviewProtocol: {
+            candidatePolicy: string;
+            connectMessage: {
+                [key: string]: unknown;
+            };
+            requestOfferPayload: {
+                [key: string]: unknown;
+            };
+            websocket: string;
+        };
+        PreviewSnapshotState: {
+            available: boolean;
+            capturedAt: string | null;
+            error?: components["schemas"]["PreviewIssue"];
+            fresh: boolean;
+            /** Format: int64 */
+            height?: number;
+            /** Format: int64 */
+            width?: number;
+        };
+        PreviewState: {
+            defaultMode: string;
+            frameUrl: string;
+            live: components["schemas"]["PreviewLiveState"];
+            protocol: components["schemas"]["PreviewProtocol"];
+            snapshot: components["schemas"]["PreviewSnapshotState"];
+            /** Format: int64 */
+            snapshotIntervalSeconds: number;
+            /** Format: int64 */
+            ticketTtlMs: number;
+        };
+        PreviewTicket: {
+            deviceId?: string;
+            /** Format: int64 */
+            expiresInMs: number;
+            token: string;
+            websocket: string;
+        };
+        PreviewTicketBody: {
+            deviceId?: string;
         };
         Problem: {
             code: string;
@@ -1400,12 +1693,14 @@ export interface components {
             currentType?: string;
             degraded?: boolean;
             fight?: components["schemas"]["FightProgress"];
+            operProgress?: components["schemas"]["OperProgress"];
             planId?: string;
             profiles?: components["schemas"]["ProfileProgress"][] | null;
             reclamation?: components["schemas"]["ReclamationProgress"];
             roguelike?: components["schemas"]["RoguelikeProgress"];
             steps: components["schemas"]["StepProgress"][] | null;
             stopIntent?: string;
+            switchTheme?: components["schemas"]["SwitchThemeProgress"];
             /** Format: int64 */
             totalProfiles?: number;
             /** Format: int64 */
@@ -1672,6 +1967,14 @@ export interface components {
             total: number;
             /** Format: int64 */
             unknown: number;
+        };
+        SwitchThemeProgress: {
+            currentAction?: string;
+            notFound: string[] | null;
+            observed: boolean;
+            skipped: boolean;
+            status: string;
+            themes: string[] | null;
         };
         TaskTypesBody: {
             items: components["schemas"]["Info"][] | null;
@@ -2109,6 +2412,7 @@ export interface operations {
                 operator?: string;
                 orderBy?: string;
                 page?: number;
+                profileId?: string;
                 query?: string;
                 stage?: string;
             };
@@ -2167,7 +2471,9 @@ export interface operations {
     };
     "copilots-get": {
         parameters: {
-            query?: never;
+            query?: {
+                profileId?: string;
+            };
             header?: never;
             path: {
                 id: string;
@@ -2762,6 +3068,104 @@ export interface operations {
             };
         };
     };
+    "device-preview-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "device-preview-ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PreviewTicketBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewTicket"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "device-reconcile": {
         parameters: {
             query?: never;
@@ -2835,6 +3239,7 @@ export interface operations {
         parameters: {
             query?: {
                 profileId?: string;
+                source?: string;
             };
             header?: never;
             path?: never;
@@ -3081,6 +3486,308 @@ export interface operations {
             };
             /** @description Error */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "maintenance-core-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MaintenanceCoreUpdateBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceJobView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "maintenance-diagnostics-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceDiagnostics"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "maintenance-resource-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MaintenanceResourceUpdateBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceJobView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "notifications-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigResource"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "notifications-put": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigResource"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "notifications-test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationsTestBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationTestResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
