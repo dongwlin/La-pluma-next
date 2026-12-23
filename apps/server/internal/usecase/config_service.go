@@ -138,28 +138,11 @@ func (s *ConfigService) validateConfigDocument(ctx context.Context, namespace st
 			return nil, fault.Validation("/activeProfileId", "validation.invalid_argument", "activeProfileId 由 profiles.active 管理")
 		}
 	case "notifications":
-		if value, exists := obj["enabled"]; exists && value != nil {
-			if _, ok := value.(bool); !ok {
-				return nil, fault.Validation("/enabled", "validation.invalid_argument", "enabled 必须是布尔值")
-			}
+		normalized, notificationErr := NormalizeNotificationDocument(obj)
+		if notificationErr != nil {
+			return nil, notificationErr
 		}
-		if value, exists := obj["channels"]; exists && value != nil {
-			channels, ok := value.(map[string]any)
-			if !ok {
-				return nil, fault.Validation("/channels", "validation.invalid_argument", "channels 必须是对象")
-			}
-			for name, rawChannel := range channels {
-				channel, ok := rawChannel.(map[string]any)
-				if !ok {
-					return nil, fault.Validation("/channels/"+name, "validation.invalid_argument", "通知渠道必须是对象")
-				}
-				if enabled, exists := channel["enabled"]; exists && enabled != nil {
-					if _, ok := enabled.(bool); !ok {
-						return nil, fault.Validation("/channels/"+name+"/enabled", "validation.invalid_argument", "enabled 必须是布尔值")
-					}
-				}
-			}
-		}
+		return encodeObject(normalized), nil
 	case "preview":
 		if value, exists := obj["defaultMode"]; exists && value != nil {
 			text, ok := value.(string)

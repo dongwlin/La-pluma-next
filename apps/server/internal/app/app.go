@@ -17,6 +17,7 @@ import (
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/adb"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/files"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/maacore"
+	notifyadapter "github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/notify"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/prts"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/sqlite"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/profile"
@@ -115,6 +116,8 @@ func Run(ctx context.Context, opts Options) error {
 	copilotService := usecase.NewCopilotService(prts.NewClient(cfg.PRTSBaseURL), referenceStore, store, store, files.NewCopilotFileStore(cfg.DataDir))
 	copilotService.SetSnapshots(store)
 	infrastService := usecase.NewInfrastService(files.NewInfrastFileStore(cfg.ResolvedMAAConfigDir()))
+	notificationService := usecase.NewNotificationService(store, c, logger)
+	notifyadapter.RegisterChannels(notificationService)
 	scheduler := usecase.NewScheduler(planService, store, store, c, logger, logsService, cfg.ClientType)
 	planService.SetScheduler(scheduler)
 	planService.SetDataService(dataService)
@@ -130,8 +133,9 @@ func Run(ctx context.Context, opts Options) error {
 		PlanService: planService, DeviceService: deviceService, ConfigService: configService,
 		LogsService: logsService, AssetService: assetService, DataService: dataService,
 		TrainingService: trainingService, CopilotService: copilotService,
-		InfrastService: infrastService, TaskCatalog: taskCatalog,
-		Logger: logger, Build: opts.Build,
+		InfrastService: infrastService, NotificationService: notificationService,
+		TaskCatalog: taskCatalog,
+		Logger:      logger, Build: opts.Build,
 		Readiness: func() bool {
 			return ready.Load() && core.Available() && deviceService.Reconciled()
 		},

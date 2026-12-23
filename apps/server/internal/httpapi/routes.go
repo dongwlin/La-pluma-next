@@ -368,6 +368,27 @@ func (a *API) registerOperations() error {
 	}, a.handleInfrastSchedulePut); err != nil {
 		return err
 	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "notifications-get", Method: http.MethodGet, Path: "/api/notifications",
+		Summary: "读取通知渠道配置", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusInternalServerError},
+	}, a.handleNotificationsGet); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "notifications-put", Method: http.MethodPut, Path: "/api/notifications",
+		Summary: "保存通知渠道配置", Role: config.RoleAdmin, Safety: "admin", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusConflict, http.StatusUnprocessableEntity},
+	}, a.handleNotificationsPut); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "notifications-test", Method: http.MethodPost, Path: "/api/notifications/test",
+		Summary: "发送通知渠道测试消息", Role: config.RoleAdmin, Safety: "admin", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusUnprocessableEntity, http.StatusBadGateway},
+	}, a.handleNotificationsTest); err != nil {
+		return err
+	}
 	return nil
 }
 
