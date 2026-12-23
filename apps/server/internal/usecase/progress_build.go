@@ -59,6 +59,8 @@ func buildProgress(snapshot RunInputSnapshot, steps []run.Step, state, stopInten
 	progress.Roguelike = buildRoguelikeProgress(steps)
 	progress.Reclamation = buildReclamationProgress(steps)
 	progress.Copilot = buildCopilotProgress(steps)
+	progress.OperProgress = buildOperProgress(steps)
+	progress.SwitchTheme = buildSwitchThemeProgress(steps)
 	return progress
 }
 

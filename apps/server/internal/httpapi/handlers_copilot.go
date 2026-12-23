@@ -9,14 +9,15 @@ import (
 )
 
 type copilotsSearchInput struct {
-	Query    string `query:"query"`
-	Document string `query:"document"`
-	Stage    string `query:"stage"`
-	Level    string `query:"level"`
-	Operator string `query:"operator"`
-	OrderBy  string `query:"orderBy"`
-	Page     int    `query:"page"`
-	Limit    int    `query:"limit"`
+	Query     string `query:"query"`
+	Document  string `query:"document"`
+	Stage     string `query:"stage"`
+	Level     string `query:"level"`
+	Operator  string `query:"operator"`
+	OrderBy   string `query:"orderBy"`
+	Page      int    `query:"page"`
+	Limit     int    `query:"limit"`
+	ProfileID string `query:"profileId"`
 }
 
 type copilotsSearchOutput struct {
@@ -34,7 +35,7 @@ func (a *API) handleCopilotsSearch(ctx context.Context, in *copilotsSearchInput)
 	}
 	result, err := a.deps.CopilotService.Search(ctx, usecase.CopilotSearchQuery{
 		Query: query, Stage: stage, Operator: strings.TrimSpace(in.Operator),
-		OrderBy: in.OrderBy, Page: in.Page, Limit: in.Limit,
+		OrderBy: in.OrderBy, Page: in.Page, Limit: in.Limit, ProfileID: strings.TrimSpace(in.ProfileID),
 	})
 	if err != nil {
 		return nil, ProblemFromFault(err)
@@ -43,7 +44,8 @@ func (a *API) handleCopilotsSearch(ctx context.Context, in *copilotsSearchInput)
 }
 
 type copilotGetInput struct {
-	ID string `path:"id"`
+	ID        string `path:"id"`
+	ProfileID string `query:"profileId"`
 }
 
 type copilotGetOutput struct {
@@ -51,7 +53,7 @@ type copilotGetOutput struct {
 }
 
 func (a *API) handleCopilotGet(ctx context.Context, in *copilotGetInput) (*copilotGetOutput, error) {
-	view, err := a.deps.CopilotService.Get(ctx, in.ID)
+	view, err := a.deps.CopilotService.Get(ctx, in.ID, strings.TrimSpace(in.ProfileID))
 	if err != nil {
 		return nil, ProblemFromFault(err)
 	}

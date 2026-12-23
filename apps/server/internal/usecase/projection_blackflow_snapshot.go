@@ -44,7 +44,10 @@ func (s *blackFlowState) snapshot() *run.BlackFlowProgress {
 			ActionPointsBefore: cloneIntPtr(s.lastRoute.actionPointsBefore),
 			ActionPointsAfter:  cloneIntPtr(s.lastRoute.actionPointsAfter),
 			ExactCost:          cloneIntPtr(s.lastRoute.exactCost), PredictedCost: cloneIntPtr(s.lastRoute.predictedCost),
-			Arrived: s.lastRoute.arrived,
+			SafetyMargin: cloneIntPtr(s.lastRoute.safetyMargin), ReasonCategory: cloneStringPtr(s.lastRoute.reasonCategory),
+			DecisiveMilestones: cloneStringSlice(s.lastRoute.decisiveMilestoneIDs),
+			UsesInferredEdge:   s.lastRoute.usesInferredEdge,
+			Arrived:            s.lastRoute.arrived,
 		}
 		progress.LastRoute = route
 	}
@@ -72,6 +75,17 @@ func (s *blackFlowState) snapshot() *run.BlackFlowProgress {
 			At: isoPtrTime(s.strategy.atMs), Profile: cloneStringPtr(s.strategy.profile),
 			Outcome: cloneStringPtr(s.strategy.outcome), TerminationReason: cloneStringPtr(s.strategy.terminationReason),
 			NextAction: cloneStringPtr(s.strategy.nextAction), Succeeded: cloneBoolPtr(s.strategy.succeeded),
+			CultivatedAnimals:     cloneIntPtr(s.strategy.cultivatedAnimals),
+			CultivationTarget:     cloneStringPtr(s.strategy.cultivationTarget),
+			CultivatedAnimalTypes: cloneStringSlice(s.strategy.cultivatedAnimalTypes),
+		}
+	}
+	if len(s.warnings) > 0 {
+		progress.Warnings = make([]run.BlackFlowWarning, 0, len(s.warnings))
+		for _, item := range s.warnings {
+			progress.Warnings = append(progress.Warnings, run.BlackFlowWarning{
+				At: isoAt(item.atMs), Code: item.code, Message: cloneStringPtr(item.message),
+			})
 		}
 	}
 	return progress

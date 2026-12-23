@@ -26,14 +26,16 @@ type stepProjector struct {
 	startedAt  int64
 	finishedAt int64
 
-	fight       *fightProjector
-	roguelike   *roguelikeProjector
-	reclamation *reclamationProjector
-	copilot     *copilotProjector
-	depot       *recognitionProjector
-	operbox     *recognitionProjector
-	artifact    *stepArtifact
-	dirty       bool
+	fight        *fightProjector
+	roguelike    *roguelikeProjector
+	reclamation  *reclamationProjector
+	copilot      *copilotProjector
+	depot        *recognitionProjector
+	operbox      *recognitionProjector
+	operProgress *operProgressProjector
+	switchTheme  *switchThemeProjector
+	artifact     *stepArtifact
+	dirty        bool
 }
 
 type recognitionProjector struct {
@@ -71,6 +73,10 @@ func newStepProjector(step run.Step, profileID string, now int64) *stepProjector
 		projector.depot = &recognitionProjector{kind: "depot"}
 	case task.TypeOperBox:
 		projector.operbox = &recognitionProjector{kind: "operbox"}
+	case task.TypeOperProgress:
+		projector.operProgress = newOperProgressProjector()
+	case task.TypeSwitchTheme:
+		projector.switchTheme = newSwitchThemeProjector(params)
 	default:
 		return nil
 	}
@@ -97,6 +103,10 @@ func (p *stepProjector) Apply(event CoreEvent) bool {
 		changed = p.depot.apply(event, "DepotInfo")
 	case p.operbox != nil:
 		changed = p.operbox.apply(event, "OperBoxInfo")
+	case p.operProgress != nil:
+		changed = p.operProgress.apply(event)
+	case p.switchTheme != nil:
+		changed = p.switchTheme.apply(event)
 	}
 	if changed {
 		p.dirty = true
@@ -126,6 +136,10 @@ func (p *stepProjector) Finalize(state run.StepState, errInfo *run.ErrorInfo, fi
 		p.artifact = p.depot.artifact(p.finishedAt)
 	case p.operbox != nil:
 		p.artifact = p.operbox.artifact(p.finishedAt)
+	case p.operProgress != nil:
+		p.operProgress.finalize()
+	case p.switchTheme != nil:
+		p.switchTheme.finalize(state, errInfo)
 	}
 }
 
@@ -149,6 +163,10 @@ func (p *stepProjector) StepProgress() json.RawMessage {
 		payload = p.depot.progress()
 	case p.operbox != nil:
 		payload = p.operbox.progress()
+	case p.operProgress != nil:
+		payload = p.operProgress.snapshot()
+	case p.switchTheme != nil:
+		payload = p.switchTheme.snapshot()
 	}
 	if payload == nil {
 		return nil
@@ -180,6 +198,10 @@ func (p *stepProjector) StepData() json.RawMessage {
 		payload = p.depot.data()
 	case p.operbox != nil:
 		payload = p.operbox.data()
+	case p.operProgress != nil:
+		payload = p.operProgress.data()
+	case p.switchTheme != nil:
+		payload = p.switchTheme.data()
 	}
 	if payload == nil {
 		return nil

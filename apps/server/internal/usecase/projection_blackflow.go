@@ -5,7 +5,8 @@ const blackFlowNodeIdentityLimit = 32
 func isBlackFlowEvent(what string) bool {
 	switch what {
 	case "BlackFlowMapSummary", "BlackFlowRoutingDecision", "BlackFlowNodeResolution",
-		"BlackFlowMilestoneChanged", "BlackFlowStrategyStarted", "BlackFlowStrategyResult":
+		"BlackFlowMilestoneChanged", "BlackFlowStrategyStarted", "BlackFlowStrategyResult",
+		"BlackFlowRoutingWarning":
 		return true
 	}
 	return false
@@ -23,19 +24,23 @@ type blackFlowActionPointsState struct {
 }
 
 type blackFlowRouteState struct {
-	atMs               *int64
-	floor              *int
-	targetID           *string
-	landingID          *string
-	movement           *string
-	actionPointsBefore *int
-	actionPointsAfter  *int
-	exactCost          *int
-	predictedCost      *int
-	arrived            bool
-	decisionID         string
-	transactionID      *string
-	sequence           int
+	atMs                 *int64
+	floor                *int
+	targetID             *string
+	landingID            *string
+	movement             *string
+	actionPointsBefore   *int
+	actionPointsAfter    *int
+	exactCost            *int
+	predictedCost        *int
+	safetyMargin         *int
+	reasonCategory       *string
+	decisiveMilestoneIDs []string
+	usesInferredEdge     bool
+	arrived              bool
+	decisionID           string
+	transactionID        *string
+	sequence             int
 }
 
 type blackFlowResolutionState struct {
@@ -56,12 +61,21 @@ type blackFlowMilestoneState struct {
 }
 
 type blackFlowStrategyState struct {
-	atMs              *int64
-	profile           *string
-	outcome           *string
-	terminationReason *string
-	nextAction        *string
-	succeeded         *bool
+	atMs                  *int64
+	profile               *string
+	outcome               *string
+	terminationReason     *string
+	nextAction            *string
+	succeeded             *bool
+	cultivatedAnimals     *int
+	cultivationTarget     *string
+	cultivatedAnimalTypes []string
+}
+
+type blackFlowWarningState struct {
+	atMs    int64
+	code    string
+	message *string
 }
 
 type blackFlowState struct {
@@ -87,6 +101,7 @@ type blackFlowState struct {
 	updatedAtMs        *int64
 	lastDecisionSeq    *int
 	seenTransactions   map[string]struct{}
+	warnings           []blackFlowWarningState
 }
 
 func newBlackFlowState() *blackFlowState {
@@ -111,6 +126,8 @@ func (s *blackFlowState) apply(event CoreEvent, details map[string]any) bool {
 		return s.applyStrategyStarted(details, atMs)
 	case "BlackFlowStrategyResult":
 		return s.applyStrategyResult(details, atMs)
+	case "BlackFlowRoutingWarning":
+		return s.applyWarning(details, atMs)
 	}
 	return false
 }
@@ -147,6 +164,7 @@ func (s *blackFlowState) applyRunRevision(value *int) bool {
 		s.strategyEnded = false
 		s.lastDecisionSeq = nil
 		s.seenTransactions = map[string]struct{}{}
+		s.warnings = nil
 		s.profile = profile
 	}
 	return true
@@ -297,7 +315,10 @@ func (s *blackFlowState) applyRoutingDecision(details map[string]any, atMs int64
 		movement:           stringPtrFromField(details, "movement"),
 		actionPointsBefore: actionPointsBefore, actionPointsAfter: actionPointsAfter,
 		exactCost: intPtrFromField(details, "exact_cost"), predictedCost: intPtrFromField(details, "predicted_cost"),
-		decisionID: decisionID, transactionID: stringPtrFromField(details, "transaction_id"), sequence: sequence,
+		safetyMargin: intPtrFromField(details, "safety_margin"), reasonCategory: stringPtrFromField(details, "reason_category"),
+		decisiveMilestoneIDs: stringArrayFromField(details, "decisive_milestone_ids"),
+		usesInferredEdge:     boolFieldDefault(details, "uses_inferred_edge"),
+		decisionID:           decisionID, transactionID: stringPtrFromField(details, "transaction_id"), sequence: sequence,
 	}
 	seq := sequence
 	s.lastDecisionSeq = &seq
@@ -417,10 +438,13 @@ func (s *blackFlowState) applyStrategyResult(details map[string]any, atMs int64)
 	}
 	s.strategy = &blackFlowStrategyState{
 		atMs: strategyAt, profile: cloneStringPtr(profile),
-		outcome:           stringPtrFromField(details, "outcome"),
-		terminationReason: stringPtrFromField(details, "termination_reason"),
-		nextAction:        stringPtrFromField(details, "next_action"),
-		succeeded:         boolPtrFromField(details, "succeeded"),
+		outcome:               stringPtrFromField(details, "outcome"),
+		terminationReason:     stringPtrFromField(details, "termination_reason"),
+		nextAction:            stringPtrFromField(details, "next_action"),
+		succeeded:             boolPtrFromField(details, "succeeded"),
+		cultivatedAnimals:     intPtrFromField(details, "cultivated_animals"),
+		cultivationTarget:     stringPtrFromField(details, "cultivation_target"),
+		cultivatedAnimalTypes: stringArrayFromField(details, "cultivated_animal_types"),
 	}
 	s.strategyAtMs = strategyAt
 	s.strategyEnded = true

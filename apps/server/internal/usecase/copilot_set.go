@@ -56,6 +56,7 @@ func (s *CopilotService) GetSet(ctx context.Context, rawID, raidInput, profileID
 	items := make([]CopilotSetItem, 0, len(rawIDs))
 	contents := make([]parsedCopilotContent, 0, len(rawIDs))
 	stages := s.loadStages(ctx)
+	owned, hasOwned := s.ownedOperators(ctx, profileID)
 	for _, raw := range rawIDs {
 		copilotIDText := idText(raw)
 		copilotID, _ := intValue(raw)
@@ -86,6 +87,9 @@ func (s *CopilotService) GetSet(ctx context.Context, rawID, raidInput, profileID
 		}
 		if item.Name == "" {
 			item.Name = "作业 #" + copilotIDText
+		}
+		if hasOwned {
+			item.Match = resolveCopilotMatch(content, owned)
 		}
 		items = append(items, item)
 		contents = append(contents, parsed)

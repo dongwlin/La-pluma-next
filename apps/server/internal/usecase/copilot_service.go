@@ -27,12 +27,13 @@ type CopilotFileWriter interface {
 }
 
 type CopilotService struct {
-	prts     PRTSClient
-	catalog  GameDataCatalog
-	profiles ProfileRepository
-	progress CopilotProgressRepository
-	files    CopilotFileWriter
-	clock    interface{}
+	prts      PRTSClient
+	catalog   GameDataCatalog
+	profiles  ProfileRepository
+	progress  CopilotProgressRepository
+	files     CopilotFileWriter
+	snapshots RecognitionRepository
+	clock     interface{}
 }
 
 func NewCopilotService(prts PRTSClient, catalog GameDataCatalog, profiles ProfileRepository, progress CopilotProgressRepository, files CopilotFileWriter) *CopilotService {
@@ -40,12 +41,13 @@ func NewCopilotService(prts PRTSClient, catalog GameDataCatalog, profiles Profil
 }
 
 type CopilotSearchQuery struct {
-	Query    string
-	Stage    string
-	Operator string
-	OrderBy  string
-	Page     int
-	Limit    int
+	Query     string
+	Stage     string
+	Operator  string
+	OrderBy   string
+	Page      int
+	Limit     int
+	ProfileID string
 }
 
 type CopilotSearchItem struct {
@@ -65,6 +67,7 @@ type CopilotSearchItem struct {
 	GroupNames      []string                `json:"groupNames,omitempty"`
 	RecommendedMode string                  `json:"recommendedMode,omitempty"`
 	Details         string                  `json:"details,omitempty"`
+	Match           *CopilotMatchSummary    `json:"match,omitempty"`
 }
 
 type CopilotRecommended struct {
@@ -104,6 +107,7 @@ type CopilotDetailView struct {
 	Views           int                     `json:"views,omitempty"`
 	HotScore        float64                 `json:"hotScore,omitempty"`
 	UploadTime      string                  `json:"uploadTime,omitempty"`
+	Match           *CopilotMatchSummary    `json:"match,omitempty"`
 }
 
 type CopilotSetItem struct {
@@ -121,6 +125,7 @@ type CopilotSetItem struct {
 	RecommendedMode string                  `json:"recommendedMode,omitempty"`
 	CompletedModes  []string                `json:"completedModes,omitempty"`
 	URI             string                  `json:"uri"`
+	Match           *CopilotMatchSummary    `json:"match,omitempty"`
 }
 
 type CopilotSetEntry struct {
@@ -291,6 +296,7 @@ func (s *CopilotService) Search(ctx context.Context, query CopilotSearchQuery) (
 	record, _ := data.(map[string]any)
 	items, _ := record["data"].([]any)
 	stages := s.loadStages(ctx)
+	owned, hasOwned := s.ownedOperators(ctx, query.ProfileID)
 	copilots := make([]CopilotSearchItem, 0, len(items))
 	for _, raw := range items {
 		itemRecord, ok := raw.(map[string]any)
@@ -311,6 +317,9 @@ func (s *CopilotService) Search(ctx context.Context, query CopilotSearchQuery) (
 			Title: parsed.Title, Uploader: uploaderName(itemRecord), UploadTime: stringFieldDefault(itemRecord, "upload_time"),
 			Operators: parsed.Operators, OperatorDetails: parsed.OperatorDetails, GroupNames: parsed.GroupNames,
 			RecommendedMode: parsed.RecommMode, Details: parsed.Details,
+		}
+		if hasOwned {
+			item.Match = resolveCopilotMatch(content, owned)
 		}
 		_ = apCost
 		if item.Title == "" {
@@ -362,7 +371,7 @@ func boolFieldDefault(fields map[string]any, key string) bool {
 	return value
 }
 
-func (s *CopilotService) Get(ctx context.Context, rawID string) (CopilotDetailView, *fault.Error) {
+func (s *CopilotService) Get(ctx context.Context, rawID, profileID string) (CopilotDetailView, *fault.Error) {
 	if s.prts == nil {
 		return CopilotDetailView{}, copilotUpstreamError("读取作业", errors.New("prts unavailable"))
 	}
@@ -401,6 +410,9 @@ func (s *CopilotService) Get(ctx context.Context, rawID string) (CopilotDetailVi
 	}
 	if view.Title == "" {
 		view.Title = "未命名作业"
+	}
+	if owned, ok := s.ownedOperators(ctx, profileID); ok {
+		view.Match = resolveCopilotMatch(content, owned)
 	}
 	return view, nil
 }

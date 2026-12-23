@@ -124,6 +124,10 @@ type BlackFlowRoute struct {
 	ActionPointsAfter  *int           `json:"actionPointsAfter"`
 	ExactCost          *int           `json:"exactCost"`
 	PredictedCost      *int           `json:"predictedCost"`
+	SafetyMargin       *int           `json:"safetyMargin,omitempty"`
+	ReasonCategory     *string        `json:"reasonCategory,omitempty"`
+	DecisiveMilestones []string       `json:"decisiveMilestoneIds,omitempty"`
+	UsesInferredEdge   bool           `json:"usesInferredEdge,omitempty"`
 	Arrived            bool           `json:"arrived"`
 }
 
@@ -144,12 +148,21 @@ type BlackFlowMilestone struct {
 }
 
 type BlackFlowStrategy struct {
-	At                *string `json:"at"`
-	Profile           *string `json:"profile"`
-	Outcome           *string `json:"outcome"`
-	TerminationReason *string `json:"terminationReason"`
-	NextAction        *string `json:"nextAction"`
-	Succeeded         *bool   `json:"succeeded"`
+	At                    *string  `json:"at"`
+	Profile               *string  `json:"profile"`
+	Outcome               *string  `json:"outcome"`
+	TerminationReason     *string  `json:"terminationReason"`
+	NextAction            *string  `json:"nextAction"`
+	Succeeded             *bool    `json:"succeeded"`
+	CultivatedAnimals     *int     `json:"cultivatedAnimals,omitempty"`
+	CultivationTarget     *string  `json:"cultivationTarget,omitempty"`
+	CultivatedAnimalTypes []string `json:"cultivatedAnimalTypes,omitempty"`
+}
+
+type BlackFlowWarning struct {
+	At      string  `json:"at"`
+	Code    string  `json:"code"`
+	Message *string `json:"message,omitempty"`
 }
 
 type BlackFlowProgress struct {
@@ -163,6 +176,7 @@ type BlackFlowProgress struct {
 	LastNodeResolution *BlackFlowResolution   `json:"lastNodeResolution"`
 	Milestones         []BlackFlowMilestone   `json:"milestones"`
 	Strategy           *BlackFlowStrategy     `json:"strategy"`
+	Warnings           []BlackFlowWarning     `json:"warnings,omitempty"`
 	UpdatedAt          *string                `json:"updatedAt"`
 }
 
@@ -212,6 +226,48 @@ type CopilotProgress struct {
 	ActionCount int                   `json:"actionCount"`
 }
 
+type OperProgressPlan struct {
+	Role         string `json:"role,omitempty"`
+	Name         string `json:"name"`
+	Elite        *int   `json:"elite,omitempty"`
+	SkillLevel   *int   `json:"skillLevel,omitempty"`
+	SkillMastery []int  `json:"skillMastery,omitempty"`
+}
+
+type OperProgressDetail struct {
+	At           string `json:"at"`
+	Role         string `json:"role,omitempty"`
+	Name         string `json:"name,omitempty"`
+	Result       string `json:"result,omitempty"`
+	ResultDetail string `json:"resultDetail,omitempty"`
+	Elite        *int   `json:"elite,omitempty"`
+	SkillLevel   *int   `json:"skillLevel,omitempty"`
+	SkillMastery []int  `json:"skillMastery,omitempty"`
+}
+
+type OperProgressSummary struct {
+	At       string             `json:"at,omitempty"`
+	Finished []OperProgressPlan `json:"finished"`
+	Success  int                `json:"success"`
+	Failed   int                `json:"failed"`
+	Skipped  int                `json:"skipped"`
+}
+
+type OperProgress struct {
+	Observed bool                 `json:"observed"`
+	Details  []OperProgressDetail `json:"details"`
+	Summary  *OperProgressSummary `json:"summary"`
+}
+
+type SwitchThemeProgress struct {
+	Observed      bool     `json:"observed"`
+	Status        string   `json:"status"`
+	Themes        []string `json:"themes"`
+	CurrentAction *string  `json:"currentAction,omitempty"`
+	Skipped       bool     `json:"skipped"`
+	NotFound      []string `json:"notFound"`
+}
+
 type Progress struct {
 	PlanID              string               `json:"planId,omitempty"`
 	CurrentProfileIndex *int                 `json:"currentProfileIndex,omitempty"`
@@ -228,4 +284,6 @@ type Progress struct {
 	Roguelike           *RoguelikeProgress   `json:"roguelike,omitempty"`
 	Reclamation         *ReclamationProgress `json:"reclamation,omitempty"`
 	Copilot             *CopilotProgress     `json:"copilot,omitempty"`
+	OperProgress        *OperProgress        `json:"operProgress,omitempty"`
+	SwitchTheme         *SwitchThemeProgress `json:"switchTheme,omitempty"`
 }

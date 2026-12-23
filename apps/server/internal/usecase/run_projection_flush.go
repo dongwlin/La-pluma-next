@@ -15,7 +15,8 @@ func shouldFlushProgressEvent(event CoreEvent) bool {
 		return false
 	}
 	switch event.What {
-	case "StageDrops", "RoguelikeSettlement", "RoguelikeCombatEnd", "CopilotListLoadTaskFileSuccess", "BlackFlowStrategyResult":
+	case "StageDrops", "RoguelikeSettlement", "RoguelikeCombatEnd", "CopilotListLoadTaskFileSuccess",
+		"BlackFlowStrategyResult", "OperProgressSummary", "SwitchThemeSkipped", "SwitchThemeNotFound":
 		return true
 	}
 	return false
