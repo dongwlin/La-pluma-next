@@ -121,6 +121,7 @@ func Run(ctx context.Context, opts Options) error {
 	previewService.SetDevicePort(deviceService)
 	profileService := usecase.NewProfileService(store, c, defaults, p.DataDir, cfg.MAAConfigDir)
 	profileService.SetSettings(store)
+	profileService.SetLegacyProfileSource(files.NewLegacyProfileSource(cfg.ResolvedMAAConfigDir()))
 	planService := usecase.NewPlanService(store, store, runService, store, store, c, logger, cfg.ClientType)
 	configService := usecase.NewConfigService(store)
 	assetService := usecase.NewAssetService(files.NewAssetStore(resourceRoot, cfg.GameAssetDir))

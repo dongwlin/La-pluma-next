@@ -163,5 +163,41 @@ func (a *API) handleProfileActivate(ctx context.Context, in *profileActivateInpu
 	return &profileActivateOutput{Body: view}, nil
 }
 
+type profileImportCandidatesOutput struct {
+	Body usecase.ProfileImportCandidateList
+}
+
+type profileImportCandidatesInput struct{}
+
+func (a *API) handleProfileImportCandidates(ctx context.Context, _ *profileImportCandidatesInput) (*profileImportCandidatesOutput, error) {
+	items, err := a.deps.ProfileService.ListImportCandidates()
+	if err != nil {
+		return nil, ProblemFromFault(err)
+	}
+	return &profileImportCandidatesOutput{Body: items}, nil
+}
+
+type ProfileImportBody struct {
+	ProfileName string `json:"profileName"`
+	Name        string `json:"name,omitempty"`
+}
+
+type profileImportInput struct {
+	Body ProfileImportBody
+}
+
+type profileImportOutput struct {
+	Location string `header:"Location"`
+	Body     usecase.ProfileView
+}
+
+func (a *API) handleProfileImport(ctx context.Context, in *profileImportInput) (*profileImportOutput, error) {
+	view, err := a.deps.ProfileService.ImportLegacy(ctx, in.Body.ProfileName, in.Body.Name)
+	if err != nil {
+		return nil, ProblemFromFault(err)
+	}
+	return &profileImportOutput{Location: "/api/profiles/" + view.ID, Body: view}, nil
+}
+
 var _ = http.StatusCreated
 var _ = fault.Internal

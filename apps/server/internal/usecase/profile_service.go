@@ -25,6 +25,7 @@ type ProfileService struct {
 	maaConfigDir string
 	settings     SettingsRepository
 	scheduler    ScheduleSyncer
+	legacy       LegacyProfileSource
 }
 
 func NewProfileService(repo ProfileRepository, c clock.Clock, defaults profile.Connection, dataDir, maaConfigDir string) *ProfileService {
@@ -37,6 +38,10 @@ func (s *ProfileService) SetSettings(store SettingsRepository) {
 
 func (s *ProfileService) SetScheduler(syncer ScheduleSyncer) {
 	s.scheduler = syncer
+}
+
+func (s *ProfileService) SetLegacyProfileSource(source LegacyProfileSource) {
+	s.legacy = source
 }
 
 type ProfileCreateInput struct {

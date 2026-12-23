@@ -147,6 +147,20 @@ type SettingsRepository interface {
 	PutSetting(ctx context.Context, namespace string, document json.RawMessage, expectedRevision *int64, nowMs int64) (SettingRecord, error)
 }
 
+type ProfileImportCandidate struct {
+	Name string `json:"name"`
+}
+
+type LegacyProfileRecord struct {
+	Connection      profile.Connection
+	InstanceOptions map[string]any
+}
+
+type LegacyProfileSource interface {
+	ListCandidates() ([]ProfileImportCandidate, error)
+	ReadCandidate(name string) (LegacyProfileRecord, error)
+}
+
 type ProfileRepository interface {
 	ListProfiles(ctx context.Context) ([]profile.Profile, error)
 	GetProfile(ctx context.Context, id string) (*profile.Profile, error)
