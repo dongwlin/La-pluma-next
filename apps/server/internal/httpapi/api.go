@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"sync"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
@@ -46,6 +47,8 @@ type API struct {
 	deps     Dependencies
 	opIDs    map[string]struct{}
 	opCount  int
+	webOnce  sync.Once
+	web      *webBundle
 }
 
 func New(deps Dependencies) (*API, error) {
@@ -77,10 +80,6 @@ func New(deps Dependencies) (*API, error) {
 	router.Get("/health", instance.healthHandler)
 	router.Get("/readiness", instance.readinessHandler)
 	router.Get("/api/openapi.json", instance.openapiHandler)
-	router.Get("/", instance.handleWebIndex)
-	router.Get("/index.html", instance.handleWebIndex)
-	router.Get("/assets/app.js", instance.handleWebAppJS)
-	router.Get("/assets/style.css", instance.handleWebStyle)
 	router.Get("/game-assets/{kind}/{file}", instance.handleGameAsset)
 	router.Post("/webrtc-signaling/api/login", instance.handleSignalingLogin)
 	router.Get("/webrtc-signaling/connect_client", instance.handleSignalingConnect)
@@ -105,6 +104,8 @@ func New(deps Dependencies) (*API, error) {
 	if err := instance.registerOperations(); err != nil {
 		return nil, err
 	}
+	router.Get("/*", instance.serveWeb)
+	router.Head("/*", instance.serveWeb)
 	if err := instance.selfCheck(router); err != nil {
 		return nil, err
 	}

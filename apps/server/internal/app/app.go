@@ -49,7 +49,7 @@ type recoveryState struct {
 	Detail     string `json:"detail"`
 }
 
-func Run(ctx context.Context, opts Options) error {
+func Run(ctx context.Context, opts Options) (runErr error) {
 	cfg, err := config.Load(config.WithAllowLocalAdmin(opts.AllowLocalAdmin))
 	if err != nil {
 		return err
@@ -67,6 +67,34 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 	defer func() { _ = instanceLock.Release() }()
+	attemptState, crashLoop, stateErr := recordStartupAttempt(cfg.DataDir, time.Now())
+	if stateErr != nil {
+		return stateErr
+	}
+	if crashLoop {
+		state := recoveryState{
+			ErrorCode:  "startup.crash_loop",
+			FailedStep: fmt.Sprintf("startup attempt %d", attemptState.Attempts),
+			Detail:     fmt.Sprintf("连续 %d 次启动未成功，已进入恢复模式以免容器重启循环；修复后删除 %s 再重启。", attemptState.Attempts, filepath.Join(cfg.DataDir, startupStateFile)),
+		}
+		if attemptState.LastError != "" {
+			state.Detail += " 最近错误：" + attemptState.LastError
+		}
+		if existing, ok := readRecoveryState(cfg.DataDir); ok {
+			if existing.BackupPath != "" {
+				state.BackupPath = existing.BackupPath
+			}
+			if existing.ReportPath != "" {
+				state.ReportPath = existing.ReportPath
+			}
+		}
+		return runRecoveryInfo(ctx, cfg, logger, state)
+	}
+	defer func() {
+		if runErr != nil && !errors.Is(runErr, ErrRestartRequired) {
+			recordStartupFailure(cfg.DataDir, runErr)
+		}
+	}()
 	configuredResourceRoot := resolveResourceRoot(cfg.ResourceDir, cfg.CoreDir)
 	cfg.CoreDir, cfg.ResourceDir = usecase.ResolveActiveMaintenanceDirs(
 		cfg.DataDir, cfg.CoreDir, cfg.ResourceDir, cfg.ResourceDirExplicit,
@@ -184,6 +212,8 @@ func Run(ctx context.Context, opts Options) error {
 		runService.Close(context.Background())
 		return err
 	}
+	stopReset := scheduleStartupReset(cfg.DataDir)
+	defer stopReset()
 	restartRequested := false
 	select {
 	case <-ctx.Done():
@@ -215,6 +245,7 @@ func Run(ctx context.Context, opts Options) error {
 		}
 		return closeErr
 	}
+	clearStartupState(cfg.DataDir)
 	if restartRequested {
 		return ErrRestartRequired
 	}
@@ -230,14 +261,17 @@ func openCore(cfg config.Config, dataDir string, logger *slog.Logger) usecase.Co
 	libraryPath := resolveCoreLibrary(cfg.CoreDir)
 	resourceRoot := resolveResourceRoot(cfg.ResourceDir, cfg.CoreDir)
 	if libraryPath == "" || resourceRoot == "" {
-		logger.Warn("maa core paths are not configured; core unavailable")
+		logger.Warn("maa core paths are not configured; core unavailable",
+			"hint", "install Core and resources: lpn-server core install --version <version> --dir <core-dir> && lpn-server resource install --dir <resource-dir>",
+			"coreDir", cfg.CoreDir, "resourceDir", cfg.ResourceDir)
 		return maacore.NewUnavailable()
 	}
 	core, err := maacore.Open(maacore.Options{
 		LibraryPath: libraryPath, UserDir: userDir, ResourceRoot: resourceRoot,
 	})
 	if err != nil {
-		logger.Warn("open maa core failed; core unavailable", "error", err.Error())
+		logger.Warn("open maa core failed; core unavailable", "error", err.Error(),
+			"hint", "verify or reinstall Core/resources with lpn-server core install and resource install")
 		return maacore.NewUnavailable()
 	}
 	logger.Info("maa core loaded", "version", core.Version())
@@ -283,20 +317,43 @@ func resolveResourceRoot(resourceDir, coreDir string) string {
 	return resourceDir
 }
 
+func readRecoveryState(dataDir string) (recoveryState, bool) {
+	data, err := os.ReadFile(filepath.Join(dataDir, "recovery-state.json"))
+	if err != nil {
+		return recoveryState{}, false
+	}
+	var state recoveryState
+	if json.Unmarshal(data, &state) != nil {
+		return recoveryState{}, false
+	}
+	return state, true
+}
+
 func runRecovery(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	info := lpnruntime.RecoveryInfo{
 		ErrorCode: "manual_recovery", DataDir: cfg.DataDir,
 		ReportPath: filepath.Join(cfg.DataDir, "migration-report.json"),
 	}
-	if data, err := os.ReadFile(filepath.Join(cfg.DataDir, "recovery-state.json")); err == nil {
-		var state recoveryState
-		if json.Unmarshal(data, &state) == nil {
-			info.ErrorCode = state.ErrorCode
-			info.FailedStep = state.FailedStep
-			info.BackupPath = state.BackupPath
-			info.ReportPath = state.ReportPath
-			info.Detail = state.Detail
-		}
+	if state, ok := readRecoveryState(cfg.DataDir); ok {
+		info.ErrorCode = state.ErrorCode
+		info.FailedStep = state.FailedStep
+		info.BackupPath = state.BackupPath
+		info.ReportPath = state.ReportPath
+		info.Detail = state.Detail
+	}
+	return runRecoveryInfo(ctx, cfg, logger, recoveryState{
+		ErrorCode: info.ErrorCode, FailedStep: info.FailedStep, BackupPath: info.BackupPath,
+		ReportPath: info.ReportPath, Detail: info.Detail,
+	})
+}
+
+func runRecoveryInfo(ctx context.Context, cfg config.Config, logger *slog.Logger, state recoveryState) error {
+	info := lpnruntime.RecoveryInfo{
+		ErrorCode: state.ErrorCode, FailedStep: state.FailedStep, BackupPath: state.BackupPath,
+		ReportPath: state.ReportPath, Detail: state.Detail, DataDir: cfg.DataDir,
+	}
+	if info.ReportPath == "" {
+		info.ReportPath = filepath.Join(cfg.DataDir, "migration-report.json")
 	}
 	addr := net.JoinHostPort("127.0.0.1", fmt.Sprintf("%d", cfg.Port))
 	return lpnruntime.ServeRecovery(ctx, addr, info, logger)

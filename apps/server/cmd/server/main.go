@@ -15,8 +15,8 @@ import (
 var build = "dev"
 
 func main() {
-	if len(os.Args) > 2 && os.Args[1] == "core" && os.Args[2] == "verify" {
-		runCoreVerify(os.Args[3:])
+	if len(os.Args) > 1 && (os.Args[1] == "core" || os.Args[1] == "resource") {
+		runCLICommand(os.Args[1:])
 		return
 	}
 	recoverMode := flag.Bool("recover", false, "仅绑定回环地址并显示恢复页")
@@ -33,17 +33,17 @@ func main() {
 	}
 }
 
-func runCoreVerify(args []string) {
-	flags := flag.NewFlagSet("core verify", flag.ContinueOnError)
-	directory := flags.String("dir", "", "Core 安装目录")
-	resource := flags.String("resource", "", "资源根目录")
-	if err := flags.Parse(args); err != nil {
-		os.Exit(2)
+func runCLICommand(args []string) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var err error
+	if args[0] == "core" {
+		err = app.RunCoreCommand(ctx, args[1:])
+	} else {
+		err = app.RunResourceCommand(ctx, args[1:])
 	}
-	version, err := app.VerifyCore(*directory, *resource)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "core verify:", err)
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	fmt.Println(version)
 }

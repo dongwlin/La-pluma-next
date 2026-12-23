@@ -34,7 +34,7 @@ h1{font-size:1.4rem}
 <p>服务启动或迁移未完成，业务 API 与设备操作均已停用。以下信息用于定位与手工恢复。</p>
 <section><h2>错误</h2><p>错误码：<code>{{.ErrorCode}}</code></p>{{if .FailedStep}}<p>失败步骤：<code>{{.FailedStep}}</code></p>{{end}}{{if .Detail}}<p>{{.Detail}}</p>{{end}}</section>
 <section><h2>备份与报告</h2>{{if .BackupPath}}<p>备份目录：<code>{{.BackupPath}}</code></p>{{else}}<p>未生成本次备份目录。</p>{{end}}{{if .ReportPath}}<p>迁移报告：<code>{{.ReportPath}}</code></p>{{else}}<p>未生成迁移报告。</p>{{end}}<p>数据目录：<code>{{.DataDir}}</code></p></section>
-<section><h2>恢复步骤</h2><ol><li>停止新服务，确认没有活动 Run 或设备占用。</li><li>按备份目录恢复 <code>state.db</code> 与旧 JSON 数据，或修复失败的输入文件。</li><li>启动旧镜像或修复后重新启动新服务。</li><li>若需要再次查看诊断，使用 <code>--recover</code> 仅绑定回环地址启动。</li></ol></section>
+<section><h2>恢复步骤</h2><ol><li>停止新服务，确认没有活动 Run 或设备占用。</li><li>按备份目录恢复 <code>state.db</code> 与旧 JSON 数据，或修复失败的输入文件。</li><li>若因连续启动失败进入本模式，先修复错误，再删除数据目录下的 <code>startup-state.json</code>。</li><li>启动旧镜像或修复后重新启动新服务。</li><li>若需要再次查看诊断，使用 <code>--recover</code> 仅绑定回环地址启动。</li></ol></section>
 </body></html>`
 
 func ServeRecovery(ctx context.Context, addr string, info RecoveryInfo, logger *slog.Logger) error {
