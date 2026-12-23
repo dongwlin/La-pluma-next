@@ -1,8 +1,8 @@
-/** maa-cli `[connection].preset` 的受支持取值；`PlayTools` 读取时归一为 `PlayCover`。 */
+/** 连接预设的受支持取值；`PlayTools` 读取时归一为 `PlayCover`。 */
 export const MAA_CONNECTION_PRESETS = ['ADB', 'MuMuPro', 'PlayCover', 'Waydroid', 'Androws'] as const
 export type MaaConnectionPreset = (typeof MAA_CONNECTION_PRESETS)[number]
 
-/** maa-cli `[instance_options].touch_mode` 的受支持取值。 */
+/** 实例选项 `touchMode` 的受支持取值。 */
 export const MAA_TOUCH_MODES = ['Adb', 'MiniTouch', 'MaaTouch', 'MacPlayTools', 'MaaFwAdb'] as const
 export type MaaTouchMode = (typeof MAA_TOUCH_MODES)[number]
 
@@ -31,7 +31,7 @@ export type ResourceSourceType = (typeof RESOURCE_SOURCE_TYPES)[number]
 export const GIT_BACKENDS = ['git', 'libgit2'] as const
 export type GitBackend = (typeof GIT_BACKENDS)[number]
 
-/** maa-cli Secret 在 cli.toml 中的形态；页面只回显形态，不回显明文。 */
+/** 资源源凭据的形态；页面只回显形态，不回显明文。 */
 export type ResourceSecretKind = 'none' | 'prompt' | 'plain' | 'env' | 'command'
 
 export interface ResourceGitSource {
@@ -45,7 +45,7 @@ export interface ResourceMirrorChyanSource {
   checkInterval: number
 }
 
-/** 服务端资源源视图（`GET /agent/config/resource-source`）。 */
+/** 服务端资源源视图（来自 `/api/config/maintenance` 的 `resourceSource`）。 */
 export interface ResourceSourceConfig {
   autoUpdate: boolean
   warnOnUpdateFailure: boolean

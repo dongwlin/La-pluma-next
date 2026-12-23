@@ -20,6 +20,8 @@ coverage
 # 升级旧版源码工作区时可能遗留的运行数据
 /server/data/
 /server/debug/
+/apps/server/data/
+/data/
 
 # Docker 数据目录
 docker-data/
@@ -33,5 +35,3 @@ study/
 # Local browser/agent verification artifacts
 .playwright-mcp/
 
-# 旧 TS 服务端临时备份（后续删除）
-/apps/server-ts/

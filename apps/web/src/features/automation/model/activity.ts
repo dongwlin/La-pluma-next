@@ -117,7 +117,7 @@ const normalizeActivityEntries = (value: unknown): AutomationActivityEntry[] | n
 }
 
 /**
- * 校验并归一 `/agent/activity` 载荷；任何必填字段缺失或类型不符返回 `null`。
+ * 校验并归一 `/api/data/activity` 载荷；任何必填字段缺失或类型不符返回 `null`。
  * 可空字段保留 `null` 的语义，不从名称/代号猜测状态。
  */
 export function normalizeActivityPayload(value: unknown): AutomationActivityPayload | null {

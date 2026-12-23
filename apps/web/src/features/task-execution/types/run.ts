@@ -1,4 +1,4 @@
-// 与 apps/server/src/routes/agentContract.ts 的 Run / RunSnapshot / RunOccupancy schema 对齐；
+// 前端执行模型与 Go API 的 Run 投影适配保持字段兼容；
 // 这些类型只描述服务端事实，页面和控制器不得自行推导出额外的运行状态。
 
 export const ACTIVE_RUN_STATES = ['accepted', 'waiting', 'running', 'stopping'] as const
@@ -191,7 +191,7 @@ export interface RunOccupancy {
 }
 
 /**
- * `GET /api/agent/runs/current` 的响应。旧客户端字段原样保留，
+ * `GET /api/runs` 快照适配的响应。旧客户端字段原样保留，
  * `run`/`activeRuns`/`lastRun`/`occupancy` 是身份与占用事实。
  */
 export interface RunSnapshot {
@@ -210,7 +210,7 @@ export interface RunSnapshot {
   [key: string]: unknown
 }
 
-/** `POST /api/agent/actions/stop` 的 data；旧字段与目标停止结果都保留。 */
+/** 停止 Run 的结果模型；旧字段与目标停止结果都保留。 */
 export interface StopRunResult {
   stopRequested: boolean
   deviceStopRequested: boolean

@@ -53,7 +53,7 @@ const TASK_PARAM_FIELDS: Record<TaskCommandId, TaskParamField[]> = {
     ], hiddenWhen: { key: 'mode', value: '10000' } },
     { key: 'threshold', label: '心情阈值', type: 'number', placeholder: '0.3', step: '0.1', min: '0', max: '1' },
     { key: 'replenish', label: '自动补货', type: 'checkbox' },
-    { key: 'filename', label: '自定义排班', type: 'infrast-schedule', helper: '在 MAA 配置目录的 infrast 文件夹中选择或新建排班文件；相对路径与 maa-cli 一致', visibleWhen: { key: 'mode', value: '10000' } },
+    { key: 'filename', label: '自定义排班', type: 'infrast-schedule', helper: '在 MAA 配置目录的 infrast 文件夹中选择或新建排班文件', visibleWhen: { key: 'mode', value: '10000' } },
   ],
   recruit: [
     { key: 'refresh', label: '刷新标签', type: 'checkbox' },

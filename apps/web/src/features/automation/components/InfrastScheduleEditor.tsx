@@ -175,7 +175,7 @@ export default function InfrastScheduleEditor({
               <Button variant="secondary" disabled={saving || loading} onClick={createNew}>新建排班</Button>
             </div>
             <p className="text-xs leading-5 text-muted-foreground">
-              相对路径基于 MAA 配置目录的 infrast 文件夹，与 maa-cli 解析 filename 的规则一致；保存时省略默认值，未编辑的房间保持原样。
+              相对路径基于 MAA 配置目录的 infrast 文件夹；保存时省略默认值，未编辑的房间保持原样。
             </p>
 
             {listQuery.data && (

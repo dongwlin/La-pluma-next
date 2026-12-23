@@ -2,7 +2,7 @@
   "name": "la-pluma-next",
   "version": "0.0.22",
   "private": true,
-  "description": "La Pluma Next - MAA CLI 的现代化 WebUI 与本地 Agent 控制台",
+  "description": "La Pluma Next - MAA 自动化 Web 控制台",
   "license": "MIT",
   "author": "dongwlin and contributors",
   "repository": {
@@ -25,13 +25,14 @@
     }
   },
   "scripts": {
-    "dev": "pnpm -r --parallel --stream dev",
+    "dev": "node scripts/dev.mjs",
     "dev:client": "pnpm --filter la-pluma-next-client dev",
-    "dev:server": "pnpm --filter la-pluma-next-server dev",
-    "build": "pnpm -r build",
-    "verify": "pnpm -r verify",
+    "dev:server": "go run ./apps/server/cmd/server",
+    "build": "pnpm --filter la-pluma-next-client build && node scripts/prepare-web-dist.mjs && CGO_ENABLED=0 go build ./apps/server/...",
+    "verify": "pnpm --filter la-pluma-next-client verify && node scripts/prepare-web-dist.mjs && pnpm run verify:go",
+    "verify:go": "test -z \"$(gofmt -l packages/maa-go apps/server)\" && CGO_ENABLED=0 go build ./packages/maa-go/... && CGO_ENABLED=0 go vet ./packages/maa-go/... && CGO_ENABLED=0 go build ./apps/server/... && CGO_ENABLED=0 go vet ./apps/server/... && go run ./apps/server/internal/archcheck",
     "screenshots:readme": "node scripts/visual-docker.mjs --config apps/web/scripts/browser/screenshots/playwright.config.ts",
-    "start": "pnpm --filter la-pluma-next-server start",
+    "start": "CGO_ENABLED=0 go run ./apps/server/cmd/server",
     "generate:api": "node scripts/generate-api-client.ts"
   },
   "devDependencies": {

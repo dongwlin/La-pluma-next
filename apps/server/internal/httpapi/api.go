@@ -123,6 +123,7 @@ func (a *API) OpenAPI() *huma.OpenAPI {
 
 func (a *API) healthHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write([]byte(`{"status":"ok"}`))
 }
 
@@ -132,6 +133,7 @@ func (a *API) readinessHandler(w http.ResponseWriter, r *http.Request) {
 		ready = a.deps.Readiness()
 	}
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	if !ready {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = w.Write([]byte(`{"status":"not_ready"}`))
