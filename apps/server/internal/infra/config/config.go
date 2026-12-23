@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -136,6 +137,7 @@ func Load(opts ...Option) (Config, error) {
 		dataDir = abs
 	}
 	c.DataDir = dataDir
+	c.MAAConfigDir = defaultMAAConfigDir(c)
 	c.CoreDir = strings.TrimSpace(os.Getenv("LA_PLUMA_CORE_DIR"))
 	c.CoreDirExplicit = c.CoreDir != ""
 	c.ResourceDir = strings.TrimSpace(os.Getenv("LA_PLUMA_RESOURCE_DIR"))
@@ -269,15 +271,58 @@ func parseTokensJSON(raw []byte) ([]Token, error) {
 	return tokens, nil
 }
 
+func defaultMAAConfigDir(c Config) string {
+	if value := strings.TrimSpace(c.MAAConfigDir); value != "" {
+		return value
+	}
+	home, _ := os.UserHomeDir()
+	switch runtime.GOOS {
+	case "windows":
+		if appData := strings.TrimSpace(os.Getenv("APPDATA")); appData != "" {
+			return filepath.Join(appData, "maa")
+		}
+		if strings.TrimSpace(home) != "" {
+			return filepath.Join(home, "AppData", "Roaming", "maa")
+		}
+	case "darwin":
+		if strings.TrimSpace(home) != "" {
+			return filepath.Join(home, "Library", "Application Support", "com.loong.maa")
+		}
+	default:
+		if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
+			return filepath.Join(xdg, "maa")
+		}
+		if strings.TrimSpace(home) != "" {
+			return filepath.Join(home, ".config", "maa")
+		}
+	}
+	return ""
+}
+
 func defaultMaaDataDir(c Config) string {
 	if value := strings.TrimSpace(c.MAADataDir); value != "" {
 		return value
 	}
-	if xdg := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); xdg != "" {
-		return filepath.Join(xdg, "maa")
-	}
-	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
-		return filepath.Join(home, ".local", "share", "maa")
+	home, _ := os.UserHomeDir()
+	switch runtime.GOOS {
+	case "windows":
+		if local := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); local != "" {
+			return filepath.Join(local, "maa")
+		}
+		if strings.TrimSpace(home) != "" {
+			return filepath.Join(home, "AppData", "Local", "maa")
+		}
+	case "darwin":
+		if strings.TrimSpace(home) != "" {
+			return filepath.Join(home, "Library", "Application Support", "com.loong.maa")
+		}
+	default:
+		if xdg := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); xdg != "" {
+			return filepath.Join(xdg, "maa")
+		}
+		if strings.TrimSpace(home) != "" {
+			return filepath.Join(home, ".local", "share", "maa")
+		}
 	}
 	return ""
 }
@@ -343,14 +388,5 @@ func splitList(value string) []string {
 }
 
 func (c Config) ResolvedMAAConfigDir() string {
-	if strings.TrimSpace(c.MAAConfigDir) != "" {
-		return c.MAAConfigDir
-	}
-	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
-		return filepath.Join(xdg, "maa")
-	}
-	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
-		return filepath.Join(home, ".config", "maa")
-	}
-	return ""
+	return defaultMAAConfigDir(c)
 }
