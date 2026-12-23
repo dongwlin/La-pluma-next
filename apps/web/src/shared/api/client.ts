@@ -71,7 +71,7 @@ if (typeof window !== 'undefined') {
 
 const getAuthHeaders = (): Record<string, string> => {
   const token = getAuthToken()
-  return token ? { Authorization: `Bearer ${token}`, 'X-La-Pluma-Token': token } : {}
+  return token ? { Authorization: `Bearer ${token}` } : {}
 }
 
 export const fetchWithAuth = async (input: RequestInfo | URL, init: RequestInit = {}) => {

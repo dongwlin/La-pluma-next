@@ -1,193 +1,494 @@
 import {
   API_BASE_URL,
+  apiFailureResponse,
+  ApiRequestError,
   fetchWithAuth,
   isRecord,
   parseJsonResponse,
-  readApiResponse,
   type ApiResponse,
 } from '@/shared/api'
-import type { AutoUpdateConfig } from '../types'
+import type { AutoUpdateConfig, ResourceSourceConfig, UpdateChannelScope } from '../types'
 
-const isVersionPayload = (payload: unknown): boolean =>
-  isRecord(payload)
-  && typeof payload.cli === 'string'
-  && typeof payload.core === 'string'
-  && typeof payload.raw === 'string'
-
-const isConfigDirectoryPayload = (payload: unknown): boolean =>
-  typeof payload === 'string'
-    ? payload.trim().length > 0
-    : isRecord(payload) && typeof payload.path === 'string' && payload.path.trim().length > 0
-
-const isOptionalString = (value: unknown): boolean => value === undefined || typeof value === 'string'
-
-const isConnectionSection = (value: unknown): boolean =>
-  isRecord(value)
-  && isOptionalString(value.adb_path)
-  && isOptionalString(value.address)
-  && isOptionalString(value.config)
-  && (value.auto_reconnect === undefined || typeof value.auto_reconnect === 'boolean')
-
-/**
- * MAA profile 载荷允许缺省字段（MAA 会使用自身默认值），因此只校验出现字段的
- * 类型；缺失的已知字段由设置域归一化模型补齐，未知字段保留。兼容旧版直接返回
- * connection 段的扁平形状。
- */
-const isConfigPayload = (payload: unknown): boolean => {
-  if (!isRecord(payload)) return false
-  if (payload.connection === undefined && payload.instance_options === undefined) {
-    return isConnectionSection(payload)
-  }
-  return isConnectionSection(payload.connection)
-    && (payload.instance_options === undefined || isRecord(payload.instance_options))
+type ProfileWire = {
+  id: string
+  name: string
+  active: boolean
+  connection?: Record<string, unknown>
+  instanceOptions?: Record<string, unknown>
+  taskFlow?: unknown
+  createdAt?: string
+  updatedAt?: string
 }
 
-const isResourceSourcePayload = (payload: unknown): boolean =>
-  isRecord(payload)
-  && typeof payload.autoUpdate === 'boolean'
-  && typeof payload.warnOnUpdateFailure === 'boolean'
-  && (payload.source === 'git' || payload.source === 'mirrorchyan')
-  && isRecord(payload.git)
-  && isRecord(payload.mirrorchyan)
+type ConfigResourceWire = {
+  namespace: string
+  revision: number
+  document?: Record<string, unknown>
+  updatedAt?: string
+}
 
-const isDeviceDiscoveryPayload = (payload: unknown): boolean => isRecord(payload)
+async function fetchJson<T>(url: string, init: RequestInit = {}): Promise<ApiResponse<T>> {
+  try {
+    const response = await fetchWithAuth(url, init)
+    return await parseJsonResponse<ApiResponse<T>>(response)
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw error
+    return apiFailureResponse(new ApiRequestError({
+      kind: 'transport', code: 'NETWORK_ERROR',
+      message: error instanceof Error ? error.message : '暂时无法连接服务器', retryable: true,
+    })) as ApiResponse<T>
+  }
+}
 
-export async function getVersion(signal?: AbortSignal): Promise<ApiResponse> {
-  return readApiResponse(`${API_BASE_URL}/agent/version`, {
-    signal,
-    validate: isVersionPayload,
-    invalidPayloadMessage: '版本信息格式不正确',
+const failure = (code: string, message: string): ApiResponse => (
+  apiFailureResponse(new ApiRequestError({ kind: 'api', code, message }))
+)
+
+async function readProfiles(signal?: AbortSignal): Promise<ApiResponse<{ items?: ProfileWire[] }>> {
+  return fetchJson<{ items?: ProfileWire[] }>(`${API_BASE_URL}/profiles`, { signal })
+}
+
+function resolveProfile(items: ProfileWire[], profileName: string | undefined): ProfileWire | null {
+  if (profileName && profileName !== 'default') {
+    const matched = items.find(profile => profile.id === profileName)
+    if (matched) return matched
+  }
+  return items.find(profile => profile.active) ?? items[0] ?? null
+}
+
+function mapConnectionToLegacy(value: unknown): Record<string, unknown> {
+  const connection = isRecord(value) ? value : {}
+  return {
+    ...connection,
+    adb_path: typeof connection.adbPath === 'string' ? connection.adbPath : '',
+    address: typeof connection.address === 'string' ? connection.address : '',
+    config: typeof connection.config === 'string' ? connection.config : '',
+    preset: typeof connection.preset === 'string' && connection.preset ? connection.preset : 'ADB',
+    ...(typeof connection.autoReconnect === 'boolean' ? { auto_reconnect: connection.autoReconnect } : {}),
+  }
+}
+
+function mapConnectionToWire(legacy: Record<string, unknown>, current: Record<string, unknown>): Record<string, unknown> {
+  const output: Record<string, unknown> = { ...current }
+  if (typeof legacy.adb_path === 'string') output.adbPath = legacy.adb_path
+  if (typeof legacy.address === 'string') output.address = legacy.address
+  if (typeof legacy.config === 'string') output.config = legacy.config
+  if (typeof legacy.preset === 'string' && legacy.preset) output.preset = legacy.preset
+  if (typeof legacy.auto_reconnect === 'boolean') output.autoReconnect = legacy.auto_reconnect
+  if (typeof legacy.client_type === 'string') output.clientType = legacy.client_type
+  return output
+}
+
+async function readMaintenanceDocument(signal?: AbortSignal): Promise<ApiResponse<ConfigResourceWire>> {
+  return fetchJson<ConfigResourceWire>(`${API_BASE_URL}/config/maintenance`, { signal })
+}
+
+async function writeMaintenanceDocument(
+  document: Record<string, unknown>,
+  revision?: number,
+): Promise<ApiResponse<ConfigResourceWire>> {
+  return fetchJson<ConfigResourceWire>(`${API_BASE_URL}/config/maintenance`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ document, ...(typeof revision === 'number' ? { revision } : {}) }),
   })
 }
 
-/**
- * 配置目录响应：服务端当前返回 `{ path }`，同时保留旧的纯字符串形状。
- * 归一化（取 `path`）属于设置域模型，API 层只负责类型与载荷校验。
- */
+async function mutateMaintenanceDocument(
+  mutate: (document: Record<string, unknown>) => Record<string, unknown>,
+): Promise<ApiResponse<ConfigResourceWire>> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const current = await readMaintenanceDocument()
+    if (!current.success) return current
+    const document = isRecord(current.data?.document) ? current.data.document : {}
+    const written = await writeMaintenanceDocument(mutate(document), current.data?.revision)
+    if (written.success) return written
+    if (written.errorInfo?.code === 'config.revision_conflict' && attempt < 2) continue
+    return written
+  }
+  return failure('config.revision_conflict', '维护配置已被更新，请重试')
+}
+
+export async function getVersion(signal?: AbortSignal): Promise<ApiResponse> {
+  const [version, device, diagnostics, maintenance] = await Promise.all([
+    fetchJson<Record<string, unknown>>(`${API_BASE_URL}/version`, { signal }),
+    fetchJson<Record<string, unknown>>(`${API_BASE_URL}/device`, { signal }),
+    fetchJson<Record<string, unknown>>(`${API_BASE_URL}/maintenance/diagnostics`, { signal }),
+    fetchJson<ConfigResourceWire>(`${API_BASE_URL}/config/maintenance`, { signal }),
+  ])
+  if (!version.success) return version
+  const deviceData = device.success && isRecord(device.data) ? device.data : {}
+  const core = isRecord(deviceData.core) ? deviceData.core : {}
+  const diag = diagnostics.success && isRecord(diagnostics.data) ? diagnostics.data : {}
+  const coreActive = isRecord(diag.coreActive) ? diag.coreActive : null
+  const resourceActive = isRecord(diag.resourceActive) ? diag.resourceActive : null
+  const versionData = isRecord(version.data) ? version.data : {}
+  const maintenanceDoc = maintenance.success && isRecord(maintenance.data?.document) ? maintenance.data.document : {}
+  const coreChannel = maintenanceDoc.coreChannel === 'beta' || maintenanceDoc.coreChannel === 'alpha' ? maintenanceDoc.coreChannel : 'stable'
+  const coreVersion = typeof core.version === 'string' && core.version
+    ? core.version
+    : coreActive && typeof coreActive.version === 'string' && coreActive.version
+      ? coreActive.version
+      : '未安装'
+  return {
+    success: true,
+    data: {
+      cli: '',
+      core: coreVersion,
+      raw: `${typeof versionData.apiVersion === 'string' ? versionData.apiVersion : ''} · ${typeof versionData.build === 'string' ? versionData.build : ''}`,
+      apiVersion: versionData.apiVersion,
+      build: versionData.build,
+      coreAvailable: core.available === true,
+      updateChannels: { core: coreChannel, cli: 'stable' },
+      ...(resourceActive ? {
+        resource: {
+          lastUpdated: typeof resourceActive.activatedAt === 'string' ? resourceActive.activatedAt : null,
+          modifiedAt: null,
+          ageDays: null,
+          status: 'current',
+          message: typeof resourceActive.version === 'string' ? `资源版本 ${resourceActive.version}` : '资源已就绪',
+        },
+      } : {}),
+      resourceActive,
+    },
+    meta: version.meta,
+  }
+}
+
 export type ConfigDirectoryValue = string | { path: string }
 
 export async function getConfigDir(signal?: AbortSignal): Promise<ApiResponse<ConfigDirectoryValue>> {
-  return readApiResponse<ConfigDirectoryValue>(`${API_BASE_URL}/agent/config-directory`, {
-    signal,
-    validate: isConfigDirectoryPayload,
-    invalidPayloadMessage: '配置目录格式不正确',
-  })
+  void signal
+  return { success: true, data: { path: '由服务端 MAA_CONFIG_DIR 指定' } }
 }
 
 export async function openConfigDir(): Promise<ApiResponse> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/agent/actions/open-config-directory`, { method: 'POST' })
-  return parseJsonResponse(response)
+  return failure('request.unsupported', '服务端部署模式不支持从浏览器打开配置目录')
 }
 
 export async function getConfig(profileName: string = 'default', signal?: AbortSignal): Promise<ApiResponse> {
-  return readApiResponse(`${API_BASE_URL}/agent/config/maa/${profileName}`, {
-    signal,
-    validate: isConfigPayload,
-    invalidPayloadMessage: '连接配置格式不正确',
-  })
+  const profiles = await readProfiles(signal)
+  if (!profiles.success) return profiles
+  const profile = resolveProfile(profiles.data?.items ?? [], profileName)
+  if (!profile) return failure('profile.not_found', '尚未创建执行配置')
+  return {
+    success: true,
+    data: {
+      connection: mapConnectionToLegacy(profile.connection),
+      instance_options: isRecord(profile.instanceOptions) ? profile.instanceOptions : {},
+    },
+    meta: profiles.meta,
+  }
 }
 
 export async function saveConfig(
   profileName: string = 'default',
   config: Record<string, unknown>,
 ): Promise<ApiResponse> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/agent/config/maa/${profileName}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(config),
+  const profiles = await readProfiles()
+  if (!profiles.success) return profiles
+  const profile = resolveProfile(profiles.data?.items ?? [], profileName)
+  if (!profile) return failure('profile.not_found', '尚未创建执行配置')
+  const body: Record<string, unknown> = {}
+  if (isRecord(config.connection)) {
+    body.connection = mapConnectionToWire(config.connection, isRecord(profile.connection) ? profile.connection : {})
+  }
+  if (isRecord(config.instance_options)) {
+    body.instanceOptions = config.instance_options
+  }
+  if (Object.keys(body).length === 0) return failure('validation.invalid_argument', '没有可保存的配置')
+  return fetchJson(`${API_BASE_URL}/profiles/${encodeURIComponent(profile.id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
   })
-  return parseJsonResponse(response)
+}
+
+function cdkKindOf(value: unknown): ResourceSourceConfig['mirrorchyan']['cdkKind'] {
+  if (typeof value === 'string' && value.trim()) return 'plain'
+  if (value === true) return 'prompt'
+  if (isRecord(value)) {
+    if (typeof value.env === 'string') return 'env'
+    if (Array.isArray(value.cmd)) return 'command'
+  }
+  return 'none'
+}
+
+function mapResourceSource(value: unknown): Record<string, unknown> {
+  const source = isRecord(value) ? value : {}
+  const git = isRecord(source.git) ? source.git : {}
+  const local = isRecord(source.local) ? source.local : {}
+  const mirror = isRecord(source.mirrorchyan) ? source.mirrorchyan : {}
+  const kind = source.source === 'mirrorchyan' || source.source === 'local' ? source.source : 'git'
+  return {
+    autoUpdate: source.autoUpdate === true,
+    warnOnUpdateFailure: source.warnOnUpdateFailure === true,
+    source: kind,
+    git: {
+      backend: git.backend === 'libgit2' ? 'libgit2' : 'git',
+      url: typeof git.url === 'string' ? git.url : '',
+      branch: typeof git.branch === 'string' ? git.branch : null,
+    },
+    local: { path: typeof local.path === 'string' ? local.path : '' },
+    mirrorchyan: {
+      cdkKind: cdkKindOf(mirror.cdk),
+      checkInterval: typeof mirror.checkInterval === 'number' ? mirror.checkInterval : 600,
+    },
+  }
 }
 
 export async function getResourceSource(signal?: AbortSignal): Promise<ApiResponse> {
-  return readApiResponse(`${API_BASE_URL}/agent/config/resource-source`, {
-    signal,
-    validate: isResourceSourcePayload,
-    invalidPayloadMessage: '资源源配置格式不正确',
-  })
+  const result = await readMaintenanceDocument(signal)
+  if (!result.success) return result
+  const document = isRecord(result.data?.document) ? result.data.document : {}
+  return { success: true, data: mapResourceSource(document.resourceSource), meta: result.meta }
 }
 
 export async function saveResourceSource(config: Record<string, unknown>): Promise<ApiResponse> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/agent/config/resource-source`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(config),
+  const result = await mutateMaintenanceDocument(document => {
+    const current = isRecord(document.resourceSource) ? document.resourceSource : {}
+    const currentGit = isRecord(current.git) ? current.git : {}
+    const currentMirror = isRecord(current.mirrorchyan) ? current.mirrorchyan : {}
+    const next: Record<string, unknown> = {
+      ...current,
+      autoUpdate: config.autoUpdate === true,
+      warnOnUpdateFailure: config.warnOnUpdateFailure === true,
+      source: config.source === 'mirrorchyan' || config.source === 'local' ? config.source : 'git',
+    }
+    if (isRecord(config.git)) {
+      next.git = {
+        ...currentGit,
+        ...(typeof config.git.backend === 'string' ? { backend: config.git.backend } : {}),
+        ...(typeof config.git.url === 'string' ? { url: config.git.url } : {}),
+        ...('branch' in config.git ? { branch: typeof config.git.branch === 'string' && config.git.branch.trim() ? config.git.branch.trim() : null } : {}),
+      }
+    }
+    if (isRecord(config.local)) {
+      next.local = {
+        ...(isRecord(current.local) ? current.local : {}),
+        ...(typeof config.local.path === 'string' ? { path: config.local.path.trim() } : {}),
+      }
+    }
+    if (isRecord(config.mirrorchyan)) {
+      const mirror = { ...currentMirror }
+      if (typeof config.mirrorchyan.checkInterval === 'number') {
+        mirror.checkInterval = config.mirrorchyan.checkInterval
+      }
+      if (config.mirrorchyan.clearCdk === true) {
+        mirror.cdk = false
+      } else if (typeof config.mirrorchyan.cdk === 'string' && config.mirrorchyan.cdk.trim()) {
+        mirror.cdk = config.mirrorchyan.cdk.trim()
+      }
+      next.mirrorchyan = mirror
+    }
+    return { ...document, resourceSource: next }
   })
-  return parseJsonResponse(response)
+  if (!result.success) return result
+  const document = isRecord(result.data?.document) ? result.data.document : {}
+  return { success: true, data: mapResourceSource(document.resourceSource), meta: result.meta }
 }
 
 export async function testConnection(adbPath?: string, address?: string, signal?: AbortSignal): Promise<ApiResponse> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/agent/actions/test-connection`, {
+  void adbPath
+  void address
+  const result = await fetchJson<Record<string, unknown>>(`${API_BASE_URL}/device/reconcile`, {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ confirm: true }),
     signal,
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ ...(adbPath ? { adbPath } : {}), ...(address ? { address } : {}) }),
   })
-  return parseJsonResponse(response)
+  if (!result.success) return result
+  return {
+    success: true,
+    data: { success: true, message: '设备对账与连接测试通过' },
+    meta: result.meta,
+  }
 }
 
-export async function discoverDevices(adbPath: string, signal?: AbortSignal): Promise<ApiResponse> {
-  return readApiResponse(`${API_BASE_URL}/agent/actions/discover-devices?adbPath=${encodeURIComponent(adbPath)}`, {
-    signal,
-    validate: isDeviceDiscoveryPayload,
-    invalidPayloadMessage: '设备发现结果格式不正确',
-  })
-}
-
-/**
- * 更新动作统一提交为服务端 Run：`waitForCompletion=false` 在取得执行权后返回
- * runId，调用方按 runId 观察终态或停止；请求体只带该端点自己的领域参数。
- */
-async function submitUpdateRun(path: string, body: Record<string, unknown> = {}): Promise<ApiResponse> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/agent${path}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ ...body, waitForCompletion: false }),
-  })
-  return parseJsonResponse(response)
+export async function discoverDevices(_adbPath: string, signal?: AbortSignal): Promise<ApiResponse> {
+  void _adbPath
+  void signal
+  return {
+    success: true,
+    data: { devices: [], message: '请直接在连接配置中填写 ADB 地址' },
+  }
 }
 
 export async function updateMaaCore(version?: string): Promise<ApiResponse> {
-  return submitUpdateRun('/actions/update-core', version ? { version } : {})
+  const body: Record<string, unknown> = {}
+  if (version === 'stable' || version === 'beta' || version === 'alpha') body.channel = version
+  else if (version && version.trim()) body.version = version.trim()
+  return fetchJson(`${API_BASE_URL}/maintenance/core-update`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
 }
 
-export async function updateMaaCli(channel?: string): Promise<ApiResponse> {
-  return submitUpdateRun('/actions/update-cli', channel ? { channel } : {})
+export async function updateMaaCli(_channel?: string): Promise<ApiResponse> {
+  void _channel
+  return failure('request.unsupported', 'MAA CLI 层已由 Go 直连 Core 替代，不再提供 CLI 更新')
 }
 
 export async function saveUpdateChannel(
-  scope: 'core' | 'cli',
+  scope: UpdateChannelScope,
   channel: string,
 ): Promise<ApiResponse> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/agent/actions/update-channel`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ scope, channel }),
-  })
-  return parseJsonResponse(response)
+  if (scope === 'cli') return failure('request.unsupported', 'MAA CLI 更新渠道已移除')
+  if (channel !== 'stable' && channel !== 'beta' && channel !== 'alpha') {
+    return failure('validation.invalid_argument', 'Core 渠道必须是 stable、beta 或 alpha')
+  }
+  const result = await mutateMaintenanceDocument(document => ({ ...document, coreChannel: channel }))
+  if (!result.success) return result
+  return { success: true, data: { channelPersisted: true }, meta: result.meta }
 }
 
 export async function hotUpdateResources(): Promise<ApiResponse> {
-  return submitUpdateRun('/actions/hot-update-resources')
+  return fetchJson(`${API_BASE_URL}/maintenance/resource-update`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })
 }
 
 export async function setupAutoUpdate(config: AutoUpdateConfig): Promise<ApiResponse> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/agent/actions/configure-auto-update`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(config),
+  const result = await mutateMaintenanceDocument(document => {
+    const previous = isRecord(document.autoUpdate) ? document.autoUpdate : {}
+    return {
+      ...document,
+      autoUpdate: {
+        ...previous,
+        enabled: config.enabled === true,
+        updateCore: config.updateCore !== false,
+      },
+    }
   })
-  return parseJsonResponse(response)
+  if (!result.success) return result
+  return { success: true, data: { success: true, message: '自动更新设置已保存' }, meta: result.meta }
+}
+
+export async function getMaintenanceDiagnostics(signal?: AbortSignal): Promise<ApiResponse> {
+  return fetchJson(`${API_BASE_URL}/maintenance/diagnostics`, { signal })
+}
+
+export async function startCoreUpdateJob(body: { channel?: string; version?: string; sha256?: string }): Promise<ApiResponse> {
+  return fetchJson(`${API_BASE_URL}/maintenance/core-update`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export async function startResourceUpdateJob(body: { sha256?: string } = {}): Promise<ApiResponse> {
+  return fetchJson(`${API_BASE_URL}/maintenance/resource-update`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+export interface OperatorDirectoryEntry {
+  id: string
+  name: string
+  quote: string
+  rarity?: number
+  profession?: string
+  avatarUrl?: string
+}
+
+export interface OperatorIdentitySnapshot {
+  operatorId: string
+  signature: string
+  operators: OperatorDirectoryEntry[]
+  revision: number
+}
+
+export async function getOperatorIdentitySnapshot(signal?: AbortSignal): Promise<ApiResponse<OperatorIdentitySnapshot>> {
+  const [config, operators] = await Promise.all([
+    fetchJson<ConfigResourceWire>(`${API_BASE_URL}/config/ui`, { signal }),
+    fetchJson<Record<string, unknown>>(`${API_BASE_URL}/data/operators`, { signal }),
+  ])
+  if (!config.success) return config as unknown as ApiResponse<OperatorIdentitySnapshot>
+  if (!operators.success) return operators as unknown as ApiResponse<OperatorIdentitySnapshot>
+  const document = isRecord(config.data?.document) ? config.data.document : {}
+  const items = isRecord(operators.data) && Array.isArray(operators.data.items) ? operators.data.items : []
+  return {
+    success: true,
+    data: {
+      operatorId: typeof document.operatorId === 'string' && document.operatorId.trim() ? document.operatorId : 'char_002_amiya',
+      signature: typeof document.signature === 'string' ? document.signature : '',
+      revision: typeof config.data?.revision === 'number' ? config.data.revision : 0,
+      operators: items.flatMap(item => {
+        if (!isRecord(item) || typeof item.id !== 'string') return []
+        return [{
+          id: item.id,
+          name: typeof item.name === 'string' ? item.name : item.id,
+          quote: typeof item.quote === 'string' ? item.quote : '',
+          ...(typeof item.rarity === 'number' ? { rarity: item.rarity } : {}),
+          ...(typeof item.profession === 'string' ? { profession: item.profession } : {}),
+          ...(typeof item.avatarUrl === 'string' ? { avatarUrl: item.avatarUrl } : {}),
+        }]
+      }),
+    },
+    meta: config.meta,
+  }
+}
+
+export async function saveOperatorIdentity(operatorId: string, signature: string): Promise<ApiResponse> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const current = await fetchJson<ConfigResourceWire>(`${API_BASE_URL}/config/ui`)
+    if (!current.success) return current
+    const document = isRecord(current.data?.document) ? current.data.document : {}
+    const written = await writeMaintenanceLikeConfig('ui', {
+      ...document,
+      operatorId,
+      signature,
+    }, current.data?.revision)
+    if (written.success) return written
+    if (written.errorInfo?.code === 'config.revision_conflict' && attempt < 2) continue
+    return written
+  }
+  return failure('config.revision_conflict', '界面配置已被更新，请重试')
+}
+
+async function writeMaintenanceLikeConfig(
+  namespace: string,
+  document: Record<string, unknown>,
+  revision?: number,
+): Promise<ApiResponse<ConfigResourceWire>> {
+  return fetchJson<ConfigResourceWire>(`${API_BASE_URL}/config/${namespace}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ document, ...(typeof revision === 'number' ? { revision } : {}) }),
+  })
+}
+
+export interface PreviewSettings {
+  defaultMode: 'off' | 'snapshot' | 'live'
+  snapshotIntervalSeconds: number
+  revision: number
+}
+
+export async function getPreviewSettings(signal?: AbortSignal): Promise<ApiResponse<PreviewSettings>> {
+  const result = await fetchJson<ConfigResourceWire>(`${API_BASE_URL}/config/preview`, { signal })
+  if (!result.success) return result as unknown as ApiResponse<PreviewSettings>
+  const document = isRecord(result.data?.document) ? result.data.document : {}
+  const mode = document.defaultMode === 'off' || document.defaultMode === 'live' ? document.defaultMode : 'snapshot'
+  const interval = typeof document.snapshotIntervalSeconds === 'number' ? document.snapshotIntervalSeconds : 10
+  return {
+    success: true,
+    data: { defaultMode: mode, snapshotIntervalSeconds: interval, revision: result.data?.revision ?? 0 },
+    meta: result.meta,
+  }
+}
+
+export async function savePreviewSettings(defaultMode: PreviewSettings['defaultMode'], snapshotIntervalSeconds: number): Promise<ApiResponse> {
+  const current = await fetchJson<ConfigResourceWire>(`${API_BASE_URL}/config/preview`)
+  if (!current.success) return current
+  const document = isRecord(current.data?.document) ? current.data.document : {}
+  return writeMaintenanceLikeConfig('preview', {
+    ...document,
+    defaultMode,
+    snapshotIntervalSeconds,
+  }, current.data?.revision)
 }

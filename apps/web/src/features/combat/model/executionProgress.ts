@@ -74,8 +74,8 @@ export function deriveExecutionProgress(
 
   const progress = asRecord(run.progress)
   const state = run.state
-  const set = run.operationId === 'run_copilot_set' ? setRun : null
-  const queue = run.operationId === 'run_copilot_queue' ? queueRun : null
+  const set = setRun
+  const queue = queueRun
   const composite = set !== null || queue !== null
 
   // 作业名只用于没有条目进度的单作业；作业集与队列的名称由列表与续跑进度展示。
@@ -98,9 +98,12 @@ export function deriveExecutionProgress(
   // 不能互相替代。
   let step: ExecutionProgressStep | null = null
   if (composite) {
-    const current = asCount(progress?.currentStep)
-    if (current !== null && current > 0) {
-      step = { current, total: asCount(progress?.totalSteps) }
+    const entries = set?.entries ?? queue?.taskResults ?? []
+    const runningIndex = entries.findIndex(entry => entry.status === 'running')
+    const waitingIndex = entries.findIndex(entry => entry.status === 'pending')
+    const index = runningIndex >= 0 ? runningIndex : waitingIndex
+    if (index >= 0 && entries.length > 0) {
+      step = { current: index + 1, total: entries.length }
     }
   }
 

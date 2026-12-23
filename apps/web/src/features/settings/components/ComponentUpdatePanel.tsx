@@ -1,21 +1,23 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { LoaderCircle } from 'lucide-react'
+import { InlineAlert } from '@/shared/components'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
-import { Field, FieldContent, FieldDescription, FieldLabel, FieldTitle } from '@/shared/ui/field'
+import { Field, FieldContent, FieldDescription, FieldLabel } from '@/shared/ui/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/select'
-import { notify, notifyProgress, SETTINGS_UPDATE_CHANNEL_NOTICE_ID } from '@/shared/notifications'
-import { InlineAlert } from '@/shared/components'
-import { saveUpdateChannel } from '../api'
+import { notify } from '@/shared/notifications'
+import {
+  getMaintenanceDiagnostics,
+  saveUpdateChannel,
+  startCoreUpdateJob,
+  startResourceUpdateJob,
+} from '../api'
 import { resolveCoreChannel } from '../model/updateCommandPolicy'
 import {
-  CLI_UPDATE_CHANNEL_LABELS,
-  CLI_UPDATE_CHANNELS,
   CORE_UPDATE_CHANNEL_LABELS,
   CORE_UPDATE_CHANNELS,
 } from '../types'
-import type { CliUpdateChannel, CoreUpdateChannel, UpdateChannelScope } from '../types'
-import { useSettingsUpdates } from '../hooks/useSettingsUpdates'
+import type { CoreUpdateChannel } from '../types'
 import { useSettingsVersion } from '../hooks/useSettingsVersion'
 
 const CORE_CHANNEL_OPTIONS = CORE_UPDATE_CHANNELS.map(value => ({
@@ -23,111 +25,116 @@ const CORE_CHANNEL_OPTIONS = CORE_UPDATE_CHANNELS.map(value => ({
   label: CORE_UPDATE_CHANNEL_LABELS[value],
 }))
 
-const CLI_CHANNEL_OPTIONS = CLI_UPDATE_CHANNELS.map(value => ({
-  value,
-  label: CLI_UPDATE_CHANNEL_LABELS[value],
-}))
-
-const formatResourceTime = (value: string | null) => (
-  value
-    ? new Date(value.replace(' ', 'T')).toLocaleString('zh-CN', { hour12: false })
-    : '未知'
+const formatTime = (value: string | null | undefined) => (
+  value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '未知'
 )
 
+function jobActive(stage: unknown): boolean {
+  return typeof stage === 'string' && !['succeeded', 'failed'].includes(stage)
+}
+
 export default function ComponentUpdatePanel() {
-  const [channelSaving, setChannelSaving] = useState<UpdateChannelScope | null>(null)
-  const {
-    version: versionInfo,
-    reload: reloadVersion,
-  } = useSettingsVersion()
-  const {
-    running: updateOperation,
-    busy: updateBusy,
-    canceling: updateCanceling,
-    updateCore,
-    updateCli,
-    updateResources,
-    cancelUpdate,
-  } = useSettingsUpdates(notify, reloadVersion)
-  const updatingCore = updateOperation === 'core' || updateOperation === 'core-channel'
-  const updatingCli = updateOperation === 'cli'
-  const hotUpdating = updateOperation === 'resources'
+  const { version: versionInfo, reload: reloadVersion } = useSettingsVersion()
+  const [diagnostics, setDiagnostics] = useState<Record<string, unknown> | null>(null)
+  const [channelSaving, setChannelSaving] = useState(false)
+  const [action, setAction] = useState<'core' | 'resources' | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const pollRef = useRef<number | null>(null)
+
+  const refreshDiagnostics = useCallback(async () => {
+    try {
+      const result = await getMaintenanceDiagnostics()
+      if (result.success && result.data) setDiagnostics(result.data as Record<string, unknown>)
+      return result.success ? result.data as Record<string, unknown> : null
+    } catch {
+      return null
+    }
+  }, [])
+
+  useEffect(() => {
+    void refreshDiagnostics()
+    return () => {
+      if (pollRef.current !== null) window.clearTimeout(pollRef.current)
+    }
+  }, [refreshDiagnostics])
+
+  const lastJob = diagnostics && diagnostics.lastJob && typeof diagnostics.lastJob === 'object'
+    ? diagnostics.lastJob as Record<string, unknown>
+    : null
+  const active = diagnostics?.active === true || jobActive(lastJob?.stage)
+  const running = active || action !== null
+
+  const pollUntilFinished = useCallback(async (startingAction: 'core' | 'resources') => {
+    for (let attempt = 0; attempt < 300; attempt += 1) {
+      await new Promise(resolve => { pollRef.current = window.setTimeout(resolve, 2000) })
+      const current = await refreshDiagnostics()
+      if (!current) continue
+      const job = current.lastJob && typeof current.lastJob === 'object' ? current.lastJob as Record<string, unknown> : null
+      const stillActive = current.active === true || jobActive(job?.stage)
+      if (stillActive) continue
+      if (job?.stage === 'failed') {
+        const error = job.error && typeof job.error === 'object' ? job.error as Record<string, unknown> : null
+        const message = typeof error?.message === 'string' ? error.message : '更新失败'
+        setActionError(message)
+        notify(`更新失败: ${message}`, 'error')
+      } else if (job?.stage === 'succeeded') {
+        notify(startingAction === 'core' ? 'MaaCore 已更新，资源已同步' : '游戏资源已更新', 'success')
+      }
+      setAction(null)
+      await reloadVersion()
+      return
+    }
+    setAction(null)
+  }, [refreshDiagnostics, reloadVersion])
 
   const installedCoreChannel = resolveCoreChannel(versionInfo?.core)
   const coreChannel: CoreUpdateChannel = versionInfo?.updateChannels?.core ?? installedCoreChannel
-  const cliChannel: CliUpdateChannel = versionInfo?.updateChannels?.cli ?? 'stable'
-  const channelSavingBusy = channelSaving !== null
+  const resourceActive = diagnostics && diagnostics.resourceActive && typeof diagnostics.resourceActive === 'object'
+    ? diagnostics.resourceActive as Record<string, unknown>
+    : null
 
-  const handleUpdateCore = () => {
-    void updateCore(coreChannel === installedCoreChannel ? undefined : coreChannel)
-  }
-
-  const handleUpdateCli = () => {
-    void updateCli()
-  }
-
-  const handleHotUpdate = () => {
-    void updateResources()
-  }
-
-  const handleCancelUpdate = () => {
-    void cancelUpdate()
-  }
-
-  const handleChannelChange = async (scope: UpdateChannelScope, channel: string) => {
-    setChannelSaving(scope)
-    notifyProgress('正在保存更新渠道...', SETTINGS_UPDATE_CHANNEL_NOTICE_ID)
+  const handleChannelChange = async (next: string) => {
+    if (next !== 'stable' && next !== 'beta' && next !== 'alpha') return
+    setChannelSaving(true)
     try {
-      const result = await saveUpdateChannel(scope, channel)
+      const result = await saveUpdateChannel('core', next)
       if (!result.success) {
-        notify(`更新渠道保存失败: ${result.message || '未知错误'}`, 'error', {
-          id: SETTINGS_UPDATE_CHANNEL_NOTICE_ID,
-        })
+        notify(`更新渠道保存失败: ${result.message || '未知错误'}`, 'error')
         return
       }
-      notify('更新渠道已保存', 'success', { id: SETTINGS_UPDATE_CHANNEL_NOTICE_ID })
-      try {
-        await reloadVersion()
-      } catch (error) {
-        notify(`更新渠道已保存，但版本刷新失败: ${error instanceof Error ? error.message : '未知错误'}`, 'warning', {
-          id: SETTINGS_UPDATE_CHANNEL_NOTICE_ID,
-        })
-      }
-    } catch (error) {
-      notify(`更新渠道保存失败: ${error instanceof Error ? error.message : '未知错误'}`, 'error', {
-        id: SETTINGS_UPDATE_CHANNEL_NOTICE_ID,
-      })
+      notify('更新渠道已保存', 'success')
+      await reloadVersion()
     } finally {
-      setChannelSaving(null)
+      setChannelSaving(false)
     }
   }
 
-  const resource = versionInfo?.resource
+  const runUpdate = async (kind: 'core' | 'resources') => {
+    if (running) return
+    setAction(kind)
+    setActionError(null)
+    try {
+      const result = kind === 'core'
+        ? await startCoreUpdateJob(coreChannel !== installedCoreChannel ? { channel: coreChannel } : {})
+        : await startResourceUpdateJob({})
+      if (!result.success) {
+        setAction(null)
+        setActionError(result.message || '更新任务提交失败')
+        notify(`更新失败: ${result.message || '更新任务提交失败'}`, 'error')
+        return
+      }
+      notify(kind === 'core' ? 'Core 更新任务已受理' : '资源更新任务已受理', 'info')
+      await pollUntilFinished(kind)
+    } catch (error) {
+      setAction(null)
+      const message = error instanceof Error ? error.message : '更新任务提交失败'
+      setActionError(message)
+      notify(message, 'error')
+    }
+  }
 
   return (
     <>
-      <Field orientation="horizontal" className="min-h-11 gap-3.5">
-        <FieldContent className="gap-0.5">
-          <FieldLabel htmlFor="settings-cli-channel" className="text-sm font-medium text-foreground">MAA CLI</FieldLabel>
-          {versionInfo && <FieldDescription className="text-sm text-muted-foreground">{versionInfo.cli}</FieldDescription>}
-        </FieldContent>
-        <Select
-          items={CLI_CHANNEL_OPTIONS}
-          value={cliChannel}
-          onValueChange={(value, details) => { if (details.reason !== 'none' && value !== null) void handleChannelChange('cli', value) }}
-          disabled={channelSavingBusy}
-        >
-          <SelectTrigger id="settings-cli-channel" aria-label="MAA CLI 更新渠道" className="min-w-0 flex-1 sm:max-w-72">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {CLI_CHANNEL_OPTIONS.map(item => (
-              <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
-
       <Field orientation="horizontal" className="min-h-11 gap-3.5">
         <FieldContent className="gap-0.5">
           <FieldLabel htmlFor="settings-core-channel" className="text-sm font-medium text-foreground">MaaCore</FieldLabel>
@@ -136,8 +143,8 @@ export default function ComponentUpdatePanel() {
         <Select
           items={CORE_CHANNEL_OPTIONS}
           value={coreChannel}
-          onValueChange={(value, details) => { if (details.reason !== 'none' && value !== null) void handleChannelChange('core', value) }}
-          disabled={channelSavingBusy}
+          onValueChange={(value, details) => { if (details.reason !== 'none' && value !== null) void handleChannelChange(value) }}
+          disabled={channelSaving || running}
         >
           <SelectTrigger id="settings-core-channel" aria-label="MaaCore 更新渠道" className="min-w-0 flex-1 sm:max-w-72">
             <SelectValue />
@@ -150,80 +157,67 @@ export default function ComponentUpdatePanel() {
         </Select>
       </Field>
 
-      {resource && (
-        <Field orientation="horizontal" className="min-h-11 gap-3.5">
-          <FieldContent className="gap-0.5">
-            <FieldTitle className="text-sm font-medium text-foreground">游戏资源</FieldTitle>
-            <FieldDescription className="text-sm text-muted-foreground">{formatResourceTime(resource.lastUpdated)}</FieldDescription>
-          </FieldContent>
-          <Badge
-            variant="ghost"
-            className={`shrink-0 ${resource.status === 'current' ? 'status-success' : 'status-warning'}`}
-          >
-            {resource.status === 'current' ? '资源正常' : '需要同步'}
-          </Badge>
-        </Field>
-      )}
+      <Field orientation="horizontal" className="min-h-11 gap-3.5">
+        <FieldContent className="gap-0.5">
+          <FieldLabel className="text-sm font-medium text-foreground">游戏资源</FieldLabel>
+          <FieldDescription className="text-sm text-muted-foreground">
+            {resourceActive && typeof resourceActive.version === 'string'
+              ? `版本 ${resourceActive.version}`
+              : versionInfo?.resource?.lastUpdated
+                ? formatTime(versionInfo.resource.lastUpdated)
+                : '由资源源提供'}
+          </FieldDescription>
+        </FieldContent>
+        <Badge
+          variant="ghost"
+          className={`shrink-0 ${resourceActive ? 'status-success' : 'status-warning'}`}
+        >
+          {resourceActive ? '资源已就绪' : '未观测到在线资源版本'}
+        </Badge>
+      </Field>
 
-      {resource && resource.status !== 'current' && (
-        <InlineAlert tone="warning" className="text-xs [&_[data-slot=alert-description]]:text-xs">
-          {resource.message}
+      {lastJob && (
+        <p role="status" className="text-xs leading-5 text-muted-foreground">
+          最近任务：{String(lastJob.kind ?? '')} · 阶段 {String(lastJob.stage ?? '')}
+          {typeof lastJob.version === 'string' && lastJob.version ? ` · 版本 ${lastJob.version}` : ''}
+          {typeof lastJob.finishedAt === 'string' && lastJob.finishedAt ? ` · ${formatTime(lastJob.finishedAt)}` : ''}
+        </p>
+      )}
+      {actionError && (
+        <InlineAlert tone="error" className="text-xs [&_[data-slot=alert-description]]:text-xs">
+          {actionError}
         </InlineAlert>
       )}
 
       <div className="flex min-h-11 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
         <Button
-          onClick={handleUpdateCli}
-          disabled={updateBusy || channelSavingBusy || updatingCli}
-          aria-busy={updatingCli || undefined}
+          onClick={() => void runUpdate('core')}
+          disabled={running || channelSaving}
+          aria-busy={action === 'core' || undefined}
           variant="outline"
           size="sm"
           className="w-full sm:w-auto"
         >
-          {updatingCli
-            ? <><LoaderCircle className="animate-spin" aria-hidden="true" />更新中</>
-            : '更新 MAA CLI'}
-        </Button>
-        <Button
-          onClick={handleUpdateCore}
-          disabled={updateBusy || channelSavingBusy || updatingCore}
-          aria-busy={updatingCore || undefined}
-          variant="outline"
-          size="sm"
-          className="w-full sm:w-auto"
-        >
-          {updatingCore
+          {action === 'core'
             ? <><LoaderCircle className="animate-spin" aria-hidden="true" />更新中</>
             : '更新 MaaCore'}
         </Button>
         <Button
-          onClick={handleHotUpdate}
-          disabled={updateBusy || channelSavingBusy || hotUpdating}
-          aria-busy={hotUpdating || undefined}
+          onClick={() => void runUpdate('resources')}
+          disabled={running || channelSaving}
+          aria-busy={action === 'resources' || undefined}
           variant="outline"
           size="sm"
           className="w-full sm:w-auto"
         >
-          {hotUpdating
+          {action === 'resources'
             ? <><LoaderCircle className="animate-spin" aria-hidden="true" />更新中</>
             : '更新资源'}
         </Button>
-        {updateOperation && (
-          <Button
-            type="button"
-            onClick={handleCancelUpdate}
-            disabled={updateCanceling}
-            aria-busy={updateCanceling || undefined}
-            variant="outline"
-            size="sm"
-            className="w-full sm:w-auto"
-          >
-            {updateCanceling
-              ? <><LoaderCircle className="animate-spin" aria-hidden="true" />停止中</>
-              : '停止更新'}
-          </Button>
-        )}
       </div>
+      <p className="text-xs leading-5 text-tertiary">
+        更新任务成功后会以退出码 75 退出由部署侧重启加载新版本；Web 不提供取消在线更新任务。
+      </p>
     </>
   )
 }

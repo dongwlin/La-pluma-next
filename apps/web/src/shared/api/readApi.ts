@@ -100,21 +100,6 @@ export async function readApiData<T = unknown>(
 
   if (signal?.aborted) throw createAbortError()
 
-  if (!response.ok) {
-    const serverCode = parsed?.success === false ? parsed.errorInfo?.code : undefined
-    const code = serverCode && serverCode !== 'INVALID_API_RESPONSE' && serverCode !== 'EMPTY_API_RESPONSE'
-      ? serverCode
-      : `HTTP_${response.status}`
-    throw new ApiRequestError({
-      kind: 'api',
-      code,
-      message: resolveFailureMessage(parsed, response.status),
-      status: response.status,
-      retryable: parsed?.errorInfo?.retryable ?? response.status >= 500,
-      details: parsed?.errorInfo?.details,
-    })
-  }
-
   if (!parsed || typeof parsed !== 'object' || typeof parsed.success !== 'boolean') {
     throw new ApiRequestError({
       kind: 'contract',
@@ -129,7 +114,7 @@ export async function readApiData<T = unknown>(
     const errorInfo = parsed.errorInfo
     const contractFailure = errorInfo?.code === 'INVALID_API_RESPONSE' || errorInfo?.code === 'EMPTY_API_RESPONSE'
     throw new ApiRequestError({
-      kind: contractFailure ? 'contract' : 'api',
+      kind: errorInfo?.kind ?? (contractFailure ? 'contract' : 'api'),
       code: errorInfo?.code || 'API_OPERATION_FAILED',
       message: resolveFailureMessage(parsed, response.status),
       status: response.status,

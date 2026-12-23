@@ -12,7 +12,6 @@ import { setupAutoUpdate } from '../api'
 import type { AutoUpdateConfig } from '../types'
 import {
   DEFAULT_AUTO_UPDATE_CONFIG,
-  isValidUpdateTime,
   normalizeAutoUpdateConfig,
 } from './configNormalization'
 
@@ -221,9 +220,6 @@ export class AutoUpdateConfigOwner {
     }
 
     const config = { ...this.state.draft }
-    if (config.enabled && !isValidUpdateTime(config.time)) {
-      return this.finish('invalid', { type: 'error', message: INVALID_UPDATE_TIME_MESSAGE })
-    }
 
     const savedRevision = this.revision
     this.state = {
@@ -250,7 +246,7 @@ export class AutoUpdateConfigOwner {
       if (schedulerSucceeded) {
         if (savedRevision === this.revision) {
           const message = config.enabled
-            ? `自动更新已启用，每天 ${config.time} 执行`
+            ? '自动更新已启用（每 6 小时检查一次）'
             : '自动更新已禁用'
           this.writeLocal(JSON.stringify(config))
           // 已确认的保存使此前的读取令牌失效，并允许下一次显式读取采用

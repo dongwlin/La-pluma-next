@@ -24,7 +24,7 @@ const PREVIEW_STORAGE_KEY = 'preview-storage'
 const PREVIEW_STORAGE_VERSION = 3
 
 const defaultPreferences: PreviewPreferences = {
-  mode: 'off',
+  mode: 'snapshot',
   quality: 'smooth',
   customFps: qualityPresets.smooth.fps,
   customMaxSize: qualityPresets.smooth.maxSize,
@@ -84,7 +84,7 @@ function restorePreferences(persisted: unknown, modeRequiresAutoStart: boolean):
         bitrateMbps: defaultPreferences.customBitrateMbps,
       }
     : qualityPresets[quality]
-  const savedMode = isPreviewMode(stored.mode) ? stored.mode : 'off'
+  const savedMode = isPreviewMode(stored.mode) ? stored.mode : defaultPreferences.mode
   const mode = modeRequiresAutoStart && stored.autoStart !== true ? 'off' : savedMode
 
   if (!legacy) {

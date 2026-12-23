@@ -56,13 +56,17 @@ export default function AppSidebar({ activeTab, onNavigate }: AppSidebarProps) {
 
   useEffect(() => {
     let subscribed = true
-
-    void loadDailyOperatorQuote().then((quote) => {
-      if (subscribed) setSidebarIdentity(quote)
-    }).catch(() => undefined)
+    const reload = () => {
+      void loadDailyOperatorQuote().then((quote) => {
+        if (subscribed) setSidebarIdentity(quote)
+      }).catch(() => undefined)
+    }
+    reload()
+    window.addEventListener('lpn-operator-quote-updated', reload)
 
     return () => {
       subscribed = false
+      window.removeEventListener('lpn-operator-quote-updated', reload)
     }
   }, [])
 

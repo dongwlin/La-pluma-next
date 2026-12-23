@@ -25,7 +25,7 @@ export interface MaaInstanceOptions {
   [key: string]: unknown
 }
 
-export const RESOURCE_SOURCE_TYPES = ['git', 'mirrorchyan'] as const
+export const RESOURCE_SOURCE_TYPES = ['git', 'local', 'mirrorchyan'] as const
 export type ResourceSourceType = (typeof RESOURCE_SOURCE_TYPES)[number]
 
 export const GIT_BACKENDS = ['git', 'libgit2'] as const
@@ -51,6 +51,7 @@ export interface ResourceSourceConfig {
   warnOnUpdateFailure: boolean
   source: ResourceSourceType
   git: ResourceGitSource
+  local?: { path: string }
   mirrorchyan: ResourceMirrorChyanSource
 }
 
@@ -63,6 +64,11 @@ export interface ResourceSourceDraft {
   source: ResourceSourceType
   git: {
     backend: GitBackend
+    url: string
+    branch: string
+  }
+  local: {
+    path: string
   }
   mirrorchyan: {
     cdk: string

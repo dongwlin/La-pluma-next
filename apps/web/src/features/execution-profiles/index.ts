@@ -4,6 +4,7 @@ export {
   createExecutionProfile,
   deleteExecutionProfile,
   executeExecutionPlan,
+  executeProfileTaskFlow,
   getExecutionProfiles,
   readExecutionPlanRejection,
   saveExecutionProfiles,

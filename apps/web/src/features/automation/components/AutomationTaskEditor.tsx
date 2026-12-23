@@ -3,6 +3,8 @@ import { SlidersHorizontal } from 'lucide-react'
 import { EmptyState } from '@/shared/components'
 import { Card } from '@/shared/ui/card'
 import { Switch } from '@/shared/ui/switch'
+import { Checkbox } from '@/shared/ui/checkbox'
+import { ToggleGroup, ToggleGroupItem } from '@/shared/ui/toggle-group'
 import AutomationTaskField from './AutomationTaskField'
 import FightAdvancedSettings from './FightAdvancedSettings'
 import InfrastAdvancedSettings from './InfrastAdvancedSettings'
@@ -19,6 +21,7 @@ interface AutomationTaskEditorProps {
   testingConnectionTaskId: string | null
   containerRef: RefObject<HTMLDivElement | null>
   onToggleEnabled: (taskIndex: number) => void
+  onUpdateTaskMeta: (taskIndex: number, patch: { daysOfWeek?: number[]; dailyOnce?: boolean; required?: boolean }) => void
   onUpdateParam: (taskIndex: number, key: TaskParamKey, value: TaskParamValue) => void
   onTestConnection: (taskId: string) => void
   onSuccess: (message: string) => void
@@ -34,6 +37,7 @@ export default function AutomationTaskEditor({
   testingConnectionTaskId,
   containerRef,
   onToggleEnabled,
+  onUpdateTaskMeta,
   onUpdateParam,
   onTestConnection,
   onSuccess,
@@ -81,6 +85,39 @@ export default function AutomationTaskEditor({
                     disabled={isEditingLocked}
                     aria-label={`${task.name}启用状态`}
                   />
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2.5 rounded-lg border border-border p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">每周执行日</span>
+                  <ToggleGroup
+                    multiple
+                    value={(task.daysOfWeek ?? []).map(String)}
+                    onValueChange={(next) => {
+                      const days = next.map(Number).filter(day => Number.isInteger(day) && day >= 1 && day <= 7).sort((a, b) => a - b)
+                      onUpdateTaskMeta(taskIndex, { daysOfWeek: days.length === 0 || days.length === 7 ? undefined : days })
+                    }}
+                    disabled={isEditingLocked}
+                    aria-label={`${task.name}每周执行日`}
+                  >
+                    {[1, 2, 3, 4, 5, 6, 7].map(day => (
+                      <ToggleGroupItem key={day} value={String(day)} aria-label={`周${'一二三四五六日'[day - 1]}`} disabled={isEditingLocked} className="min-h-8 min-w-8 text-xs">
+                        {'一二三四五六日'[day - 1]}
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                  <span className="text-xs text-tertiary">不选表示每天</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+                  <label className="flex items-center gap-1.5">
+                    <Checkbox checked={task.dailyOnce === true} disabled={isEditingLocked} onCheckedChange={checked => onUpdateTaskMeta(taskIndex, { dailyOnce: checked === true })} />
+                    每日仅执行一次
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <Checkbox checked={task.required !== false} disabled={isEditingLocked} onCheckedChange={checked => onUpdateTaskMeta(taskIndex, { required: checked === true ? undefined : false })} />
+                    必要任务（失败停止流程）
+                  </label>
                 </div>
               </div>
 

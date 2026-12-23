@@ -16,8 +16,7 @@ import {
   type AgentRun,
   type ExecutionController,
 } from '@/features/task-execution'
-import { executeExecutionPlan, readExecutionPlanRejection } from '@/features/execution-profiles'
-import { executeScheduleNow } from '../api'
+import { executeExecutionPlan, executeProfileTaskFlow, readExecutionPlanRejection } from '@/features/execution-profiles'
 import type { TaskFlowItem, TaskFlowWireItem } from '../types'
 import {
   describeAutomationRunTerminal,
@@ -85,6 +84,9 @@ function cleanFlow(flow: TaskFlowItem[]): TaskFlowWireItem[] {
     taskType: task.taskType,
     params: task.params,
     enabled: task.enabled,
+    ...(task.required !== undefined ? { required: task.required } : {}),
+    ...(task.daysOfWeek ? { daysOfWeek: task.daysOfWeek } : {}),
+    ...(task.dailyOnce === true ? { dailyOnce: true } : {}),
   }))
 }
 
@@ -267,10 +269,8 @@ export function useAutomationExecution({
     try {
       const result = await controller.submitExecution(
         AUTOMATION_FLOW_OPERATION_ID,
-        ({ idempotencyKey, signal }) => executeScheduleNow('manual', cleanFlow(flow), {
-          waitForCompletion: false,
+        ({ idempotencyKey, signal }) => executeProfileTaskFlow(profileId, cleanFlow(flow), {
           idempotencyKey,
-          profileId,
           signal,
         }),
         { scope: AUTOMATION_EXECUTION_SCOPE, profileId },

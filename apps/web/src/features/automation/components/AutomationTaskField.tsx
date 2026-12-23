@@ -8,6 +8,7 @@ import AutomationSelectField from './AutomationSelectField'
 import { asSelectItems } from './automationSelectItems'
 import { AutomationCheckboxField, AutomationFieldLabel, AutomationFieldLegend } from './AutomationFieldControls'
 import InfrastScheduleField from './InfrastScheduleField'
+import DepotMaintainPlanListEditor, { type DepotMaintainPlanItem } from './DepotMaintainPlanListEditor'
 import OperProgressPlansEditor from './OperProgressPlansEditor'
 import ThemeListEditor from './ThemeListEditor'
 import { resolveFieldHelperTooltip } from '../model/taskFieldHelper'
@@ -63,7 +64,13 @@ export default function AutomationTaskField({
 
   return (
     <div className={`automation-param-field is-${field.type}`}>
-      {field.type === 'oper-progress-plans' ? (
+      {field.type === 'depot-plan-list' ? (
+        <DepotMaintainPlanListEditor
+          plans={Array.isArray(task.params.planList) ? task.params.planList as unknown as DepotMaintainPlanItem[] : []}
+          disabled={disabled}
+          onChange={plans => onUpdateParam(taskIndex, 'planList', plans as never)}
+        />
+      ) : field.type === 'oper-progress-plans' ? (
         <OperProgressPlansEditor plans={task.params.plans ?? []} disabled={disabled} onChange={plans => onUpdateParam(taskIndex, 'plans', plans)} />
       ) : field.type === 'theme-list' ? (
         <ThemeListEditor themes={task.params.themes ?? []} disabled={disabled} onChange={themes => onUpdateParam(taskIndex, 'themes', themes)} />

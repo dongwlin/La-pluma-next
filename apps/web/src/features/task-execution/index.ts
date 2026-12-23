@@ -1,14 +1,24 @@
 export {
+  continueRun,
   executeCommand,
   executePredefinedTask,
   executePredefinedTaskArgs,
   getRun,
   getRunSnapshot,
   getTaskStatus,
+  skipRun,
   stopRun,
   stopTask,
+  submitRunStep,
+  submitRunSteps,
 } from './api'
-export type { AgentRequestOptions, TaskConfig } from './api'
+export type {
+  AgentRequestOptions,
+  RunActionData,
+  RunStepInput,
+  SubmitRunOptions,
+  TaskConfig,
+} from './api'
 
 export {
   ExecutionController,
@@ -70,3 +80,6 @@ export type {
   StopRunResult,
   TerminalRunState,
 } from './types'
+
+export { mapRunView } from './api/runMapping'
+export type { WireRunView } from './api/runMapping'

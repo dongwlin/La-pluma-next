@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef } from 'react'
-import { Gauge, LoaderCircle, Package, Plug, RotateCw, Server, SlidersHorizontal, Smartphone, Unplug } from 'lucide-react'
+import { Gauge, LoaderCircle, Plug, RotateCw, SlidersHorizontal, Unplug } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/shared/ui/alert'
 import { Button } from '@/shared/ui/button'
 import { Field, FieldGroup, FieldLabel, FieldTitle } from '@/shared/ui/field'
@@ -80,35 +80,10 @@ export function PreviewSettingsDialog({
     infrastructureLoading,
     infrastructureError,
     onRefreshInfrastructure,
-    onInstall,
-    onToggleServer,
-    onToggleAgent,
   } = infrastructure
-  const infrastructureKnown = infrastructureStatus !== null && infrastructureStatus !== undefined
   const infrastructureBusy = infrastructureLoading !== null && infrastructureLoading !== undefined
   const previewBusy = infrastructureLoading === 'preview' || session.isConnecting
   const canDisconnect = session.mode !== 'off' || previewBusy || !['idle', 'disconnected'].includes(session.status)
-  const serviceActions = [
-    {
-      key: 'server',
-      label: infrastructureStatus?.serverRunning ? '停止服务' : '启动服务',
-      icon: Server,
-      onClick: onToggleServer,
-      disabled: !infrastructureKnown || infrastructureBusy || (!infrastructureStatus?.serverRunning && !automationAvailable),
-      allowWhenUnavailable: !!infrastructureStatus?.serverRunning,
-      loading: infrastructureLoading === 'server',
-    },
-    {
-      key: 'agent',
-      label: infrastructureStatus?.agentRunning ? '停止 Agent' : '连接 Agent',
-      icon: Smartphone,
-      onClick: onToggleAgent,
-      disabled: !infrastructureKnown || infrastructureBusy || (infrastructureStatus?.agentRunning ? false : !infrastructureStatus?.serverRunning || !automationAvailable),
-      allowWhenUnavailable: !!infrastructureStatus?.agentRunning,
-      loading: infrastructureLoading === 'agent',
-    },
-  ] as const
-
   const stats: [string, string | number][] = [
     ['信令', signalingStatusLabels[session.status]],
     ['ICE', session.stats?.iceState || '--'],
@@ -149,9 +124,6 @@ export function PreviewSettingsDialog({
   }
 
   const disconnectLabel = previewBusy ? '取消启动' : '断开'
-  const installLabel = infrastructureLoading === 'install'
-    ? '安装中'
-    : infrastructureStatus?.built ? '重装组件' : '安装组件'
   const reconnectHint = !automationAvailable
     ? automationUnavailableMessage
     : session.mode !== 'live' ? '切换到实时预览后可重连' : '重连预览'
@@ -187,34 +159,13 @@ export function PreviewSettingsDialog({
               </div>
             </Alert>
           )}
-          <div className="grid grid-cols-2 gap-2">
-            {serviceActions.map(action => {
-              const Icon = action.icon
-              return (
-                <Tooltip key={action.key}>
-                  <TooltipTrigger render={<span className="flex" />}>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      className="min-h-11 w-full"
-                      onClick={() => {
-                        if (!action.onClick || (!automationAvailable && !action.allowWhenUnavailable)) return
-                        void action.onClick()
-                      }}
-                      disabled={action.disabled}
-                    >
-                      <Icon data-icon="inline-start" aria-hidden="true" />
-                      {action.loading ? '处理中' : action.label}
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {action.disabled && !automationAvailable ? automationUnavailableMessage : action.label}
-                  </TooltipContent>
-                </Tooltip>
-              )
-            })}
-          </div>
+          {infrastructureStatus && (
+            <p className="text-xs leading-5 text-muted-foreground">
+              快照模式始终可用；实时模式按需使用预装/外部 ScrcpyOverWebRTC 信令服务
+              {infrastructureStatus.serverRunning ? '（当前已就绪）' : '（当前未运行）'}。
+              默认模式：{infrastructureStatus.defaultMode ?? 'snapshot'}，快照间隔 {infrastructureStatus.snapshotIntervalSeconds ?? 10} 秒。
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <Tooltip>
               <TooltipTrigger render={<span className="flex" />}>
@@ -251,24 +202,6 @@ export function PreviewSettingsDialog({
               <TooltipContent>{reconnectHint}</TooltipContent>
             </Tooltip>
           </div>
-          <Tooltip>
-            <TooltipTrigger render={<span className="flex" />}>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="min-h-11 w-full"
-                onClick={() => { void onInstall?.() }}
-                disabled={!automationAvailable || infrastructureBusy || !infrastructureKnown}
-              >
-                <Package data-icon="inline-start" aria-hidden="true" />
-                {installLabel}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              {!automationAvailable ? automationUnavailableMessage : installLabel}
-            </TooltipContent>
-          </Tooltip>
         </section>
 
         <section aria-labelledby={qualityHeadingId} className="flex flex-col gap-3">

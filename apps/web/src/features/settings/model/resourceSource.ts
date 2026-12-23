@@ -24,6 +24,11 @@ export const DEFAULT_RESOURCE_SOURCE_DRAFT: ResourceSourceDraft = {
   source: 'git',
   git: {
     backend: 'git',
+    url: 'https://github.com/MaaAssistantArknights/MaaResource.git',
+    branch: '',
+  },
+  local: {
+    path: '',
   },
   mirrorchyan: {
     cdk: '',
@@ -67,6 +72,7 @@ const isNonNegativeInteger = (value: unknown): value is number => (
 const cloneDraft = (draft: ResourceSourceDraft): ResourceSourceDraft => ({
   ...draft,
   git: { ...draft.git },
+  local: { ...draft.local },
   mirrorchyan: { ...draft.mirrorchyan },
 })
 
@@ -78,6 +84,7 @@ export const normalizeResourceSourceDraft = (value: unknown): ResourceSourceDraf
   const { git, mirrorchyan } = value
   if (!isRecord(git) || !isRecord(mirrorchyan)) return null
   if (!isResourceSourceType(value.source)) return null
+  const local = isRecord(value.local) ? value.local : {}
 
   return {
     autoUpdate: value.autoUpdate === true,
@@ -85,6 +92,11 @@ export const normalizeResourceSourceDraft = (value: unknown): ResourceSourceDraf
     source: value.source,
     git: {
       backend: isGitBackend(git.backend) ? git.backend : 'git',
+      url: typeof git.url === 'string' ? git.url : DEFAULT_RESOURCE_SOURCE_DRAFT.git.url,
+      branch: typeof git.branch === 'string' ? git.branch : '',
+    },
+    local: {
+      path: typeof local.path === 'string' ? local.path : '',
     },
     mirrorchyan: {
       cdk: '',
@@ -105,6 +117,11 @@ export const buildResourceSourcePayload = (draft: ResourceSourceDraft): Record<s
     source: draft.source,
     git: {
       backend: draft.git.backend,
+      url: draft.git.url,
+      branch: draft.git.branch || null,
+    },
+    local: {
+      path: draft.local.path,
     },
     mirrorchyan: {
       checkInterval: draft.mirrorchyan.checkInterval,

@@ -18,6 +18,7 @@ import type {
 
 const SOURCE_LABELS: Record<ResourceSourceType, string> = {
   git: 'Git 仓库',
+  local: '本地目录',
   mirrorchyan: 'MirrorChyan',
 }
 
@@ -143,15 +144,50 @@ export default function ResourceSourcePanel() {
       />
 
       {draft.source === 'git' && (
-        <ConfigFieldSelect
-          id="resource-git-backend"
-          label="Git 后端"
-          value={draft.git.backend}
-          onValueChange={(value) => {
-            updateNow({ git: { backend: value as GitBackend } })
+        <>
+          <ConfigFieldSelect
+            id="resource-git-backend"
+            label="Git 后端"
+            value={draft.git.backend}
+            onValueChange={(value) => {
+              updateNow({ git: { ...draft.git, backend: value as GitBackend } })
+            }}
+            disabled={!loaded || runBusy}
+            items={BACKEND_OPTIONS}
+          />
+          <ConfigFieldInput
+            id="resource-git-url"
+            label="Git 地址"
+            value={draft.git.url}
+            onChange={(event) => {
+              updateNow({ git: { ...draft.git, url: event.target.value } })
+            }}
+            disabled={!loaded || runBusy}
+            placeholder="https://github.com/MaaAssistantArknights/MaaResource.git"
+          />
+          <ConfigFieldInput
+            id="resource-git-branch"
+            label="Git 分支（可选）"
+            value={draft.git.branch}
+            onChange={(event) => {
+              updateNow({ git: { ...draft.git, branch: event.target.value } })
+            }}
+            disabled={!loaded || runBusy}
+            placeholder="留空使用默认分支"
+          />
+        </>
+      )}
+
+      {draft.source === 'local' && (
+        <ConfigFieldInput
+          id="resource-local-path"
+          label="本地资源目录"
+          value={draft.local.path}
+          onChange={(event) => {
+            updateNow({ local: { path: event.target.value } })
           }}
           disabled={!loaded || runBusy}
-          items={BACKEND_OPTIONS}
+          placeholder="/path/to/resource-or-root"
         />
       )}
 

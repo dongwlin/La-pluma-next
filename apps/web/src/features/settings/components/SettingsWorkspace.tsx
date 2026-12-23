@@ -6,6 +6,8 @@ import AppearanceCard from './AppearanceCard'
 import ConfigDirectoryPanel from './ConfigDirectoryPanel'
 import ConnectionConfigPanel from './ConnectionConfigPanel'
 import InstanceOptionsPanel from './InstanceOptionsPanel'
+import OperatorIdentityPanel from './OperatorIdentityPanel'
+import PreviewConfigPanel from './PreviewConfigPanel'
 import ResourceSourcePanel from './ResourceSourcePanel'
 import SettingsSection from './SettingsSection'
 import SettingsSectionNav from './SettingsSectionNav'
@@ -34,6 +36,12 @@ export default function SettingsWorkspace() {
         </SettingsSection>
         <SettingsSection id="appearance">
           <AppearanceCard />
+        </SettingsSection>
+        <SettingsSection id="identity">
+          <OperatorIdentityPanel />
+        </SettingsSection>
+        <SettingsSection id="preview">
+          <PreviewConfigPanel />
         </SettingsSection>
         <SettingsSection id="updates">
           <SettingsUpdatesPanel />

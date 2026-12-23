@@ -95,6 +95,28 @@ const TASK_PARAM_FIELDS: Record<TaskCommandId, TaskParamField[]> = {
   ],
   operprogress: [{ key: 'plans', label: '培养计划', type: 'oper-progress-plans' }],
   switchtheme: [{ key: 'themes', label: '候选主题', type: 'theme-list' }],
+  userdataupdate: [
+    { key: 'updateOperBox', label: '更新干员识别', type: 'checkbox' },
+    { key: 'updateDepot', label: '更新仓库识别', type: 'checkbox' },
+    { key: 'triggerInterval', label: '执行间隔', type: 'select', options: [
+      { value: 'everyTime', label: '每次执行' },
+      { value: 'daily', label: '每日一次' },
+      { value: 'weekly', label: '每周一次' },
+    ] },
+  ],
+  depotmaintain: [
+    { key: 'updateDepot', label: '先更新仓库', type: 'checkbox' },
+    { key: 'skipDuringActivity', label: '活动期间跳过', type: 'checkbox' },
+    { key: 'skipDuringResourceCollection', label: '资源全开活动期间跳过', type: 'checkbox' },
+    { key: 'onlyFirstInsufficientPlan', label: '只执行首个不足计划', type: 'checkbox' },
+    { key: 'sortByProgress', label: '按缺口比例排序', type: 'checkbox' },
+    { key: 'countDualChipAsChipPack', label: '双芯片折算为芯片组', type: 'checkbox' },
+    { key: 'useAutoSeries', label: '自动连战', type: 'checkbox' },
+    { key: 'useMedicine', label: '允许使用理智药', type: 'checkbox' },
+    { key: 'useStone', label: '允许使用源石', type: 'checkbox' },
+    { key: 'useExpiringMedicine', label: '优先使用临期理智药', type: 'checkbox' },
+    { key: 'planList', label: '库存目标计划', type: 'depot-plan-list' },
+  ],
   closedown: [
     { key: 'clientType', label: '客户端类型', type: 'select', options: [
       { value: 'Official', label: '官服' },

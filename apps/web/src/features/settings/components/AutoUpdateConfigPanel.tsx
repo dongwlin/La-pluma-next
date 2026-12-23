@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { ConfigFieldCheckbox, ConfigFieldInput } from './ConfigFieldControls'
+import { ConfigFieldCheckbox } from './ConfigFieldControls'
 import SwitchSettingRow from './SwitchSettingRow'
 import { notify } from '@/shared/notifications'
 import { useSettingsAutoUpdate } from '../hooks/useSettingsAutoUpdate'
@@ -36,26 +36,15 @@ export default function AutoUpdateConfigPanel() {
             transition={{ duration: shouldReduceMotion ? 0.12 : 0.2 }}
           >
             <div className="mt-3.5 flex flex-col gap-3.5">
-              <ConfigFieldInput
-                id="auto-update-time"
-                type="text"
-                label="更新时间"
-                value={autoUpdate.time}
-                onChange={event => updateAutoUpdate({ time: event.target.value })}
-                placeholder="HH:MM"
-              />
               <ConfigFieldCheckbox
                 id="auto-update-core"
                 checked={autoUpdate.updateCore}
                 onCheckedChange={(checked: boolean) => applyUpdate({ updateCore: checked })}
                 label="更新 MaaCore"
               />
-              <ConfigFieldCheckbox
-                id="auto-update-cli"
-                checked={autoUpdate.updateCli}
-                onCheckedChange={(checked: boolean) => applyUpdate({ updateCli: checked })}
-                label="更新 MAA CLI"
-              />
+              <p className="text-xs leading-5 text-tertiary">
+                自动更新由服务端每 6 小时检查一次，仅在设备空闲且没有活动 Run 时触发；不再支持自定义时间与 MAA CLI 更新。
+              </p>
             </div>
           </motion.div>
         )}

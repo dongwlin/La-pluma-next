@@ -4,6 +4,8 @@ export const SETTINGS_SECTION_IDS = [
   ...CONFIG_SECTION_IDS,
   'config-directory',
   'appearance',
+  'identity',
+  'preview',
   'updates',
 ] as const
 
@@ -15,6 +17,8 @@ export const SETTINGS_SECTION_LABELS: Record<SettingsSectionId, string> = {
   instance: '实例',
   'config-directory': '配置目录',
   appearance: '外观',
+  identity: '干员身份',
+  preview: '实时预览',
   updates: '组件更新',
 }
 
