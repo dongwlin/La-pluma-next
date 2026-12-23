@@ -67,6 +67,7 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 	defer func() { _ = instanceLock.Release() }()
+	configuredResourceRoot := resolveResourceRoot(cfg.ResourceDir, cfg.CoreDir)
 	cfg.CoreDir, cfg.ResourceDir = usecase.ResolveActiveMaintenanceDirs(
 		cfg.DataDir, cfg.CoreDir, cfg.ResourceDir, cfg.ResourceDirExplicit,
 	)
@@ -132,7 +133,10 @@ func Run(ctx context.Context, opts Options) error {
 	notifyadapter.RegisterChannels(notificationService)
 	maintenanceService := usecase.NewMaintenanceService(
 		store, maintenanceadapter.New(maintenanceadapter.Options{}), c, logger,
-		usecase.MaintenanceOptions{DataDir: p.DataDir, CoreDir: cfg.CoreDir, ResourceDir: resourceRoot},
+		usecase.MaintenanceOptions{
+			DataDir: p.DataDir, CoreDir: cfg.CoreDir, ResourceDir: resourceRoot,
+			BaseResourceDir: configuredResourceRoot,
+		},
 	)
 	maintenanceService.SetRunRepository(store)
 	restartSignals := make(chan struct{}, 1)

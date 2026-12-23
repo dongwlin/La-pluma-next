@@ -324,7 +324,7 @@ func normalizeSwitchTheme(params map[string]any) (map[string]any, *ParamError) {
 		return nil, paramErr("themes", "SwitchTheme.params.themes 必须是主题名称字符串数组")
 	}
 	list, ok := normalizeStringArray(value)
-	if !ok || len(list) == 0 {
+	if !ok {
 		return nil, paramErr("themes", "SwitchTheme.params.themes 必须是主题名称字符串数组")
 	}
 	for _, theme := range list {

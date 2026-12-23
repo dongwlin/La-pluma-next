@@ -188,6 +188,7 @@ func (s *MaintenanceService) runResourceJob(state *maintenanceJobState) {
 	component := safeMaintenanceComponent(version, "resource")
 	targetDir := filepath.Join(versionsRoot, component)
 	s.setStage(jobID, MaintenanceStageExtracting, nil)
+	s.mergeResourceBase(prepared.StagedDir)
 	if publishErr := publishVersionedDir(prepared.StagedDir, targetDir); publishErr != nil {
 		_ = os.RemoveAll(prepared.StagedDir)
 		s.failJob(jobID, "maintenance.resource_update_failed", "资源版本切换失败")

@@ -18,11 +18,12 @@ import (
 var maintenanceVersionPattern = regexp.MustCompile(`^[vV]?[0-9A-Za-z][0-9A-Za-z._+-]*$`)
 
 type MaintenanceOptions struct {
-	DataDir        string
-	CoreDir        string
-	ResourceDir    string
-	UpdateInterval time.Duration
-	Defaults       map[string]string
+	DataDir         string
+	CoreDir         string
+	ResourceDir     string
+	BaseResourceDir string
+	UpdateInterval  time.Duration
+	Defaults        map[string]string
 }
 
 type maintenanceJobState struct {
@@ -33,15 +34,16 @@ type maintenanceJobState struct {
 }
 
 type MaintenanceService struct {
-	store          SettingsRepository
-	runs           RunRepository
-	port           MaintenancePort
-	clock          clock.Clock
-	logger         *slog.Logger
-	dataDir        string
-	coreDir        string
-	resourceDir    string
-	updateInterval time.Duration
+	store           SettingsRepository
+	runs            RunRepository
+	port            MaintenancePort
+	clock           clock.Clock
+	logger          *slog.Logger
+	dataDir         string
+	coreDir         string
+	resourceDir     string
+	baseResourceDir string
+	updateInterval  time.Duration
 
 	mu          sync.Mutex
 	active      *maintenanceJobState
@@ -60,7 +62,7 @@ func NewMaintenanceService(store SettingsRepository, port MaintenancePort, c clo
 	return &MaintenanceService{
 		store: store, port: port, clock: c, logger: logger,
 		dataDir: opts.DataDir, coreDir: opts.CoreDir, resourceDir: opts.ResourceDir,
-		updateInterval: interval,
+		baseResourceDir: opts.BaseResourceDir, updateInterval: interval,
 	}
 }
 

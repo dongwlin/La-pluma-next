@@ -168,6 +168,10 @@ func jsonInt(value any) (int64, bool) {
 		if math.Trunc(typed) == typed {
 			return int64(typed), true
 		}
+	case int:
+		return int64(typed), true
+	case int32:
+		return int64(typed), true
 	case int64:
 		return typed, true
 	}

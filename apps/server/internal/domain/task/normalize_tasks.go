@@ -267,9 +267,9 @@ func normalizeInfrast(params map[string]any) (map[string]any, *ParamError) {
 	}
 	if drones, ok := params["drones"].(string); ok && drones != "" {
 		switch drones {
-		case "_NotUse", "Money", "SyntheticJade":
+		case "_NotUse", "Money", "SyntheticJade", "CombatRecord", "PureGold", "OriginStone", "Chip":
 		default:
-			return nil, paramErr("drones", "drones 必须是 _NotUse、Money 或 SyntheticJade")
+			return nil, paramErr("drones", "drones 必须是 Core 支持的无人机用途枚举")
 		}
 	}
 	for _, key := range []string{"plan_index"} {

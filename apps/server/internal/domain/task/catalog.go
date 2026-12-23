@@ -126,7 +126,7 @@ type recruitParams struct {
 type infrastParams struct {
 	Mode                  *int     `json:"mode,omitempty" jsonschema:"enum=0,enum=10000,enum=20000,description=0 常规 10000 自定义 20000 队列轮换"`
 	Facility              []string `json:"facility,omitempty"`
-	Drones                string   `json:"drones,omitempty" jsonschema:"enum=_NotUse,enum=Money,enum=SyntheticJade"`
+	Drones                string   `json:"drones,omitempty" jsonschema:"enum=_NotUse,enum=Money,enum=SyntheticJade,enum=CombatRecord,enum=PureGold,enum=OriginStone,enum=Chip"`
 	Threshold             *float64 `json:"threshold,omitempty"`
 	Replenish             *bool    `json:"replenish,omitempty"`
 	Filename              string   `json:"filename,omitempty"`
