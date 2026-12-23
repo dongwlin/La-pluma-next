@@ -70,8 +70,8 @@ func (s *Store) GetSnapshot(ctx context.Context, profileID, kind string) (*useca
 	var record usecase.SnapshotRecord
 	var payload string
 	err := s.SQL.QueryRowContext(ctx,
-		`SELECT kind, captured_at_ms, payload_json FROM recognition_snapshots WHERE profile_id = ? AND kind = ?`,
-		profileID, kind).Scan(&record.Kind, &record.CapturedAtMs, &payload)
+		`SELECT profile_id, kind, captured_at_ms, payload_json, sha256 FROM recognition_snapshots WHERE profile_id = ? AND kind = ?`,
+		profileID, kind).Scan(&record.ProfileID, &record.Kind, &record.CapturedAtMs, &payload, &record.SHA256)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
@@ -80,4 +80,17 @@ func (s *Store) GetSnapshot(ctx context.Context, profileID, kind string) (*useca
 	}
 	record.PayloadJSON = json.RawMessage(payload)
 	return &record, true, nil
+}
+
+func (s *Store) PutSnapshot(ctx context.Context, record usecase.SnapshotRecord) error {
+	_, err := s.SQL.ExecContext(ctx,
+		`INSERT INTO recognition_snapshots(profile_id, kind, captured_at_ms, payload_json, sha256)
+		 VALUES (?, ?, ?, ?, ?)
+		 ON CONFLICT(profile_id, kind) DO UPDATE SET
+		   captured_at_ms = excluded.captured_at_ms,
+		   payload_json = excluded.payload_json,
+		   sha256 = excluded.sha256
+		 WHERE excluded.captured_at_ms >= recognition_snapshots.captured_at_ms`,
+		record.ProfileID, record.Kind, record.CapturedAtMs, string(record.PayloadJSON), record.SHA256)
+	return err
 }

@@ -12,12 +12,15 @@ import (
 )
 
 type coreWaiter struct {
-	ch        chan CoreEvent
-	done      chan struct{}
-	once      sync.Once
-	runID     string
-	stepIndex int
-	profileID string
+	ch                chan CoreEvent
+	done              chan struct{}
+	once              sync.Once
+	runID             string
+	stepIndex         int
+	profileID         string
+	projector         *stepProjector
+	lastProgressFlush int64
+	droppedProgress   int
 }
 
 func (w *coreWaiter) close() {
@@ -27,10 +30,11 @@ func (w *coreWaiter) close() {
 	w.once.Do(func() { close(w.done) })
 }
 
-func (s *RunService) openWaiter(runID string, stepIndex int, profileID string) *coreWaiter {
+func (s *RunService) openWaiter(runID string, stepIndex int, profileID string, step run.Step) *coreWaiter {
 	waiter := &coreWaiter{
 		ch: make(chan CoreEvent, 4096), done: make(chan struct{}),
 		runID: runID, stepIndex: stepIndex, profileID: profileID,
+		projector: newStepProjector(step, profileID, clock.NowMillis(s.clock)),
 	}
 	s.evalMu.Lock()
 	s.waiter = waiter
@@ -73,13 +77,15 @@ func (s *RunService) coreEventPump(ctx context.Context) {
 func (s *RunService) deliverCoreEvent(ctx context.Context, event CoreEvent, writeLog bool) {
 	s.evalMu.Lock()
 	waiter := s.waiter
-	s.evalMu.Unlock()
 	if waiter == nil {
+		s.evalMu.Unlock()
 		return
 	}
 	if writeLog {
 		s.logCoreEvent(ctx, waiter.runID, waiter.stepIndex, waiter.profileID, event)
 	}
+	s.projectCoreEventLocked(ctx, waiter, event)
+	s.evalMu.Unlock()
 	select {
 	case waiter.ch <- event:
 	case <-waiter.done:

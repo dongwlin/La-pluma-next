@@ -196,9 +196,12 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 			Steps:    steps,
 		})
 		stepProfileID := profileIDForStep(snapshot, nextIndex)
-		waiter := s.openWaiter(runID, nextIndex, stepProfileID)
+		waiter := s.openWaiter(runID, nextIndex, stepProfileID, *step)
 		if _, appendErr := s.repo.AppendEvents(ctx, runID, []EventWrite{{Type: run.EventStep, PayloadJSON: stepEvent, AtMs: now}}, rawMessagePtr(progressJSON), now); appendErr != nil {
 			s.closeWaiter(waiter)
+			s.captureProjection(ctx, runID, snapshot, waiter, steps, nextIndex, run.StepFailed, &run.ErrorInfo{
+				Code: "execution.state_persist_failed", Message: "步骤状态保存失败", Retryable: false,
+			}, now)
 			s.finishStepUnknown(ctx, *item, snapshot, steps, nextIndex, &run.ErrorInfo{
 				Code: "execution.state_persist_failed", Message: "步骤状态保存失败", Retryable: false,
 			}, now)
@@ -212,6 +215,7 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 		if connectErr := s.core.EnsureConnection(ctx, connection); connectErr != nil {
 			s.closeWaiter(waiter)
 			info := &run.ErrorInfo{Code: "execution.connect_failed", Message: "Core 未能连接当前设备", Retryable: false}
+			s.captureProjection(ctx, runID, snapshot, waiter, steps, nextIndex, run.StepFailed, info, clock.NowMillis(s.clock))
 			if !s.finishFailedStep(ctx, runID, snapshot, steps, nextIndex, info, "", clock.NowMillis(s.clock), startTimeOf(step)) {
 				return
 			}
@@ -219,6 +223,7 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 		}
 		if s.stopRequestedBeforeStart(ctx, runID, handle) {
 			s.closeWaiter(waiter)
+			s.captureProjection(ctx, runID, snapshot, waiter, steps, nextIndex, run.StepStopped, nil, clock.NowMillis(s.clock))
 			s.finalizePreStartStop(ctx, runID, snapshot, steps, nextIndex, handle)
 			return
 		}
@@ -228,6 +233,7 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 			if resolveErr != nil {
 				s.closeWaiter(waiter)
 				info := &run.ErrorInfo{Code: "execution.task_file_invalid", Message: "任务文件路径不合法", Retryable: false}
+				s.captureProjection(ctx, runID, snapshot, waiter, steps, nextIndex, run.StepFailed, info, clock.NowMillis(s.clock))
 				if !s.finishFailedStep(ctx, runID, snapshot, steps, nextIndex, info, "", clock.NowMillis(s.clock), startTimeOf(step)) {
 					return
 				}
@@ -242,6 +248,7 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 				code = "execution.core_unavailable"
 			}
 			info := &run.ErrorInfo{Code: code, Message: "Core 拒绝启动任务", Retryable: false}
+			s.captureProjection(ctx, runID, snapshot, waiter, steps, nextIndex, run.StepFailed, info, clock.NowMillis(s.clock))
 			if !s.finishFailedStep(ctx, runID, snapshot, steps, nextIndex, info, "", clock.NowMillis(s.clock), startTimeOf(step)) {
 				return
 			}
@@ -249,7 +256,9 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 		}
 		outcome := s.waitTask(ctx, runID, snapshot, steps, nextIndex, handle, waiter)
 		s.closeWaiter(waiter)
-		s.handleOutcome(ctx, runID, snapshot, steps, nextIndex, outcome, clock.NowMillis(s.clock), startTimeOf(step))
+		finishedNow := clock.NowMillis(s.clock)
+		s.captureProjection(ctx, runID, snapshot, waiter, steps, nextIndex, outcome.state, outcome.err, finishedNow)
+		s.handleOutcome(ctx, runID, snapshot, steps, nextIndex, outcome, finishedNow, startTimeOf(step))
 		if outcome.state == run.StepSucceeded && snapshot.PauseAfterEach && outcome.stopMode == "" {
 			remaining := false
 			for _, candidate := range steps {

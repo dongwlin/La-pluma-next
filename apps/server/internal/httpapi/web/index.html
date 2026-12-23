@@ -29,6 +29,11 @@
   <nav class="tabs" id="tabs">
     <button type="button" data-tab="daily" class="active">日常</button>
     <button type="button" data-tab="runs">运行</button>
+    <button type="button" data-tab="copilot">作业</button>
+    <button type="button" data-tab="roguelike">肉鸽</button>
+    <button type="button" data-tab="training">养成</button>
+    <button type="button" data-tab="data">数据</button>
+    <button type="button" data-tab="infrast">基建</button>
     <button type="button" data-tab="logs">日志</button>
     <button type="button" data-tab="settings">设置</button>
     <button type="button" data-tab="device">设备</button>
@@ -141,6 +146,197 @@
           </div>
           <div id="run-detail" class="detail"></div>
         </div>
+      </div>
+    </section>
+
+
+    <section id="view-copilot" class="view" hidden>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2>查找或导入作业</h2>
+            <div class="actions">
+              <button type="button" id="copilot-import-btn">导入本地文件</button>
+              <input id="copilot-file-input" type="file" accept=".json,application/json" hidden>
+            </div>
+          </div>
+          <form id="copilot-search-form" class="form-grid">
+            <label>关键词 <input name="query" placeholder="标题/作者"></label>
+            <label>关卡 <input name="stage" placeholder="1-7 / PR-C-1"></label>
+            <label>干员 <input name="operator" placeholder="干员名,~排除"></label>
+            <label>排序
+              <select name="orderBy">
+                <option value="hot">热度</option>
+                <option value="latest">最新</option>
+                <option value="views">访问量</option>
+              </select>
+            </label>
+            <div class="wide actions"><button type="submit" class="primary">搜索</button></div>
+          </form>
+          <details class="subform">
+            <summary>作业集展开</summary>
+            <form id="copilot-set-form" class="form-grid">
+              <label>作业集 ID <input name="setId" placeholder="数字 ID"></label>
+              <label>难度
+                <select name="raid">
+                  <option value="normal">normal</option>
+                  <option value="raid">raid</option>
+                  <option value="both">both</option>
+                  <option value="auto">auto</option>
+                </select>
+              </label>
+              <div class="wide actions"><button type="submit">展开</button></div>
+            </form>
+          </details>
+          <div id="copilot-search-results" class="list"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>作业队列</h2>
+            <div class="actions">
+              <select id="copilot-run-mode">
+                <option value="continuous">连续</option>
+                <option value="manual">手动确认</option>
+              </select>
+              <button type="button" id="copilot-queue-run" class="primary">执行队列</button>
+              <button type="button" id="copilot-queue-clear">清空</button>
+            </div>
+          </div>
+          <div id="copilot-queue-list" class="list"></div>
+          <div id="copilot-detail" class="detail"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-roguelike" class="view" hidden>
+      <div class="card">
+        <div class="card-head">
+          <h2>集成战略 / 生息演算</h2>
+          <button type="button" id="roguelike-open-runs">查看运行详情</button>
+        </div>
+        <form id="roguelike-form" class="form-grid">
+          <label>任务类型
+            <select name="type">
+              <option value="Roguelike">Roguelike</option>
+              <option value="Reclamation">Reclamation</option>
+            </select>
+          </label>
+          <label>主题 <select name="theme" id="roguelike-theme"></select></label>
+          <label>模式 <input name="mode" type="number" value="0"></label>
+          <label class="wide">参数 JSON（会与主题/模式合并）
+            <textarea name="params" rows="4">{}</textarea>
+          </label>
+          <div class="wide actions"><button type="submit" class="primary">启动任务</button></div>
+        </form>
+        <div id="roguelike-options" class="detail"></div>
+      </div>
+    </section>
+
+    <section id="view-training" class="view" hidden>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2>养成队列</h2>
+            <div class="actions"><button type="button" id="training-refresh">刷新</button></div>
+          </div>
+          <div id="training-context" class="muted"></div>
+          <div id="training-queue" class="list"></div>
+          <form id="training-settings-form" class="form-grid">
+            <label><input name="autoSwitch" type="checkbox"> 自动切换</label>
+            <label><input name="notifyOnComplete" type="checkbox"> 完成后通知</label>
+            <label>理智药 <input name="useMedicine" type="number" min="0" value="0"></label>
+            <label>源石 <input name="useStone" type="number" min="0" value="0"></label>
+            <div class="wide actions"><button type="submit">保存设置</button></div>
+          </form>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>候选干员与计划</h2>
+            <div class="actions">
+              <button type="button" id="training-plan-btn">生成计划</button>
+              <button type="button" id="training-apply-btn" class="primary">应用计划</button>
+            </div>
+          </div>
+          <div class="actions">
+            <input id="training-operator-search" placeholder="搜索干员">
+            <select id="training-operator-status">
+              <option value="trainable">可养成</option>
+              <option value="owned">已拥有</option>
+              <option value="all">全部</option>
+            </select>
+            <select id="training-plan-mode">
+              <option value="current">仅队首</option>
+              <option value="all">全部队列</option>
+            </select>
+          </div>
+          <div id="training-operators" class="list"></div>
+          <div id="training-plan" class="detail"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-data" class="view" hidden>
+      <div class="card">
+        <div class="card-head">
+          <h2>识别快照</h2>
+          <div class="actions">
+            <button type="button" id="data-run-depot">执行仓库识别</button>
+            <button type="button" id="data-run-operbox">执行干员识别</button>
+            <button type="button" id="data-refresh">刷新全部</button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div><h3>仓库</h3><div id="data-depot" class="detail"></div></div>
+          <div><h3>干员</h3><div id="data-operbox" class="detail"></div></div>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2>掉落统计</h2>
+            <div class="actions">
+              <select id="data-drop-group">
+                <option value="item">按物品</option>
+                <option value="stage">按关卡</option>
+              </select>
+              <input id="data-drop-days" type="number" min="1" max="365" value="7">
+              <button type="button" id="data-drop-refresh">刷新</button>
+            </div>
+          </div>
+          <div id="data-drop-stats" class="detail"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>今日开放关卡与活动</h2>
+            <button type="button" id="data-stages-refresh">刷新</button>
+          </div>
+          <div id="data-stages" class="detail"></div>
+          <div id="data-activity" class="detail"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>掉落记录</h2>
+          <button type="button" id="data-drops-refresh">刷新</button>
+        </div>
+        <div id="data-drops" class="log-table-wrap"></div>
+      </div>
+    </section>
+
+    <section id="view-infrast" class="view" hidden>
+      <div class="card">
+        <div class="card-head">
+          <h2>基建排班文件</h2>
+          <div class="actions">
+            <input id="infrast-name" placeholder="新文件名.json">
+            <button type="button" id="infrast-new">新建</button>
+            <button type="button" id="infrast-refresh">刷新</button>
+          </div>
+        </div>
+        <div id="infrast-list" class="list"></div>
+        <label class="muted">排班文档 JSON</label>
+        <textarea id="infrast-document" rows="16"></textarea>
+        <div class="actions"><button type="button" id="infrast-save" class="primary">保存</button></div>
       </div>
     </section>
 

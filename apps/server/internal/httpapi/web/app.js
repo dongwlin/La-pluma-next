@@ -20,6 +20,17 @@ const state = {
   runPollTimer: null,
   toastTimer: null,
   screenshotUrl: null,
+  copilotResults: [],
+  copilotQueue: [],
+  copilotSet: null,
+  copilotDetail: null,
+  training: null,
+  trainingOperators: [],
+  trainingPlan: null,
+  trainingApplyResult: null,
+  data: {},
+  infrastSchedules: [],
+  infrastName: '',
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -176,6 +187,11 @@ function switchTab(tab) {
   if (tab === 'device') loadDevice().catch(showError);
   if (tab === 'daily') loadDaily().catch(showError);
   if (tab === 'runs') { loadRuns().catch(showError); startRunPolling(); }
+  if (tab === 'copilot') { renderCopilotSearch(); renderCopilotQueue(); }
+  if (tab === 'roguelike') { updateRoguelikeThemes(); renderRoguelikeOptions(); }
+  if (tab === 'training') { loadTraining().catch(showError); }
+  if (tab === 'data') { loadData().catch(showError); }
+  if (tab === 'infrast') { loadInfrast().catch(showError); }
   if (tab === 'logs') { if (!state.logItems.length) searchLogs(true).catch(showError); }
   if (tab === 'settings') { renderSettingsOperators(); }
 }
@@ -568,8 +584,9 @@ function renderRunDetail() {
       <div class="kv"><small>finishedAt</small>${esc(run.finishedAt || '—')}</div>
     </div>
     ${progressHtml}
+    ${renderStructuredProgress(run.progress)}
     <h3>步骤</h3>${renderRunSteps(run)}
-    ${run.result ? `<h3>结果</h3><pre>${esc(JSON.stringify(run.result, null, 2))}</pre>` : ''}
+    ${run.result ? `<h3>结果</h3>${renderRunResult(run.result)}` : ''}
     ${run.error ? `<h3>错误</h3><pre>${esc(JSON.stringify(run.error, null, 2))}</pre>` : ''}
     ${run.recovery ? `<h3>恢复信息</h3><pre>${esc(JSON.stringify(run.recovery, null, 2))}</pre>` : ''}
     <h3>事件</h3><ul class="timeline">${eventsHtml || '<li class="muted">暂无事件</li>'}</ul>
@@ -714,6 +731,655 @@ async function saveSettings() {
   showToast('设置已保存');
 }
 
+
+function localDateString(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return year + '-' + month + '-' + day;
+}
+
+function fmtValue(value) {
+  if (value === null || value === undefined) return '未观测';
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
+}
+
+async function ensureProfile() {
+  if (!state.profiles.length) await loadDaily();
+  const profile = activeProfile();
+  if (!profile) throw new Error('请先创建执行配置');
+  return profile;
+}
+
+async function createRun(steps, extra = {}) {
+  const profile = await ensureProfile();
+  const key = 'ui-' + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(16).slice(2));
+  const body = Object.assign({ profileId: profile.id, steps, onFailure: 'stop' }, extra);
+  const run = await api('/api/runs', { method: 'POST', headers: { 'Idempotency-Key': key }, body });
+  showToast('已创建 Run：' + run.id);
+  return run;
+}
+
+function renderCopilotDetail() {
+  const container = $('#copilot-detail');
+  const detail = state.copilotDetail;
+  if (!detail) { container.innerHTML = ''; return; }
+  container.innerHTML = `<h3>作业详情</h3>
+    <div class="kv-grid">
+      <div class="kv"><small>标题</small>${esc(detail.title || '')}</div>
+      <div class="kv"><small>关卡</small>${esc(detail.stage || '—')} · ${esc(detail.stageId || '')}</div>
+      <div class="kv"><small>难度</small>${esc(detail.recommendedMode || '—')}</div>
+      <div class="kv"><small>干员</small>${esc(detail.operators || '—')}</div>
+    </div>
+    ${detail.details ? `<pre>${esc(detail.details)}</pre>` : ''}`;
+}
+
+function renderCopilotSearch() {
+  const container = $('#copilot-search-results');
+  if (state.copilotSet) {
+    const set = state.copilotSet;
+    const entries = Array.isArray(set.entries) ? set.entries : [];
+    container.innerHTML = `<div class="item"><div class="item-head"><span class="item-title">作业集：${esc(set.name || set.setId)}</span><span class="muted">${esc(set.setId)} · ${esc(set.raid)}</span></div>
+      <div class="muted">展开条目 ${entries.length}</div></div>` +
+      (set.items || []).map((item) => {
+        const itemEntries = entries.filter((entry) => entry.itemIndex === (set.items || []).indexOf(item));
+        return `<div class="item">
+          <div class="item-head"><span class="item-title">${esc(item.name || ('作业 #' + item.id))}</span>
+            <span class="actions"><button type="button" data-copilot-view="${esc(String(item.id))}">详情</button><button type="button" data-copilot-add="${esc(String(item.id))}" data-copilot-title="${esc(item.name || '')}" data-copilot-stage="${esc(item.stage || '')}">加入队列</button></span></div>
+          <div class="muted">${esc(item.stage || item.stageId || '—')} · ${esc(item.operators || '')}</div>
+          <div class="muted">${itemEntries.map((entry) => esc(entry.mode) + (entry.completed ? ' 已完成' : '')).join(' / ')}</div>
+        </div>`;
+      }).join('') || '<div class="item muted">作业集为空。</div>';
+    return;
+  }
+  if (!state.copilotResults.length) {
+    container.innerHTML = '<div class="item muted">输入条件搜索作业站，或导入本地作业文件。</div>';
+    return;
+  }
+  container.innerHTML = state.copilotResults.map((item) => `<div class="item">
+    <div class="item-head"><span class="item-title">${esc(item.title || ('作业 ' + item.id))}</span>
+      <span class="actions">
+        <button type="button" data-copilot-view="${esc(String(item.id))}">详情</button>
+        <button type="button" data-copilot-add="${esc(String(item.id))}" data-copilot-title="${esc(item.title || '')}" data-copilot-stage="${esc(item.stageCode || item.stageId || '')}">加入队列</button>
+      </span>
+    </div>
+    <div class="muted">${esc(item.stageCode || item.stageId || '—')} · 作者 ${esc(item.uploader || '—')} · 热度 ${esc(item.hotScore ?? 0)} · 访问 ${esc(item.views ?? 0)}</div>
+    <div class="muted">${esc((item.operators || []).join('、'))}</div>
+  </div>`).join('');
+}
+
+function renderCopilotQueue() {
+  const container = $('#copilot-queue-list');
+  if (!state.copilotQueue.length) {
+    container.innerHTML = '<div class="item muted">队列为空。</div>';
+    return;
+  }
+  container.innerHTML = state.copilotQueue.map((item, index) => `<div class="item">
+    <div class="item-head"><span class="item-title">${esc(item.title || item.id)}</span>
+      <span class="actions"><span class="muted">${esc(item.stage || '')}${item.isRaid ? ' · 突袭' : ''}</span><button type="button" class="danger" data-copilot-remove="${index}">移除</button></span></div>
+    <div class="muted">${esc(item.filename)}</div>
+  </div>`).join('');
+}
+
+async function searchCopilots() {
+  const form = $('#copilot-search-form');
+  const data = new FormData(form);
+  const params = new URLSearchParams();
+  for (const key of ['query', 'stage', 'operator', 'orderBy']) {
+    const value = String(data.get(key) || '').trim();
+    if (value) params.set(key, value);
+  }
+  params.set('limit', '20');
+  const result = await api('/api/copilots?' + params.toString());
+  state.copilotSet = null;
+  state.copilotResults = result.copilots || [];
+  renderCopilotSearch();
+  showToast('找到 ' + state.copilotResults.length + ' 个作业');
+}
+
+async function showCopilotDetail(id) {
+  const detail = await api('/api/copilots/' + encodeURIComponent(id));
+  state.copilotDetail = detail;
+  renderCopilotDetail();
+  return detail;
+}
+
+async function addCopilotToQueue(id, title, stage) {
+  const detail = await showCopilotDetail(id);
+  if (!detail.content || typeof detail.content !== 'object') throw new Error('作业内容为空，无法导入');
+  const imported = await api('/api/copilots/import', {
+    method: 'POST',
+    body: { name: 'prts-' + id + '.json', content: JSON.stringify(detail.content) },
+  });
+  state.copilotQueue.push({
+    id: String(id), title: detail.title || title || ('作业 ' + id),
+    stage: detail.stage || stage || '', filename: imported.path, isRaid: false,
+  });
+  renderCopilotQueue();
+  showToast('已加入队列：' + (detail.title || id));
+}
+
+async function importCopilotFile(file) {
+  const content = await file.text();
+  const saved = await api('/api/copilots/import', {
+    method: 'POST', body: { name: file.name, content },
+  });
+  state.copilotQueue.push({
+    id: saved.id, title: file.name, stage: saved.stage || '', filename: saved.path, isRaid: false,
+  });
+  renderCopilotQueue();
+  showToast('已导入作业文件：' + file.name);
+}
+
+async function expandCopilotSet() {
+  const form = $('#copilot-set-form');
+  const data = new FormData(form);
+  const setId = String(data.get('setId') || '').trim();
+  if (!setId) throw new Error('请输入作业集 ID');
+  const raid = String(data.get('raid') || 'normal');
+  const profile = await ensureProfile();
+  const params = new URLSearchParams({ raid, profileId: profile.id });
+  const result = await api('/api/copilot-sets/' + encodeURIComponent(setId) + '?' + params.toString());
+  state.copilotSet = result;
+  state.copilotResults = [];
+  renderCopilotSearch();
+  showToast('已展开作业集：' + (result.name || setId));
+}
+
+async function runCopilotQueue() {
+  if (!state.copilotQueue.length) throw new Error('作业队列为空');
+  const mode = $('#copilot-run-mode').value || 'continuous';
+  const steps = state.copilotQueue.map((item) => {
+    const params = { formation: false, ignore_requirements: true, use_sanity_potion: false, loop_times: 1 };
+    if (item.isRaid) {
+      params.copilot_list = [{ filename: item.filename, stage_name: item.stage || '', is_raid: true, id: 0 }];
+    } else {
+      params.filename = item.filename;
+    }
+    return { name: item.title, type: 'Copilot', params };
+  });
+  const run = await createRun(steps, { pauseAfterEach: mode === 'manual' });
+  switchTab('runs');
+  await loadRunDetail(run.id);
+}
+
+function updateRoguelikeThemes() {
+  const form = $('#roguelike-form');
+  if (!form) return;
+  const type = form.type.value || 'Roguelike';
+  const themeSelect = $('#roguelike-theme');
+  const previous = themeSelect.value;
+  const themes = type === 'Reclamation'
+    ? ['Tales', 'RelaunchAnchor']
+    : ['Phantom', 'Mizuki', 'Sami', 'Sarkaz', 'JieGarden', 'BlackFlow'];
+  themeSelect.innerHTML = themes.map((theme) => `<option value="${esc(theme)}">${esc(theme)}</option>`).join('');
+  if (themes.includes(previous)) themeSelect.value = previous;
+  if (form.dataset.lastType !== type) {
+    form.dataset.lastType = type;
+    applyRoguelikeExample();
+  }
+}
+
+function applyRoguelikeExample() {
+  const form = $('#roguelike-form');
+  if (!form) return;
+  const type = form.type.value || 'Roguelike';
+  const theme = $('#roguelike-theme').value;
+  const info = state.taskTypes.find((item) => item.type === type);
+  const params = info && info.examples && info.examples[0] ? JSON.parse(JSON.stringify(info.examples[0].params || {})) : {};
+  params.theme = theme;
+  params.mode = Number(form.mode.value || 0);
+  form.params.value = JSON.stringify(params, null, 2);
+}
+
+function renderRoguelikeOptions() {
+  const form = $('#roguelike-form');
+  const container = $('#roguelike-options');
+  if (!form || !container) return;
+  const type = form.type.value || 'Roguelike';
+  const info = state.taskTypes.find((item) => item.type === type);
+  container.innerHTML = info ? `<h3>${esc(info.title || type)}</h3><div class="muted">${esc(info.description || '')}</div>` : '';
+}
+
+async function submitRoguelike() {
+  const form = $('#roguelike-form');
+  const type = form.type.value || 'Roguelike';
+  let params;
+  try { params = JSON.parse(form.params.value || '{}'); } catch { throw new Error('参数 JSON 无效'); }
+  if (!params || typeof params !== 'object' || Array.isArray(params)) throw new Error('参数必须是 JSON 对象');
+  const theme = $('#roguelike-theme').value;
+  if (theme) params.theme = theme;
+  if (String(form.mode.value || '') !== '') params.mode = Number(form.mode.value);
+  const info = state.taskTypes.find((item) => item.type === type);
+  const run = await createRun([{ name: info ? info.title : type, type, params }]);
+  switchTab('runs');
+  await loadRunDetail(run.id);
+}
+
+async function loadTrainingOperators(profileId) {
+  const status = $('#training-operator-status').value || 'trainable';
+  const params = new URLSearchParams({ profileId, status });
+  const result = await api('/api/training/operators?' + params.toString());
+  state.trainingOperators = result.operators || [];
+}
+
+function renderTrainingQueue() {
+  const snapshot = state.training;
+  const container = $('#training-queue');
+  const context = $('#training-context');
+  if (!snapshot) {
+    container.innerHTML = '<div class="item muted">尚未读取队列。</div>';
+    return;
+  }
+  context.textContent = `配置 ${snapshot.profileId.slice(0, 8)} · 游戏日 ${snapshot.gameDate} · ${snapshot.clientType} · revision ${(snapshot.revision || '').slice(0, 12)} · 流程同步 ${snapshot.flowSync?.status || '未应用'}`;
+  const settings = snapshot.settings || {};
+  const form = $('#training-settings-form');
+  form.autoSwitch.checked = settings.autoSwitch !== false;
+  form.notifyOnComplete.checked = settings.notifyOnComplete !== false;
+  form.useMedicine.value = settings.useMedicine ?? 0;
+  form.useStone.value = settings.useStone ?? 0;
+  if (!snapshot.queue.length) {
+    container.innerHTML = '<div class="item muted">养成队列为空。</div>';
+    return;
+  }
+  container.innerHTML = snapshot.queue.map((item, index) => `<div class="item">
+    <div class="item-head"><span class="item-title">${esc(item.operator.name || item.operatorId)} <span class="chip">${esc(item.operator.profession || '')}</span></span>
+      <span class="actions">
+        <button type="button" data-training-move="up" data-index="${index}" ${index === 0 ? 'disabled' : ''}>上移</button>
+        <button type="button" data-training-move="down" data-index="${index}" ${index === snapshot.queue.length - 1 ? 'disabled' : ''}>下移</button>
+        <button type="button" class="danger" data-training-remove="${index}">移除</button>
+      </span></div>
+    <div class="muted">精 ${esc(item.currentElite)} → 精 ${esc(item.targetElite)} · 进度 ${esc(item.progress)}% · ${item.isComplete ? '材料已齐' : '材料未齐'}</div>
+    <div class="muted">${(item.materials || []).map((material) => esc(material.name) + ' ' + esc(material.stillNeeded) + '/' + esc(material.needed)).join('；') || '无材料数据'}</div>
+  </div>`).join('');
+}
+
+function renderTrainingOperators() {
+  const container = $('#training-operators');
+  const search = ($('#training-operator-search').value || '').trim().toLowerCase();
+  const queued = new Set((state.training?.queue || []).map((item) => item.operatorId));
+  const filtered = state.trainingOperators.filter((operator) => !search
+    || String(operator.name || '').toLowerCase().includes(search)
+    || String(operator.id || '').toLowerCase().includes(search));
+  const shown = filtered.slice(0, 80);
+  if (!shown.length) {
+    container.innerHTML = '<div class="item muted">没有符合条件的干员。</div>';
+    return;
+  }
+  container.innerHTML = shown.map((operator) => `<div class="item">
+    <div class="item-head"><span class="item-title">${esc(operator.name)} <span class="chip">${esc(operator.rarity ? '★' + operator.rarity : '')}</span> <span class="muted">${esc(operator.profession || '')}</span></span>
+      <span class="actions">${operator.canTrain ? `<button type="button" data-training-add="${esc(operator.id)}" ${queued.has(operator.id) ? 'disabled' : ''}>${queued.has(operator.id) ? '已在队列' : '添加'}</button>` : `<span class="muted">${esc(operator.disabledReason || operator.ownership)}</span>`}</span></div>
+    <div class="muted">${esc(operator.id)} · ${esc(operator.ownership)} · 精 ${esc(operator.currentElite)} · 等级 ${esc(operator.currentLevel)}</div>
+  </div>`).join('') + (filtered.length > shown.length ? `<div class="muted">还有 ${filtered.length - shown.length} 个候选，请细化搜索。</div>` : '');
+}
+
+function renderTrainingPlan() {
+  const container = $('#training-plan');
+  const applyResult = state.trainingApplyResult;
+  const plan = state.trainingPlan;
+  let html = '';
+  if (applyResult) {
+    html += `<h3>应用结果</h3><div class="kv-grid">
+      <div class="kv"><small>成功</small>${applyResult.success ? '是' : '否'}</div>
+      <div class="kv"><small>关卡数</small>${esc(applyResult.stageCount)}</div>
+      <div class="kv"><small>流程同步</small>${esc(applyResult.flowSync?.status || '')}</div>
+      <div class="kv"><small>同步消息</small>${esc(applyResult.flowSync?.error || '')}</div>
+    </div>`;
+  }
+  if (!plan) {
+    container.innerHTML = html + '<div class="muted">尚未生成计划。</div>';
+    return;
+  }
+  html += `<h3>养成计划</h3><div class="kv-grid">
+    <div class="kv"><small>模式</small>${esc(plan.mode)}</div>
+    <div class="kv"><small>总理智</small>${esc(plan.totalSanity)}</div>
+    <div class="kv"><small>预计分钟</small>${esc(plan.estimatedTime ?? 0)}</div>
+    <div class="kv"><small>队列 revision</small>${esc((plan.queueRevision || '').slice(0, 12))}</div>
+  </div>`;
+  if (plan.warnings && plan.warnings.length) {
+    html += `<div class="item"><strong>警告</strong><div class="muted">${plan.warnings.map(esc).join('<br>')}</div></div>`;
+  }
+  const stages = Array.isArray(plan.stages) ? plan.stages : [];
+  if (stages.length) {
+    html += `<table><thead><tr><th>关卡</th><th>次数</th><th>理智</th><th>开放</th><th>来源</th><th>材料</th></tr></thead><tbody>${stages.map((stage) => `<tr>
+      <td>${esc(stage.stage)}</td><td>${esc(stage.totalTimes)}</td><td>${esc(stage.sanity)}</td><td>${stage.isOpen ? '开放' : '关闭'}</td><td>${esc(stage.dataSource)}</td>
+      <td>${(stage.materials || []).map((material) => esc(material.name) + '×' + esc(material.count)).join('、')}</td>
+    </tr>`).join('')}</tbody></table>`;
+  }
+  container.innerHTML = html;
+}
+
+async function loadTraining() {
+  const profile = await ensureProfile();
+  state.training = await api('/api/training/queue?profileId=' + encodeURIComponent(profile.id));
+  await loadTrainingOperators(profile.id);
+  renderTrainingQueue();
+  renderTrainingOperators();
+  renderTrainingPlan();
+}
+
+function trainingQueuePayload(queue) {
+  return queue.map((item, index) => ({
+    operatorId: item.operatorId, currentElite: item.currentElite ?? 0, targetElite: item.targetElite ?? 2,
+    priority: index + 1, status: item.status || 'pending', addedAt: item.addedAt || new Date().toISOString(),
+  }));
+}
+
+async function saveTrainingQueue(queue) {
+  const profile = await ensureProfile();
+  state.training = await api('/api/training/queue?profileId=' + encodeURIComponent(profile.id), {
+    method: 'PUT',
+    body: { profileId: profile.id, revision: state.training?.revision, queue: trainingQueuePayload(queue) },
+  });
+  renderTrainingQueue();
+  await loadTrainingOperators(profile.id);
+  renderTrainingOperators();
+}
+
+async function mutateTrainingQueue(action, index) {
+  const queue = (state.training?.queue || []).slice();
+  if (action === 'remove') queue.splice(index, 1);
+  if (action === 'up' && index > 0) { const item = queue.splice(index, 1)[0]; queue.splice(index - 1, 0, item); }
+  if (action === 'down' && index < queue.length - 1) { const item = queue.splice(index, 1)[0]; queue.splice(index + 1, 0, item); }
+  await saveTrainingQueue(queue);
+}
+
+async function addTrainingOperator(operatorId) {
+  const queue = (state.training?.queue || []).slice();
+  if (queue.some((item) => item.operatorId === operatorId)) throw new Error('干员已在队列中');
+  const candidate = state.trainingOperators.find((item) => item.id === operatorId);
+  queue.push({
+    operatorId, currentElite: candidate?.currentElite || 0, targetElite: 2,
+    status: 'pending', addedAt: new Date().toISOString(),
+  });
+  await saveTrainingQueue(queue);
+  showToast('已添加干员：' + (candidate?.name || operatorId));
+}
+
+async function saveTrainingSettings() {
+  const profile = await ensureProfile();
+  const form = $('#training-settings-form');
+  const settings = Object.assign({}, state.training?.settings || {}, {
+    autoSwitch: form.autoSwitch.checked, notifyOnComplete: form.notifyOnComplete.checked,
+    useMedicine: Number(form.useMedicine.value || 0), useStone: Number(form.useStone.value || 0),
+  });
+  state.training = await api('/api/training/queue?profileId=' + encodeURIComponent(profile.id), {
+    method: 'PUT',
+    body: { profileId: profile.id, revision: state.training?.revision, settings },
+  });
+  renderTrainingQueue();
+  showToast('养成设置已保存');
+}
+
+async function generateTrainingPlan() {
+  const profile = await ensureProfile();
+  const mode = $('#training-plan-mode').value || 'current';
+  state.trainingPlan = await api('/api/training/plan', {
+    method: 'POST', body: { profileId: profile.id, mode },
+  });
+  state.trainingApplyResult = null;
+  renderTrainingPlan();
+  showToast('养成计划已生成');
+}
+
+async function applyTrainingPlan() {
+  if (!state.trainingPlan) throw new Error('请先生成计划');
+  const profile = await ensureProfile();
+  const result = await api('/api/training/apply', {
+    method: 'POST',
+    body: { profileId: profile.id, plan: state.trainingPlan, settings: state.training?.settings },
+  });
+  state.trainingApplyResult = result;
+  await loadTraining().catch(() => {});
+  if (result.profile) {
+    state.profiles = state.profiles.map((item) => item.id === result.profile.id ? result.profile : item);
+    renderProfiles();
+    state.currentTaskFlow = Array.isArray(result.profile.taskFlow) ? result.profile.taskFlow : state.currentTaskFlow;
+    renderTaskFlow();
+  }
+  showToast(result.success ? '养成计划已应用' : '计划已写入，但任务流程同步失败', !result.success);
+}
+
+function renderDepotData(depot) {
+  const container = $('#data-depot');
+  if (!depot) { container.innerHTML = '<div class="muted">读取失败</div>'; return; }
+  const items = depot.items || [];
+  container.innerHTML = `<div class="kv-grid"><div class="kv"><small>识别时间</small>${esc(depot.capturedAt || '未识别')}</div><div class="kv"><small>物品数</small>${esc(depot.itemCount || items.length)}</div></div>` +
+    (items.length ? `<table><thead><tr><th>ID</th><th>名称</th><th>数量</th></tr></thead><tbody>${items.slice(0, 120).map((item) => `<tr><td>${esc(item.id)}</td><td>${esc(item.name)}</td><td>${esc(item.count)}</td></tr>`).join('')}</tbody></table>` : '<div class="muted">尚未识别仓库。</div>');
+}
+
+function renderOperBoxData(operbox) {
+  const container = $('#data-operbox');
+  if (!operbox) { container.innerHTML = '<div class="muted">读取失败</div>'; return; }
+  const data = operbox.data || [];
+  container.innerHTML = `<div class="kv-grid"><div class="kv"><small>识别时间</small>${esc(operbox.capturedAt || '未识别')}</div><div class="kv"><small>识别状态</small>${esc(operbox.recognition?.status || 'missing')}</div><div class="kv"><small>已拥有 / 总数</small>${esc(operbox.operCount || 0)} / ${esc(operbox.operTotal || 0)}</div></div>` +
+    (data.length ? `<table><thead><tr><th>ID</th><th>名称</th><th>精级</th><th>等级</th><th>潜能</th></tr></thead><tbody>${data.slice(0, 120).map((item) => `<tr><td>${esc(item.id)}</td><td>${esc(item.name)}</td><td>${esc(item.elite ?? 0)}</td><td>${esc(item.level ?? 0)}</td><td>${esc(item.potential ?? 0)}</td></tr>`).join('')}</tbody></table>` : '<div class="muted">尚未识别干员。</div>');
+}
+
+function renderStagesData(stages) {
+  const container = $('#data-stages');
+  if (!stages) { container.innerHTML = '<div class="muted">读取失败</div>'; return; }
+  container.innerHTML = `<div class="kv-grid"><div class="kv"><small>游戏日</small>${esc(stages.gameDate)}</div><div class="kv"><small>客户端</small>${esc(stages.clientType)}</div><div class="kv"><small>资源全开</small>${stages.allResourceStagesOpen ? '是' : '否'}</div></div>
+    <div class="muted">开放：${(stages.open || []).map((item) => esc(item.stage) + '(' + esc(item.name) + ')').join('、') || '无'}</div>
+    <div class="muted">关闭：${(stages.closed || []).map((item) => esc(item.stage) + '(' + esc(item.name) + ')').join('、') || '无'}</div>`;
+}
+
+function renderActivityData(activity) {
+  const container = $('#data-activity');
+  if (!activity) { container.innerHTML = '<div class="muted">读取失败</div>'; return; }
+  const activities = Array.isArray(activity.activities) ? activity.activities : [];
+  container.innerHTML = `<h3>活动</h3><div class="kv-grid">
+    <div class="kv"><small>状态</small>${esc(activity.status)}</div>
+    <div class="kv"><small>活动</small>${esc(activity.name || '—')}</div>
+    <div class="kv"><small>资源全开</small>${activity.resourceCollection?.open ? '是' : '否'}</div>
+    <div class="kv"><small>更新时间</small>${activity.dataUpdatedAt ? new Date(activity.dataUpdatedAt).toLocaleString() : '—'}</div>
+  </div>` + (activities.length ? `<div class="muted">${activities.map((item) => esc(item.name || item.code) + ' · ' + (item.stages || []).slice(0, 8).join(',')).join('<br>')}</div>` : '') + (activity.failure ? `<div class="muted">${esc(activity.failure.message)}</div>` : '');
+}
+
+function renderDropStats(stats) {
+  const container = $('#data-drop-stats');
+  if (!stats) { container.innerHTML = '<div class="muted">读取失败</div>'; return; }
+  const total = stats.total || {};
+  const groups = Array.isArray(stats.groups) ? stats.groups : [];
+  container.innerHTML = `<div class="kv-grid"><div class="kv"><small>战斗次数</small>${esc(total.battles ?? 0)}</div><div class="kv"><small>理智</small>${esc(total.sanity ?? 0)}</div><div class="kv"><small>记录</small>${esc(total.records ?? 0)}</div></div>` +
+    `<table><thead><tr><th>${stats.groupBy === 'stage' ? '关卡' : '物品'}</th><th>数量</th><th>战斗</th><th>理智</th></tr></thead><tbody>${groups.slice(0, 80).map((group) => `<tr><td>${esc(group.name || group.key)}</td><td>${esc(group.count ?? '')}</td><td>${esc(group.battles ?? '')}</td><td>${esc(group.sanity ?? '')}</td></tr>`).join('')}</tbody></table>`;
+}
+
+function renderDropsData(drops) {
+  const container = $('#data-drops');
+  if (!drops || !drops.items || !drops.items.length) { container.innerHTML = '<div class="item muted">没有掉落记录。</div>'; return; }
+  container.innerHTML = `<table><thead><tr><th>时间</th><th>日期</th><th>关卡</th><th>次数</th><th>理智</th><th>掉落</th></tr></thead><tbody>${drops.items.map((record) => `<tr><td class="nowrap">${esc(record.timestamp)}</td><td>${esc(record.businessDate)}</td><td>${esc(record.stage)}</td><td>${esc(record.times)}</td><td>${record.sanity === null ? '未知' : esc(record.sanity)}</td><td>${(record.items || []).map((item) => esc(item.name) + '×' + esc(item.count)).join('、')}</td></tr>`).join('')}</tbody></table>`;
+}
+
+async function loadData() {
+  const profile = await ensureProfile();
+  const pid = profile.id;
+  const days = Math.max(1, Math.min(365, Number($('#data-drop-days').value || 7)));
+  const to = localDateString(new Date());
+  const fromDate = new Date();
+  fromDate.setDate(fromDate.getDate() - (days - 1));
+  const from = localDateString(fromDate);
+  const groupBy = $('#data-drop-group').value || 'item';
+  const query = (base, extra = {}) => {
+    const params = new URLSearchParams(Object.assign({ profileId: pid }, extra));
+    return `${base}?${params.toString()}`;
+  };
+  const [depot, operbox, stages, activity, stats, drops] = await Promise.all([
+    api(query('/api/data/depot')).catch(() => null),
+    api(query('/api/data/operbox')).catch(() => null),
+    api(query('/api/data/stages/open')).catch(() => null),
+    api(query('/api/data/activity')).catch(() => null),
+    api(query('/api/data/drops/stats', { groupBy, from, to })).catch(() => null),
+    api(query('/api/data/drops', { limit: '50' })).catch(() => null),
+  ]);
+  state.data = { depot, operbox, stages, activity, stats, drops };
+  renderDepotData(depot);
+  renderOperBoxData(operbox);
+  renderStagesData(stages);
+  renderActivityData(activity);
+  renderDropStats(stats);
+  renderDropsData(drops);
+}
+
+async function createRecognitionRun(type) {
+  const label = type === 'Depot' ? '仓库识别' : '干员识别';
+  const run = await createRun([{ name: label, type, params: { enable: true } }]);
+  showToast(label + '已创建 Run：' + run.id + '，完成后在数据页刷新');
+}
+
+function renderInfrastList() {
+  const container = $('#infrast-list');
+  if (!state.infrastSchedules.length) {
+    container.innerHTML = '<div class="item muted">暂无基建排班文件。</div>';
+    return;
+  }
+  container.innerHTML = state.infrastSchedules.map((item) => `<div class="item ${item.name === state.infrastName ? 'selected' : ''}">
+    <div class="item-head"><span class="item-title">${esc(item.name)} ${item.valid ? '<span class="chip">有效</span>' : '<span class="chip">无效</span>'}</span>
+      <span class="actions"><button type="button" data-infrast-open="${esc(item.name)}">打开</button></span></div>
+    <div class="muted">${esc(item.title || '无标题')} · ${esc(item.planCount)} 个计划 · ${esc(item.updatedAt)}</div>
+  </div>`).join('');
+}
+
+async function loadInfrast() {
+  const result = await api('/api/infrast/schedules');
+  state.infrastSchedules = result.items || [];
+  renderInfrastList();
+}
+
+async function openInfrast(name) {
+  const record = await api('/api/infrast/schedules/' + encodeURIComponent(name));
+  state.infrastName = name;
+  $('#infrast-name').value = name;
+  $('#infrast-document').value = JSON.stringify(record.document, null, 2);
+  renderInfrastList();
+}
+
+function newInfrast() {
+  const name = $('#infrast-name').value.trim();
+  if (!name) throw new Error('请输入排班文件名');
+  state.infrastName = name;
+  $('#infrast-document').value = JSON.stringify({ title: '', description: '', plans: [{ name: '默认', rooms: {} }] }, null, 2);
+  showToast('已准备新排班文件：' + name);
+}
+
+async function saveInfrast() {
+  if (!state.infrastName) throw new Error('请先选择或新建排班文件');
+  let document;
+  try { document = JSON.parse($('#infrast-document').value || '{}'); } catch { throw new Error('排班文档不是合法 JSON'); }
+  if (!document || typeof document !== 'object' || Array.isArray(document)) throw new Error('排班文档必须是 JSON 对象');
+  const record = await api('/api/infrast/schedules/' + encodeURIComponent(state.infrastName), { method: 'PUT', body: document });
+  state.infrastName = record.name;
+  showToast('基建排班已保存');
+  await loadInfrast();
+}
+
+function renderFightBlock(fight) {
+  if (!fight) return '';
+  const totals = fight.totals || {};
+  const stages = Array.isArray(fight.stages) ? fight.stages : [];
+  return `<h3>Fight 进度</h3>
+    <div class="kv-grid">
+      <div class="kv"><small>当前关卡</small>${esc(fight.currentStage)} / ${esc(fight.totalStages)}</div>
+      <div class="kv"><small>战斗次数</small>${esc(totals.battles ?? 0)}</div>
+      <div class="kv"><small>理智消耗</small>${totals.sanityUnknown ? '未知' : esc(totals.sanitySpent ?? 0)}</div>
+      <div class="kv"><small>理智药 / 源石</small>${esc(totals.medicine ?? 0)} / ${esc(totals.stone ?? 0)}</div>
+    </div>
+    <table><thead><tr><th>关卡</th><th>状态</th><th>次数</th><th>开战理智</th><th>结束理智</th><th>掉落</th></tr></thead><tbody>${stages.map((stage) => `<tr>
+      <td>${esc(stage.stage)}</td><td class="state-${esc(stage.state)}">${esc(stage.state)}</td><td>${esc(stage.times)}</td>
+      <td>${stage.sanityBefore === null || stage.sanityBefore === undefined ? '—' : esc(stage.sanityBefore)}</td>
+      <td>${stage.sanityAfter === null || stage.sanityAfter === undefined ? '—' : esc(stage.sanityAfter)}</td>
+      <td>${(stage.drops || []).map((item) => esc(item.name) + '×' + esc(item.count)).join('、') || '—'}</td>
+    </tr>`).join('')}</tbody></table>`;
+}
+
+function renderRoguelikeBlock(rl, title = 'Roguelike 进度') {
+  if (!rl) return '';
+  const investment = rl.investment;
+  const combat = rl.combat;
+  const settlement = rl.settlement;
+  const blackflow = rl.blackflow;
+  const events = Array.isArray(rl.recentEvents) ? rl.recentEvents : [];
+  const runs = Array.isArray(rl.recentRuns) ? rl.recentRuns : [];
+  return `<h3>${esc(title)}</h3>
+    <div class="kv-grid">
+      <div class="kv"><small>主题 / 模式</small>${esc(rl.theme || '—')} / ${esc(rl.mode ?? '—')}</div>
+      <div class="kv"><small>观测</small>${rl.observed ? '已观测' : '未观测'}${rl.degraded ? ' · 降级' : ''}</div>
+      <div class="kv"><small>层 / 节点</small>${rl.currentFloor === null || rl.currentFloor === undefined ? '未观测' : esc(rl.currentFloor)} / ${esc(rl.currentNode || '未观测')}</div>
+      <div class="kv"><small>编队 / 干员 / 收藏品</small>${fmtValue(rl.squad)} / ${fmtValue(rl.operators)} / ${fmtValue(rl.collectibles)}</div>
+      <div class="kv"><small>战斗</small>${combat ? (combat.inCombat ? '战斗中' : '未战斗') + (combat.stage ? ' · ' + esc(combat.stage) : '') : '未观测'}</div>
+      <div class="kv"><small>投资</small>${investment ? esc(investment.count ?? '—') + ' 次 · 上限 ' + (investment.reachedLimit ? '已到' : '未到') : '未观测'}</div>
+      <div class="kv"><small>结算</small>${settlement ? '层 ' + esc(settlement.floor ?? '—') + ' · 分 ' + esc(settlement.score ?? '—') + ' · 步 ' + esc(settlement.steps ?? '—') : '未观测'}</div>
+    </div>
+    ${events.length ? `<div class="muted">最近事件：${events.slice(-8).map((event) => esc(event.type) + ':' + esc(event.name) + (event.option ? '(' + esc(event.option) + ')' : '')).join(' → ')}</div>` : ''}
+    ${runs.length ? `<table><thead><tr><th>局</th><th>结果</th><th>层</th><th>分数</th></tr></thead><tbody>${runs.map((item) => `<tr><td>${esc(item.index)}</td><td>${esc(item.result)}</td><td>${esc(item.floor ?? '—')}</td><td>${esc(item.score ?? '—')}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${settlement ? `<details class="subform"><summary>结算详情</summary><pre>${esc(JSON.stringify(settlement, null, 2))}</pre></details>` : ''}
+    ${blackflow ? `<details class="subform"><summary>BlackFlow 进度</summary><pre>${esc(JSON.stringify(blackflow, null, 2))}</pre></details>` : ''}`;
+}
+
+function renderReclamationBlock(rc) {
+  if (!rc) return '';
+  const events = Array.isArray(rc.events) ? rc.events : [];
+  return `<h3>生息演算进度</h3><div class="kv-grid">
+    <div class="kv"><small>主题 / 模式</small>${esc(rc.theme || '—')} / ${esc(rc.mode ?? '—')}</div>
+    <div class="kv"><small>观测</small>${rc.observed ? '已观测' : '未观测'}</div>
+    <div class="kv"><small>当前节点</small>${esc(rc.currentNode || '未观测')}</div>
+    <div class="kv"><small>事件数</small>${esc(events.length)}</div>
+  </div>${events.length ? `<div class="muted">${events.slice(-8).map((event) => esc(event.type) + ':' + esc(event.name)).join(' → ')}</div>` : ''}`;
+}
+
+function renderCopilotBlock(cp) {
+  if (!cp) return '';
+  const items = Array.isArray(cp.items) ? cp.items : [];
+  return `<h3>Copilot 条目状态</h3><div class="kv-grid">
+    <div class="kv"><small>当前条目</small>${cp.currentItem === null || cp.currentItem === undefined ? '—' : esc(cp.currentItem)}</div>
+    <div class="kv"><small>当前动作</small>${esc(cp.action || '—')}${cp.target ? ' / ' + esc(cp.target) : ''}</div>
+    <div class="kv"><small>动作计数</small>${esc(cp.actionCount ?? 0)}</div>
+  </div>` + (items.length ? `<table><thead><tr><th>#</th><th>文件</th><th>关卡</th><th>状态</th><th>错误</th></tr></thead><tbody>${items.map((item) => `<tr><td>${esc(item.stepIndex ?? '')}:${esc(item.itemIndex)}</td><td>${esc((item.filename || '').split('/').pop())}</td><td>${esc(item.stage || '—')}</td><td>${esc(item.status)}</td><td>${esc(item.error || '')}</td></tr>`).join('')}</tbody></table>` : '<div class="muted">暂无条目。</div>');
+}
+
+function renderStructuredProgress(progress) {
+  if (!progress) return '';
+  return [renderFightBlock(progress.fight), renderRoguelikeBlock(progress.roguelike), renderReclamationBlock(progress.reclamation), renderCopilotBlock(progress.copilot)].filter(Boolean).join('');
+}
+
+function renderRunResult(result) {
+  if (!result) return '';
+  const summary = result.summary || {};
+  const steps = Array.isArray(result.steps) ? result.steps : [];
+  let html = `<div class="kv-grid">
+    <div class="kv"><small>完成度</small>${esc(result.completion)}</div>
+    <div class="kv"><small>总数</small>${esc(summary.total ?? steps.length)}</div>
+    <div class="kv"><small>成功 / 失败 / 跳过</small>${esc(summary.succeeded ?? 0)} / ${esc(summary.failed ?? 0)} / ${esc(summary.skipped ?? 0)}</div>
+    <div class="kv"><small>停止 / 未知</small>${esc(summary.stopped ?? 0)} / ${esc(summary.unknown ?? 0)}</div>
+  </div>`;
+  if (steps.length) {
+    html += `<table><thead><tr><th>#</th><th>类型</th><th>状态</th><th>必要</th><th>原因/错误</th><th>时间</th></tr></thead><tbody>${steps.map((step) => `<tr>
+      <td>${esc(step.index)}</td><td>${esc(step.type)}</td><td class="state-${esc(step.state)}">${esc(step.state)}</td><td>${step.required ? '是' : '否'}</td>
+      <td>${esc(step.error ? step.error.code + ': ' + step.error.message : (step.reason || ''))}</td><td class="nowrap">${esc(step.finishedAt || step.startedAt || '')}</td>
+    </tr>`).join('')}</tbody></table>`;
+  }
+  steps.forEach((step) => {
+    if (!step.data) return;
+    const data = step.data;
+    let detail = '';
+    if (step.type === 'Fight' && data.drops) {
+      detail = `<div class="kv-grid"><div class="kv"><small>关卡</small>${esc(data.stage || '—')}</div><div class="kv"><small>次数</small>${esc(data.times ?? data.battles ?? 0)}</div><div class="kv"><small>理智</small>${esc(data.sanity ?? '未知')}</div></div>
+        <div class="muted">掉落：${(data.drops || []).map((item) => esc(item.name) + '×' + esc(item.count)).join('、') || '—'}</div>`;
+    } else if (step.type === 'Roguelike') {
+      detail = renderRoguelikeBlock(data, 'Roguelike 结果');
+    } else if (step.type === 'Reclamation') {
+      detail = renderReclamationBlock(data);
+    } else if (step.type === 'Copilot' || step.type === 'SSSCopilot' || step.type === 'ParadoxCopilot') {
+      detail = renderCopilotBlock(data);
+    } else {
+      detail = `<pre>${esc(JSON.stringify(data, null, 2))}</pre>`;
+    }
+    html += `<details class="subform"><summary>步骤 #${esc(step.index)} ${esc(step.type)} 数据</summary>${detail}<details><summary>原始 JSON</summary><pre>${esc(JSON.stringify(data, null, 2))}</pre></details></details>`;
+  });
+  return html;
+}
+
 function bindEvents() {
   $$('#tabs button').forEach((button) => button.addEventListener('click', () => switchTab(button.dataset.tab)));
   $('#identity').addEventListener('click', () => switchTab('settings'));
@@ -811,6 +1477,81 @@ function bindEvents() {
   });
   $('#settings-signature').addEventListener('input', renderSettingsPreview);
   $('#settings-form').addEventListener('submit', (event) => { event.preventDefault(); saveSettings().catch(showError); });
+
+  $('#copilot-search-form').addEventListener('submit', (event) => { event.preventDefault(); searchCopilots().catch(showError); });
+  $('#copilot-set-form').addEventListener('submit', (event) => { event.preventDefault(); expandCopilotSet().catch(showError); });
+  $('#copilot-import-btn').addEventListener('click', () => $('#copilot-file-input').click());
+  $('#copilot-file-input').addEventListener('change', (event) => {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    importCopilotFile(file).catch(showError).finally(() => { event.target.value = ''; });
+  });
+  $('#copilot-search-results').addEventListener('click', (event) => {
+    const viewButton = event.target.closest('button[data-copilot-view]');
+    if (viewButton) { showCopilotDetail(viewButton.dataset.copilotView).catch(showError); return; }
+    const addButton = event.target.closest('button[data-copilot-add], button[data-copilot-set-add]');
+    if (!addButton) return;
+    addCopilotToQueue(addButton.dataset.copilotAdd || addButton.dataset.copilotSetAdd, addButton.dataset.copilotTitle || '', addButton.dataset.copilotStage || '').catch(showError);
+  });
+  $('#copilot-queue-list').addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-copilot-remove]');
+    if (!button) return;
+    state.copilotQueue.splice(Number(button.dataset.copilotRemove), 1);
+    renderCopilotQueue();
+  });
+  $('#copilot-queue-clear').addEventListener('click', () => { state.copilotQueue = []; renderCopilotQueue(); });
+  $('#copilot-queue-run').addEventListener('click', () => runCopilotQueue().catch(showError));
+
+  $('#roguelike-form').addEventListener('submit', (event) => { event.preventDefault(); submitRoguelike().catch(showError); });
+  $('#roguelike-form').querySelector('[name="type"]').addEventListener('change', () => { updateRoguelikeThemes(); renderRoguelikeOptions(); });
+  $('#roguelike-theme').addEventListener('change', () => {
+    const form = $('#roguelike-form');
+    try {
+      const params = JSON.parse(form.params.value || '{}');
+      if (params && typeof params === 'object' && !Array.isArray(params)) {
+        params.theme = $('#roguelike-theme').value;
+        form.params.value = JSON.stringify(params, null, 2);
+      }
+    } catch {}
+  });
+  $('#roguelike-open-runs').addEventListener('click', () => switchTab('runs'));
+
+  $('#training-refresh').addEventListener('click', () => loadTraining().catch(showError));
+  $('#training-queue').addEventListener('click', (event) => {
+    const remove = event.target.closest('button[data-training-remove]');
+    if (remove) { mutateTrainingQueue('remove', Number(remove.dataset.trainingRemove)).catch(showError); return; }
+    const move = event.target.closest('button[data-training-move]');
+    if (move) { mutateTrainingQueue(move.dataset.trainingMove, Number(move.dataset.index)).catch(showError); }
+  });
+  $('#training-operators').addEventListener('click', (event) => {
+    const add = event.target.closest('button[data-training-add]');
+    if (!add) return;
+    addTrainingOperator(add.dataset.trainingAdd).catch(showError);
+  });
+  $('#training-settings-form').addEventListener('submit', (event) => { event.preventDefault(); saveTrainingSettings().catch(showError); });
+  $('#training-operator-search').addEventListener('input', renderTrainingOperators);
+  $('#training-operator-status').addEventListener('change', () => {
+    ensureProfile().then((profile) => loadTrainingOperators(profile.id)).then(renderTrainingOperators).catch(showError);
+  });
+  $('#training-plan-btn').addEventListener('click', () => generateTrainingPlan().catch(showError));
+  $('#training-apply-btn').addEventListener('click', () => applyTrainingPlan().catch(showError));
+
+  $('#data-refresh').addEventListener('click', () => loadData().catch(showError));
+  $('#data-drop-refresh').addEventListener('click', () => loadData().catch(showError));
+  $('#data-drop-group').addEventListener('change', () => loadData().catch(showError));
+  $('#data-stages-refresh').addEventListener('click', () => loadData().catch(showError));
+  $('#data-drops-refresh').addEventListener('click', () => loadData().catch(showError));
+  $('#data-run-depot').addEventListener('click', () => createRecognitionRun('Depot').catch(showError));
+  $('#data-run-operbox').addEventListener('click', () => createRecognitionRun('OperBox').catch(showError));
+
+  $('#infrast-refresh').addEventListener('click', () => loadInfrast().catch(showError));
+  $('#infrast-new').addEventListener('click', () => { try { newInfrast(); } catch (error) { showError(error); } });
+  $('#infrast-save').addEventListener('click', () => saveInfrast().catch(showError));
+  $('#infrast-list').addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-infrast-open]');
+    if (!button) return;
+    openInfrast(button.dataset.infrastOpen).catch(showError);
+  });
 }
 
 function initialize() {
@@ -818,7 +1559,7 @@ function initialize() {
   $('#token-input').value = state.token;
   bindEvents();
   loadIdentity().catch(showError);
-  loadDaily().catch(showError);
+  loadDaily().then(() => { updateRoguelikeThemes(); renderRoguelikeOptions(); }).catch(showError);
 }
 
 document.addEventListener('DOMContentLoaded', initialize);

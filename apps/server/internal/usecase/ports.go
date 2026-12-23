@@ -188,11 +188,59 @@ type LogFileStore interface {
 }
 
 type SnapshotRecord struct {
+	ProfileID    string
 	Kind         string
 	CapturedAtMs int64
 	PayloadJSON  json.RawMessage
+	SHA256       string
 }
 
 type RecognitionRepository interface {
 	GetSnapshot(ctx context.Context, profileID, kind string) (*SnapshotRecord, bool, error)
+	PutSnapshot(ctx context.Context, record SnapshotRecord) error
+}
+
+type DropItem struct {
+	Name   string `json:"name"`
+	Count  int    `json:"count"`
+	ItemID string `json:"itemId,omitempty"`
+}
+
+type DropRecord struct {
+	ID           int64
+	ProfileID    string
+	BusinessDate string
+	OccurredAtMs int64
+	Stage        string
+	Times        int
+	Sanity       *int
+	SanityBefore *int
+	MaxSanity    *int
+	Medicine     float64
+	Stone        float64
+	Source       string
+	Mode         string
+	Items        []DropItem
+	RecordKey    *string
+}
+
+type DropFilter struct {
+	ProfileID string
+	FromDate  string
+	ToDate    string
+	Stage     string
+	Item      string
+	AfterID   int64
+	Limit     int
+}
+
+type DropRepository interface {
+	InsertDropRecord(ctx context.Context, item DropRecord) error
+	ListDropRecords(ctx context.Context, filter DropFilter) ([]DropRecord, bool, error)
+}
+
+type CopilotProgressRepository interface {
+	ListCopilotProgress(ctx context.Context, profileID, setID string) (map[string]int64, error)
+	SaveCopilotProgress(ctx context.Context, profileID, setID, entryKey string, completedAtMs int64) error
+	ResetCopilotProgress(ctx context.Context, profileID, setID string) error
 }

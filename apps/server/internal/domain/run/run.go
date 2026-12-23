@@ -212,6 +212,7 @@ type Step struct {
 	Reason        string          `json:"reason,omitempty"`
 	Error         *ErrorInfo      `json:"error,omitempty"`
 	Data          json.RawMessage `json:"data,omitempty"`
+	Progress      json.RawMessage `json:"progress,omitempty"`
 	SourceTaskKey string          `json:"sourceTaskKey,omitempty"`
 	StartedAtMs   *int64          `json:"-"`
 	FinishedAtMs  *int64          `json:"-"`
@@ -251,33 +252,6 @@ type Result struct {
 	Completion Completion   `json:"completion"`
 	Steps      []StepResult `json:"steps"`
 	Summary    Summary      `json:"summary"`
-}
-
-type ProfileProgress struct {
-	ProfileID   string `json:"profileId"`
-	ProfileName string `json:"profileName,omitempty"`
-	Status      string `json:"status"`
-}
-
-type StepProgress struct {
-	Index    int             `json:"index"`
-	Type     string          `json:"type"`
-	State    StepState       `json:"state"`
-	Progress json.RawMessage `json:"progress,omitempty"`
-}
-
-type Progress struct {
-	PlanID              string            `json:"planId,omitempty"`
-	CurrentProfileIndex *int              `json:"currentProfileIndex,omitempty"`
-	TotalProfiles       int               `json:"totalProfiles,omitempty"`
-	Profiles            []ProfileProgress `json:"profiles,omitempty"`
-	CurrentStep         int               `json:"currentStep"`
-	TotalSteps          int               `json:"totalSteps"`
-	CurrentType         string            `json:"currentType,omitempty"`
-	Steps               []StepProgress    `json:"steps"`
-	StopIntent          string            `json:"stopIntent,omitempty"`
-	Degraded            bool              `json:"degraded,omitempty"`
-	CurrentStage        json.RawMessage   `json:"currentStage,omitempty"`
 }
 
 type Run struct {

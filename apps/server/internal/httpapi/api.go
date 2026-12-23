@@ -17,18 +17,22 @@ import (
 )
 
 type Dependencies struct {
-	Config         config.Config
-	RunService     *usecase.RunService
-	ProfileService *usecase.ProfileService
-	PlanService    *usecase.PlanService
-	DeviceService  *usecase.DeviceService
-	ConfigService  *usecase.ConfigService
-	LogsService    *usecase.LogsService
-	AssetService   *usecase.AssetService
-	TaskCatalog    *usecase.TaskCatalog
-	Logger         *slog.Logger
-	Build          string
-	Readiness      func() bool
+	Config          config.Config
+	RunService      *usecase.RunService
+	ProfileService  *usecase.ProfileService
+	PlanService     *usecase.PlanService
+	DeviceService   *usecase.DeviceService
+	ConfigService   *usecase.ConfigService
+	LogsService     *usecase.LogsService
+	AssetService    *usecase.AssetService
+	DataService     *usecase.DataService
+	TrainingService *usecase.TrainingService
+	CopilotService  *usecase.CopilotService
+	InfrastService  *usecase.InfrastService
+	TaskCatalog     *usecase.TaskCatalog
+	Logger          *slog.Logger
+	Build           string
+	Readiness       func() bool
 }
 
 type API struct {

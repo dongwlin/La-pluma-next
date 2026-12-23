@@ -338,7 +338,16 @@ func (s *Store) UpdateRun(ctx context.Context, update usecase.RunUpdate) (int64,
 			}
 		}
 		if len(update.Events) > 0 {
-			revision = lastSeq
+			finalSeq, trimErr := trimRunEventsTx(ctx, tx, update.RunID, seq, update.UpdatedAtMs)
+			if trimErr != nil {
+				return trimErr
+			}
+			if finalSeq > lastSeq {
+				if _, err := tx.ExecContext(ctx, `UPDATE runs SET revision = ? WHERE id = ?`, finalSeq, update.RunID); err != nil {
+					return err
+				}
+			}
+			revision = finalSeq
 		} else {
 			revision = currentRevision
 		}
@@ -381,7 +390,11 @@ func (s *Store) AppendEvents(ctx context.Context, runID string, events []usecase
 		sets := []string{}
 		args := []any{}
 		if len(events) > 0 {
-			revision = seq
+			finalSeq, trimErr := trimRunEventsTx(ctx, tx, runID, seq, updatedAtMs)
+			if trimErr != nil {
+				return trimErr
+			}
+			revision = finalSeq
 			sets = append(sets, "revision = ?")
 			args = append(args, revision)
 		} else {
@@ -403,36 +416,6 @@ func (s *Store) AppendEvents(ctx context.Context, runID string, events []usecase
 		return err
 	})
 	return revision, err
-}
-
-func (s *Store) ListEvents(ctx context.Context, runID string, afterSeq int64, limit int) ([]run.Event, error) {
-	if limit <= 0 {
-		limit = 200
-	}
-	if limit > 1000 {
-		limit = 1000
-	}
-	rows, err := s.SQL.QueryContext(ctx,
-		`SELECT run_id, seq, at_ms, type, payload_json FROM run_events WHERE run_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?`,
-		runID, afterSeq, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	events := make([]run.Event, 0)
-	for rows.Next() {
-		var event run.Event
-		var payload sql.NullString
-		if err := rows.Scan(&event.RunID, &event.Seq, &event.AtMs, &event.Type, &payload); err != nil {
-			return nil, err
-		}
-		event.PayloadJSON = rawJSON(payload)
-		events = append(events, event)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return events, nil
 }
 
 func (s *Store) RecoverInterrupted(ctx context.Context, nowMs int64) ([]usecase.RecoveredRun, error) {

@@ -17,6 +17,7 @@ import (
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/adb"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/files"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/maacore"
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/prts"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/sqlite"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/profile"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/httpapi"
@@ -87,8 +88,12 @@ func Run(ctx context.Context, opts Options) error {
 	logStore.Prune(c.Now().UnixMilli(), int64(7*24*time.Hour/time.Millisecond), 500<<20)
 	logsService := usecase.NewLogsService(logsBuffer, logStore)
 	core := openCore(cfg, p.DataDir, logger)
+	resourceRoot := resolveResourceRoot(cfg.ResourceDir, cfg.CoreDir)
+	referenceStore := files.NewReferenceStore(cfg.DataDir, resourceRoot)
+	dataService := usecase.NewDataService(store, store, store, referenceStore, c, cfg.ClientType)
 	runService := usecase.NewRunService(store, store, store, core, c, logger, logsService)
 	runService.SetTaskParamResolver(files.NewTaskResolver(cfg.ResolvedMAAConfigDir()))
+	runService.SetDataService(dataService)
 	if _, recoverErr := runService.RecoverStartup(ctx); recoverErr != nil {
 		return errors.New(recoverErr.Error())
 	}
@@ -104,8 +109,11 @@ func Run(ctx context.Context, opts Options) error {
 	profileService.SetSettings(store)
 	planService := usecase.NewPlanService(store, store, runService, store, store, c, logger, cfg.ClientType)
 	configService := usecase.NewConfigService(store)
-	assetService := usecase.NewAssetService(files.NewAssetStore(resolveResourceRoot(cfg.ResourceDir, cfg.CoreDir), cfg.GameAssetDir))
+	assetService := usecase.NewAssetService(files.NewAssetStore(resourceRoot, cfg.GameAssetDir))
 	configService.SetOperatorDirectory(assetService)
+	trainingService := usecase.NewTrainingService(store, store, dataService, assetService, referenceStore, c, cfg.ClientType)
+	copilotService := usecase.NewCopilotService(prts.NewClient(cfg.PRTSBaseURL), referenceStore, store, store, files.NewCopilotFileStore(cfg.DataDir))
+	infrastService := usecase.NewInfrastService(files.NewInfrastFileStore(cfg.ResolvedMAAConfigDir()))
 	scheduler := usecase.NewScheduler(planService, store, store, c, logger, logsService, cfg.ClientType)
 	planService.SetScheduler(scheduler)
 	profileService.SetScheduler(scheduler)
@@ -118,7 +126,9 @@ func Run(ctx context.Context, opts Options) error {
 	api, err := httpapi.New(httpapi.Dependencies{
 		Config: cfg, RunService: runService, ProfileService: profileService,
 		PlanService: planService, DeviceService: deviceService, ConfigService: configService,
-		LogsService: logsService, AssetService: assetService, TaskCatalog: taskCatalog,
+		LogsService: logsService, AssetService: assetService, DataService: dataService,
+		TrainingService: trainingService, CopilotService: copilotService,
+		InfrastService: infrastService, TaskCatalog: taskCatalog,
 		Logger: logger, Build: opts.Build,
 		Readiness: func() bool {
 			return ready.Load() && core.Available() && deviceService.Reconciled()

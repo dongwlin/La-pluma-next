@@ -17,6 +17,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/copilot-sets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取 Copilot 作业集与展开计划 */
+        get: operations["copilot-sets-get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/copilots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 搜索作业站 Copilot 作业 */
+        get: operations["copilots-search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/copilots/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取 Copilot 作业详情 */
+        get: operations["copilots-get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/copilots/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 导入本地 Copilot 作业文件 */
+        post: operations["copilots-import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/data/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取本地活动信息 */
+        get: operations["data-activity-get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/data/depot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取仓库识别快照 */
+        get: operations["data-depot-get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/data/drops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询掉落记录 */
+        get: operations["data-drops-list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/data/drops/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取掉落统计 */
+        get: operations["data-drops-stats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/data/operators": {
         parameters: {
             query?: never;
@@ -26,6 +162,40 @@ export interface paths {
         };
         /** 列出只读干员目录 */
         get: operations["data-operators-list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/data/operbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取干员识别快照 */
+        get: operations["data-operbox-get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/data/stages/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取今日开放资源关卡 */
+        get: operations["data-stages-open"];
         put?: never;
         post?: never;
         delete?: never;
@@ -95,6 +265,41 @@ export interface paths {
         /** 获取设备当前截图 PNG */
         get: operations["device-screenshot"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/infrast/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出基建排班文件 */
+        get: operations["infrast-schedules-list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/infrast/schedules/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取基建排班文件 */
+        get: operations["infrast-schedules-get"];
+        /** 保存基建排班文件 */
+        put: operations["infrast-schedules-put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -382,6 +587,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/training/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 应用养成计划到任务流程 */
+        post: operations["training-apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/training/operators": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出养成候选干员 */
+        get: operations["training-operators-list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/training/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 生成养成刷取计划 */
+        post: operations["training-plan-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/training/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取训练队列与设置 */
+        get: operations["training-queue-get"];
+        /** 保存训练队列与设置 */
+        put: operations["training-queue-put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/version": {
         parameters: {
             query?: never;
@@ -403,6 +677,106 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ActivityEntry: {
+            code: string;
+            /** Format: int64 */
+            endTime: number | null;
+            name: string;
+            rerun: boolean;
+            stages: string[] | null;
+            /** Format: int64 */
+            startTime: number | null;
+        };
+        ActivityFailure: {
+            message: string;
+            source: string;
+        };
+        ActivityView: {
+            activities: components["schemas"]["ActivityEntry"][] | null;
+            clientType: string;
+            code: string | null;
+            /** Format: int64 */
+            dataUpdatedAt: number | null;
+            /** Format: int64 */
+            endTime: number | null;
+            failure: components["schemas"]["ActivityFailure"];
+            name: string | null;
+            rerun: boolean;
+            resourceCollection: components["schemas"]["ResourceCollectionView"];
+            source: string;
+            stages: string[] | null;
+            /** Format: int64 */
+            startTime: number | null;
+            status: string;
+        };
+        BlackFlowActionPoints: {
+            /** Format: int64 */
+            after: number | null;
+            at: string | null;
+            /** Format: int64 */
+            before: number | null;
+        };
+        BlackFlowMilestone: {
+            at: string | null;
+            /** Format: int64 */
+            floor: number | null;
+            id: string;
+            /** Format: int64 */
+            progress: number | null;
+            status: string;
+        };
+        BlackFlowNode: {
+            id: string;
+            name: string | null;
+            type: string | null;
+        };
+        BlackFlowProgress: {
+            actionPoints: components["schemas"]["BlackFlowActionPoints"];
+            currentNode: components["schemas"]["BlackFlowNode"];
+            currentNodeAt: string | null;
+            /** Format: int64 */
+            floor: number | null;
+            floorAt: string | null;
+            lastNodeResolution: components["schemas"]["BlackFlowResolution"];
+            lastRoute: components["schemas"]["BlackFlowRoute"];
+            milestones: components["schemas"]["BlackFlowMilestone"][] | null;
+            observed: boolean;
+            strategy: components["schemas"]["BlackFlowStrategy"];
+            updatedAt: string | null;
+        };
+        BlackFlowResolution: {
+            at: string | null;
+            eventName: string | null;
+            /** Format: int64 */
+            floor: number | null;
+            node: components["schemas"]["BlackFlowNode"];
+            progress: string | null;
+        };
+        BlackFlowRoute: {
+            /** Format: int64 */
+            actionPointsAfter: number | null;
+            /** Format: int64 */
+            actionPointsBefore: number | null;
+            arrived: boolean;
+            at: string | null;
+            /** Format: int64 */
+            exactCost: number | null;
+            /** Format: int64 */
+            floor: number | null;
+            landing: components["schemas"]["BlackFlowNode"];
+            movement: string | null;
+            /** Format: int64 */
+            predictedCost: number | null;
+            target: components["schemas"]["BlackFlowNode"];
+        };
+        BlackFlowStrategy: {
+            at: string | null;
+            nextAction: string | null;
+            outcome: string | null;
+            profile: string | null;
+            succeeded: boolean | null;
+            terminationReason: string | null;
+        };
         ConfigPutBody: {
             document: {
                 [key: string]: unknown;
@@ -428,6 +802,157 @@ export interface components {
             legacyPreset?: string;
             preset?: string;
         };
+        CopilotDetailView: {
+            /** Format: int64 */
+            apCost: number | null;
+            content: {
+                [key: string]: unknown;
+            };
+            details?: string;
+            groupNames?: string[] | null;
+            /** Format: double */
+            hotScore?: number;
+            id: string;
+            operatorDetails?: components["schemas"]["CopilotOperatorDetail"][] | null;
+            operatorNames?: string[] | null;
+            operators?: string;
+            presetFormation: boolean;
+            recommendedMode?: string;
+            stage?: string;
+            stageId?: string;
+            /** Format: int64 */
+            statusCode: number;
+            title: string;
+            uploader?: string;
+            uploadTime?: string;
+            uri: string;
+            /** Format: int64 */
+            views?: number;
+        };
+        CopilotImportBody: {
+            content: string;
+            name?: string;
+        };
+        CopilotImportView: {
+            /** Format: int64 */
+            bytes: number;
+            id: string;
+            name: string;
+            path: string;
+            stage: string;
+            stageId: string;
+        };
+        CopilotItemProgress: {
+            error?: string;
+            filename: string;
+            /** Format: int64 */
+            itemIndex: number;
+            key: string;
+            stage: string | null;
+            status: string;
+            /** Format: int64 */
+            stepIndex?: number;
+        };
+        CopilotOperatorDetail: {
+            /** Format: int64 */
+            elite?: number;
+            group?: string;
+            /** Format: int64 */
+            level?: number;
+            module?: string;
+            name: string;
+            /** Format: int64 */
+            skillLevel?: number;
+        };
+        CopilotProgress: {
+            action?: string;
+            /** Format: int64 */
+            actionCount: number;
+            /** Format: int64 */
+            currentItem: number | null;
+            items: components["schemas"]["CopilotItemProgress"][] | null;
+            target?: string;
+        };
+        CopilotRecommended: {
+            uri: string;
+        };
+        CopilotSearchItem: {
+            details?: string;
+            groupNames?: string[] | null;
+            /** Format: double */
+            hotScore: number;
+            id: string;
+            operatorDetails?: components["schemas"]["CopilotOperatorDetail"][] | null;
+            operators?: string[] | null;
+            recommendedMode?: string;
+            stageCode?: string;
+            stageId?: string;
+            stageLabel?: string;
+            stageName?: string;
+            title?: string;
+            uploader?: string;
+            uploadTime?: string;
+            uri: string;
+            /** Format: int64 */
+            views: number;
+        };
+        CopilotSearchResult: {
+            copilots: components["schemas"]["CopilotSearchItem"][] | null;
+            hasNext: boolean;
+            keyword?: string;
+            /** Format: int64 */
+            limit: number;
+            orderBy: string;
+            /** Format: int64 */
+            page: number;
+            recommended?: components["schemas"]["CopilotRecommended"];
+            stage: string;
+            stageId?: string;
+            /** Format: int64 */
+            total?: number;
+        };
+        CopilotSetEntry: {
+            /** Format: int64 */
+            apCost: number | null;
+            completed: boolean;
+            /** Format: int64 */
+            completedAtMs?: number;
+            /** Format: int64 */
+            copilotId: number;
+            displayStage: string;
+            /** Format: int64 */
+            itemIndex: number;
+            key: string;
+            mode: string;
+            presetFormation: boolean;
+            stageId: string;
+        };
+        CopilotSetItem: {
+            /** Format: int64 */
+            apCost: number | null;
+            completedModes?: string[] | null;
+            details?: string;
+            groupNames?: string[] | null;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            operatorDetails?: components["schemas"]["CopilotOperatorDetail"][] | null;
+            operators?: string;
+            presetFormation: boolean;
+            recommendedMode?: string;
+            stage?: string;
+            stageId?: string;
+            supportsRaid: boolean;
+            uri: string;
+        };
+        CopilotSetView: {
+            entries: components["schemas"]["CopilotSetEntry"][] | null;
+            items: components["schemas"]["CopilotSetItem"][] | null;
+            name: string;
+            progressProfileId?: string;
+            raid: string;
+            setId: string;
+        };
         CreateRunBody: {
             allowResourceConsumption?: boolean;
             dryRun?: boolean;
@@ -437,12 +962,38 @@ export interface components {
             profileId?: string;
             steps: components["schemas"]["StepInput"][] | null;
         };
+        DailyOpenStage: {
+            isOpen: boolean;
+            name: string;
+            stage: string;
+        };
         DeleteProfileBody: {
             confirmDeleteData?: boolean;
             deleteData?: boolean;
         };
         DeleteProfileResult: {
             removedPlans: string[] | null;
+        };
+        DepotItemView: {
+            classifyType?: string;
+            /** Format: int64 */
+            count: number;
+            icon?: string;
+            iconId?: string;
+            id: string;
+            name: string;
+            /** Format: int64 */
+            rarity?: number;
+            /** Format: int64 */
+            sortId?: number;
+        };
+        DepotView: {
+            capturedAt: string | null;
+            /** Format: int64 */
+            itemCount: number;
+            items: components["schemas"]["DepotItemView"][] | null;
+            profileId: string;
+            timestamp: string | null;
         };
         DeviceConnectBody: {
             profileId?: string;
@@ -473,6 +1024,114 @@ export interface components {
             reconciledAt?: string;
             state: string;
         };
+        DropItem: {
+            /** Format: int64 */
+            count: number;
+            itemId?: string;
+            name: string;
+        };
+        DropListPage: {
+            items: components["schemas"]["DropRecordView"][] | null;
+            nextCursor: string | null;
+        };
+        DropRecordView: {
+            businessDate: string;
+            /** Format: int64 */
+            id: number;
+            items: components["schemas"]["DropItem"][] | null;
+            /** Format: int64 */
+            maxSanity?: number;
+            /** Format: double */
+            medicine: number;
+            mode: string;
+            profileId: string;
+            recordKey?: string;
+            /** Format: int64 */
+            sanity: number | null;
+            /** Format: int64 */
+            sanityBefore?: number;
+            source: string;
+            stage: string;
+            /** Format: double */
+            stone: number;
+            /** Format: int64 */
+            times: number;
+            timestamp: string;
+        };
+        DropStatsDay: {
+            /** Format: int64 */
+            battles: number;
+            date: string;
+            items: {
+                [key: string]: number;
+            };
+            /** Format: double */
+            medicine: number;
+            /** Format: int64 */
+            sanity: number;
+            /** Format: double */
+            stone: number;
+        };
+        DropStatsGroup: {
+            /** Format: int64 */
+            battles: number;
+            /** Format: int64 */
+            count: number;
+            key: string;
+            name: string;
+            /** Format: int64 */
+            sanity: number;
+        };
+        DropStatsItem: {
+            /** Format: int64 */
+            count: number;
+            iconId?: string;
+            id?: string;
+            name: string;
+            /** Format: int64 */
+            rarity?: number;
+            stages: {
+                [key: string]: number;
+            };
+        };
+        DropStatsStage: {
+            /** Format: int64 */
+            battles: number;
+            items: {
+                [key: string]: number;
+            };
+            /** Format: int64 */
+            sanity: number;
+        };
+        DropStatsTotal: {
+            /** Format: int64 */
+            battles: number;
+            /** Format: double */
+            medicine: number;
+            /** Format: int64 */
+            records: number;
+            /** Format: int64 */
+            sanity: number;
+            /** Format: double */
+            stone: number;
+        };
+        DropStatsView: {
+            dailyTrend: components["schemas"]["DropStatsDay"][] | null;
+            dateRange: {
+                [key: string]: unknown;
+            };
+            from: string | null;
+            groupBy: string;
+            groups: components["schemas"]["DropStatsGroup"][] | null;
+            items: {
+                [key: string]: components["schemas"]["DropStatsItem"];
+            };
+            stages: {
+                [key: string]: components["schemas"]["DropStatsStage"];
+            };
+            to: string | null;
+            total: components["schemas"]["DropStatsTotal"];
+        };
         ErrorInfo: {
             code: string;
             details?: {
@@ -489,6 +1148,56 @@ export interface components {
             };
             title: string;
         };
+        FightDrop: {
+            /** Format: int64 */
+            count: number;
+            itemId?: string;
+            name: string;
+        };
+        FightObserved: {
+            fightTimes: boolean;
+            sanityBeforeStage: boolean;
+            stageDrops: boolean;
+        };
+        FightProgress: {
+            /** Format: int64 */
+            currentStage: number;
+            stages: components["schemas"]["FightStageProgress"][] | null;
+            totals: components["schemas"]["FightTotals"];
+            /** Format: int64 */
+            totalStages: number;
+        };
+        FightStageProgress: {
+            /** Format: int64 */
+            battles: number;
+            drops: components["schemas"]["FightDrop"][] | null;
+            /** Format: int64 */
+            durationMs?: number;
+            /** Format: int64 */
+            maxSanity?: number;
+            observed?: components["schemas"]["FightObserved"];
+            /** Format: int64 */
+            sanity?: number;
+            /** Format: int64 */
+            sanityAfter: number | null;
+            /** Format: int64 */
+            sanityBefore: number | null;
+            stage: string;
+            state: string;
+            /** Format: int64 */
+            times: number;
+        };
+        FightTotals: {
+            /** Format: int64 */
+            battles: number;
+            /** Format: int64 */
+            medicine: number;
+            /** Format: int64 */
+            sanitySpent: number;
+            sanityUnknown?: boolean;
+            /** Format: int64 */
+            stone: number;
+        };
         Info: {
             availability: string;
             description: string;
@@ -499,9 +1208,46 @@ export interface components {
             title: string;
             type: string;
         };
+        InfrastScheduleDocument: {
+            document: {
+                [key: string]: unknown;
+            };
+            name: string;
+            /** Format: int64 */
+            planCount: number;
+            valid: boolean;
+        };
+        InfrastScheduleList: {
+            items: components["schemas"]["InfrastScheduleSummary"][] | null;
+        };
+        InfrastScheduleSummary: {
+            name: string;
+            /** Format: int64 */
+            planCount: number;
+            title?: string;
+            updatedAt: string;
+            valid: boolean;
+        };
+        LMDRequirement: {
+            /** Format: int64 */
+            have: number;
+            /** Format: int64 */
+            needed: number;
+            /** Format: int64 */
+            stillNeeded: number;
+        };
         LogPage: {
             items: components["schemas"]["Record"][] | null;
             nextCursor: string;
+        };
+        OpenStagesView: {
+            allResourceStagesOpen: boolean;
+            clientType: string;
+            closed: components["schemas"]["DailyOpenStage"][] | null;
+            gameDate: string;
+            open: components["schemas"]["DailyOpenStage"][] | null;
+            /** Format: int64 */
+            weekday: number;
         };
         OperatorListBody: {
             items: components["schemas"]["OperatorView"][] | null;
@@ -515,6 +1261,22 @@ export interface components {
             quote: string;
             /** Format: int64 */
             rarity?: number;
+        };
+        OperBoxView: {
+            allOpers: {
+                [key: string]: unknown;
+            }[] | null;
+            capturedAt: string | null;
+            data: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Format: int64 */
+            operCount: number;
+            /** Format: int64 */
+            operTotal: number;
+            profileId: string;
+            recognition: components["schemas"]["RecognitionSummary"];
+            timestamp: string | null;
         };
         PlanCreateBody: {
             /** @enum {string} */
@@ -629,6 +1391,7 @@ export interface components {
             updatedAt: string;
         };
         Progress: {
+            copilot?: components["schemas"]["CopilotProgress"];
             /** Format: int64 */
             currentProfileIndex?: number;
             currentStage?: unknown;
@@ -636,14 +1399,32 @@ export interface components {
             currentStep: number;
             currentType?: string;
             degraded?: boolean;
+            fight?: components["schemas"]["FightProgress"];
             planId?: string;
             profiles?: components["schemas"]["ProfileProgress"][] | null;
+            reclamation?: components["schemas"]["ReclamationProgress"];
+            roguelike?: components["schemas"]["RoguelikeProgress"];
             steps: components["schemas"]["StepProgress"][] | null;
             stopIntent?: string;
             /** Format: int64 */
             totalProfiles?: number;
             /** Format: int64 */
             totalSteps: number;
+        };
+        ReclamationProgress: {
+            currentNode: string | null;
+            events: components["schemas"]["RoguelikeEventEntry"][] | null;
+            /** Format: int64 */
+            mode: number | null;
+            observed: boolean;
+            theme: string;
+        };
+        RecognitionSummary: {
+            /** Format: int64 */
+            owned: number;
+            status: string;
+            /** Format: int64 */
+            total: number;
         };
         Record: {
             fields?: {
@@ -669,10 +1450,95 @@ export interface components {
             previousState: string | null;
             source: string;
         };
+        ResourceCollectionView: {
+            /** Format: int64 */
+            endTime: number | null;
+            open: boolean;
+            /** Format: int64 */
+            startTime: number | null;
+            tip: string | null;
+        };
         Result: {
             completion: string;
             steps: components["schemas"]["StepResult"][] | null;
             summary: components["schemas"]["Summary"];
+        };
+        RoguelikeCombatProgress: {
+            endedAt?: string;
+            inCombat: boolean;
+            stage: string | null;
+            startedAt?: string;
+        };
+        RoguelikeEventEntry: {
+            at: string;
+            name: string;
+            option?: string;
+            type: string;
+        };
+        RoguelikeInvestmentProgress: {
+            /** Format: int64 */
+            count: number | null;
+            /** Format: int64 */
+            deposit: number | null;
+            full: boolean | null;
+            reachedLimit?: boolean;
+            /** Format: int64 */
+            rounds: number;
+            /** Format: int64 */
+            total: number | null;
+        };
+        RoguelikeProgress: {
+            blackflow?: components["schemas"]["BlackFlowProgress"];
+            collectibles: unknown;
+            combat: components["schemas"]["RoguelikeCombatProgress"];
+            /** Format: int64 */
+            currentFloor: number | null;
+            currentNode: string | null;
+            degraded: boolean;
+            investment: components["schemas"]["RoguelikeInvestmentProgress"];
+            /** Format: int64 */
+            mode: number | null;
+            observed: boolean;
+            operators: unknown;
+            recentEvents: components["schemas"]["RoguelikeEventEntry"][] | null;
+            recentRuns: components["schemas"]["RoguelikeRunEntry"][] | null;
+            settlement: components["schemas"]["RoguelikeSettlementProgress"];
+            squad: unknown;
+            theme: string;
+        };
+        RoguelikeRunEntry: {
+            endedAt?: string;
+            /** Format: int64 */
+            floor: number | null;
+            /** Format: int64 */
+            index: number;
+            result: string;
+            /** Format: int64 */
+            score: number | null;
+        };
+        RoguelikeSettlementProgress: {
+            /** Format: int64 */
+            boss?: number;
+            /** Format: int64 */
+            collection?: number;
+            /** Format: int64 */
+            combat?: number;
+            /** Format: int64 */
+            difficulty?: number;
+            /** Format: int64 */
+            emergency?: number;
+            /** Format: int64 */
+            exp?: number;
+            /** Format: int64 */
+            floor: number | null;
+            gamePass: boolean | null;
+            /** Format: int64 */
+            recruit?: number;
+            /** Format: int64 */
+            score: number | null;
+            skill?: string;
+            /** Format: int64 */
+            steps: number | null;
         };
         RunErrorView: {
             code: string;
@@ -808,6 +1674,227 @@ export interface components {
         TaskTypesBody: {
             items: components["schemas"]["Info"][] | null;
         };
+        TrainingApplyBody: {
+            plan: {
+                [key: string]: unknown;
+            };
+            profileId?: string;
+            settings?: {
+                [key: string]: unknown;
+            };
+        };
+        TrainingApplyResult: {
+            flowName: string;
+            flowSync: components["schemas"]["TrainingFlowSync"];
+            profile?: components["schemas"]["ProfileView"];
+            profileId: string;
+            queueRevision: string;
+            queueUpdated: boolean;
+            /** Format: int64 */
+            stageCount: number;
+            success: boolean;
+            taskName: string;
+            /** Format: int64 */
+            totalStages: number;
+            warnings?: string[] | null;
+        };
+        TrainingElitePlan: {
+            chips?: components["schemas"]["TrainingMaterialRequirement"][] | null;
+            /** Format: int64 */
+            lmd?: number;
+            materials?: components["schemas"]["TrainingMaterialRequirement"][] | null;
+        };
+        TrainingFlowSync: {
+            error?: string;
+            flowName: string;
+            mode?: string;
+            status: string;
+            syncedRevision?: string;
+            taskName: string;
+        };
+        TrainingMaterialHierarchyEntry: {
+            children: unknown[] | null;
+            /** Format: int64 */
+            have: number;
+            iconId?: string;
+            id: string;
+            name: string;
+            /** Format: int64 */
+            needed: number;
+            /** Format: int64 */
+            stillNeeded: number;
+        };
+        TrainingMaterialNeed: {
+            /** Format: int64 */
+            have: number;
+            id: string;
+            name: string;
+            /** Format: int64 */
+            needed: number;
+            /** Format: int64 */
+            stillNeeded: number;
+        };
+        TrainingMaterialRequirement: {
+            /** Format: int64 */
+            count: number;
+            id: string;
+            name: string;
+        };
+        TrainingOperatorCandidate: {
+            canTrain: boolean;
+            /** Format: int64 */
+            currentElite: number;
+            /** Format: int64 */
+            currentLevel: number;
+            disabledReason: string | null;
+            hasMaterialData: boolean;
+            id: string;
+            materials: {
+                [key: string]: components["schemas"]["TrainingElitePlan"];
+            };
+            name: string;
+            owned: boolean;
+            ownership: string;
+            position?: string;
+            /** Format: int64 */
+            potential: number;
+            profession: string;
+            /** Format: int64 */
+            rarity: number;
+            /** Format: int64 */
+            targetElite: number;
+            trainingStatus: string;
+        };
+        TrainingOperatorList: {
+            /** Format: int64 */
+            count: number;
+            operators: components["schemas"]["TrainingOperatorCandidate"][] | null;
+            profileId: string;
+            recognition: components["schemas"]["TrainingOperatorRecognitionSummary"];
+        };
+        TrainingOperatorRecognitionSummary: {
+            missing: string[] | null;
+            /** Format: int64 */
+            owned: number;
+            recognizedAt: string | null;
+            status: string;
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            unknown: number;
+        };
+        TrainingPlan: {
+            clientType?: string;
+            closedStages: components["schemas"]["TrainingPlanStage"][] | null;
+            dropDataInfo?: {
+                [key: string]: unknown;
+            };
+            /** Format: int64 */
+            estimatedTime?: number;
+            gameDate?: string;
+            materialHierarchy: components["schemas"]["TrainingMaterialHierarchyEntry"][] | null;
+            materials?: components["schemas"]["TrainingMaterialNeed"][] | null;
+            mode: string;
+            openStages: components["schemas"]["TrainingPlanStage"][] | null;
+            operators: components["schemas"]["TrainingPlanOperator"][] | null;
+            profileId: string;
+            queueRevision: string;
+            stages: components["schemas"]["TrainingPlanStage"][] | null;
+            summary?: components["schemas"]["TrainingPlanSummary"];
+            /** Format: int64 */
+            totalSanity: number;
+            warnings: string[] | null;
+        };
+        TrainingPlanBody: {
+            clientType?: string;
+            mode?: string;
+            profileId?: string;
+        };
+        TrainingPlanOperator: {
+            /** Format: int64 */
+            currentElite: number;
+            id: string;
+            materials: components["schemas"]["TrainingMaterialNeed"][] | null;
+            name: string;
+            /** Format: int64 */
+            rarity?: number;
+            /** Format: int64 */
+            targetElite: number;
+        };
+        TrainingPlanStage: {
+            /** Format: int64 */
+            apCost: number;
+            dataSource: string;
+            isOpen: boolean;
+            materials: components["schemas"]["TrainingPlanStageMaterial"][] | null;
+            /** Format: int64 */
+            sanity: number;
+            /** Format: int64 */
+            sanityPerRun: number;
+            stage: string;
+            stageId?: string;
+            /** Format: int64 */
+            totalTimes: number;
+        };
+        TrainingPlanStageMaterial: {
+            /** Format: int64 */
+            count: number;
+            id: string;
+            name: string;
+        };
+        TrainingPlanSummary: {
+            /** Format: int64 */
+            backlogCount: number;
+            clientType: string;
+            /** Format: int64 */
+            closedStageCount: number;
+            gameDate: string;
+            /** Format: int64 */
+            openStageCount: number;
+            todayClosedResourceStages: unknown[] | null;
+            todayOpenResourceStages: unknown[] | null;
+        };
+        TrainingQueueItemView: {
+            addedAt?: string;
+            /** Format: int64 */
+            currentElite: number;
+            isComplete: boolean;
+            lmd: components["schemas"]["LMDRequirement"];
+            materials: components["schemas"]["TrainingMaterialNeed"][] | null;
+            operator: {
+                [key: string]: unknown;
+            };
+            operatorId: string;
+            /** Format: int64 */
+            priority?: number;
+            /** Format: int64 */
+            progress: number;
+            status?: string;
+            /** Format: int64 */
+            targetElite: number;
+        };
+        TrainingQueuePutBody: {
+            profileId?: string;
+            queue?: {
+                [key: string]: unknown;
+            }[];
+            revision?: string;
+            settings?: {
+                [key: string]: unknown;
+            };
+        };
+        TrainingQueueSnapshot: {
+            clientType: string;
+            flowSync: components["schemas"]["TrainingFlowSync"];
+            gameDate: string;
+            lastUpdated: string;
+            profileId: string;
+            queue: components["schemas"]["TrainingQueueItemView"][] | null;
+            revision: string;
+            settings: {
+                [key: string]: unknown;
+            };
+        };
         VersionBody: {
             apiVersion: string;
             build: string;
@@ -941,6 +2028,494 @@ export interface operations {
             };
         };
     };
+    "copilot-sets-get": {
+        parameters: {
+            query?: {
+                profileId?: string;
+                raid?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopilotSetView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "copilots-search": {
+        parameters: {
+            query?: {
+                document?: string;
+                level?: string;
+                limit?: number;
+                operator?: string;
+                orderBy?: string;
+                page?: number;
+                query?: string;
+                stage?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopilotSearchResult"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "copilots-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopilotDetailView"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "copilots-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CopilotImportBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopilotImportView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "data-activity-get": {
+        parameters: {
+            query?: {
+                clientType?: string;
+                profileId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "data-depot-get": {
+        parameters: {
+            query?: {
+                profileId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepotView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "data-drops-list": {
+        parameters: {
+            query?: {
+                cursor?: string;
+                from?: string;
+                item?: string;
+                limit?: number;
+                profileId?: string;
+                stage?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DropListPage"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "data-drops-stats": {
+        parameters: {
+            query?: {
+                from?: string;
+                groupBy?: string;
+                item?: string;
+                profileId?: string;
+                stage?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DropStatsView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "data-operators-list": {
         parameters: {
             query?: never;
@@ -961,6 +2536,123 @@ export interface operations {
             };
             /** @description Error */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "data-operbox-get": {
+        parameters: {
+            query?: {
+                profileId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperBoxView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "data-stages-open": {
+        parameters: {
+            query?: {
+                clientType?: string;
+                profileId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenStagesView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1196,6 +2888,157 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "infrast-schedules-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InfrastScheduleList"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "infrast-schedules-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InfrastScheduleDocument"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "infrast-schedules-put": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InfrastScheduleDocument"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2441,6 +4284,331 @@ export interface operations {
             };
             /** @description Error */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "training-apply": {
+        parameters: {
+            query?: {
+                profileId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainingApplyBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingApplyResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "training-operators-list": {
+        parameters: {
+            query?: {
+                needsElite2?: boolean;
+                owned?: string;
+                profession?: string;
+                profileId?: string;
+                rarity?: number;
+                status?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingOperatorList"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "training-plan-create": {
+        parameters: {
+            query?: {
+                profileId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainingPlanBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingPlan"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "training-queue-get": {
+        parameters: {
+            query?: {
+                profileId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingQueueSnapshot"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "training-queue-put": {
+        parameters: {
+            query?: {
+                profileId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainingQueuePutBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingQueueSnapshot"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

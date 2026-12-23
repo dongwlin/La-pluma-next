@@ -48,6 +48,7 @@ type Config struct {
 	ClientType      string
 	ADBPath         string
 	ADBAddress      string
+	PRTSBaseURL     string
 	Tokens          []Token
 	TokenSource     string
 	LocalMode       bool
@@ -85,6 +86,7 @@ func Load(opts ...Option) (Config, error) {
 		ClientType:   envOr("MAA_CLIENT_TYPE", "Official"),
 		ADBPath:      envOr("ADB_PATH", ""),
 		ADBAddress:   envOr("ADB_ADDRESS", ""),
+		PRTSBaseURL:  envOr("LA_PLUMA_PRTS_BASE_URL", "https://prts.maa.plus"),
 		MAAConfigDir: envOr("MAA_CONFIG_DIR", ""),
 		MAADataDir:   envOr("MAA_DATA_DIR", ""),
 		MAAStateDir:  envOr("MAA_STATE_DIR", ""),

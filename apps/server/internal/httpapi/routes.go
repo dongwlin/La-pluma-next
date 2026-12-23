@@ -95,6 +95,85 @@ func (a *API) registerOperations() error {
 		return err
 	}
 	if err := registerOp(a, operationConfig{
+		OperationID: "data-depot-get", Method: http.MethodGet, Path: "/api/data/depot",
+		Summary: "读取仓库识别快照", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusInternalServerError},
+	}, a.handleDepotGet); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "data-operbox-get", Method: http.MethodGet, Path: "/api/data/operbox",
+		Summary: "读取干员识别快照", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusInternalServerError},
+	}, a.handleOperBoxGet); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "data-drops-list", Method: http.MethodGet, Path: "/api/data/drops",
+		Summary: "查询掉落记录", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusInternalServerError},
+	}, a.handleDropsList); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "data-drops-stats", Method: http.MethodGet, Path: "/api/data/drops/stats",
+		Summary: "读取掉落统计", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusInternalServerError},
+	}, a.handleDropsStats); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "data-stages-open", Method: http.MethodGet, Path: "/api/data/stages/open",
+		Summary: "读取今日开放资源关卡", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusInternalServerError},
+	}, a.handleStagesOpen); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "data-activity-get", Method: http.MethodGet, Path: "/api/data/activity",
+		Summary: "读取本地活动信息", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusInternalServerError},
+	}, a.handleActivity); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "training-operators-list", Method: http.MethodGet, Path: "/api/training/operators",
+		Summary: "列出养成候选干员", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusInternalServerError},
+	}, a.handleTrainingOperators); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "training-queue-get", Method: http.MethodGet, Path: "/api/training/queue",
+		Summary: "读取训练队列与设置", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusInternalServerError},
+	}, a.handleTrainingQueueGet); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "training-queue-put", Method: http.MethodPut, Path: "/api/training/queue",
+		Summary: "保存训练队列与设置", Role: config.RoleAdmin, Safety: "admin", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity},
+	}, a.handleTrainingQueuePut); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "training-plan-create", Method: http.MethodPost, Path: "/api/training/plan",
+		Summary: "生成养成刷取计划", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		DefaultStatus: http.StatusOK,
+		Errors:        []int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusInternalServerError},
+	}, a.handleTrainingPlan); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "training-apply", Method: http.MethodPost, Path: "/api/training/apply",
+		Summary: "应用养成计划到任务流程", Role: config.RoleAdmin, Safety: "admin", Idempotency: "none",
+		DefaultStatus: http.StatusOK,
+		Errors:        []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusInternalServerError},
+	}, a.handleTrainingApply); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
 		OperationID: "logs-list", Method: http.MethodGet, Path: "/api/logs",
 		Summary: "查询结构化日志", Role: config.RoleRead, Safety: "read", Idempotency: "none",
 	}, a.handleLogs); err != nil {
@@ -237,6 +316,56 @@ func (a *API) registerOperations() error {
 		Summary: "保存计划定时", Role: config.RoleAdmin, Safety: "admin", Idempotency: "none",
 		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity},
 	}, a.handlePlanSchedulePut); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "copilots-search", Method: http.MethodGet, Path: "/api/copilots",
+		Summary: "搜索作业站 Copilot 作业", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusBadGateway},
+	}, a.handleCopilotsSearch); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "copilots-get", Method: http.MethodGet, Path: "/api/copilots/{id}",
+		Summary: "读取 Copilot 作业详情", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusBadGateway},
+	}, a.handleCopilotGet); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "copilot-sets-get", Method: http.MethodGet, Path: "/api/copilot-sets/{id}",
+		Summary: "读取 Copilot 作业集与展开计划", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusBadGateway},
+	}, a.handleCopilotSetGet); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "copilots-import", Method: http.MethodPost, Path: "/api/copilots/import",
+		Summary: "导入本地 Copilot 作业文件", Role: config.RoleAdmin, Safety: "admin", Idempotency: "none",
+		DefaultStatus: http.StatusOK,
+		Errors:        []int{http.StatusBadRequest, http.StatusUnprocessableEntity, http.StatusInternalServerError},
+	}, a.handleCopilotImport); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "infrast-schedules-list", Method: http.MethodGet, Path: "/api/infrast/schedules",
+		Summary: "列出基建排班文件", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusInternalServerError},
+	}, a.handleInfrastSchedulesList); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "infrast-schedules-get", Method: http.MethodGet, Path: "/api/infrast/schedules/{name}",
+		Summary: "读取基建排班文件", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusInternalServerError},
+	}, a.handleInfrastScheduleGet); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "infrast-schedules-put", Method: http.MethodPut, Path: "/api/infrast/schedules/{name}",
+		Summary: "保存基建排班文件", Role: config.RoleAdmin, Safety: "admin", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusInternalServerError},
+	}, a.handleInfrastSchedulePut); err != nil {
 		return err
 	}
 	return nil
