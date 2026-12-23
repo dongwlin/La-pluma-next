@@ -144,18 +144,11 @@ func (s *ConfigService) validateConfigDocument(ctx context.Context, namespace st
 		}
 		return encodeObject(normalized), nil
 	case "preview":
-		if value, exists := obj["defaultMode"]; exists && value != nil {
-			text, ok := value.(string)
-			if !ok || (text != "off" && text != "snapshot" && text != "live") {
-				return nil, fault.Validation("/defaultMode", "validation.invalid_argument", "defaultMode 必须是 off、snapshot 或 live")
-			}
+		normalized, previewErr := NormalizePreviewDocument(obj)
+		if previewErr != nil {
+			return nil, previewErr
 		}
-		if value, exists := obj["snapshotIntervalSeconds"]; exists && value != nil {
-			number, ok := jsonInt(value)
-			if !ok || number < 1 || number > 60 {
-				return nil, fault.Validation("/snapshotIntervalSeconds", "validation.invalid_argument", "snapshotIntervalSeconds 必须是 1 至 60 的整数")
-			}
-		}
+		return encodeObject(normalized), nil
 	case "maintenance":
 		normalized, maintenanceErr := NormalizeMaintenanceDocument(obj)
 		if maintenanceErr != nil {

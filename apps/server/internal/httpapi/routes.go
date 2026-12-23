@@ -207,6 +207,19 @@ func (a *API) registerOperations() error {
 		return err
 	}
 	if err := registerOp(a, operationConfig{
+		OperationID: "device-preview-get", Method: http.MethodGet, Path: "/api/device/preview",
+		Summary: "读取简化预览状态与快照信息", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+	}, a.handleDevicePreviewGet); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "device-preview-ticket", Method: http.MethodPost, Path: "/api/device/preview/ticket",
+		Summary: "签发一次性预览信令票据", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
+	}, a.handlePreviewTicket); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
 		OperationID: "config-get", Method: http.MethodGet, Path: "/api/config/{namespace}",
 		Summary: "读取配置 namespace", Role: config.RoleRead, Safety: "read", Idempotency: "none",
 		Errors: []int{http.StatusNotFound},

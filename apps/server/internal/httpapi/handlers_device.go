@@ -73,6 +73,7 @@ func (a *API) handleDeviceConnect(ctx context.Context, in *deviceConnectInput) (
 
 type deviceScreenshotInput struct {
 	ProfileID string `query:"profileId"`
+	Source    string `query:"source"`
 }
 
 type deviceScreenshotOutput struct {
@@ -81,6 +82,13 @@ type deviceScreenshotOutput struct {
 }
 
 func (a *API) handleDeviceScreenshot(ctx context.Context, in *deviceScreenshotInput) (*deviceScreenshotOutput, error) {
+	if in.Source == "preview" {
+		data, err := a.deps.PreviewService.SnapshotFrame(ctx, in.ProfileID)
+		if err != nil {
+			return nil, ProblemFromFault(err)
+		}
+		return &deviceScreenshotOutput{ContentType: "image/png", Body: data}, nil
+	}
 	data, err := a.deps.DeviceService.Screenshot(ctx, in.ProfileID)
 	if err != nil {
 		return nil, ProblemFromFault(err)

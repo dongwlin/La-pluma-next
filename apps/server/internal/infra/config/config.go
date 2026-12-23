@@ -123,6 +123,14 @@ func Load(opts ...Option) (Config, error) {
 		}
 		c.WebRTC.Port = p
 	}
+	if c.WebRTC.Port == 0 {
+		c.WebRTC.Port = 8443
+	}
+	if c.WebRTC.Dir == "" {
+		if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+			c.WebRTC.Dir = filepath.Join(home, "ScrcpyOverWebRTC")
+		}
+	}
 	dataDir := envOr("LA_PLUMA_DATA_DIR", "data")
 	if abs, err := filepath.Abs(dataDir); err == nil {
 		dataDir = abs

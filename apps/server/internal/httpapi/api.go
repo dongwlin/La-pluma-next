@@ -31,6 +31,8 @@ type Dependencies struct {
 	InfrastService      *usecase.InfrastService
 	NotificationService *usecase.NotificationService
 	MaintenanceService  *usecase.MaintenanceService
+	PreviewService      *usecase.PreviewService
+	SignalingHandler    http.Handler
 	TaskCatalog         *usecase.TaskCatalog
 	Logger              *slog.Logger
 	Build               string
@@ -58,6 +60,7 @@ func New(deps Dependencies) (*API, error) {
 	router.Use(securityHeadersMiddleware)
 	router.Use(corsMiddleware(deps.Config.CORSOrigins))
 	router.Use(hostBoundaryMiddleware(deps.Config))
+	router.Use(signalingGuardMiddleware(deps.Config))
 	router.Use(authMiddleware(deps.Config, registry))
 	router.Use(rateLimitMiddleware(newRateLimiter(600, 10)))
 
@@ -79,7 +82,10 @@ func New(deps Dependencies) (*API, error) {
 	router.Get("/assets/app.js", instance.handleWebAppJS)
 	router.Get("/assets/style.css", instance.handleWebStyle)
 	router.Get("/game-assets/{kind}/{file}", instance.handleGameAsset)
+	router.Post("/webrtc-signaling/api/login", instance.handleSignalingLogin)
+	router.Get("/webrtc-signaling/connect_client", instance.handleSignalingConnect)
 	registry.add(routeRule{Method: http.MethodGet, Path: "/api/openapi.json", Role: "", OperationID: "openapi-get"})
+	registry.add(routeRule{Method: http.MethodPost, Path: "/webrtc-signaling/api/login", Role: config.RoleRead, OperationID: "preview-signaling-login"})
 
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, &Problem{

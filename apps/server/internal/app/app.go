@@ -19,6 +19,7 @@ import (
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/maacore"
 	maintenanceadapter "github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/maintenance"
 	notifyadapter "github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/notify"
+	previewadapter "github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/preview"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/prts"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/sqlite"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/profile"
@@ -112,6 +113,11 @@ func Run(ctx context.Context, opts Options) error {
 	runService.SetDeviceGate(deviceService)
 	deviceService.SetInterrupter(runService)
 	deviceService.Start(context.Background())
+	previewGateway := previewadapter.New(previewadapter.Options{
+		Dir: cfg.WebRTC.Dir, Port: cfg.WebRTC.Port, Username: cfg.WebRTC.Username, Password: cfg.WebRTC.Password,
+	})
+	previewService := usecase.NewPreviewService(store, previewGateway, c, logger)
+	previewService.SetDevicePort(deviceService)
 	profileService := usecase.NewProfileService(store, c, defaults, p.DataDir, cfg.MAAConfigDir)
 	profileService.SetSettings(store)
 	planService := usecase.NewPlanService(store, store, runService, store, store, c, logger, cfg.ClientType)
@@ -155,7 +161,8 @@ func Run(ctx context.Context, opts Options) error {
 		LogsService: logsService, AssetService: assetService, DataService: dataService,
 		TrainingService: trainingService, CopilotService: copilotService,
 		InfrastService: infrastService, NotificationService: notificationService,
-		MaintenanceService: maintenanceService, TaskCatalog: taskCatalog,
+		MaintenanceService: maintenanceService, PreviewService: previewService,
+		SignalingHandler: previewGateway, TaskCatalog: taskCatalog,
 		Logger: logger, Build: opts.Build,
 		Readiness: func() bool {
 			return ready.Load() && core.Available() && deviceService.Reconciled()
@@ -166,7 +173,9 @@ func Run(ctx context.Context, opts Options) error {
 	}
 	server := lpnruntime.New(cfg, api.Handler(), logger, ready)
 	runService.Start(context.Background())
+	previewService.Start(ctx)
 	if err := server.Start(); err != nil {
+		previewService.Close()
 		runService.Close(context.Background())
 		return err
 	}
@@ -188,6 +197,7 @@ func Run(ctx context.Context, opts Options) error {
 	httpCtx, httpCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	_ = server.Shutdown(httpCtx)
 	httpCancel()
+	previewService.Close()
 	runCloseCtx, runCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	runService.Close(runCloseCtx)
 	runCancel()
