@@ -185,11 +185,13 @@ type RoguelikeProgress struct {
 }
 
 type ReclamationProgress struct {
-	Theme       string                `json:"theme"`
-	Mode        *int                  `json:"mode"`
-	Observed    bool                  `json:"observed"`
-	CurrentNode *string               `json:"currentNode"`
-	Events      []RoguelikeEventEntry `json:"events"`
+	Theme         string                `json:"theme"`
+	Mode          *int                  `json:"mode"`
+	Phase         string                `json:"phase"`
+	Observed      bool                  `json:"observed"`
+	CurrentAction *string               `json:"currentAction"`
+	CurrentNode   *string               `json:"currentNode"`
+	Events        []RoguelikeEventEntry `json:"events"`
 }
 
 type CopilotItemProgress struct {

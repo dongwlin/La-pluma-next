@@ -1322,7 +1322,9 @@ function renderReclamationBlock(rc) {
   const events = Array.isArray(rc.events) ? rc.events : [];
   return `<h3>生息演算进度</h3><div class="kv-grid">
     <div class="kv"><small>主题 / 模式</small>${esc(rc.theme || '—')} / ${esc(rc.mode ?? '—')}</div>
+    <div class="kv"><small>阶段</small>${esc(rc.phase || '—')}</div>
     <div class="kv"><small>观测</small>${rc.observed ? '已观测' : '未观测'}</div>
+    <div class="kv"><small>当前动作</small>${esc(rc.currentAction || '—')}</div>
     <div class="kv"><small>当前节点</small>${esc(rc.currentNode || '未观测')}</div>
     <div class="kv"><small>事件数</small>${esc(events.length)}</div>
   </div>${events.length ? `<div class="muted">${events.slice(-8).map((event) => esc(event.type) + ':' + esc(event.name)).join(' → ')}</div>` : ''}`;

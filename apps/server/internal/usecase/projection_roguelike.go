@@ -1,6 +1,8 @@
 package usecase
 
 import (
+	"strings"
+
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/run"
 )
 
@@ -237,16 +239,18 @@ func (p *roguelikeProjector) snapshot() run.RoguelikeProgress {
 }
 
 type reclamationProjector struct {
-	theme       string
-	mode        *int
-	observed    bool
-	currentNode *string
-	events      []run.RoguelikeEventEntry
-	inCombat    bool
+	theme         string
+	mode          *int
+	phase         string
+	observed      bool
+	currentAction *string
+	currentNode   *string
+	events        []run.RoguelikeEventEntry
+	inCombat      bool
 }
 
 func newReclamationProjector(params map[string]any) *reclamationProjector {
-	projector := &reclamationProjector{}
+	projector := &reclamationProjector{phase: "starting"}
 	if theme, ok := stringField(params, "theme"); ok {
 		projector.theme = theme
 	}
@@ -257,11 +261,41 @@ func newReclamationProjector(params map[string]any) *reclamationProjector {
 }
 
 func (p *reclamationProjector) apply(event CoreEvent) bool {
+	at := isoAt(event.AtMs)
+	switch event.Type {
+	case "TaskChainStart":
+		p.observed = true
+		p.phase = "starting"
+		p.events = appendCapEvents(p.events, run.RoguelikeEventEntry{At: at, Type: "task", Name: "TaskChainStart"})
+		return true
+	case "TaskChainCompleted", "TaskChainError", "TaskChainStopped":
+		p.observed = true
+		p.phase = "ended"
+		p.events = appendCapEvents(p.events, run.RoguelikeEventEntry{At: at, Type: "task", Name: event.Type})
+		return true
+	case "SubTaskStart":
+		details := parseDetails(event.Details)
+		task, ok := stringField(details, "task")
+		if !ok || strings.TrimSpace(task) == "" {
+			return false
+		}
+		if p.observed && p.phase == "exploring" && p.currentAction != nil && *p.currentAction == task {
+			return false
+		}
+		p.observed = true
+		p.phase = "exploring"
+		p.currentAction = stringPtr(task)
+		p.events = appendCapEvents(p.events, run.RoguelikeEventEntry{At: at, Type: "task", Name: task})
+		return true
+	case "SubTaskError", "SubTaskStopped":
+		p.observed = true
+		p.events = appendCapEvents(p.events, run.RoguelikeEventEntry{At: at, Type: "task", Name: event.Type})
+		return true
+	}
 	if event.Type != "SubTaskExtraInfo" {
 		return false
 	}
 	details := parseDetails(event.Details)
-	at := isoAt(event.AtMs)
 	switch event.What {
 	case "StageInfo":
 		p.observed = true
@@ -301,9 +335,14 @@ func (p *reclamationProjector) snapshot() run.ReclamationProgress {
 	if events == nil {
 		events = []run.RoguelikeEventEntry{}
 	}
+	phase := p.phase
+	if phase == "" {
+		phase = "starting"
+	}
 	return run.ReclamationProgress{
-		Theme: p.theme, Mode: cloneIntPtr(p.mode), Observed: p.observed,
-		CurrentNode: cloneStringPtr(p.currentNode), Events: events,
+		Theme: p.theme, Mode: cloneIntPtr(p.mode), Phase: phase, Observed: p.observed,
+		CurrentAction: cloneStringPtr(p.currentAction),
+		CurrentNode:   cloneStringPtr(p.currentNode), Events: events,
 	}
 }
 

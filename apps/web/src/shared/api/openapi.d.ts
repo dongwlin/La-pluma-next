@@ -1412,11 +1412,13 @@ export interface components {
             totalSteps: number;
         };
         ReclamationProgress: {
+            currentAction: string | null;
             currentNode: string | null;
             events: components["schemas"]["RoguelikeEventEntry"][] | null;
             /** Format: int64 */
             mode: number | null;
             observed: boolean;
+            phase: string;
             theme: string;
         };
         RecognitionSummary: {
