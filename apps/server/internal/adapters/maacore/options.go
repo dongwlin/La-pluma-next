@@ -130,3 +130,14 @@ func connectionSignature(conn usecase.CoreConnection) (string, error) {
 	}
 	return string(data), nil
 }
+
+func cloneCoreConnection(conn usecase.CoreConnection) usecase.CoreConnection {
+	copied := conn
+	if conn.InstanceOptions != nil {
+		copied.InstanceOptions = make(map[string]any, len(conn.InstanceOptions))
+		for key, value := range conn.InstanceOptions {
+			copied.InstanceOptions[key] = value
+		}
+	}
+	return copied
+}

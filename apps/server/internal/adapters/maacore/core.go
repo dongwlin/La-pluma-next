@@ -30,15 +30,17 @@ type Core struct {
 	opts    Options
 	version string
 
-	mu         sync.Mutex
-	opMu       sync.Mutex
-	native     *maa.Core
-	session    *maa.Session
-	connSig    string
-	connected  bool
-	poisoned   bool
-	faultCause string
-	closing    bool
+	mu          sync.Mutex
+	opMu        sync.Mutex
+	native      *maa.Core
+	session     *maa.Session
+	connSig     string
+	connected   bool
+	poisoned    bool
+	faultCause  string
+	closing     bool
+	lastConn    usecase.CoreConnection
+	lastConnSet bool
 
 	events   chan usecase.CoreEvent
 	faults   chan usecase.CoreFault
@@ -170,42 +172,51 @@ func (c *Core) EnsureConnection(ctx context.Context, conn usecase.CoreConnection
 	currentSig := c.connSig
 	c.mu.Unlock()
 
+	c.mu.Lock()
+	c.lastConn = cloneCoreConnection(conn)
+	c.lastConnSet = true
+	c.mu.Unlock()
+
+	var target *maa.Session
 	if session != nil && !sessionIsDone(session) && !sessionFaulted(session) && currentSig == signature {
 		if connected, err := session.Connected(); err == nil && connected {
 			c.setConnected(true)
 			return nil
 		}
+		target = session
 	}
-	if session != nil {
-		c.detachSession(session)
-		_ = closeSessionWithBudget(session, sessionDestroyBudget)
-	}
-
-	next, err := nativeCore.NewSession(maa.SessionOptions{Options: options})
-	if err != nil {
-		if errors.Is(err, maa.ErrClosed) || errors.Is(err, maa.ErrUnavailable) {
-			return fmt.Errorf("%w: %v", usecase.ErrCoreUnavailable, err)
+	if target == nil {
+		if session != nil {
+			c.detachSession(session)
+			_ = closeSessionWithBudget(session, sessionDestroyBudget)
 		}
-		return fmt.Errorf("maacore: create session: %w", err)
-	}
-	c.mu.Lock()
-	if c.closing || c.native != nativeCore {
+		next, err := nativeCore.NewSession(maa.SessionOptions{Options: options})
+		if err != nil {
+			if errors.Is(err, maa.ErrClosed) || errors.Is(err, maa.ErrUnavailable) {
+				return fmt.Errorf("%w: %v", usecase.ErrCoreUnavailable, err)
+			}
+			return fmt.Errorf("maacore: create session: %w", err)
+		}
+		c.mu.Lock()
+		if c.closing || c.native != nativeCore {
+			c.mu.Unlock()
+			_ = closeSessionWithBudget(next, sessionDestroyBudget)
+			return usecase.ErrCoreUnavailable
+		}
+		c.session = next
+		c.connSig = signature
+		c.connected = false
 		c.mu.Unlock()
-		_ = closeSessionWithBudget(next, sessionDestroyBudget)
-		return usecase.ErrCoreUnavailable
+		c.startPump(next)
+		target = next
 	}
-	c.session = next
-	c.connSig = signature
-	c.connected = false
-	c.mu.Unlock()
-	c.startPump(next)
 
-	operation, err := next.Connect(maa.ConnectConfig{
+	operation, err := target.Connect(maa.ConnectConfig{
 		ADBPath: conn.ADBPath, Address: conn.Address, Config: conn.Config,
 	})
 	if err != nil {
-		c.detachSession(next)
-		_ = closeSessionWithBudget(next, sessionDestroyBudget)
+		c.detachSession(target)
+		_ = closeSessionWithBudget(target, sessionDestroyBudget)
 		if errors.Is(err, maa.ErrClosed) || errors.Is(err, maa.ErrUnavailable) {
 			return fmt.Errorf("%w: %v", usecase.ErrCoreUnavailable, err)
 		}
@@ -217,8 +228,8 @@ func (c *Core) EnsureConnection(ctx context.Context, conn usecase.CoreConnection
 		if cause == nil {
 			cause = fmt.Errorf("maacore: connect rejected: %w", maa.ErrRejected)
 		}
-		c.detachSession(next)
-		_ = closeSessionWithBudget(next, sessionDestroyBudget)
+		c.detachSession(target)
+		_ = closeSessionWithBudget(target, sessionDestroyBudget)
 		if errors.Is(cause, maa.ErrClosed) || errors.Is(cause, maa.ErrUnavailable) {
 			return fmt.Errorf("%w: %v", usecase.ErrCoreUnavailable, cause)
 		}
@@ -226,7 +237,7 @@ func (c *Core) EnsureConnection(ctx context.Context, conn usecase.CoreConnection
 	}
 
 	c.mu.Lock()
-	if c.session != next || c.closing {
+	if c.session != target || c.closing {
 		c.mu.Unlock()
 		return usecase.ErrCoreUnavailable
 	}
@@ -348,6 +359,7 @@ func (c *Core) reportSessionFault(sess *maa.Session, cause error) {
 	case c.events <- event:
 	case <-c.closedCh:
 	}
+	go c.recoverSessionAfterFault(sess)
 }
 
 func (c *Core) StartTask(ctx context.Context, taskType string, params json.RawMessage) error {
