@@ -1,12 +1,15 @@
 import {
-  API_BASE_URL,
+  apiClient,
   apiFailureResponse,
+  apiFailureResult,
   ApiRequestError,
-  fetchWithAuth,
+  isAbortError,
   isRecord,
-  parseJsonResponse,
   type ApiResponse,
+  type components,
 } from '@/shared/api'
+
+type Schemas = components['schemas']
 import type {
   MaterialNode,
   TrainingFlowSync,
@@ -133,25 +136,26 @@ function mapQueueSnapshot(value: unknown): TrainingQueueSnapshot | null {
   }
 }
 
-async function fetchJson<T>(url: string, init: RequestInit = {}): Promise<ApiResponse<T>> {
+async function fetchJson<T>(request: Promise<ApiResponse<T>>): Promise<ApiResponse<T>> {
   try {
-    const response = await fetchWithAuth(url, init)
-    return await parseJsonResponse<ApiResponse<T>>(response)
+    return await request
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
-    return apiFailureResponse(new ApiRequestError({
+    if (isAbortError(error)) throw error
+    return apiFailureResponse<T>(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR',
       message: error instanceof Error ? error.message : '暂时无法连接服务器', retryable: true,
-    })) as ApiResponse<T>
+    }))
   }
 }
 
-function withProfile(path: string, profileId?: string): string {
-  return profileId ? `${path}${path.includes('?') ? '&' : '?'}profileId=${encodeURIComponent(profileId)}` : path
-}
-
-async function readQueueWire(profileId?: string, signal?: AbortSignal): Promise<ApiResponse<Record<string, unknown>>> {
-  return fetchJson<Record<string, unknown>>(withProfile(`${API_BASE_URL}/training/queue`, profileId), { signal })
+async function readQueueWire(profileId?: string, signal?: AbortSignal): Promise<ApiResponse<Record<string, unknown> | null>> {
+  const result = await fetchJson(apiClient.GET('/api/training/queue', {
+    params: { query: profileId ? { profileId } : {} },
+    signal,
+  }))
+  if (!result.success) return apiFailureResult<Record<string, unknown> | null>(result)
+  const data: Record<string, unknown> | null = isRecord(result.data) ? result.data : null
+  return { success: true, data, meta: result.meta }
 }
 
 function rawQueueFromWire(snapshot: Record<string, unknown>): Record<string, unknown>[] {
@@ -174,16 +178,26 @@ export async function getOperatorList(
   profileId?: string,
   signal?: AbortSignal,
 ): Promise<ApiResponse> {
-  const params = new URLSearchParams()
-  if (filters.rarity) params.append('rarity', filters.rarity.toString())
-  if (filters.profession) params.append('profession', filters.profession)
-  if (filters.owned !== undefined) params.append('owned', filters.owned.toString())
-  if (filters.needsElite2) params.append('needsElite2', 'true')
-  if (filters.status) params.append('status', filters.status)
-  if (profileId) params.set('profileId', profileId)
-  const result = await fetchJson<Record<string, unknown>>(`${API_BASE_URL}/training/operators?${params}`, { signal })
+  const query: {
+    rarity?: number
+    profession?: string
+    owned?: string
+    needsElite2?: boolean
+    status?: string
+    profileId?: string
+  } = {}
+  if (filters.rarity) query.rarity = filters.rarity
+  if (filters.profession) query.profession = filters.profession
+  if (filters.owned !== undefined) query.owned = filters.owned.toString()
+  if (filters.needsElite2) query.needsElite2 = true
+  if (filters.status) query.status = filters.status
+  if (profileId) query.profileId = profileId
+  const result = await fetchJson(apiClient.GET('/api/training/operators', {
+    params: { query },
+    signal,
+  }))
   if (!result.success) return result
-  const data = isRecord(result.data) ? result.data : {}
+  const data: Partial<Schemas['TrainingOperatorList']> = isRecord(result.data) ? result.data : {}
   return {
     success: true,
     data: {
@@ -201,12 +215,12 @@ export async function getTrainingQueue(
   signal?: AbortSignal,
 ): Promise<ApiResponse<TrainingQueueSnapshot>> {
   const result = await readQueueWire(profileId, signal)
-  if (!result.success) return result as unknown as ApiResponse<TrainingQueueSnapshot>
+  if (!result.success) return apiFailureResult<TrainingQueueSnapshot>(result)
   const mapped = mapQueueSnapshot(result.data)
   if (!mapped) {
-    return apiFailureResponse(new ApiRequestError({
+    return apiFailureResponse<TrainingQueueSnapshot>(new ApiRequestError({
       kind: 'contract', code: 'INVALID_DOMAIN_PAYLOAD', message: '养成队列数据格式不正确',
-    })) as unknown as ApiResponse<TrainingQueueSnapshot>
+    }))
   }
   return { success: true, data: mapped, meta: result.meta }
 }
@@ -224,15 +238,16 @@ async function putQueue(
   queue: Record<string, unknown>[],
   revision?: string,
 ): Promise<ApiResponse<TrainingQueueMutationData>> {
-  const body: Record<string, unknown> = { queue }
+  const body: Schemas['TrainingQueuePutBody'] = { queue }
   if (profileId) body.profileId = profileId
   if (revision) body.revision = revision
-  const result = await fetchJson<Record<string, unknown>>(
-    withProfile(`${API_BASE_URL}/training/queue`, profileId),
-    { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
-  )
-  if (!result.success) return result as unknown as ApiResponse<TrainingQueueMutationData>
-  return { success: true, data: mutationData(isRecord(result.data) ? result.data : {}), meta: result.meta }
+  const result = await fetchJson(apiClient.PUT('/api/training/queue', {
+    params: { query: profileId ? { profileId } : {} },
+    body,
+  }))
+  if (!result.success) return apiFailureResult<TrainingQueueMutationData>(result)
+  const data: Record<string, unknown> = isRecord(result.data) ? result.data : {}
+  return { success: true, data: mutationData(data), meta: result.meta }
 }
 
 export async function addToTrainingQueue(
@@ -240,7 +255,7 @@ export async function addToTrainingQueue(
   profileId?: string,
 ): Promise<ApiResponse<TrainingQueueMutationData>> {
   const current = await readQueueWire(profileId)
-  if (!current.success) return current as unknown as ApiResponse<TrainingQueueMutationData>
+  if (!current.success) return apiFailureResult<TrainingQueueMutationData>(current)
   const snapshot = isRecord(current.data) ? current.data : {}
   const raw = rawQueueFromWire(snapshot)
   if (raw.some(item => item.operatorId === data.operatorId)) {
@@ -262,7 +277,7 @@ export async function removeFromTrainingQueue(
   profileId?: string,
 ): Promise<ApiResponse<TrainingQueueMutationData>> {
   const current = await readQueueWire(profileId)
-  if (!current.success) return current as unknown as ApiResponse<TrainingQueueMutationData>
+  if (!current.success) return apiFailureResult<TrainingQueueMutationData>(current)
   const snapshot = isRecord(current.data) ? current.data : {}
   const raw = rawQueueFromWire(snapshot).filter(item => item.operatorId !== operatorId)
   return putQueue(profileId, raw, typeof snapshot.revision === 'string' ? snapshot.revision : undefined)
@@ -273,7 +288,7 @@ export async function updateTrainingQueueOrder(
   profileId?: string,
 ): Promise<ApiResponse<TrainingQueueMutationData>> {
   const current = await readQueueWire(profileId)
-  if (!current.success) return current as unknown as ApiResponse<TrainingQueueMutationData>
+  if (!current.success) return apiFailureResult<TrainingQueueMutationData>(current)
   const snapshot = isRecord(current.data) ? current.data : {}
   const raw = rawQueueFromWire(snapshot)
   const byId = new Map(raw.map(item => [item.operatorId as string, item]))
@@ -300,14 +315,15 @@ export async function updateTrainingSettings(
   settings: Partial<TrainingSettings>,
   profileId?: string,
 ): Promise<ApiResponse> {
-  const body: Record<string, unknown> = { settings }
+  const body: Schemas['TrainingQueuePutBody'] = { settings: { ...settings } }
   if (profileId) body.profileId = profileId
-  const result = await fetchJson<Record<string, unknown>>(
-    withProfile(`${API_BASE_URL}/training/queue`, profileId),
-    { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
-  )
+  const result = await fetchJson(apiClient.PUT('/api/training/queue', {
+    params: { query: profileId ? { profileId } : {} },
+    body,
+  }))
   if (!result.success) return result
-  return { success: true, data: mutationData(isRecord(result.data) ? result.data : {}), meta: result.meta }
+  const data: Record<string, unknown> = isRecord(result.data) ? result.data : {}
+  return { success: true, data: mutationData(data), meta: result.meta }
 }
 
 function mapPlanMaterial(value: unknown): Record<string, unknown> | null {
@@ -332,15 +348,11 @@ function mapStage(value: unknown): Record<string, unknown> | null {
 }
 
 export async function generateTrainingPlan(options: TrainingPlanOptions): Promise<ApiResponse> {
-  const body: Record<string, unknown> = { mode: options.mode }
+  const body: Schemas['TrainingPlanBody'] = { mode: options.mode }
   if (options.profileId) body.profileId = options.profileId
-  const result = await fetchJson<Record<string, unknown>>(`${API_BASE_URL}/training/plan`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
+  const result = await fetchJson(apiClient.POST('/api/training/plan', { body }))
   if (!result.success) return result
-  const data = isRecord(result.data) ? result.data : {}
+  const data: Record<string, unknown> = isRecord(result.data) ? result.data : {}
   const stages = Array.isArray(data.stages) ? data.stages.map(mapStage).filter(Boolean) : []
   const openStages = Array.isArray(data.openStages) ? data.openStages.map(mapStage).filter(Boolean) : []
   const closedStages = Array.isArray(data.closedStages) ? data.closedStages.map(mapStage).filter(Boolean) : []
@@ -380,24 +392,23 @@ export async function generateTrainingPlan(options: TrainingPlanOptions): Promis
     summary,
     focusOperator: operators[0] ? { id: operators[0].id, name: operators[0].name, rarity: operators[0].rarity } : null,
   }
-  return { success: true, data: plan as unknown as TrainingPlan, meta: result.meta }
+  return { success: true, data: plan, meta: result.meta }
 }
 
 export async function applyTrainingPlan(data: ApplyTrainingPlanData): Promise<ApiResponse> {
-  const body: Record<string, unknown> = {
-    plan: data.plan as unknown as Record<string, unknown>,
-    ...(data.settings ? { settings: data.settings as unknown as Record<string, unknown> } : {}),
+  const body: Schemas['TrainingApplyBody'] = {
+    plan: { ...data.plan },
+    ...(data.settings ? { settings: { ...data.settings } } : {}),
     ...(data.profileId ? { profileId: data.profileId } : {}),
   }
-  return fetchJson(`${API_BASE_URL}/training/apply`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
+  return fetchJson(apiClient.POST('/api/training/apply', { body }))
 }
 
 export async function fetchOperatorMaterials(signal?: AbortSignal): Promise<ApiResponse> {
-  const result = await fetchJson(`${API_BASE_URL}/training/operators?status=all`, { signal })
+  const result = await fetchJson(apiClient.GET('/api/training/operators', {
+    params: { query: { status: 'all' } },
+    signal,
+  }))
   if (!result.success) return result
   return { success: true, data: result.data, message: '材料数据已由服务端参考数据提供' }
 }

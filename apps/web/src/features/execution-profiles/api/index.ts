@@ -1,37 +1,19 @@
 import {
-  API_BASE_URL,
+  apiClient,
   apiFailureResponse,
+  apiFailureResult,
   ApiRequestError,
-  fetchWithAuth,
+  isAbortError,
   isRecord,
-  parseJsonResponse,
   type ApiResponse,
+  type components,
 } from '@/shared/api'
 import type { ExecutionPlan, ExecutionPlanSchedule, ExecutionProfilesDocument, ExecutionProfile } from '../model/types'
 import { mapRunView } from '@/features/task-execution'
 
-type WireProfile = {
-  id: string
-  name: string
-  active: boolean
-  taskFlow?: unknown
-  connection?: Record<string, unknown>
-  instanceOptions?: Record<string, unknown>
-  createdAt?: string
-  updatedAt?: string
-}
-
-type WirePlan = {
-  id: string
-  name: string
-  profileIds?: string[]
-  failurePolicy?: string
-  schedule?: { enabled?: boolean; times?: string[]; pausedTimes?: string[]; lastError?: string | null; registeredAt?: string | null }
-  timezoneProfileId?: string | null
-  planRevision?: string
-  createdAt?: string
-  updatedAt?: string
-}
+type Schemas = components['schemas']
+type WireProfile = Schemas['ProfileView']
+type WirePlan = Schemas['PlanView']
 
 const COMMAND_TO_TYPE: Record<string, string> = {
   startup: 'StartUp',
@@ -340,28 +322,30 @@ function buildDocument(profiles: WireProfile[], plans: WirePlan[]): ExecutionPro
   }
 }
 
-async function readProfiles(signal?: AbortSignal): Promise<ApiResponse<{ items?: WireProfile[] }>> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/profiles`, { signal })
-  return parseJsonResponse<ApiResponse<{ items?: WireProfile[] }>>(response)
+async function readProfiles(signal?: AbortSignal): Promise<ApiResponse<Schemas['ProfileListBody']>> {
+  return apiClient.GET('/api/profiles', { signal })
 }
 
-async function readPlans(signal?: AbortSignal): Promise<ApiResponse<{ items?: WirePlan[] }>> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/plans`, { signal })
-  return parseJsonResponse<ApiResponse<{ items?: WirePlan[] }>>(response)
+async function readPlans(signal?: AbortSignal): Promise<ApiResponse<Schemas['PlanListBody']>> {
+  return apiClient.GET('/api/plans', { signal })
 }
 
 export async function getExecutionProfiles(signal?: AbortSignal): Promise<ApiResponse<ExecutionProfilesDocument>> {
   try {
     const [profiles, plans] = await Promise.all([readProfiles(signal), readPlans(signal)])
-    if (!profiles.success) return profiles as unknown as ApiResponse<ExecutionProfilesDocument>
-    if (!plans.success) return plans as unknown as ApiResponse<ExecutionProfilesDocument>
+    if (!profiles.success) return apiFailureResult<ExecutionProfilesDocument>(profiles)
+    if (!plans.success) return apiFailureResult<ExecutionProfilesDocument>(plans)
+    const profileData: Partial<Schemas['ProfileListBody']> = isRecord(profiles.data) ? profiles.data : {}
+    const planData: Partial<Schemas['PlanListBody']> = isRecord(plans.data) ? plans.data : {}
+    const profileItems = Array.isArray(profileData.items) ? profileData.items : []
+    const planItems = Array.isArray(planData.items) ? planData.items : []
     return {
       success: true,
-      data: buildDocument(profiles.data?.items ?? [], plans.data?.items ?? []),
+      data: buildDocument(profileItems, planItems),
     }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
-    return apiFailureResponse(new ApiRequestError({
+    if (isAbortError(error)) throw error
+    return apiFailureResponse<ExecutionProfilesDocument>(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR', message: error instanceof Error ? error.message : '无法读取执行配置', retryable: true,
     }))
   }
@@ -373,58 +357,58 @@ export async function saveExecutionProfiles(
 ): Promise<ApiResponse<ExecutionProfilesDocument>> {
   try {
     const current = await getExecutionProfiles()
-    if (!current.success) return current as ApiResponse<ExecutionProfilesDocument>
+    if (!current.success) return current
     const currentDoc = current.data!
     const existingIds = new Set(currentDoc.profiles.map(profile => profile.id))
     const nextIds = new Set(document.profiles.map(profile => profile.id))
     for (const profile of document.profiles) {
-      const payload = { name: profile.name, taskFlow: convertLegacyFlowToWire(profile.taskFlow as unknown[]) }
+      const payload = { name: profile.name, taskFlow: convertLegacyFlowToWire(profile.taskFlow) }
       if (existingIds.has(profile.id)) {
-        await fetchWithAuth(`${API_BASE_URL}/profiles/${encodeURIComponent(profile.id)}`, {
-          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+        await apiClient.PUT('/api/profiles/{profileId}', {
+          params: { path: { profileId: profile.id } },
+          body: payload,
         })
       } else {
-        const created = await fetchWithAuth(`${API_BASE_URL}/profiles`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
-        })
-        const parsed = await parseJsonResponse<ApiResponse<WireProfile>>(created)
-        if (!parsed.success) return parsed as unknown as ApiResponse<ExecutionProfilesDocument>
+        const parsed = await apiClient.POST('/api/profiles', { body: payload })
+        if (!parsed.success) return apiFailureResult<ExecutionProfilesDocument>(parsed)
       }
     }
     for (const existing of currentDoc.profiles) {
       if (!nextIds.has(existing.id)) {
-        await fetchWithAuth(`${API_BASE_URL}/profiles/${encodeURIComponent(existing.id)}`, { method: 'DELETE' })
+        await apiClient.DELETE('/api/profiles/{profileId}', {
+          params: { path: { profileId: existing.id } },
+        })
       }
     }
     const updated = await getExecutionProfiles()
     return updated
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
-    return apiFailureResponse(new ApiRequestError({
+    if (isAbortError(error)) throw error
+    return apiFailureResponse<ExecutionProfilesDocument>(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR', message: error instanceof Error ? error.message : '保存执行配置失败', retryable: true,
     }))
   }
 }
 
 export async function setActiveExecutionProfile(profileId: string, _expectedRevision?: number): Promise<ApiResponse<ExecutionProfilesDocument>> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/profiles/${encodeURIComponent(profileId)}/activate`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+  const parsed = await apiClient.POST('/api/profiles/{profileId}/activate', {
+    params: { path: { profileId } },
+    headers: { 'Content-Type': 'application/json' },
+    middleware: [{ onRequest: ({ request }) => new Request(request, { body: '{}' }) }],
   })
-  const parsed = await parseJsonResponse<ApiResponse<WireProfile>>(response)
-  if (!parsed.success) return parsed as unknown as ApiResponse<ExecutionProfilesDocument>
+  if (!parsed.success) return apiFailureResult<ExecutionProfilesDocument>(parsed)
   return getExecutionProfiles()
 }
 
 export async function createExecutionProfile(name: string, _expectedRevision?: number): Promise<ApiResponse<ExecutionProfilesDocument>> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/profiles`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
-  })
-  const parsed = await parseJsonResponse<ApiResponse<WireProfile>>(response)
-  if (!parsed.success) return parsed as unknown as ApiResponse<ExecutionProfilesDocument>
+  const parsed = await apiClient.POST('/api/profiles', { body: { name } })
+  if (!parsed.success) return apiFailureResult<ExecutionProfilesDocument>(parsed)
   const createdId = parsed.data?.id
   if (createdId) {
-    await fetchWithAuth(`${API_BASE_URL}/profiles/${encodeURIComponent(createdId)}/activate`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    await apiClient.POST('/api/profiles/{profileId}/activate', {
+      params: { path: { profileId: createdId } },
+      headers: { 'Content-Type': 'application/json' },
+      middleware: [{ onRequest: ({ request }) => new Request(request, { body: '{}' }) }],
     })
   }
   const document = await getExecutionProfiles()
@@ -444,18 +428,19 @@ export async function deleteExecutionProfile(
   _expectedRevision?: number,
   options: DeleteExecutionProfileOptions = {},
 ): Promise<ApiResponse<ExecutionProfilesDocument>> {
-  const init: RequestInit = { method: 'DELETE' }
+  let body: Schemas['DeleteProfileBody'] | undefined
   if (options.deleteData || options.confirmDeleteData) {
-    const body: Record<string, boolean> = {}
+    body = {}
     if (options.deleteData) body.deleteData = true
     if (options.confirmDeleteData) body.confirmDeleteData = true
-    init.headers = { 'Content-Type': 'application/json' }
-    init.body = JSON.stringify(body)
   }
-  const response = await fetchWithAuth(`${API_BASE_URL}/profiles/${encodeURIComponent(profileId)}`, init)
-  const parsed = await parseJsonResponse<ApiResponse<unknown>>(response)
-  if (!parsed.success) return parsed as unknown as ApiResponse<ExecutionProfilesDocument>
-  const removed = isRecord(parsed.data) && Array.isArray(parsed.data.removedPlans) ? parsed.data.removedPlans : []
+  const parsed = await apiClient.DELETE('/api/profiles/{profileId}', {
+    params: { path: { profileId } },
+    ...(body ? { body } : {}),
+  })
+  if (!parsed.success) return apiFailureResult<ExecutionProfilesDocument>(parsed)
+  const data: Partial<Schemas['DeleteProfileResult']> = isRecord(parsed.data) ? parsed.data : {}
+  const removed = Array.isArray(data.removedPlans) ? data.removedPlans : []
   const document = await getExecutionProfiles()
   if (document.success) {
     return { ...document, meta: { ...(document.meta ?? {}), removedPlans: removed } }
@@ -467,22 +452,20 @@ export async function updateProfileTaskFlow(
   profileId: string,
   taskFlow: readonly unknown[],
 ): Promise<ApiResponse<ExecutionProfilesDocument>> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/profiles/${encodeURIComponent(profileId)}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ taskFlow: convertLegacyFlowToWire(taskFlow) }),
+  const parsed = await apiClient.PUT('/api/profiles/{profileId}', {
+    params: { path: { profileId } },
+    body: { taskFlow: convertLegacyFlowToWire(taskFlow) },
   })
-  const parsed = await parseJsonResponse<ApiResponse<WireProfile>>(response)
-  if (!parsed.success) return parsed as unknown as ApiResponse<ExecutionProfilesDocument>
+  if (!parsed.success) return apiFailureResult<ExecutionProfilesDocument>(parsed)
   return getExecutionProfiles()
 }
 
 export async function renameExecutionProfileApi(profileId: string, name: string): Promise<ApiResponse<ExecutionProfilesDocument>> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/profiles/${encodeURIComponent(profileId)}`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+  const parsed = await apiClient.PUT('/api/profiles/{profileId}', {
+    params: { path: { profileId } },
+    body: { name },
   })
-  const parsed = await parseJsonResponse<ApiResponse<WireProfile>>(response)
-  if (!parsed.success) return parsed as unknown as ApiResponse<ExecutionProfilesDocument>
+  if (!parsed.success) return apiFailureResult<ExecutionProfilesDocument>(parsed)
   return getExecutionProfiles()
 }
 
@@ -493,13 +476,26 @@ export async function createPlanApi(payload: {
   schedule?: ExecutionPlanSchedule
   timezoneProfileId?: string | null
 }): Promise<ApiResponse<ExecutionProfilesDocument>> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/plans`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+  const body: Schemas['PlanCreateBody'] = {
+    name: payload.name,
+    profileIds: payload.profileIds,
+    failurePolicy: payload.failurePolicy === 'continue' ? 'continue' : 'stop',
+    ...(payload.schedule ? {
+      schedule: {
+        enabled: payload.schedule.enabled === true,
+        times: [...payload.schedule.times],
+        pausedTimes: [...payload.schedule.pausedTimes],
+      },
+    } : {}),
+    ...(typeof payload.timezoneProfileId === 'string' ? { timezoneProfileId: payload.timezoneProfileId } : {}),
+  }
+  const parsed = await apiClient.POST('/api/plans', {
+    body,
+    ...(payload.timezoneProfileId === null || (payload.failurePolicy !== 'stop' && payload.failurePolicy !== 'continue')
+      ? { bodySerializer: () => JSON.stringify(payload) }
+      : {}),
   })
-  const parsed = await parseJsonResponse<ApiResponse<WirePlan>>(response)
-  if (!parsed.success) return parsed as unknown as ApiResponse<ExecutionProfilesDocument>
+  if (!parsed.success) return apiFailureResult<ExecutionProfilesDocument>(parsed)
   const document = await getExecutionProfiles()
   if (document.success && document.data) {
     return { ...document, meta: { ...(document.meta ?? {}), createdPlanId: parsed.data?.id } }
@@ -511,18 +507,39 @@ export async function updatePlanApi(
   planId: string,
   patch: Record<string, unknown>,
 ): Promise<ApiResponse<ExecutionProfilesDocument>> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/plans/${encodeURIComponent(planId)}`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch),
+  const body: Schemas['PlanUpdateBody'] = {}
+  if (typeof patch.name === 'string') body.name = patch.name
+  if (Array.isArray(patch.profileIds)) {
+    body.profileIds = patch.profileIds.filter((id): id is string => typeof id === 'string')
+  }
+  if (patch.failurePolicy === 'continue' || patch.failurePolicy === 'stop') body.failurePolicy = patch.failurePolicy
+  if (isRecord(patch.schedule)) {
+    const schedule = patch.schedule
+    body.schedule = {
+      enabled: schedule.enabled === true,
+      times: Array.isArray(schedule.times)
+        ? schedule.times.filter((time): time is string => typeof time === 'string')
+        : [],
+      pausedTimes: Array.isArray(schedule.pausedTimes)
+        ? schedule.pausedTimes.filter((time): time is string => typeof time === 'string')
+        : [],
+    }
+  }
+  if (typeof patch.timezoneProfileId === 'string') body.timezoneProfileId = patch.timezoneProfileId
+  const parsed = await apiClient.PUT('/api/plans/{planId}', {
+    params: { path: { planId } },
+    body,
+    ...(patch.timezoneProfileId === null ? { bodySerializer: () => JSON.stringify(patch) } : {}),
   })
-  const parsed = await parseJsonResponse<ApiResponse<WirePlan>>(response)
-  if (!parsed.success) return parsed as unknown as ApiResponse<ExecutionProfilesDocument>
+  if (!parsed.success) return apiFailureResult<ExecutionProfilesDocument>(parsed)
   return getExecutionProfiles()
 }
 
 export async function deletePlanApi(planId: string): Promise<ApiResponse<ExecutionProfilesDocument>> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/plans/${encodeURIComponent(planId)}`, { method: 'DELETE' })
-  const parsed = await parseJsonResponse<ApiResponse<unknown>>(response)
-  if (!parsed.success) return parsed as unknown as ApiResponse<ExecutionProfilesDocument>
+  const parsed = await apiClient.DELETE('/api/plans/{planId}', {
+    params: { path: { planId } },
+  })
+  if (!parsed.success) return apiFailureResult<ExecutionProfilesDocument>(parsed)
   return getExecutionProfiles()
 }
 
@@ -535,13 +552,14 @@ export async function executeExecutionPlan(
   planId: string,
   options: ExecuteExecutionPlanOptions = {},
 ): Promise<ApiResponse> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey
-  const response = await fetchWithAuth(
-    `${API_BASE_URL}/plans/${encodeURIComponent(planId)}/execute`,
-    { method: 'POST', headers, signal: options.signal },
-  )
-  const parsed = await parseJsonResponse<ApiResponse<any>>(response)
+  const parsed = await apiClient.POST('/api/plans/{planId}/execute', {
+    params: {
+      path: { planId },
+      header: { 'Idempotency-Key': options.idempotencyKey || undefined },
+    },
+    headers: { 'Content-Type': 'application/json' },
+    signal: options.signal,
+  })
   if (!parsed.success) return parsed
   const wire = parsed.data
   if (!isRecord(wire) || typeof wire.id !== 'string') {
@@ -549,7 +567,7 @@ export async function executeExecutionPlan(
       kind: 'contract', code: 'INVALID_DOMAIN_PAYLOAD', message: '计划执行响应无法识别',
     }))
   }
-  const run = mapRunView(wire as any)
+  const run = mapRunView(wire)
   return {
     success: true,
     data: {
@@ -582,19 +600,16 @@ export async function executeProfileTaskFlow(
     ))
     let planId = existing?.id ?? ''
     if (!planId) {
-      const created = await fetchWithAuth(`${API_BASE_URL}/plans`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const createdParsed = await apiClient.POST('/api/plans', {
+        body: {
           name: `${profile?.name || '当前配置'} 自动流程`,
           profileIds: [profileId],
           failurePolicy: 'stop',
           schedule: { enabled: false, times: [], pausedTimes: [] },
           timezoneProfileId: profileId,
-        }),
+        },
       })
-      const createdParsed = await parseJsonResponse<ApiResponse<WirePlan>>(created)
-      if (!createdParsed.success) return createdParsed as unknown as ApiResponse
+      if (!createdParsed.success) return apiFailureResult(createdParsed)
       planId = createdParsed.data?.id ?? ''
     }
     if (!planId) {
@@ -602,14 +617,14 @@ export async function executeProfileTaskFlow(
         kind: 'api', code: 'validation.invalid_argument', message: '无法创建计划资源',
       }))
     }
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-    if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey
-    const response = await fetchWithAuth(`${API_BASE_URL}/plans/${encodeURIComponent(planId)}/execute`, {
-      method: 'POST',
-      headers,
+    const parsed = await apiClient.POST('/api/plans/{planId}/execute', {
+      params: {
+        path: { planId },
+        header: { 'Idempotency-Key': options.idempotencyKey || undefined },
+      },
+      headers: { 'Content-Type': 'application/json' },
       signal: options.signal,
     })
-    const parsed = await parseJsonResponse<ApiResponse<Record<string, unknown>>>(response)
     if (!parsed.success) return parsed
     const wire = parsed.data
     if (!isRecord(wire) || typeof wire.id !== 'string') {
@@ -617,7 +632,7 @@ export async function executeProfileTaskFlow(
         kind: 'contract', code: 'INVALID_DOMAIN_PAYLOAD', message: '任务流程执行响应无法识别',
       }))
     }
-    const run = mapRunView(wire as any)
+    const run = mapRunView(wire)
     return {
       success: true,
       data: {
@@ -630,7 +645,7 @@ export async function executeProfileTaskFlow(
       meta: parsed.meta,
     }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return apiFailureResponse(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR',
       message: error instanceof Error ? error.message : '任务流程执行失败', retryable: true,

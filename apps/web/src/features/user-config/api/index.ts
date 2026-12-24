@@ -1,26 +1,24 @@
 import {
-  API_BASE_URL,
+  apiClient,
   apiFailureResponse,
   ApiRequestError,
-  fetchWithAuth,
+  isAbortError,
   isRecord,
-  parseJsonResponse,
   type ApiResponse,
+  type components,
 } from '@/shared/api'
 
-type ConfigResource = {
-  namespace: string
-  revision: number
-  document?: Record<string, unknown>
-}
+type Schemas = components['schemas']
+type ConfigResource = Schemas['ConfigResource']
 
 async function readConfig(namespace: string, signal?: AbortSignal): Promise<ApiResponse<ConfigResource>> {
   try {
-    const response = await fetchWithAuth(`${API_BASE_URL}/config/${encodeURIComponent(namespace)}`, { signal })
-    const parsed = await parseJsonResponse<ApiResponse<ConfigResource>>(response)
-    return parsed
+    return await apiClient.GET('/api/config/{namespace}', {
+      params: { path: { namespace } },
+      signal,
+    })
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return apiFailureResponse(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR',
       message: error instanceof Error ? error.message : '读取配置失败', retryable: true,
@@ -33,14 +31,12 @@ async function writeConfig(
   document: Record<string, unknown>,
   revision?: number,
 ): Promise<ApiResponse<ConfigResource>> {
-  const body: Record<string, unknown> = { document }
+  const body: Schemas['ConfigPutBody'] = { document }
   if (typeof revision === 'number') body.revision = revision
-  const response = await fetchWithAuth(`${API_BASE_URL}/config/${encodeURIComponent(namespace)}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+  return apiClient.PUT('/api/config/{namespace}', {
+    params: { path: { namespace } },
+    body,
   })
-  return parseJsonResponse<ApiResponse<ConfigResource>>(response)
 }
 
 async function updateConfigDocument(
@@ -63,10 +59,12 @@ async function updateConfigDocument(
 
 async function readMaintenanceConfig(signal?: AbortSignal): Promise<ApiResponse<ConfigResource>> {
   try {
-    const response = await fetchWithAuth(`${API_BASE_URL}/config/maintenance`, { signal })
-    return parseJsonResponse<ApiResponse<ConfigResource>>(response)
+    return await apiClient.GET('/api/config/{namespace}', {
+      params: { path: { namespace: 'maintenance' } },
+      signal,
+    })
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return apiFailureResponse(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR',
       message: error instanceof Error ? error.message : '读取维护配置失败', retryable: true,
@@ -85,7 +83,7 @@ export async function saveUserConfig(configType: string, data: any): Promise<Api
       if (!result.success) return result
       return { success: true, data: isRecord(result.data?.document) ? result.data.document[key] : {} }
     } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') throw error
+      if (isAbortError(error)) throw error
       return apiFailureResponse(new ApiRequestError({
         kind: 'transport', code: 'NETWORK_ERROR', message: error instanceof Error ? error.message : '保存配置失败', retryable: true,
       }))
@@ -108,7 +106,7 @@ export async function saveUserConfig(configType: string, data: any): Promise<Api
       if (!result.success) return result
       return { success: true, data: isRecord(result.data?.document) ? result.data.document.autoUpdate : {} }
     } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') throw error
+      if (isAbortError(error)) throw error
       return apiFailureResponse(new ApiRequestError({
         kind: 'transport', code: 'NETWORK_ERROR', message: error instanceof Error ? error.message : '保存配置失败', retryable: true,
       }))
@@ -118,7 +116,7 @@ export async function saveUserConfig(configType: string, data: any): Promise<Api
     const result = await updateConfigDocument('automation', () => (isRecord(data) ? data : {}))
     return result.success ? { success: true, data } : result
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return apiFailureResponse(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR', message: error instanceof Error ? error.message : '保存配置失败', retryable: true,
     }))

@@ -1,13 +1,15 @@
 import {
-  API_BASE_URL,
+  apiClient,
   apiFailureResponse,
   ApiRequestError,
-  fetchWithAuth,
+  isAbortError,
   isRecord,
-  parseJsonResponse,
   type ApiResponse,
+  type components,
 } from '@/shared/api'
 import { getItemIconCacheVersion } from '../model/itemIconCache'
+
+type Schemas = components['schemas']
 
 const GAME_ASSET_PATH = '/game-assets'
 
@@ -37,13 +39,12 @@ export const getOperatorAvatarUrl = (
 
 export async function getDepotData(profileId: string, signal?: AbortSignal): Promise<ApiResponse> {
   try {
-    const response = await fetchWithAuth(
-      `${API_BASE_URL}/data/depot?profileId=${encodeURIComponent(profileId)}`,
-      { signal },
-    )
-    const parsed = await parseJsonResponse<ApiResponse<Record<string, unknown>>>(response)
+    const parsed = await apiClient.GET('/api/data/depot', {
+      params: { query: { profileId } },
+      signal,
+    })
     if (!parsed.success) return parsed
-    const data = isRecord(parsed.data) ? parsed.data : {}
+    const data: Partial<Schemas['DepotView']> = isRecord(parsed.data) ? parsed.data : {}
     const items = Array.isArray(data.items)
       ? data.items.flatMap(item => {
           if (!isRecord(item) || typeof item.id !== 'string') return []
@@ -70,7 +71,7 @@ export async function getDepotData(profileId: string, signal?: AbortSignal): Pro
       meta: parsed.meta,
     }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return apiFailureResponse(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR', message: error instanceof Error ? error.message : '仓库数据读取失败', retryable: true,
     }))
@@ -79,14 +80,13 @@ export async function getDepotData(profileId: string, signal?: AbortSignal): Pro
 
 export async function getOperBoxData(profileId: string, signal?: AbortSignal): Promise<ApiResponse> {
   try {
-    const response = await fetchWithAuth(
-      `${API_BASE_URL}/data/operbox?profileId=${encodeURIComponent(profileId)}`,
-      { signal },
-    )
-    const parsed = await parseJsonResponse<ApiResponse<Record<string, unknown>>>(response)
+    const parsed = await apiClient.GET('/api/data/operbox', {
+      params: { query: { profileId } },
+      signal,
+    })
     if (!parsed.success) return parsed
-    const data = isRecord(parsed.data) ? parsed.data : {}
-    const recognition = isRecord(data.recognition) ? data.recognition : null
+    const data: Partial<Schemas['OperBoxView']> = isRecord(parsed.data) ? parsed.data : {}
+    const recognition: Partial<Schemas['RecognitionSummary']> | null = isRecord(data.recognition) ? data.recognition : null
     const owned = Array.isArray(data.data) ? data.data : []
     const allOpers = Array.isArray(data.allOpers) ? data.allOpers : []
     const operCount = typeof data.operCount === 'number' ? data.operCount : owned.length
@@ -134,7 +134,7 @@ export async function getOperBoxData(profileId: string, signal?: AbortSignal): P
       meta: parsed.meta,
     }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return apiFailureResponse(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR', message: error instanceof Error ? error.message : '干员数据读取失败', retryable: true,
     }))
@@ -143,10 +143,10 @@ export async function getOperBoxData(profileId: string, signal?: AbortSignal): P
 
 export async function getAllOperators(signal?: AbortSignal): Promise<ApiResponse> {
   try {
-    const response = await fetchWithAuth(`${API_BASE_URL}/data/operators`, { signal })
-    const parsed = await parseJsonResponse<ApiResponse<{ items?: Record<string, unknown>[] }>>(response)
+    const parsed = await apiClient.GET('/api/data/operators', { signal })
     if (!parsed.success) return parsed
-    const items = Array.isArray(parsed.data?.items) ? parsed.data!.items! : []
+    const data: Partial<Schemas['OperatorListBody']> = isRecord(parsed.data) ? parsed.data : {}
+    const items = Array.isArray(data.items) ? data.items : []
     const operators = items.flatMap(entry => {
       if (!isRecord(entry) || typeof entry.id !== 'string') return []
       return [{
@@ -162,7 +162,7 @@ export async function getAllOperators(signal?: AbortSignal): Promise<ApiResponse
     })
     return { success: true, data: operators, meta: parsed.meta }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return apiFailureResponse(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR', message: error instanceof Error ? error.message : '干员目录读取失败', retryable: true,
     }))

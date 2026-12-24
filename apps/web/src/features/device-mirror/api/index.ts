@@ -1,8 +1,11 @@
 import {
   API_BASE_URL,
+  apiClient,
   apiFailureResponse,
+  apiFailureResult,
   ApiRequestError,
   fetchWithAuth,
+  isAbortError,
   isRecord,
   parseJsonResponse,
   type ApiResponse,
@@ -37,16 +40,15 @@ function mapPreviewState(value: unknown): WebrtcStatusData {
 
 export async function getWebrtcStatus(signal?: AbortSignal): Promise<ApiResponse<WebrtcStatusData>> {
   try {
-    const response = await fetchWithAuth(`${API_BASE_URL}/device/preview`, { signal })
-    const parsed = await parseJsonResponse<ApiResponse<unknown>>(response)
-    if (!parsed.success) return parsed as unknown as ApiResponse<WebrtcStatusData>
+    const parsed = await apiClient.GET('/api/device/preview', { signal })
+    if (!parsed.success) return apiFailureResult(parsed)
     return { success: true, data: mapPreviewState(parsed.data), meta: parsed.meta }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
-    return apiFailureResponse(new ApiRequestError({
+    if (isAbortError(error)) throw error
+    return apiFailureResponse<WebrtcStatusData>(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR',
       message: error instanceof Error ? error.message : '预览状态读取失败', retryable: true,
-    })) as unknown as ApiResponse<WebrtcStatusData>
+    }))
   }
 }
 
@@ -56,21 +58,18 @@ export async function startWebrtc(
   signal?: AbortSignal,
 ): Promise<ApiResponse<WebrtcStatusData>> {
   try {
-    const ticketResponse = await fetchWithAuth(`${API_BASE_URL}/device/preview/ticket`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ deviceId }),
+    const ticket = await apiClient.POST('/api/device/preview/ticket', {
+      body: { deviceId },
       signal,
     })
-    const ticket = await parseJsonResponse<ApiResponse<unknown>>(ticketResponse)
-    if (!ticket.success) return ticket as unknown as ApiResponse<WebrtcStatusData>
+    if (!ticket.success) return apiFailureResult(ticket)
     return getWebrtcStatus(signal)
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
-    return apiFailureResponse(new ApiRequestError({
+    if (isAbortError(error)) throw error
+    return apiFailureResponse<WebrtcStatusData>(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR',
       message: error instanceof Error ? error.message : '实时预览启动失败', retryable: true,
-    })) as unknown as ApiResponse<WebrtcStatusData>
+    }))
   }
 }
 
@@ -81,12 +80,9 @@ export async function installWebrtc(): Promise<ApiResponse> {
 export async function startWebrtcServer(): Promise<ApiResponse> {
   const status = await getWebrtcStatus()
   if (!status.success) return status
-  const ticket = await fetchWithAuth(`${API_BASE_URL}/device/preview/ticket`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ deviceId: 'mumu-la-pluma' }),
+  const parsed = await apiClient.POST('/api/device/preview/ticket', {
+    body: { deviceId: 'mumu-la-pluma' },
   })
-  const parsed = await parseJsonResponse<ApiResponse<unknown>>(ticket)
   if (!parsed.success) return parsed
   return status
 }
@@ -126,11 +122,11 @@ export async function captureScreen(profileId: string, signal?: AbortSignal): Pr
     const base64 = comma >= 0 ? dataUrl.slice(comma + 1) : ''
     return { success: true, data: { image: base64 } }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return apiFailureResponse(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR',
       message: error instanceof Error ? error.message : '截图失败', retryable: true,
-    })) as unknown as ApiResponse
+    }))
   }
 }
 

@@ -1,12 +1,15 @@
 import {
-  API_BASE_URL,
+  apiClient,
   apiFailureResponse,
+  apiFailureResult,
   ApiRequestError,
-  fetchWithAuth,
+  isAbortError,
   isRecord,
-  parseJsonResponse,
   type ApiResponse,
+  type components,
 } from '@/shared/api'
+
+type Schemas = components['schemas']
 
 function formatRecordMessage(record: Record<string, unknown>): string {
   const msg = typeof record.msg === 'string' && record.msg.trim()
@@ -57,17 +60,18 @@ function mapLogRecord(record: Record<string, unknown>): Record<string, unknown> 
 }
 
 async function readLogsPage(
-  params: URLSearchParams,
+  query: { limit: number; runId?: string },
   signal?: AbortSignal,
 ): Promise<ApiResponse<Record<string, unknown>[]>> {
   try {
-    const response = await fetchWithAuth(`${API_BASE_URL}/logs?${params}`, { signal })
-    const parsed = await parseJsonResponse<ApiResponse<{ items?: Record<string, unknown>[] }>>(response)
-    if (!parsed.success) return parsed as unknown as ApiResponse<Record<string, unknown>[]>
-    const records = Array.isArray(parsed.data?.items) ? parsed.data!.items! : []
+    const parsed = await apiClient.GET('/api/logs', { params: { query }, signal })
+    if (!parsed.success) return apiFailureResult(parsed)
+    const records: Record<string, unknown>[] = Array.isArray(parsed.data?.items)
+      ? parsed.data.items.flatMap(item => isRecord(item) ? [item] : [])
+      : []
     return { success: true, data: records, meta: parsed.meta }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return apiFailureResponse(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR',
       message: error instanceof Error ? error.message : '日志读取失败', retryable: true,
@@ -80,9 +84,9 @@ export async function getRealtimeLogs(
   signal?: AbortSignal,
   runId?: string,
 ): Promise<ApiResponse> {
-  const params = new URLSearchParams({ limit: String(Math.max(1, Math.min(1000, lines))) })
-  if (runId) params.set('runId', runId)
-  const page = await readLogsPage(params, signal)
+  const query: { limit: number; runId?: string } = { limit: Math.max(1, Math.min(1000, lines)) }
+  if (runId) query.runId = runId
+  const page = await readLogsPage(query, signal)
   if (!page.success) return page
   return { ...page, data: (page.data ?? []).map(mapLogRecord) }
 }
@@ -95,10 +99,10 @@ export async function clearRealtimeLogs(signal?: AbortSignal): Promise<ApiRespon
 export async function getLogFiles(profileId?: string, signal?: AbortSignal): Promise<ApiResponse> {
   void profileId
   try {
-    const response = await fetchWithAuth(`${API_BASE_URL}/runs?limit=50`, { signal })
-    const parsed = await parseJsonResponse<ApiResponse<{ items?: Record<string, unknown>[] }>>(response)
-    if (!parsed.success) return parsed as unknown as ApiResponse
-    const items = Array.isArray(parsed.data?.items) ? parsed.data!.items! : []
+    const parsed = await apiClient.GET('/api/runs', { params: { query: { limit: 50 } }, signal })
+    if (!parsed.success) return apiFailureResult(parsed)
+    const data: Partial<Schemas['RunListPage']> = isRecord(parsed.data) ? parsed.data : {}
+    const items = Array.isArray(data.items) ? data.items : []
     const files = items.flatMap(run => {
       if (!isRecord(run) || typeof run.id !== 'string') return []
       const createdAt = typeof run.createdAt === 'string' ? run.createdAt : ''
@@ -112,7 +116,7 @@ export async function getLogFiles(profileId?: string, signal?: AbortSignal): Pro
     })
     return { success: true, data: files, meta: parsed.meta }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return apiFailureResponse(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR',
       message: error instanceof Error ? error.message : '日志文件列表读取失败', retryable: true,
@@ -127,11 +131,10 @@ export async function readLogFile(
   signal?: AbortSignal,
 ): Promise<ApiResponse> {
   void profileId
-  const params = new URLSearchParams({
+  const page = await readLogsPage({
     runId: filePath,
-    limit: String(Math.max(1, Math.min(1000, lines))),
-  })
-  const page = await readLogsPage(params, signal)
+    limit: Math.max(1, Math.min(1000, lines)),
+  }, signal)
   if (!page.success) return page
   const content = (page.data ?? []).map(record => {
     const ts = typeof record.ts === 'number' ? record.ts : Date.parse(typeof record.time === 'string' ? record.time : '')

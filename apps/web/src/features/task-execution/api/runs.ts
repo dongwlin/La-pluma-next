@@ -1,30 +1,34 @@
 import {
-  API_BASE_URL,
+  apiClient,
   apiFailureResponse,
+  apiFailureResult,
   ApiRequestError,
-  fetchWithAuth,
-  parseJsonResponse,
+  isRecord,
   type ApiResponse,
+  type components,
 } from '@/shared/api'
 import type { AgentRun, RunSnapshot, StopMode, StopRunResult } from '../types'
 import {
   buildRunSnapshot,
   mapRunView,
   mapStopResponse,
-  type WireRunView,
 } from './runMapping'
+
+type Schemas = components['schemas']
 
 export interface StopRunOptions {
   mode?: StopMode
 }
 
 async function fetchWireRun(runId: string, signal?: AbortSignal): Promise<ApiResponse<AgentRun>> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/runs/${encodeURIComponent(runId)}`, { signal })
-  const parsed = await parseJsonResponse<ApiResponse<WireRunView>>(response)
-  if (!parsed.success) return parsed as unknown as ApiResponse<AgentRun>
+  const parsed = await apiClient.GET('/api/runs/{runId}', {
+    params: { path: { runId } },
+    signal,
+  })
+  if (!parsed.success) return apiFailureResult<AgentRun>(parsed)
   const wire = parsed.data
   if (!wire || typeof wire !== 'object' || typeof wire.id !== 'string') {
-    return apiFailureResponse(new ApiRequestError({
+    return apiFailureResponse<AgentRun>(new ApiRequestError({
       kind: 'contract', code: 'INVALID_DOMAIN_PAYLOAD', message: 'Run 响应格式不正确',
     }))
   }
@@ -32,17 +36,23 @@ async function fetchWireRun(runId: string, signal?: AbortSignal): Promise<ApiRes
 }
 
 export async function getRunSnapshot(signal?: AbortSignal): Promise<ApiResponse<RunSnapshot>> {
-  const activeResponse = await fetchWithAuth(`${API_BASE_URL}/runs?state=active&limit=50`, { signal })
-  const activeParsed = await parseJsonResponse<ApiResponse<{ items?: WireRunView[] }>>(activeResponse)
-  if (!activeParsed.success) return activeParsed as unknown as ApiResponse<RunSnapshot>
-  const terminalResponse = await fetchWithAuth(`${API_BASE_URL}/runs?state=terminal&limit=1`, { signal })
-  const terminalParsed = await parseJsonResponse<ApiResponse<{ items?: WireRunView[] }>>(terminalResponse)
-  if (!terminalParsed.success) return terminalParsed as unknown as ApiResponse<RunSnapshot>
-  const active = activeParsed.data?.items ?? []
-  const latestTerminal = terminalParsed.data?.items?.[0] ?? null
+  const activeParsed = await apiClient.GET('/api/runs', {
+    params: { query: { state: 'active', limit: 50 } },
+    signal,
+  })
+  if (!activeParsed.success) return apiFailureResult<RunSnapshot>(activeParsed)
+  const terminalParsed = await apiClient.GET('/api/runs', {
+    params: { query: { state: 'terminal', limit: 1 } },
+    signal,
+  })
+  if (!terminalParsed.success) return apiFailureResult<RunSnapshot>(terminalParsed)
+  const activeData: Partial<Schemas['RunListPage']> = isRecord(activeParsed.data) ? activeParsed.data : {}
+  const terminalData: Partial<Schemas['RunListPage']> = isRecord(terminalParsed.data) ? terminalParsed.data : {}
+  const active = Array.isArray(activeData.items) ? activeData.items : []
+  const latestTerminal = Array.isArray(terminalData.items) ? terminalData.items[0] ?? null : null
   return {
     success: true,
-    data: buildRunSnapshot(Array.isArray(active) ? active : [], latestTerminal && typeof latestTerminal === 'object' ? latestTerminal : null),
+    data: buildRunSnapshot(active, latestTerminal && typeof latestTerminal === 'object' ? latestTerminal : null),
     meta: activeParsed.meta,
   }
 }
@@ -56,16 +66,14 @@ export async function stopRun(
   options: StopRunOptions = {},
 ): Promise<ApiResponse<StopRunResult>> {
   const mode = options.mode === 'after-combat' ? 'afterCombat' : 'now'
-  const response = await fetchWithAuth(`${API_BASE_URL}/runs/${encodeURIComponent(runId)}/stop`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ mode }),
+  const parsed = await apiClient.POST('/api/runs/{runId}/stop', {
+    params: { path: { runId } },
+    body: { mode },
   })
-  const parsed = await parseJsonResponse<ApiResponse<WireRunView & { alreadyStopping?: boolean; alreadyTerminal?: boolean }>>(response)
-  if (!parsed.success) return parsed as unknown as ApiResponse<StopRunResult>
+  if (!parsed.success) return apiFailureResult<StopRunResult>(parsed)
   const wire = parsed.data
   if (!wire || typeof wire !== 'object' || typeof wire.id !== 'string') {
-    return apiFailureResponse(new ApiRequestError({
+    return apiFailureResponse<StopRunResult>(new ApiRequestError({
       kind: 'contract', code: 'INVALID_DOMAIN_PAYLOAD', message: '停止 Run 响应格式不正确',
     }))
   }

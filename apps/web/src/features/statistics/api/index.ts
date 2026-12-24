@@ -1,12 +1,14 @@
 import {
-  API_BASE_URL,
+  apiClient,
   apiFailureResponse,
   ApiRequestError,
-  fetchWithAuth,
+  isAbortError,
   isRecord,
-  parseJsonResponse,
   type ApiResponse,
+  type components,
 } from '@/shared/api'
+
+type Schemas = components['schemas']
 
 async function responseFailure(message: string, retryable = true): Promise<ApiResponse> {
   return apiFailureResponse(new ApiRequestError({ kind: 'transport', code: 'NETWORK_ERROR', message, retryable }))
@@ -14,13 +16,12 @@ async function responseFailure(message: string, retryable = true): Promise<ApiRe
 
 export async function parseDepotData(profileId: string, signal?: AbortSignal): Promise<ApiResponse> {
   try {
-    const response = await fetchWithAuth(
-      `${API_BASE_URL}/data/depot?profileId=${encodeURIComponent(profileId)}`,
-      { signal },
-    )
-    const parsed = await parseJsonResponse<ApiResponse<Record<string, unknown>>>(response)
+    const parsed = await apiClient.GET('/api/data/depot', {
+      params: { query: { profileId } },
+      signal,
+    })
     if (!parsed.success) return parsed
-    const data = isRecord(parsed.data) ? parsed.data : {}
+    const data: Partial<Schemas['DepotView']> = isRecord(parsed.data) ? parsed.data : {}
     const items = Array.isArray(data.items)
       ? data.items.flatMap(entry => {
           if (!isRecord(entry) || typeof entry.id !== 'string') return []
@@ -45,20 +46,19 @@ export async function parseDepotData(profileId: string, signal?: AbortSignal): P
       meta: parsed.meta,
     }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return responseFailure(error instanceof Error ? error.message : '仓库识别结果读取失败')
   }
 }
 
 export async function parseOperBoxData(profileId: string, signal?: AbortSignal): Promise<ApiResponse> {
   try {
-    const response = await fetchWithAuth(
-      `${API_BASE_URL}/data/operbox?profileId=${encodeURIComponent(profileId)}`,
-      { signal },
-    )
-    const parsed = await parseJsonResponse<ApiResponse<Record<string, unknown>>>(response)
+    const parsed = await apiClient.GET('/api/data/operbox', {
+      params: { query: { profileId } },
+      signal,
+    })
     if (!parsed.success) return parsed
-    const data = isRecord(parsed.data) ? parsed.data : {}
+    const data: Partial<Schemas['OperBoxView']> = isRecord(parsed.data) ? parsed.data : {}
     const owned = Array.isArray(data.data) ? data.data : []
     const allOpers = Array.isArray(data.allOpers)
       ? data.allOpers.map(entry => {
@@ -92,12 +92,13 @@ export async function parseOperBoxData(profileId: string, signal?: AbortSignal):
       meta: parsed.meta,
     }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return responseFailure(error instanceof Error ? error.message : '干员识别结果读取失败')
   }
 }
 
-function mapDropRecord(entry: Record<string, unknown>): Record<string, unknown> {
+function mapDropRecord(value: unknown): Record<string, unknown> {
+  const entry = isRecord(value) ? value : {}
   const items = Array.isArray(entry.items)
     ? entry.items.flatMap(item => {
         if (!isRecord(item)) return []
@@ -128,26 +129,26 @@ function mapDropRecord(entry: Record<string, unknown>): Record<string, unknown> 
 
 export async function getTodayDrops(profileId: string, signal?: AbortSignal): Promise<ApiResponse> {
   try {
-    const stagesResponse = await fetchWithAuth(
-      `${API_BASE_URL}/data/stages/open?profileId=${encodeURIComponent(profileId)}`,
-      { signal },
-    )
-    const stagesParsed = await parseJsonResponse<ApiResponse<Record<string, unknown>>>(stagesResponse)
-    const gameDate = stagesParsed.success && isRecord(stagesParsed.data) && typeof stagesParsed.data.gameDate === 'string'
-      ? stagesParsed.data.gameDate
-      : ''
-    const params = new URLSearchParams({ profileId, limit: '200' })
+    const stagesParsed = await apiClient.GET('/api/data/stages/open', {
+      params: { query: { profileId } },
+      signal,
+    })
+    const stagesData: Partial<Schemas['OpenStagesView']> = stagesParsed.success && isRecord(stagesParsed.data)
+      ? stagesParsed.data
+      : {}
+    const gameDate = typeof stagesData.gameDate === 'string' ? stagesData.gameDate : ''
+    const query: { profileId: string; limit: number; from?: string; to?: string } = { profileId, limit: 200 }
     if (gameDate) {
-      params.set('from', gameDate)
-      params.set('to', gameDate)
+      query.from = gameDate
+      query.to = gameDate
     }
-    const response = await fetchWithAuth(`${API_BASE_URL}/data/drops?${params}`, { signal })
-    const parsed = await parseJsonResponse<ApiResponse<{ items?: Record<string, unknown>[] }>>(response)
+    const parsed = await apiClient.GET('/api/data/drops', { params: { query }, signal })
     if (!parsed.success) return parsed
-    const records = Array.isArray(parsed.data?.items) ? parsed.data!.items!.map(mapDropRecord) : []
+    const data: Partial<Schemas['DropListPage']> = isRecord(parsed.data) ? parsed.data : {}
+    const records = Array.isArray(data.items) ? data.items.map(mapDropRecord) : []
     return { success: true, data: { records }, meta: parsed.meta }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return responseFailure(error instanceof Error ? error.message : '今日掉落读取失败')
   }
 }
@@ -158,7 +159,6 @@ export async function getDropStatistics(
   signal?: AbortSignal,
 ): Promise<ApiResponse> {
   try {
-    const params = new URLSearchParams({ profileId, groupBy: 'stage' })
     const to = new Date()
     const from = new Date(to.getTime() - Math.max(1, days - 1) * 24 * 3600 * 1000)
     const format = (date: Date) => {
@@ -167,14 +167,12 @@ export async function getDropStatistics(
       const day = String(date.getDate()).padStart(2, '0')
       return `${year}-${month}-${day}`
     }
-    params.set('from', format(from))
-    params.set('to', format(to))
-    const response = await fetchWithAuth(`${API_BASE_URL}/data/drops/stats?${params}`, { signal })
-    const parsed = await parseJsonResponse<ApiResponse<Record<string, unknown>>>(response)
+    const query = { profileId, groupBy: 'stage', from: format(from), to: format(to) }
+    const parsed = await apiClient.GET('/api/data/drops/stats', { params: { query }, signal })
     if (!parsed.success) return parsed
-    const data = isRecord(parsed.data) ? parsed.data : {}
-    const total = isRecord(data.total) ? data.total : {}
-    const itemsRaw = isRecord(data.items) ? data.items : {}
+    const data: Partial<Schemas['DropStatsView']> = isRecord(parsed.data) ? parsed.data : {}
+    const total: Partial<Schemas['DropStatsTotal']> = isRecord(data.total) ? data.total : {}
+    const itemsRaw: Record<string, unknown> = isRecord(data.items) ? data.items : {}
     const items: Record<string, unknown> = {}
     for (const [name, raw] of Object.entries(itemsRaw)) {
       if (!isRecord(raw)) continue
@@ -184,7 +182,7 @@ export async function getDropStatistics(
         iconId: typeof raw.iconId === 'string' ? raw.iconId : null,
       }
     }
-    const stagesRaw = isRecord(data.stages) ? data.stages : {}
+    const stagesRaw: Record<string, unknown> = isRecord(data.stages) ? data.stages : {}
     const stages: Record<string, unknown> = {}
     for (const [name, raw] of Object.entries(stagesRaw)) {
       if (!isRecord(raw)) continue
@@ -194,7 +192,7 @@ export async function getDropStatistics(
         items: isRecord(raw.items) ? raw.items : {},
       }
     }
-    const dateRange = isRecord(data.dateRange) ? data.dateRange : {}
+    const dateRange: Record<string, unknown> = isRecord(data.dateRange) ? data.dateRange : {}
     return {
       success: true,
       data: {
@@ -216,25 +214,24 @@ export async function getDropStatistics(
       meta: parsed.meta,
     }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return responseFailure(error instanceof Error ? error.message : '掉落统计读取失败')
   }
 }
 
 export async function getOpenTodayStages(profileId: string, signal?: AbortSignal): Promise<ApiResponse> {
   try {
-    const response = await fetchWithAuth(
-      `${API_BASE_URL}/data/stages/open?profileId=${encodeURIComponent(profileId)}`,
-      { signal },
-    )
-    const parsed = await parseJsonResponse<ApiResponse<Record<string, unknown>>>(response)
+    const parsed = await apiClient.GET('/api/data/stages/open', {
+      params: { query: { profileId } },
+      signal,
+    })
     if (!parsed.success) return parsed
-    const data = isRecord(parsed.data) ? parsed.data : {}
+    const data: Partial<Schemas['OpenStagesView']> = isRecord(parsed.data) ? parsed.data : {}
     const open = Array.isArray(data.open) ? data.open : []
     const closed = Array.isArray(data.closed) ? data.closed : []
     return { success: true, data: { ...data, open, closed }, meta: parsed.meta }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return responseFailure(error instanceof Error ? error.message : '今日开放关卡读取失败')
   }
 }

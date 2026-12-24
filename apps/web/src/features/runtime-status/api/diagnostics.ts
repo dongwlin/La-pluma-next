@@ -1,12 +1,15 @@
 import {
-  API_BASE_URL,
+  apiClient,
   apiFailureResponse,
+  apiFailureResult,
   ApiRequestError,
-  fetchWithAuth,
+  isAbortError,
   isRecord,
-  parseJsonResponse,
   type ApiResponse,
+  type components,
 } from '@/shared/api'
+
+type Schemas = components['schemas']
 
 export const RUNTIME_DIAGNOSTICS_STATUSES = ['ok', 'warn', 'error'] as const
 export type RuntimeDiagnosticsStatus = (typeof RUNTIME_DIAGNOSTICS_STATUSES)[number]
@@ -63,19 +66,23 @@ export async function fetchAgentDiagnostics({
   signal,
 }: FetchAgentDiagnosticsOptions = {}): Promise<ApiResponse<RuntimeDiagnosticsReport>> {
   try {
-    const [diagnosticsResponse, deviceResponse] = await Promise.all([
-      fetchWithAuth(`${API_BASE_URL}/maintenance/diagnostics`, { signal }),
-      fetchWithAuth(`${API_BASE_URL}/device`, { signal }),
+    const [diagnosticsParsed, deviceParsed] = await Promise.all([
+      apiClient.GET('/api/maintenance/diagnostics', { signal }),
+      apiClient.GET('/api/device', { signal }),
     ])
-    const diagnosticsParsed = await parseJsonResponse<ApiResponse<Record<string, unknown>>>(diagnosticsResponse)
     if (!diagnosticsParsed.success) {
-      return diagnosticsParsed as unknown as ApiResponse<RuntimeDiagnosticsReport>
+      return apiFailureResult<RuntimeDiagnosticsReport>(diagnosticsParsed)
     }
-    const deviceParsed = await parseJsonResponse<ApiResponse<Record<string, unknown>>>(deviceResponse)
-    const diagnostics = isRecord(diagnosticsParsed.data) ? diagnosticsParsed.data : {}
-    const device = deviceParsed.success && isRecord(deviceParsed.data) ? deviceParsed.data : {}
-    const core = isRecord(device.core) ? device.core : {}
-    const lastJob = isRecord(diagnostics.lastJob) ? diagnostics.lastJob : null
+    const diagnostics: Partial<Schemas['MaintenanceDiagnostics']> = isRecord(diagnosticsParsed.data)
+      ? diagnosticsParsed.data
+      : {}
+    const device: Partial<Schemas['DeviceView']> = deviceParsed.success && isRecord(deviceParsed.data)
+      ? deviceParsed.data
+      : {}
+    const core: Partial<Schemas['DeviceCoreView']> = isRecord(device.core) ? device.core : {}
+    const lastJob: Partial<Schemas['MaintenanceJobView']> | null = isRecord(diagnostics.lastJob)
+      ? diagnostics.lastJob
+      : null
     const active = diagnostics.active === true
     const deviceState = typeof device.state === 'string' ? device.state : 'unknown'
     const deviceReconciled = deviceState === 'idle'
@@ -151,10 +158,10 @@ export async function fetchAgentDiagnostics({
     }
     return { success: true, data: report, meta: diagnosticsParsed.meta }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
-    return apiFailureResponse(new ApiRequestError({
+    if (isAbortError(error)) throw error
+    return apiFailureResponse<RuntimeDiagnosticsReport>(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR',
       message: error instanceof Error ? error.message : '诊断请求失败', retryable: true,
-    })) as unknown as ApiResponse<RuntimeDiagnosticsReport>
+    }))
   }
 }

@@ -5,7 +5,7 @@ La Pluma Next 是面向《明日方舟》自动化的本地 Web 控制台：前�
 ## 前后端边界
 
 - 前端构建产物内嵌到 Go 二进制中，由 `apps/server/internal/httpapi/webui.go` 在配置的 base path 下提供静态资源与 SPA 回落；`/api`、`/health`、`/readiness`、`/game-assets` 与 `/webrtc-signaling` 保持在根路径。
-- HTTP API 在 `/api` 下以 `Authorization: Bearer` 鉴权，使用 chi + Huma v2；`GET /api/openapi.json` 由 Huma 生成，是字段级契约唯一事实来源。旧 `/api/agent/*` 兼容层已删除，前端各域通过适配器把新 wire 形状映射为界面模型。接口概览见 [HTTP API 与 OpenAPI](../api/http.md)，服务端装配与持久化见[服务端运行时与持久化](backend-runtime.md)。
+- HTTP API 在 `/api` 下以 `Authorization: Bearer` 鉴权，使用 chi + Huma v2；`GET /api/openapi.json` 由 Huma 生成，是字段级契约唯一事实来源，前端通过生成契约驱动类型化客户端调用，各域适配器把 wire 形状映射为界面模型。旧 `/api/agent/*` 兼容层已删除。接口概览见 [HTTP API 与 OpenAPI](../api/http.md)，服务端装配与持久化见[服务端运行时与持久化](backend-runtime.md)。
 - 一次设备执行由服务端 Run 表示；HTTP 受理、进程空闲、断网或页面卸载都不构成完成信号，状态机与停止边界见[执行身份与生命周期](execution.md)。
 
 ## 技术栈

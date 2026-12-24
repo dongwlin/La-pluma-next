@@ -1,42 +1,28 @@
 import {
-  API_BASE_URL,
+  apiClient,
   apiFailureResponse,
+  apiFailureResult,
   ApiRequestError,
-  fetchWithAuth,
+  isAbortError,
   isRecord,
-  parseJsonResponse,
   type ApiResponse,
+  type components,
 } from '@/shared/api'
 import type { AutoUpdateConfig, ResourceSourceConfig, UpdateChannelScope } from '../types'
 
-type ProfileWire = {
-  id: string
-  name: string
-  active: boolean
-  connection?: Record<string, unknown>
-  instanceOptions?: Record<string, unknown>
-  taskFlow?: unknown
-  createdAt?: string
-  updatedAt?: string
-}
+type Schemas = components['schemas']
+type ProfileWire = Schemas['ProfileView']
+type ConfigResourceWire = Schemas['ConfigResource']
 
-type ConfigResourceWire = {
-  namespace: string
-  revision: number
-  document?: Record<string, unknown>
-  updatedAt?: string
-}
-
-async function fetchJson<T>(url: string, init: RequestInit = {}): Promise<ApiResponse<T>> {
+async function fetchJson<T>(request: Promise<ApiResponse<T>>): Promise<ApiResponse<T>> {
   try {
-    const response = await fetchWithAuth(url, init)
-    return await parseJsonResponse<ApiResponse<T>>(response)
+    return await request
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
-    return apiFailureResponse(new ApiRequestError({
+    if (isAbortError(error)) throw error
+    return apiFailureResponse<T>(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR',
       message: error instanceof Error ? error.message : '暂时无法连接服务器', retryable: true,
-    })) as ApiResponse<T>
+    }))
   }
 }
 
@@ -44,8 +30,8 @@ const failure = (code: string, message: string): ApiResponse => (
   apiFailureResponse(new ApiRequestError({ kind: 'api', code, message }))
 )
 
-async function readProfiles(signal?: AbortSignal): Promise<ApiResponse<{ items?: ProfileWire[] }>> {
-  return fetchJson<{ items?: ProfileWire[] }>(`${API_BASE_URL}/profiles`, { signal })
+async function readProfiles(signal?: AbortSignal): Promise<ApiResponse<Schemas['ProfileListBody']>> {
+  return fetchJson(apiClient.GET('/api/profiles', { signal }))
 }
 
 function resolveProfile(items: ProfileWire[], profileName: string | undefined): ProfileWire | null {
@@ -68,8 +54,15 @@ function mapConnectionToLegacy(value: unknown): Record<string, unknown> {
   }
 }
 
-function mapConnectionToWire(legacy: Record<string, unknown>, current: Record<string, unknown>): Record<string, unknown> {
-  const output: Record<string, unknown> = { ...current }
+function mapConnectionToWire(legacy: Record<string, unknown>, current: Record<string, unknown>): Schemas['ConnectionView'] {
+  const output: Schemas['ConnectionView'] = {}
+  if (typeof current.adbPath === 'string') output.adbPath = current.adbPath
+  if (typeof current.address === 'string') output.address = current.address
+  if (typeof current.config === 'string') output.config = current.config
+  if (typeof current.preset === 'string') output.preset = current.preset
+  if (typeof current.clientType === 'string') output.clientType = current.clientType
+  if (typeof current.autoReconnect === 'boolean') output.autoReconnect = current.autoReconnect
+  if (typeof current.legacyPreset === 'string') output.legacyPreset = current.legacyPreset
   if (typeof legacy.adb_path === 'string') output.adbPath = legacy.adb_path
   if (typeof legacy.address === 'string') output.address = legacy.address
   if (typeof legacy.config === 'string') output.config = legacy.config
@@ -80,18 +73,22 @@ function mapConnectionToWire(legacy: Record<string, unknown>, current: Record<st
 }
 
 async function readMaintenanceDocument(signal?: AbortSignal): Promise<ApiResponse<ConfigResourceWire>> {
-  return fetchJson<ConfigResourceWire>(`${API_BASE_URL}/config/maintenance`, { signal })
+  return fetchJson(apiClient.GET('/api/config/{namespace}', {
+    params: { path: { namespace: 'maintenance' } },
+    signal,
+  }))
 }
 
 async function writeMaintenanceDocument(
   document: Record<string, unknown>,
   revision?: number,
 ): Promise<ApiResponse<ConfigResourceWire>> {
-  return fetchJson<ConfigResourceWire>(`${API_BASE_URL}/config/maintenance`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ document, ...(typeof revision === 'number' ? { revision } : {}) }),
-  })
+  const body: Schemas['ConfigPutBody'] = { document }
+  if (typeof revision === 'number') body.revision = revision
+  return fetchJson(apiClient.PUT('/api/config/{namespace}', {
+    params: { path: { namespace: 'maintenance' } },
+    body,
+  }))
 }
 
 async function mutateMaintenanceDocument(
@@ -111,19 +108,29 @@ async function mutateMaintenanceDocument(
 
 export async function getVersion(signal?: AbortSignal): Promise<ApiResponse> {
   const [version, device, diagnostics, maintenance] = await Promise.all([
-    fetchJson<Record<string, unknown>>(`${API_BASE_URL}/version`, { signal }),
-    fetchJson<Record<string, unknown>>(`${API_BASE_URL}/device`, { signal }),
-    fetchJson<Record<string, unknown>>(`${API_BASE_URL}/maintenance/diagnostics`, { signal }),
-    fetchJson<ConfigResourceWire>(`${API_BASE_URL}/config/maintenance`, { signal }),
+    fetchJson(apiClient.GET('/api/version', { signal })),
+    fetchJson(apiClient.GET('/api/device', { signal })),
+    fetchJson(apiClient.GET('/api/maintenance/diagnostics', { signal })),
+    fetchJson(apiClient.GET('/api/config/{namespace}', {
+      params: { path: { namespace: 'maintenance' } },
+      signal,
+    })),
   ])
   if (!version.success) return version
-  const deviceData = device.success && isRecord(device.data) ? device.data : {}
-  const core = isRecord(deviceData.core) ? deviceData.core : {}
-  const diag = diagnostics.success && isRecord(diagnostics.data) ? diagnostics.data : {}
-  const coreActive = isRecord(diag.coreActive) ? diag.coreActive : null
-  const resourceActive = isRecord(diag.resourceActive) ? diag.resourceActive : null
-  const versionData = isRecord(version.data) ? version.data : {}
-  const maintenanceDoc = maintenance.success && isRecord(maintenance.data?.document) ? maintenance.data.document : {}
+  const deviceData: Partial<Schemas['DeviceView']> = device.success && isRecord(device.data) ? device.data : {}
+  const core: Partial<Schemas['DeviceCoreView']> = isRecord(deviceData.core) ? deviceData.core : {}
+  const diag: Partial<Schemas['MaintenanceDiagnostics']> = diagnostics.success && isRecord(diagnostics.data)
+    ? diagnostics.data
+    : {}
+  const coreActive: Partial<Schemas['MaintenanceActivePointer']> | null = isRecord(diag.coreActive) ? diag.coreActive : null
+  const resourceActive: Partial<Schemas['MaintenanceActivePointer']> | null = isRecord(diag.resourceActive)
+    ? diag.resourceActive
+    : null
+  const versionData: Partial<Schemas['VersionBody']> = isRecord(version.data) ? version.data : {}
+  const maintenanceData: Partial<ConfigResourceWire> = maintenance.success && isRecord(maintenance.data)
+    ? maintenance.data
+    : {}
+  const maintenanceDoc: Record<string, unknown> = isRecord(maintenanceData.document) ? maintenanceData.document : {}
   const coreChannel = maintenanceDoc.coreChannel === 'beta' || maintenanceDoc.coreChannel === 'alpha' ? maintenanceDoc.coreChannel : 'stable'
   const coreVersion = typeof core.version === 'string' && core.version
     ? core.version
@@ -189,7 +196,7 @@ export async function saveConfig(
   if (!profiles.success) return profiles
   const profile = resolveProfile(profiles.data?.items ?? [], profileName)
   if (!profile) return failure('profile.not_found', '尚未创建执行配置')
-  const body: Record<string, unknown> = {}
+  const body: Schemas['ProfileUpdateBody'] = {}
   if (isRecord(config.connection)) {
     body.connection = mapConnectionToWire(config.connection, isRecord(profile.connection) ? profile.connection : {})
   }
@@ -197,11 +204,10 @@ export async function saveConfig(
     body.instanceOptions = config.instance_options
   }
   if (Object.keys(body).length === 0) return failure('validation.invalid_argument', '没有可保存的配置')
-  return fetchJson(`${API_BASE_URL}/profiles/${encodeURIComponent(profile.id)}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
+  return fetchJson(apiClient.PUT('/api/profiles/{profileId}', {
+    params: { path: { profileId: profile.id } },
+    body,
+  }))
 }
 
 function cdkKindOf(value: unknown): ResourceSourceConfig['mirrorchyan']['cdkKind'] {
@@ -291,22 +297,18 @@ export async function saveResourceSource(config: Record<string, unknown>): Promi
 export async function testConnection(adbPath?: string, address?: string, signal?: AbortSignal): Promise<ApiResponse> {
   void adbPath
   void address
-  const reconcile = await fetchJson<Record<string, unknown>>(`${API_BASE_URL}/device/reconcile`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ confirm: true }),
+  const reconcile = await fetchJson(apiClient.POST('/api/device/reconcile', {
+    body: { confirm: true },
     signal,
-  })
+  }))
   if (!reconcile.success) return reconcile
-  const connect = await fetchJson<Record<string, unknown>>(`${API_BASE_URL}/device/connect`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
+  const connect = await fetchJson(apiClient.POST('/api/device/connect', {
+    body: {},
     signal,
-  })
+  }))
   if (!connect.success) return connect
-  const device = isRecord(connect.data) ? connect.data : {}
-  const core = isRecord(device.core) ? device.core : {}
+  const device: Partial<Schemas['DeviceView']> = isRecord(connect.data) ? connect.data : {}
+  const core: Partial<Schemas['DeviceCoreView']> = isRecord(device.core) ? device.core : {}
   const version = typeof core.version === 'string' && core.version ? `（Core ${core.version}）` : ''
   return {
     success: true,
@@ -325,14 +327,10 @@ export async function discoverDevices(_adbPath: string, signal?: AbortSignal): P
 }
 
 export async function updateMaaCore(version?: string): Promise<ApiResponse> {
-  const body: Record<string, unknown> = {}
+  const body: Schemas['MaintenanceCoreUpdateBody'] = {}
   if (version === 'stable' || version === 'beta' || version === 'alpha') body.channel = version
   else if (version && version.trim()) body.version = version.trim()
-  return fetchJson(`${API_BASE_URL}/maintenance/core-update`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
+  return fetchJson(apiClient.POST('/api/maintenance/core-update', { body }))
 }
 
 export async function updateMaaCli(_channel?: string): Promise<ApiResponse> {
@@ -354,11 +352,7 @@ export async function saveUpdateChannel(
 }
 
 export async function hotUpdateResources(): Promise<ApiResponse> {
-  return fetchJson(`${API_BASE_URL}/maintenance/resource-update`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
-  })
+  return fetchJson(apiClient.POST('/api/maintenance/resource-update', { body: {} }))
 }
 
 export async function setupAutoUpdate(config: AutoUpdateConfig): Promise<ApiResponse> {
@@ -378,23 +372,15 @@ export async function setupAutoUpdate(config: AutoUpdateConfig): Promise<ApiResp
 }
 
 export async function getMaintenanceDiagnostics(signal?: AbortSignal): Promise<ApiResponse> {
-  return fetchJson(`${API_BASE_URL}/maintenance/diagnostics`, { signal })
+  return fetchJson(apiClient.GET('/api/maintenance/diagnostics', { signal }))
 }
 
 export async function startCoreUpdateJob(body: { channel?: string; version?: string; sha256?: string }): Promise<ApiResponse> {
-  return fetchJson(`${API_BASE_URL}/maintenance/core-update`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
+  return fetchJson(apiClient.POST('/api/maintenance/core-update', { body }))
 }
 
 export async function startResourceUpdateJob(body: { sha256?: string } = {}): Promise<ApiResponse> {
-  return fetchJson(`${API_BASE_URL}/maintenance/resource-update`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
+  return fetchJson(apiClient.POST('/api/maintenance/resource-update', { body }))
 }
 
 export interface OperatorDirectoryEntry {
@@ -415,13 +401,17 @@ export interface OperatorIdentitySnapshot {
 
 export async function getOperatorIdentitySnapshot(signal?: AbortSignal): Promise<ApiResponse<OperatorIdentitySnapshot>> {
   const [config, operators] = await Promise.all([
-    fetchJson<ConfigResourceWire>(`${API_BASE_URL}/config/ui`, { signal }),
-    fetchJson<Record<string, unknown>>(`${API_BASE_URL}/data/operators`, { signal }),
+    fetchJson(apiClient.GET('/api/config/{namespace}', {
+      params: { path: { namespace: 'ui' } },
+      signal,
+    })),
+    fetchJson(apiClient.GET('/api/data/operators', { signal })),
   ])
-  if (!config.success) return config as unknown as ApiResponse<OperatorIdentitySnapshot>
-  if (!operators.success) return operators as unknown as ApiResponse<OperatorIdentitySnapshot>
-  const document = isRecord(config.data?.document) ? config.data.document : {}
-  const items = isRecord(operators.data) && Array.isArray(operators.data.items) ? operators.data.items : []
+  if (!config.success) return apiFailureResult<OperatorIdentitySnapshot>(config)
+  if (!operators.success) return apiFailureResult<OperatorIdentitySnapshot>(operators)
+  const document: Record<string, unknown> = isRecord(config.data?.document) ? config.data.document : {}
+  const operatorData: Partial<Schemas['OperatorListBody']> = isRecord(operators.data) ? operators.data : {}
+  const items = Array.isArray(operatorData.items) ? operatorData.items : []
   return {
     success: true,
     data: {
@@ -446,7 +436,9 @@ export async function getOperatorIdentitySnapshot(signal?: AbortSignal): Promise
 
 export async function saveOperatorIdentity(operatorId: string, signature: string): Promise<ApiResponse> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const current = await fetchJson<ConfigResourceWire>(`${API_BASE_URL}/config/ui`)
+    const current = await fetchJson(apiClient.GET('/api/config/{namespace}', {
+      params: { path: { namespace: 'ui' } },
+    }))
     if (!current.success) return current
     const document = isRecord(current.data?.document) ? current.data.document : {}
     const written = await writeMaintenanceLikeConfig('ui', {
@@ -466,11 +458,12 @@ async function writeMaintenanceLikeConfig(
   document: Record<string, unknown>,
   revision?: number,
 ): Promise<ApiResponse<ConfigResourceWire>> {
-  return fetchJson<ConfigResourceWire>(`${API_BASE_URL}/config/${namespace}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ document, ...(typeof revision === 'number' ? { revision } : {}) }),
-  })
+  const body: Schemas['ConfigPutBody'] = { document }
+  if (typeof revision === 'number') body.revision = revision
+  return fetchJson(apiClient.PUT('/api/config/{namespace}', {
+    params: { path: { namespace } },
+    body,
+  }))
 }
 
 export interface PreviewSettings {
@@ -480,9 +473,12 @@ export interface PreviewSettings {
 }
 
 export async function getPreviewSettings(signal?: AbortSignal): Promise<ApiResponse<PreviewSettings>> {
-  const result = await fetchJson<ConfigResourceWire>(`${API_BASE_URL}/config/preview`, { signal })
-  if (!result.success) return result as unknown as ApiResponse<PreviewSettings>
-  const document = isRecord(result.data?.document) ? result.data.document : {}
+  const result = await fetchJson(apiClient.GET('/api/config/{namespace}', {
+    params: { path: { namespace: 'preview' } },
+    signal,
+  }))
+  if (!result.success) return apiFailureResult<PreviewSettings>(result)
+  const document: Record<string, unknown> = isRecord(result.data?.document) ? result.data.document : {}
   const mode = document.defaultMode === 'off' || document.defaultMode === 'live' ? document.defaultMode : 'snapshot'
   const interval = typeof document.snapshotIntervalSeconds === 'number' ? document.snapshotIntervalSeconds : 10
   return {
@@ -493,9 +489,11 @@ export async function getPreviewSettings(signal?: AbortSignal): Promise<ApiRespo
 }
 
 export async function savePreviewSettings(defaultMode: PreviewSettings['defaultMode'], snapshotIntervalSeconds: number): Promise<ApiResponse> {
-  const current = await fetchJson<ConfigResourceWire>(`${API_BASE_URL}/config/preview`)
+  const current = await fetchJson(apiClient.GET('/api/config/{namespace}', {
+    params: { path: { namespace: 'preview' } },
+  }))
   if (!current.success) return current
-  const document = isRecord(current.data?.document) ? current.data.document : {}
+  const document: Record<string, unknown> = isRecord(current.data?.document) ? current.data.document : {}
   return writeMaintenanceLikeConfig('preview', {
     ...document,
     defaultMode,

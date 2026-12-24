@@ -1,11 +1,12 @@
 import {
-  API_BASE_URL,
+  apiClient,
   apiFailureResponse,
+  apiFailureResult,
   ApiRequestError,
-  fetchWithAuth,
+  isAbortError,
   isRecord,
-  parseJsonResponse,
   type ApiResponse,
+  type components,
 } from '@/shared/api'
 import {
   continueRun,
@@ -18,22 +19,23 @@ import type { CopilotDifficulty, CopilotRaid } from '../types'
 import type { CopilotSearchRequest } from '../model/copilotDiscovery'
 import { rememberCopilotRunMeta } from '../model/runMetadata'
 
+type Schemas = components['schemas']
+
 const importCache = new Map<string, string>()
 
 function failure(message: string, code = 'INVALID_DOMAIN_PAYLOAD'): ApiResponse {
   return apiFailureResponse(new ApiRequestError({ kind: 'api', code, message }))
 }
 
-async function fetchJson<T>(url: string, init: RequestInit = {}): Promise<ApiResponse<T>> {
+async function fetchJson<T>(request: Promise<ApiResponse<T>>): Promise<ApiResponse<T>> {
   try {
-    const response = await fetchWithAuth(url, init)
-    return await parseJsonResponse<ApiResponse<T>>(response)
+    return await request
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
-    return apiFailureResponse(new ApiRequestError({
+    if (isAbortError(error)) throw error
+    return apiFailureResponse<T>(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR',
       message: error instanceof Error ? error.message : '无法连接后端服务', retryable: true,
-    })) as ApiResponse<T>
+    }))
   }
 }
 
@@ -52,20 +54,20 @@ export async function uploadCopilotFile(
   try {
     content = await file.text()
   } catch (error) {
-    return apiFailureResponse(new ApiRequestError({
+    return apiFailureResponse<CopilotFileUploadPayload>(new ApiRequestError({
       kind: 'transport', code: 'FILE_READ_FAILED',
       message: error instanceof Error && error.message ? error.message : '无法读取作业文件',
-    })) as ApiResponse<CopilotFileUploadPayload>
+    }))
   }
-  const result = await fetchJson<Record<string, unknown>>(`${API_BASE_URL}/copilots/import`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: file.name, content }),
-  })
-  if (!result.success) return result as unknown as ApiResponse<CopilotFileUploadPayload>
-  const data = isRecord(result.data) ? result.data : {}
+  const result = await fetchJson(apiClient.POST('/api/copilots/import', {
+    body: { name: file.name, content },
+  }))
+  if (!result.success) return apiFailureResult<CopilotFileUploadPayload>(result)
+  const data: Partial<Schemas['CopilotImportView']> = isRecord(result.data) ? result.data : {}
   if (typeof data.path !== 'string' || !data.path.trim()) {
-    return failure('作业文件上传响应格式不正确') as ApiResponse<CopilotFileUploadPayload>
+    return apiFailureResponse<CopilotFileUploadPayload>(new ApiRequestError({
+      kind: 'api', code: 'INVALID_DOMAIN_PAYLOAD', message: '作业文件上传响应格式不正确',
+    }))
   }
   return {
     success: true,
@@ -80,24 +82,29 @@ export async function uploadCopilotFile(
   }
 }
 
-const copilotSearchQuery = (request: CopilotSearchRequest): string => {
-  const params = new URLSearchParams({ document: request.keyword, level: request.level })
+const copilotSearchQuery = (request: CopilotSearchRequest) => {
   const operators = [
     ...request.includedOperators,
     ...request.excludedOperators.map(operator => `~${operator}`),
   ]
-  if (operators.length) params.set('operator', operators.join(','))
-  params.set('orderBy', request.orderBy)
-  params.set('page', String(request.page))
-  params.set('limit', String(request.limit))
-  return params.toString()
+  return {
+    document: request.keyword,
+    level: request.level,
+    ...(operators.length ? { operator: operators.join(',') } : {}),
+    orderBy: request.orderBy,
+    page: request.page,
+    limit: request.limit,
+  }
 }
 
 export async function searchCopilot(
   request: CopilotSearchRequest,
   signal?: AbortSignal,
 ): Promise<ApiResponse> {
-  const result = await fetchJson<Record<string, unknown>>(`${API_BASE_URL}/copilots?${copilotSearchQuery(request)}`, { signal })
+  const result = await fetchJson(apiClient.GET('/api/copilots', {
+    params: { query: copilotSearchQuery(request) },
+    signal,
+  }))
   if (!result.success) return result
   return { success: true, data: result.data, meta: result.meta }
 }
@@ -108,10 +115,12 @@ export async function getCopilotStages(signal?: AbortSignal): Promise<ApiRespons
 }
 
 export async function searchParadoxCopilot(operatorName: string, signal?: AbortSignal): Promise<ApiResponse> {
-  const params = new URLSearchParams({ query: operatorName, limit: '30' })
-  const result = await fetchJson<Record<string, unknown>>(`${API_BASE_URL}/copilots?${params}`, { signal })
+  const result = await fetchJson(apiClient.GET('/api/copilots', {
+    params: { query: { query: operatorName, limit: 30 } },
+    signal,
+  }))
   if (!result.success) return result
-  const data = isRecord(result.data) ? result.data : {}
+  const data: Partial<Schemas['CopilotSearchResult']> = isRecord(result.data) ? result.data : {}
   return {
     success: true,
     data: {
@@ -124,17 +133,17 @@ export async function searchParadoxCopilot(operatorName: string, signal?: AbortS
 }
 
 export async function getCopilotInfo(copilotId: string, signal?: AbortSignal): Promise<ApiResponse> {
-  const result = await fetchJson<Record<string, unknown>>(
-    `${API_BASE_URL}/copilots/${encodeURIComponent(copilotId)}`,
-    { signal },
-  )
+  const result = await fetchJson(apiClient.GET('/api/copilots/{id}', {
+    params: { path: { id: copilotId } },
+    signal,
+  }))
   if (!result.success) {
     if (result.errorInfo?.code === 'copilot.not_found') {
       return { success: true, data: { status_code: 404, data: null } }
     }
     return result
   }
-  const detail = isRecord(result.data) ? result.data : {}
+  const detail: Partial<Schemas['CopilotDetailView']> = isRecord(result.data) ? result.data : {}
   return {
     success: true,
     data: {
@@ -151,12 +160,12 @@ export async function getCopilotInfo(copilotId: string, signal?: AbortSignal): P
 }
 
 export async function getCopilotSet(copilotId: string, signal?: AbortSignal): Promise<ApiResponse> {
-  const result = await fetchJson<Record<string, unknown>>(
-    `${API_BASE_URL}/copilot-sets/${encodeURIComponent(copilotId)}`,
-    { signal },
-  )
+  const result = await fetchJson(apiClient.GET('/api/copilot-sets/{id}', {
+    params: { path: { id: copilotId } },
+    signal,
+  }))
   if (!result.success) return result
-  const data = isRecord(result.data) ? result.data : {}
+  const data: Partial<Schemas['CopilotSetView']> = isRecord(result.data) ? result.data : {}
   const items = Array.isArray(data.items) ? data.items : []
   const ids = items.flatMap(item => isRecord(item) && typeof item.id === 'number' ? [item.id] : [])
   return {
@@ -172,14 +181,14 @@ export async function getCopilotSetPlan(
   profileId?: string,
   signal?: AbortSignal,
 ): Promise<ApiResponse> {
-  const params = new URLSearchParams({ raid })
-  if (profileId) params.set('profileId', profileId)
-  const result = await fetchJson<Record<string, unknown>>(
-    `${API_BASE_URL}/copilot-sets/${encodeURIComponent(copilotId)}?${params}`,
-    { signal },
-  )
+  const query: { raid: string; profileId?: string } = { raid }
+  if (profileId) query.profileId = profileId
+  const result = await fetchJson(apiClient.GET('/api/copilot-sets/{id}', {
+    params: { path: { id: copilotId }, query },
+    signal,
+  }))
   if (!result.success) return result
-  const data = isRecord(result.data) ? result.data : {}
+  const data: Partial<Schemas['CopilotSetView']> = isRecord(result.data) ? result.data : {}
   const items = Array.isArray(data.items)
     ? data.items.flatMap(item => {
         if (!isRecord(item)) return []
@@ -211,18 +220,18 @@ async function importCopilotContent(id: string, nameHint?: string): Promise<stri
   const cacheKey = String(id).replace(/^s/i, '')
   const cached = importCache.get(cacheKey)
   if (cached) return cached
-  const detail = await fetchJson<Record<string, unknown>>(`${API_BASE_URL}/copilots/${encodeURIComponent(id)}`)
+  const detail = await fetchJson(apiClient.GET('/api/copilots/{id}', {
+    params: { path: { id } },
+  }))
   if (!detail.success) throw new Error(detail.message || '读取作业详情失败')
-  const data = isRecord(detail.data) ? detail.data : {}
+  const data: Partial<Schemas['CopilotDetailView']> = isRecord(detail.data) ? detail.data : {}
   if (!isRecord(data.content)) throw new Error('作业内容为空，无法导入')
-  const imported = await fetchJson<Record<string, unknown>>(`${API_BASE_URL}/copilots/import`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  const imported = await fetchJson(apiClient.POST('/api/copilots/import', {
+    body: {
       name: nameHint || `prts-${id}.json`,
       content: JSON.stringify(data.content),
-    }),
-  })
+    },
+  }))
   if (!imported.success) throw new Error(imported.message || '作业文件导入失败')
   const path = isRecord(imported.data) && typeof imported.data.path === 'string' ? imported.data.path : ''
   if (!path) throw new Error('作业文件导入响应无效')
@@ -406,13 +415,13 @@ export async function executeCopilotSetPlan(
   options: AgentRequestOptions = {},
 ): Promise<ApiResponse> {
   try {
-    const params = new URLSearchParams({ raid: payload.raid })
-    if (payload.profileId) params.set('profileId', payload.profileId)
-    const setResult = await fetchJson<Record<string, unknown>>(
-      `${API_BASE_URL}/copilot-sets/${encodeURIComponent(copilotId)}?${params}`,
-    )
+    const query: { raid: string; profileId?: string } = { raid: payload.raid }
+    if (payload.profileId) query.profileId = payload.profileId
+    const setResult = await fetchJson(apiClient.GET('/api/copilot-sets/{id}', {
+      params: { path: { id: copilotId }, query },
+    }))
     if (!setResult.success) return setResult
-    const set = isRecord(setResult.data) ? setResult.data : {}
+    const set: Partial<Schemas['CopilotSetView']> = isRecord(setResult.data) ? setResult.data : {}
     const entries = Array.isArray(set.entries) ? set.entries : []
     const selected = new Set(payload.selectedIndexes)
     const targetEntries = entries.filter(entry => (
@@ -537,7 +546,9 @@ export async function executeCopilotQueue(
       }
       if (entry.source === 'prts') {
         try {
-          const detail = await fetchJson<Record<string, unknown>>(`${API_BASE_URL}/copilots/${encodeURIComponent(String(entry.copilotId))}`)
+          const detail = await fetchJson(apiClient.GET('/api/copilots/{id}', {
+            params: { path: { id: String(entry.copilotId) } },
+          }))
           if (detail.success && isRecord(detail.data) && typeof detail.data.stage === 'string') stage = detail.data.stage
         } catch {
           // 元数据缺少关卡不影响执行

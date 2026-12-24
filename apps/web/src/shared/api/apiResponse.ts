@@ -52,8 +52,9 @@ const fallbackFailureMessage = (status: number): string => {
   return `请求失败（HTTP ${status}）`
 }
 
-const createProblemFailure = (response: Response, body: ProblemBody | null): ApiResponse => {
+export const createProblemFailure = <T = unknown>(response: Response, rawBody: unknown): ApiResponse<T> => {
   const status = response.status
+  const body = isRecord(rawBody) ? rawBody as ProblemBody : null
   const message = body ? readProblemMessage(body) : fallbackFailureMessage(status)
   const code = body && readNonEmptyString(body.code)
     ? readNonEmptyString(body.code)
@@ -75,7 +76,7 @@ const createProblemFailure = (response: Response, body: ProblemBody | null): Api
   }
 }
 
-const createInvalidFailure = (status: number): ApiResponse => {
+export const createInvalidFailure = <T = unknown>(status: number): ApiResponse<T> => {
   const message = '服务返回了无法识别的数据'
   return {
     success: false,
@@ -92,35 +93,37 @@ const createInvalidFailure = (status: number): ApiResponse => {
   }
 }
 
+export const createSuccessResponse = <T>(response: Response, data: T): ApiResponse<T> => ({
+  success: true,
+  data,
+  meta: { requestId: response.headers.get('X-Request-Id') },
+})
+
+const parseJsonText = (text: string): { parsed: unknown; parseFailed: boolean; empty: boolean } => {
+  const trimmedBody = text.trim()
+  if (!trimmedBody) return { parsed: undefined, parseFailed: false, empty: true }
+  try {
+    return { parsed: JSON.parse(trimmedBody), parseFailed: false, empty: false }
+  } catch {
+    return { parsed: undefined, parseFailed: true, empty: false }
+  }
+}
+
+export const parseSuccessText = <T>(response: Response, text: string): ApiResponse<T> => {
+  const { parsed, parseFailed, empty } = parseJsonText(text)
+  if (parseFailed) return createInvalidFailure<T>(response.status)
+  return createSuccessResponse(response, (empty ? null : parsed) as T)
+}
+
 /**
  * 统一解析服务端响应：2xx 裸资源包装为 `ApiResponse` 成功结果，RFC 9457
  * problem+json 包装为带 `errorInfo` 的失败结果；错误响应不回显请求值。
  */
 export async function parseJsonResponse<T = ApiResponse>(response: Response): Promise<T> {
   const body = await response.text()
-  const trimmedBody = body.trim()
-  let parsed: unknown = undefined
-  let parseFailed = false
-  if (trimmedBody) {
-    try {
-      parsed = JSON.parse(trimmedBody)
-    } catch {
-      parseFailed = true
-    }
-  }
-
   if (!response.ok) {
-    const problem = isRecord(parsed) ? parsed as ProblemBody : null
-    return createProblemFailure(response, parseFailed ? null : problem) as T
+    const { parsed, parseFailed } = parseJsonText(body)
+    return createProblemFailure<unknown>(response, parseFailed ? null : parsed) as T
   }
-
-  if (parseFailed) {
-    return createInvalidFailure(response.status) as T
-  }
-  const result: ApiResponse = {
-    success: true,
-    data: trimmedBody ? parsed : null,
-    meta: { requestId: response.headers.get('X-Request-Id') },
-  }
-  return result as T
+  return parseSuccessText<unknown>(response, body) as T
 }

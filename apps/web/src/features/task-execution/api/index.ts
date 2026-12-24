@@ -1,14 +1,16 @@
 import {
-  API_BASE_URL,
+  apiClient,
   apiFailureResponse,
+  apiFailureResult,
   ApiRequestError,
-  fetchWithAuth,
   isRecord,
-  parseJsonResponse,
   type ApiResponse,
+  type components,
 } from '@/shared/api'
 import type { AgentRun, RunSnapshot, StopMode, StopRunResult } from '../types'
 import { mapRunView as mapWireRun, type WireRunView } from './runMapping'
+
+type Schemas = components['schemas']
 
 export interface TaskConfig {
   name?: string
@@ -92,34 +94,32 @@ async function submitSteps(
   steps: RunStepInput[],
   options: SubmitRunOptions = {},
 ): Promise<ApiResponse<RunSubmissionPayload>> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey
-  const body: Record<string, unknown> = {
+  const body: Schemas['CreateRunBody'] = {
     steps: steps.map(step => ({
       ...(step.name ? { name: step.name } : {}),
       type: step.type,
       params: step.params ?? {},
     })),
     onFailure: options.onFailure === 'continue' ? 'continue' : 'stop',
+    ...(options.profileId ? { profileId: options.profileId } : {}),
+    ...(options.pauseAfterEach ? { pauseAfterEach: true } : {}),
+    ...(options.allowResourceConsumption ? { allowResourceConsumption: true } : {}),
+    ...(options.dryRun ? { dryRun: true } : {}),
   }
-  if (options.profileId) body.profileId = options.profileId
-  if (options.pauseAfterEach) body.pauseAfterEach = true
-  if (options.allowResourceConsumption) body.allowResourceConsumption = true
-  if (options.dryRun) body.dryRun = true
-  const response = await fetchWithAuth(`${API_BASE_URL}/runs`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
+  const parsed = await apiClient.POST('/api/runs', {
+    params: {
+      header: { 'Idempotency-Key': options.idempotencyKey || undefined },
+    },
+    body,
     signal: options.signal,
   })
-  const parsed = await parseJsonResponse<ApiResponse<WireRunView | Record<string, unknown>>>(response)
-  if (!parsed.success) return parsed as ApiResponse<RunSubmissionPayload>
+  if (!parsed.success) return apiFailureResult<RunSubmissionPayload>(parsed)
   if (options.dryRun) {
-    return { success: true, data: parsed.data as RunSubmissionPayload, message: parsed.message, meta: parsed.meta }
+    return { success: true, data: parsed.data, message: parsed.message, meta: parsed.meta }
   }
-  const wire = parsed.data as WireRunView
-  if (!wire || typeof wire !== 'object' || typeof wire.id !== 'string') {
-    return apiFailureResponse(new ApiRequestError({
+  const wire = parsed.data
+  if (!wire || typeof wire !== 'object' || !('id' in wire) || typeof wire.id !== 'string') {
+    return apiFailureResponse<RunSubmissionPayload>(new ApiRequestError({
       kind: 'contract', code: 'INVALID_DOMAIN_PAYLOAD', message: '服务返回的 Run 数据无法识别',
     }))
   }
@@ -213,23 +213,20 @@ export async function executePredefinedTask(
 }
 
 export async function getTaskStatus(signal?: AbortSignal): Promise<ApiResponse> {
-  return parseResource(`${API_BASE_URL}/version`, { signal })
-}
-
-async function parseResource<T = unknown>(url: string, init: RequestInit = {}): Promise<ApiResponse<T>> {
-  const response = await fetchWithAuth(url, init)
-  return parseJsonResponse<ApiResponse<T>>(response)
+  return apiClient.GET('/api/version', { signal })
 }
 
 /** 停止当前所有活动 Run，仅用于兼容旧导出；新调用方必须按 runId 停止。 */
 export async function stopTask(): Promise<ApiResponse> {
-  const list = await parseResource<{ items?: WireRunView[] }>(`${API_BASE_URL}/runs?state=active&limit=50`)
+  const list = await apiClient.GET('/api/runs', { params: { query: { state: 'active', limit: 50 } } })
   if (!list.success) return list
-  const items = list.data?.items ?? []
+  const data: Partial<Schemas['RunListPage']> = isRecord(list.data) ? list.data : {}
+  const items = Array.isArray(data.items) ? data.items : []
   for (const item of items) {
     if (typeof item.id === 'string') {
-      await fetchWithAuth(`${API_BASE_URL}/runs/${encodeURIComponent(item.id)}/stop`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'now' }),
+      await apiClient.POST('/api/runs/{runId}/stop', {
+        params: { path: { runId: item.id } },
+        body: { mode: 'now' },
       })
     }
   }
@@ -240,17 +237,16 @@ export async function continueRun(
   runId: string,
   signal?: AbortSignal,
 ): Promise<ApiResponse<RunActionData>> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/runs/${encodeURIComponent(runId)}/continue`, {
-    method: 'POST',
+  const parsed = await apiClient.POST('/api/runs/{runId}/continue', {
+    params: { path: { runId } },
     headers: { 'Content-Type': 'application/json' },
-    body: '{}',
+    middleware: [{ onRequest: ({ request }) => new Request(request, { body: '{}' }) }],
     signal,
   })
-  const parsed = await parseJsonResponse<ApiResponse<WireRunView>>(response)
-  if (!parsed.success) return parsed as unknown as ApiResponse<RunActionData>
+  if (!parsed.success) return apiFailureResult<RunActionData>(parsed)
   const wire = parsed.data
   if (!wire || typeof wire !== 'object' || typeof wire.id !== 'string') {
-    return apiFailureResponse(new ApiRequestError({
+    return apiFailureResponse<RunActionData>(new ApiRequestError({
       kind: 'contract', code: 'INVALID_DOMAIN_PAYLOAD', message: '继续 Run 响应格式不正确',
     }))
   }
@@ -261,17 +257,16 @@ export async function skipRun(
   runId: string,
   signal?: AbortSignal,
 ): Promise<ApiResponse<RunActionData>> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/runs/${encodeURIComponent(runId)}/skip`, {
-    method: 'POST',
+  const parsed = await apiClient.POST('/api/runs/{runId}/skip', {
+    params: { path: { runId } },
     headers: { 'Content-Type': 'application/json' },
-    body: '{}',
+    middleware: [{ onRequest: ({ request }) => new Request(request, { body: '{}' }) }],
     signal,
   })
-  const parsed = await parseJsonResponse<ApiResponse<WireRunView>>(response)
-  if (!parsed.success) return parsed as unknown as ApiResponse<RunActionData>
+  if (!parsed.success) return apiFailureResult<RunActionData>(parsed)
   const wire = parsed.data
   if (!wire || typeof wire !== 'object' || typeof wire.id !== 'string') {
-    return apiFailureResponse(new ApiRequestError({
+    return apiFailureResponse<RunActionData>(new ApiRequestError({
       kind: 'contract', code: 'INVALID_DOMAIN_PAYLOAD', message: '跳过 Run 响应格式不正确',
     }))
   }

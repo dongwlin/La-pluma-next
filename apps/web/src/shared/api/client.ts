@@ -74,7 +74,8 @@ const getAuthHeaders = (): Record<string, string> => {
 }
 
 export const fetchWithAuth = async (input: RequestInfo | URL, init: RequestInit = {}) => {
-  const headers = new Headers(init.headers || {})
+  const headers = new Headers(input instanceof Request ? input.headers : undefined)
+  new Headers(init.headers || {}).forEach((value, key) => headers.set(key, value))
   Object.entries(getAuthHeaders()).forEach(([key, value]) => headers.set(key, value))
 
   try {

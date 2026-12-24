@@ -235,13 +235,14 @@ const resourceQueryOptions = (profileId: string) => queryOptions({
 
 ## 3. 只读请求与取消
 
-`shared/api/apiResponse.ts` 的 `parseJsonResponse` 把 2xx 裸资源包装为 `{success:true,data,meta}`（空响应体为 `data:null`），把非 2xx 的 RFC 9457 problem+json 与 2xx 坏 JSON 包装为带 `errorInfo` 的失败结果；`shared/api/client.ts` 的 `fetchWithAuth` 负责鉴权与传输错误，并透传 `AbortSignal`/`AbortError`；`shared/api/readApi.ts` 的 `ApiRequestError`、`apiFailureResponse` 与 `unwrapApiResponse` 供领域适配器和 Query 统一失败形状。端点路径、载荷解析与领域校验归各域 `features/<domain>/api/`。
+`shared/api/apiClient.ts` 的 `apiClient` 基于 `openapi-fetch` 与生成契约 `shared/api/openapi.d.ts`，提供 `GET`/`POST`/`PUT`/`DELETE`：路径、路径/查询参数、请求体与成功载荷类型受 OpenAPI 约束，并沿用 `fetchWithAuth` 的鉴权与取消语义。响应统一包装为 `{success:true,data,meta}`（空响应体为 `data:null`），非 2xx 的 RFC 9457 problem+json 与坏 JSON 包装为带 `errorInfo` 的失败结果；`shared/api/readApi.ts` 的 `ApiRequestError`、`apiFailureResponse` 与 `unwrapApiResponse` 供领域适配器和 Query 统一失败形状。`shared/api` 不承载业务端点，端点选择、wire 载荷解析与领域校验归各域 `features/<domain>/api/`；`pnpm generate:api` 从运行中的 `GET /api/openapi.json` 重新生成契约。截图二进制与 WebRTC 信令等不在 OpenAPI JSON 契约内的请求保留 `fetchWithAuth` 原始调用。
 
 本契约只覆盖只读资源读取（`GET` 与返回资源快照的读取函数）。执行命令、停止、配置提交、通知保存、截图等写操作不在范围内；运行快照由执行控制器观察，`tasks/status` 由健康探针读取。
 
 | 入口 | 成功 | 失败 | 取消 |
 | --- | --- | --- | --- |
-| `parseJsonResponse` | 2xx 包装为 `{success:true,data,meta}` | 非 2xx/坏 JSON 包装为 `{success:false,error,message,errorInfo}` | 响应体读取错误原样抛出 |
+| `apiClient` | 2xx 包装为 `{success:true,data,meta}` | 非 2xx/坏 JSON 包装为 `{success:false,error,message,errorInfo}` | 抛出原始 `AbortError` |
+| `parseJsonResponse` | 原始响应解析为 `{success:true,data,meta}` | 非 2xx/坏 JSON 解析为 `{success:false,error,message,errorInfo}` | 响应体读取错误原样抛出 |
 | `apiFailureResponse` | 不适用 | 由 `ApiRequestError` 构造 `{success:false,errorInfo}` | 不适用 |
 | `unwrapApiResponse` | 返回 `data` | 抛出 `ApiRequestError`（`kind`/`code`/`status`/`retryable`） | 不适用 |
 

@@ -44,6 +44,15 @@ export function apiFailureResponse<T = unknown>(error: ApiRequestError): ApiResp
   }
 }
 
+export function apiFailureResult<T = unknown>(result: ApiResponse<unknown>): ApiResponse<T> {
+  const failure: ApiResponse<T> = { success: false }
+  if (result.error !== undefined) failure.error = result.error
+  if (result.message !== undefined) failure.message = result.message
+  if (result.meta !== undefined) failure.meta = result.meta
+  if (result.errorInfo !== undefined) failure.errorInfo = result.errorInfo
+  return failure
+}
+
 export function unwrapApiResponse<T>(result: ApiResponse<T>): T {
   if (result.success) return result.data as T
 

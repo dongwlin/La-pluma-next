@@ -1,14 +1,17 @@
 import {
-  API_BASE_URL,
+  apiClient,
   apiFailureResponse,
+  apiFailureResult,
   ApiRequestError,
-  fetchWithAuth,
+  isAbortError,
   isRecord,
-  parseJsonResponse,
   type ApiResponse,
+  type components,
 } from '@/shared/api'
 import { submitRunSteps, type RunStepInput } from '@/features/task-execution'
 import type { TaskFlowWireItem } from '../types'
+
+type Schemas = components['schemas']
 
 const isActivityPayload = (payload: unknown): boolean => isRecord(payload)
 
@@ -79,10 +82,10 @@ export async function getActivity(
   clientType?: string,
   signal?: AbortSignal,
 ): Promise<ApiResponse> {
-  const params = new URLSearchParams({ profileId })
-  if (clientType) params.set('clientType', clientType)
-  const response = await fetchWithAuth(`${API_BASE_URL}/data/activity?${params}`, { signal })
-  const parsed = await parseJsonResponse<ApiResponse<unknown>>(response)
+  const parsed = await apiClient.GET('/api/data/activity', {
+    params: { query: { profileId, ...(clientType ? { clientType } : {}) } },
+    signal,
+  })
   if (!parsed.success) return parsed
   const mapped = mapActivity(parsed.data)
   if (!isActivityPayload(mapped)) {
@@ -93,7 +96,7 @@ export async function getActivity(
   return { success: true, data: mapped, meta: parsed.meta }
 }
 
-function mapRunToScheduleExecution(run: Record<string, unknown>): Record<string, unknown> {
+function mapRunToScheduleExecution(run: Schemas['RunView']): Record<string, unknown> {
   const progress = record(run.progress)
   const steps = Array.isArray(progress.steps) ? progress.steps : []
   const plan = record(run.plan)
@@ -120,20 +123,20 @@ function mapRunToScheduleExecution(run: Record<string, unknown>): Record<string,
 
 export async function getScheduleExecutionStatus(signal?: AbortSignal): Promise<ApiResponse> {
   try {
-    const [activeResponse, terminalResponse] = await Promise.all([
-      fetchWithAuth(`${API_BASE_URL}/runs?state=active&limit=50`, { signal }),
-      fetchWithAuth(`${API_BASE_URL}/runs?state=terminal&limit=1`, { signal }),
+    const [activeParsed, terminalParsed] = await Promise.all([
+      apiClient.GET('/api/runs', { params: { query: { state: 'active', limit: 50 } }, signal }),
+      apiClient.GET('/api/runs', { params: { query: { state: 'terminal', limit: 1 } }, signal }),
     ])
-    const activeParsed = await parseJsonResponse<ApiResponse<{ items?: Record<string, unknown>[] }>>(activeResponse)
-    if (!activeParsed.success) return activeParsed
-    const terminalParsed = await parseJsonResponse<ApiResponse<{ items?: Record<string, unknown>[] }>>(terminalResponse)
-    const activeItems = Array.isArray(activeParsed.data?.items) ? activeParsed.data!.items! : []
+    if (!activeParsed.success) return apiFailureResult(activeParsed)
+    const activeData: Partial<Schemas['RunListPage']> = isRecord(activeParsed.data) ? activeParsed.data : {}
+    const activeItems = Array.isArray(activeData.items) ? activeData.items : []
     const current = activeItems[0] ?? null
     const result: Record<string, unknown> = current
       ? mapRunToScheduleExecution(current)
       : { isRunning: false }
     if (terminalParsed.success) {
-      const latest = Array.isArray(terminalParsed.data?.items) ? terminalParsed.data!.items![0] : null
+      const terminalData: Partial<Schemas['RunListPage']> = isRecord(terminalParsed.data) ? terminalParsed.data : {}
+      const latest = Array.isArray(terminalData.items) ? terminalData.items[0] : null
       if (latest && typeof latest === 'object') {
         const profileId = typeof latest.profileId === 'string' ? latest.profileId : null
         const resultObject = record(latest.result)
@@ -149,7 +152,7 @@ export async function getScheduleExecutionStatus(signal?: AbortSignal): Promise<
     }
     return { success: true, data: result, meta: activeParsed.meta }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return apiFailureResponse(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR', message: error instanceof Error ? error.message : '无法读取执行状态', retryable: true,
     }))
@@ -263,13 +266,13 @@ export async function executeScheduleNow(
 
 export async function getNotificationConfig(signal?: AbortSignal): Promise<ApiResponse> {
   try {
-    const response = await fetchWithAuth(`${API_BASE_URL}/notifications`, { signal })
-    const parsed = await parseJsonResponse<ApiResponse<{ document?: unknown; revision?: number }>>(response)
+    const parsed = await apiClient.GET('/api/notifications', { signal })
     if (!parsed.success) return parsed
-    const document = isRecord(parsed.data) && 'document' in parsed.data ? parsed.data.document : parsed.data
+    const raw: unknown = parsed.data
+    const document = isRecord(raw) && 'document' in raw ? raw.document : raw
     return { success: true, data: document, meta: { ...(parsed.meta ?? {}), revision: parsed.data?.revision } }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return apiFailureResponse(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR', message: error instanceof Error ? error.message : '通知配置读取失败', retryable: true,
     }))
@@ -280,13 +283,10 @@ export async function saveNotificationConfig(
   config: unknown,
   signal?: AbortSignal,
 ): Promise<ApiResponse> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/notifications`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ document: config }),
+  const parsed = await apiClient.PUT('/api/notifications', {
+    body: { document: config },
     signal,
   })
-  const parsed = await parseJsonResponse<ApiResponse<{ document?: unknown }>>(response)
   if (!parsed.success) return parsed
   return { success: true, data: parsed.data?.document ?? parsed.data, meta: parsed.meta }
 }
@@ -296,13 +296,12 @@ export async function testNotificationChannel(
   config: unknown,
   signal?: AbortSignal,
 ): Promise<ApiResponse> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/notifications/test`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ channel, config }),
+  const payload = { channel, config }
+  const parsed = await apiClient.POST('/api/notifications/test', {
+    body: isRecord(config) ? { channel, config } : { channel },
+    bodySerializer: () => JSON.stringify(payload),
     signal,
   })
-  const parsed = await parseJsonResponse<ApiResponse<Record<string, unknown>>>(response)
   if (!parsed.success) return parsed
   const data = record(parsed.data)
   return {
@@ -314,11 +313,11 @@ export async function testNotificationChannel(
 
 export async function listInfrastSchedules(signal?: AbortSignal): Promise<ApiResponse> {
   try {
-    const response = await fetchWithAuth(`${API_BASE_URL}/infrast/schedules`, { signal })
-    const parsed = await parseJsonResponse<ApiResponse<{ items?: Record<string, unknown>[] }>>(response)
+    const parsed = await apiClient.GET('/api/infrast/schedules', { signal })
     if (!parsed.success) return parsed
-    const schedules = Array.isArray(parsed.data?.items)
-      ? parsed.data!.items!.flatMap(item => {
+    const data: Partial<Schemas['InfrastScheduleList']> = isRecord(parsed.data) ? parsed.data : {}
+    const schedules = Array.isArray(data.items)
+      ? data.items.flatMap(item => {
           if (!isRecord(item) || typeof item.name !== 'string') return []
           return [{
             name: item.name,
@@ -337,7 +336,7 @@ export async function listInfrastSchedules(signal?: AbortSignal): Promise<ApiRes
     }
     return { success: true, data: payload, meta: parsed.meta }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return apiFailureResponse(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR', message: error instanceof Error ? error.message : '排班文件列表读取失败', retryable: true,
     }))
@@ -346,10 +345,12 @@ export async function listInfrastSchedules(signal?: AbortSignal): Promise<ApiRes
 
 export async function readInfrastSchedule(name: string, signal?: AbortSignal): Promise<ApiResponse> {
   try {
-    const response = await fetchWithAuth(`${API_BASE_URL}/infrast/schedules/${encodeURIComponent(name)}`, { signal })
-    const parsed = await parseJsonResponse<ApiResponse<unknown>>(response)
+    const parsed = await apiClient.GET('/api/infrast/schedules/{name}', {
+      params: { path: { name } },
+      signal,
+    })
     if (!parsed.success) return parsed
-    const data = record(parsed.data)
+    const data: Partial<Schemas['InfrastScheduleDocument']> = isRecord(parsed.data) ? parsed.data : {}
     const payload = { name: typeof data.name === 'string' ? data.name : name, document: record(data.document) }
     if (!isInfrastScheduleDocumentPayload(payload)) {
       return apiFailureResponse(new ApiRequestError({
@@ -358,7 +359,7 @@ export async function readInfrastSchedule(name: string, signal?: AbortSignal): P
     }
     return { success: true, data: payload, meta: parsed.meta }
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') throw error
+    if (isAbortError(error)) throw error
     return apiFailureResponse(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR', message: error instanceof Error ? error.message : '排班文件读取失败', retryable: true,
     }))
@@ -366,12 +367,11 @@ export async function readInfrastSchedule(name: string, signal?: AbortSignal): P
 }
 
 export async function saveInfrastSchedule(name: string, document: unknown): Promise<ApiResponse> {
-  const response = await fetchWithAuth(`${API_BASE_URL}/infrast/schedules/${encodeURIComponent(name)}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(document),
+  const parsed = await apiClient.PUT('/api/infrast/schedules/{name}', {
+    params: { path: { name } },
+    body: isRecord(document) ? document : {},
+    bodySerializer: () => JSON.stringify(document),
   })
-  const parsed = await parseJsonResponse<ApiResponse<unknown>>(response)
   if (!parsed.success) return parsed
   const data = record(parsed.data)
   return { success: true, data: { name: typeof data.name === 'string' ? data.name : name, document: record(data.document) }, meta: parsed.meta }
