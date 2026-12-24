@@ -75,14 +75,14 @@ const createProblemFailure = (response: Response, body: ProblemBody | null): Api
   }
 }
 
-const createInvalidFailure = (status: number, hasBody: boolean): ApiResponse => {
-  const message = hasBody ? '服务返回了无法识别的数据' : '服务返回了空响应，请稍后重试'
+const createInvalidFailure = (status: number): ApiResponse => {
+  const message = '服务返回了无法识别的数据'
   return {
     success: false,
     error: message,
     message,
     errorInfo: {
-      code: hasBody ? 'INVALID_API_RESPONSE' : 'EMPTY_API_RESPONSE',
+      code: 'INVALID_API_RESPONSE',
       message,
       details: { status },
       retryable: status >= 500,
@@ -92,14 +92,9 @@ const createInvalidFailure = (status: number, hasBody: boolean): ApiResponse => 
   }
 }
 
-const isLegacyEnvelope = (value: Record<string, unknown>): boolean => (
-  typeof value.success === 'boolean'
-  && ('data' in value || 'errorInfo' in value || 'message' in value || 'error' in value)
-)
-
 /**
- * 统一解析服务端响应：2xx 裸资源包装为 `ApiResponse` 成功信封，RFC 9457
- * problem+json 包装为带 `errorInfo` 的失败信封；错误响应不回显请求值。
+ * 统一解析服务端响应：2xx 裸资源包装为 `ApiResponse` 成功结果，RFC 9457
+ * problem+json 包装为带 `errorInfo` 的失败结果；错误响应不回显请求值。
  */
 export async function parseJsonResponse<T = ApiResponse>(response: Response): Promise<T> {
   const body = await response.text()
@@ -119,21 +114,12 @@ export async function parseJsonResponse<T = ApiResponse>(response: Response): Pr
     return createProblemFailure(response, parseFailed ? null : problem) as T
   }
 
-  if (!trimmedBody) {
-    const result: ApiResponse = { success: true, data: null, meta: { requestId: response.headers.get('X-Request-Id') } }
-    return result as T
-  }
   if (parseFailed) {
-    return createInvalidFailure(response.status, true) as T
+    return createInvalidFailure(response.status) as T
   }
-  if (!isRecord(parsed)) {
-    const result: ApiResponse = { success: true, data: parsed, meta: { requestId: response.headers.get('X-Request-Id') } }
-    return result as T
-  }
-  if (isLegacyEnvelope(parsed)) return parsed as T
   const result: ApiResponse = {
     success: true,
-    data: parsed,
+    data: trimmedBody ? parsed : null,
     meta: { requestId: response.headers.get('X-Request-Id') },
   }
   return result as T

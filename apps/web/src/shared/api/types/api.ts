@@ -1,6 +1,7 @@
 /**
- * 只读请求失败的来源：`api`（`success=false` 或非 2xx）、`contract`（信封或领域载荷不合法）、
- * `transport`（没有拿到 HTTP 响应）。取消读取不属于失败，保持抛出 `AbortError`。
+ * API 请求失败的来源：`api`（服务端返回失败或适配层识别的 API 错误）、
+ * `contract`（响应或领域载荷不合法）、`transport`（没有拿到 HTTP 响应）。
+ * 取消读取不属于失败，保持抛出 `AbortError`。
  */
 export type ApiFailureKind = 'api' | 'contract' | 'transport'
 

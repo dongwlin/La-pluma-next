@@ -3,7 +3,6 @@ import type { ApiResponse } from './types/api'
 
 export { parseJsonResponse } from './apiResponse'
 
-/** 始终使用当前页面同源地址：开发由 Vite proxy 转发 /api，生产由 Express 同源服务前端和 API。 */
 const getApiBaseUrl = (): string => {
   return `${window.location.origin}/api`
 }

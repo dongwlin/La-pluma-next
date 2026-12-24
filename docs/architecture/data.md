@@ -222,7 +222,10 @@ await queryClient.invalidateQueries({ queryKey: statisticsKeys.resource('drops')
 ### 2.6 新增资源
 
 ```ts
-const result = await readApiData<DepotPayload>('/api/data/depot?profileId=' + profileId, { signal, validate: isDepotPayload })
+const resourceQueryOptions = (profileId: string) => queryOptions({
+  queryKey: keys.query('resource', profileId),
+  queryFn: async ({ signal }) => unwrapApiResponse<Payload>(await getResource(profileId, signal)),
+})
 ```
 
 - `queryFn` 必须把 Query 的 `signal` 传到 `fetch`；接入后由 Query 的 signal、取消与 revert 裁决竞态，不在页面另建 request id/generation guard。
@@ -232,29 +235,29 @@ const result = await readApiData<DepotPayload>('/api/data/depot?profileId=' + pr
 
 ## 3. 只读请求与取消
 
-`shared/api/readApi.ts` 负责把 `AbortSignal` 传到 `fetch`、分类失败并校验领域载荷；端点路径与载荷结构归各域 `features/<domain>/api/`；信封解析与旧格式兼容归 `shared/api/apiResponse.ts`。
+`shared/api/apiResponse.ts` 的 `parseJsonResponse` 把 2xx 裸资源包装为 `{success:true,data,meta}`（空响应体为 `data:null`），把非 2xx 的 RFC 9457 problem+json 与 2xx 坏 JSON 包装为带 `errorInfo` 的失败结果；`shared/api/client.ts` 的 `fetchWithAuth` 负责鉴权与传输错误，并透传 `AbortSignal`/`AbortError`；`shared/api/readApi.ts` 的 `ApiRequestError`、`apiFailureResponse` 与 `unwrapApiResponse` 供领域适配器和 Query 统一失败形状。端点路径、载荷解析与领域校验归各域 `features/<domain>/api/`。
 
 本契约只覆盖只读资源读取（`GET` 与返回资源快照的读取函数）。执行命令、停止、配置提交、通知保存、截图等写操作不在范围内；运行快照由执行控制器观察，`tasks/status` 由健康探针读取。
 
 | 入口 | 成功 | 失败 | 取消 |
 | --- | --- | --- | --- |
-| `readApiData` | `{data,message?,meta?}` | 抛出 `ApiRequestError`（`kind`/`code`/`status`/`retryable`） | 抛出原始 `AbortError` |
-| `readApiResponse` | `{success:true,data,...}` | `{success:false,message,errorInfo}` | 抛出原始 `AbortError` |
-| `unwrapApiResponse` | 返回 `data` | 抛出 `ApiRequestError` | 不适用 |
+| `parseJsonResponse` | 2xx 包装为 `{success:true,data,meta}` | 非 2xx/坏 JSON 包装为 `{success:false,error,message,errorInfo}` | 响应体读取错误原样抛出 |
+| `apiFailureResponse` | 不适用 | 由 `ApiRequestError` 构造 `{success:false,errorInfo}` | 不适用 |
+| `unwrapApiResponse` | 返回 `data` | 抛出 `ApiRequestError`（`kind`/`code`/`status`/`retryable`） | 不适用 |
 
 失败分类：
 
 | `kind` | 触发 | `code` | `retryable` |
 | --- | --- | --- | --- |
-| `api` | 非 2xx；或 2xx 且信封 `success=false` | 服务端 `error.code`，否则 `HTTP_<status>` | 服务端 `retryable`；非 2xx 缺省按 `status>=500` |
-| `contract` | 2xx 但不是 JSON 信封、空响应、坏 JSON，或领域校验拒绝 | `INVALID_API_RESPONSE` / `EMPTY_API_RESPONSE` / `INVALID_DOMAIN_PAYLOAD` | `false` |
+| `api` | 非 2xx problem+json；或领域适配器识别的 API 失败 | 服务端 `code`，否则 `HTTP_<status>` | 服务端 `retryable`；非 2xx 缺省按 `status>=500` |
+| `contract` | 2xx 坏 JSON 或领域载荷校验拒绝 | `INVALID_API_RESPONSE` / `INVALID_DOMAIN_PAYLOAD` | `false` |
 | `transport` | 没拿到 HTTP 响应（断网、连接失败、响应体读取失败） | `NETWORK_ERROR` | `true` |
 | 取消 | `signal.aborted` 或 `fetch` 抛 `AbortError` | 不产生 `errorInfo` | 不适用 |
 
 规则：
 
-- 错误响应当失败，不当成功数据；2xx 且 `success=false` 不进入 `data`。
-- `success=true` 但 HTTP 非 2xx 仍是失败，HTTP 状态优先。
+- 错误响应当失败，不当成功数据；2xx 合法的裸资源统一包装为成功结果，不再按旧 `{success,data}` 信封解包。
+- 非 2xx 一律按 problem+json 失败处理，HTTP 状态优先；空 2xx 响应体成功且 `data` 为 `null`。
 - 载荷校验属于领域：只校验本域必需字段，允许既有空值和旧形状（仓库/设备状态 `null`、配置目录字符串或 `{path}`、旧版掉落记录数组、缺少 `dailyTrend` 的统计），但不接受明显错误类型。
 - 取消不展示为失败；`fetchWithAuth` 也不能把取消改写成“无法连接后端服务”。
 
@@ -277,10 +280,10 @@ const result = await readApiData<DepotPayload>('/api/data/depot?profileId=' + pr
 
 设备对账/连接测试、打开目录提示、识别命令与截图是显式命令或动作，不建立 Query，也不自动重试；识别结果读取才进入只读 Query。图标与头像 helper 只构造同源 `/game-assets` URL，带 `?v=<epoch>`，由浏览器缓存，不进入 Query；epoch 存 `laPlumaItemIconVersion`，资源更新成功后推进。
 
-### 3.2 旧消费者兼容
+### 3.2 兼容边界
 
-- `parseJsonResponse` 保持宽松：合法 JSON 即使不是 Agent 信封也原样返回，operator-quotes、PRTS 代理等旧消费者不受影响；严格判断只在新只读入口做。
-- 端点函数名、位置参数与 `ApiResponse` 形状不变；`errorInfo.kind`/`status` 是新增字段。
+- `parseJsonResponse` 只处理 2xx 裸资源与 RFC 9457 problem+json，不再解包旧 `{success,data}` 信封。
+- `ApiResponse` 形状、领域端点函数名与位置参数不变；`errorInfo.kind`/`status` 由解析层和领域适配器填充。
 - `game-data` 迁域后函数签名、端点与校验不变，statistics/training 不再转发共享读取。
 - `fetchWithAuth` 按结构判断 `AbortError`，不要求 `instanceof Error`，避免 `DOMException` 被改写成连接失败。
 - 配置 key/格式、执行协议与存储保持兼容；取消与领域校验是读取端要求。
