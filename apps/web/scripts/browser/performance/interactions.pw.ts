@@ -5,10 +5,26 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { performance } from 'node:perf_hooks'
 import { installDeterministicEnvironment, themeSeedScript, waitForPageReady } from '../visual/harness'
-import { APPENDED_LOGS, INITIAL_LOGS, SEARCH_RESULT, TRAINING_QUEUE } from './fixtures'
+import { DEFAULT_PROFILE_ID } from '../visual/fixtures'
+import {
+  EXECUTION_PROFILES_LOCAL_STORAGE_KEY,
+  executionProfileTaskFlowPendingKey,
+} from '../../../src/features/execution-profiles/model/localConfigKeys'
+import {
+  APPENDED_LOGS,
+  AUTOMATION_PLANS,
+  AUTOMATION_PROFILE,
+  EMPTY_OPERBOX,
+  EMPTY_SEARCH_RESULT,
+  INITIAL_LOGS,
+  SEARCH_RESULT,
+  TRAINING_QUEUE,
+} from './fixtures'
 
 const SAMPLE_COUNT = 5
 const API_DELAY_MS = 25
+const PROFILE_ID = DEFAULT_PROFILE_ID
+const PROFILE_TASK_FLOW_PENDING_KEY = executionProfileTaskFlowPendingKey(PROFILE_ID)
 const MOTION_FREEZE_CSS = `
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -61,10 +77,15 @@ function summarizeBody(body: string | null): unknown {
   if (!body) return undefined
   const value = JSON.parse(body)
   return {
-    ...(value.operatorIds ? { operatorIds: value.operatorIds } : {}),
-    ...(value.taskFlow ? { taskIds: value.taskFlow.map((task: { id: string }) => task.id) } : {}),
+    ...(Array.isArray(value.operatorIds) ? { operatorIds: value.operatorIds } : {}),
+    ...(Array.isArray(value.queue)
+      ? { queue: value.queue.map((task: { operatorId?: string }) => task.operatorId) }
+      : {}),
+    ...(Array.isArray(value.taskFlow) ? { taskIds: value.taskFlow.map((task: { id: string }) => task.id) } : {}),
     ...(value.schedule ? { schedule: value.schedule } : {}),
     ...(value.scheduleId ? { scheduleId: value.scheduleId, times: value.times } : {}),
+    ...(typeof value.revision === 'string' ? { revision: value.revision } : {}),
+    ...(typeof value.profileId === 'string' ? { profileId: value.profileId } : {}),
   }
 }
 
@@ -255,28 +276,40 @@ for (const scenario of SCENARIOS) {
       let append = false
       const training = structuredClone(TRAINING_QUEUE)
       if (scenario === 'automation-drag' || scenario === 'automation-keyboard') {
-        await page.route('**/api/agent/schedules', route => reply(route, { success: true, data: {} }))
-        await page.route('**/api/agent/config/user/automation-tasks', route => route.request().method() === 'POST'
-          ? reply(route, { success: true, data: {} }) : route.fallback())
-      } else if (scenario === 'copilot-search') {
-        await page.route('**/api/agent/copilot/search?**', route => reply(route, SEARCH_RESULT))
-        await page.route('**/api/agent/copilot/stages', route => reply(route, {
-          success: true,
-          data: [
-            { stageId: 'main_01-07', code: '1-7', name: '暴君', category: '主题曲', zone: '第一章 黑暗时代·下' },
-          ],
-        }))
-        await page.route('**/api/agent/data/operbox', route => reply(route, { success: true, data: null }))
-      } else if (scenario === 'log-append') {
-        await page.route('**/api/agent/logs/recent?lines=200', route => reply(route, { success: true, data: append ? APPENDED_LOGS : INITIAL_LOGS }))
-      } else {
-        await page.route('**/api/agent/training/queue', route => reply(route, training))
-        await page.route('**/api/agent/training/queue/order', async route => {
+        const profile = structuredClone(AUTOMATION_PROFILE)
+        const plans = structuredClone(AUTOMATION_PLANS)
+        await page.route('**/api/profiles', route => reply(route, { items: [profile] }))
+        await page.route(`**/api/profiles/${PROFILE_ID}`, async route => {
           expect(route.request().method()).toBe('PUT')
-          const ids: string[] = route.request().postDataJSON().operatorIds
-          training.data.queue = ids.map(id => training.data.queue.find(item => item.operatorId === id)!)
-          training.data.revision = 'performance-reordered-2'
-          await reply(route, { success: true, data: { queueUpdated: true, queueRevision: training.data.revision } })
+          const body = route.request().postDataJSON() as { taskFlow: Array<Record<string, unknown>> }
+          profile.taskFlow = body.taskFlow
+          await reply(route, profile)
+        })
+        await page.route('**/api/plans', route => reply(route, plans))
+      } else if (scenario === 'copilot-search') {
+        await page.route('**/api/copilots?**', async route => {
+          const url = new URL(route.request().url())
+          await reply(route, url.searchParams.get('document') === '1-7' ? SEARCH_RESULT : EMPTY_SEARCH_RESULT)
+        })
+        await page.route('**/api/data/operbox*', route => reply(route, EMPTY_OPERBOX))
+      } else if (scenario === 'log-append') {
+        await page.route('**/api/logs?limit=200', route => reply(route, append ? APPENDED_LOGS : INITIAL_LOGS))
+      } else {
+        await page.route('**/api/training/queue*', async route => {
+          if (route.request().method() === 'PUT') {
+            const body = route.request().postDataJSON() as {
+              queue: Array<{ operatorId: string }>
+              revision?: string
+              profileId?: string
+            }
+            expect(body.profileId).toBe(PROFILE_ID)
+            expect(body.revision).toBe(training.revision)
+            training.queue = body.queue.map(entry => training.queue.find(item => item.operatorId === entry.operatorId)!)
+            training.revision = 'performance-reordered-2'
+            await reply(route, training)
+            return
+          }
+          await reply(route, training)
         })
       }
 
@@ -284,7 +317,7 @@ for (const scenario of SCENARIOS) {
       await page.goto(`/app/${tab}`)
       // Keep the original benchmark's post-navigation freeze and settling period.
       await page.addStyleTag({ content: MOTION_FREEZE_CSS })
-      if (scenario === 'log-append') await expect(page.locator('[data-log-row]')).toHaveCount(180)
+      if (scenario === 'log-append') await expect(page.getByText('180 条', { exact: true })).toBeVisible()
       else await waitForPageReady(page, tab)
       await page.evaluate(() => document.fonts.ready)
       expect(await page.evaluate(() => ({
@@ -371,8 +404,8 @@ for (const scenario of SCENARIOS) {
           await expect(page.getByRole('button', { name: '搜索', exact: true })).toBeEnabled()
         } else if (scenario === 'log-append') {
           append = true // Production's next 1250 ms poll receives the expanded snapshot.
-          await expect(page.locator('[data-log-row]')).toHaveCount(200)
-          await expect(page.locator('[data-log-message]').filter({ hasText: '追加日志 020：关卡 1-7 任务状态已同步' })).toBeVisible()
+          await expect(page.getByText('200 条', { exact: true })).toBeVisible()
+          await expect(page.locator('[data-log-message]').filter({ hasText: '追加日志 001：关卡 1-7 任务状态已同步' })).toBeVisible()
         } else {
           await page.getByRole('button', { name: '下移艾雅法拉', exact: true }).click()
           await expect(page.locator('[data-training-operator-name]')).toHaveText(['塞雷娅', '艾雅法拉'])
@@ -380,10 +413,15 @@ for (const scenario of SCENARIOS) {
         }
         if (scenario === 'automation-keyboard' || (scenario === 'automation-drag' && dragOutcome === 'completed')) {
           await expect(page.locator('[data-automation-sequence-name]')).toHaveText(requestedOrder)
-          await expect.poll(() => api.since(start).filter(request => request.method === 'POST'
-            && request.path === '/api/agent/config/user/automation-tasks').length).toBe(1)
-          await expect.poll(() => page.evaluate(() => localStorage.getItem('automationConfigSyncPending'))).toBeNull()
-          const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('maa-task-flow') || '[]').map((task: { id: string }) => task.id))
+          await expect.poll(() => api.since(start).filter(request => request.method === 'PUT'
+            && request.path === `/api/profiles/${PROFILE_ID}`).length).toBe(1)
+          await expect.poll(() => page.evaluate(key => localStorage.getItem(key), PROFILE_TASK_FLOW_PENDING_KEY)).toBeNull()
+          const stored = await page.evaluate(({ storageKey, profileId }) => {
+            const raw = localStorage.getItem(storageKey)
+            if (!raw) return []
+            const store = JSON.parse(raw) as { drafts?: Record<string, { taskFlow?: Array<{ id?: string }> }> }
+            return (store.drafts?.[profileId]?.taskFlow ?? []).map(task => task.id ?? '')
+          }, { storageKey: EXECUTION_PROFILES_LOCAL_STORAGE_KEY, profileId: PROFILE_ID })
           expect(stored).toEqual(requestedIds)
           finalOrder = await page.locator('[data-automation-sequence-name]').allTextContents()
         }
@@ -395,25 +433,29 @@ for (const scenario of SCENARIOS) {
       const requests = api.since(start)
       expect(requests.every(request => request.status === 200 && !request.failure)).toBe(true)
       if (scenario === 'copilot-search') {
-        expect(requests.filter(request => request.path.startsWith('/api/agent/copilot/search?')
-          && request.path.includes('document=1-7'))).toHaveLength(1)
-        expect(requests.filter(request => /\/agent\/(copilots|copilot-sets)\//.test(request.path))).toEqual([])
+        expect(requests.filter(request => request.path === '/api/copilots?document=1-7&level=&orderBy=hot&page=1&limit=30')).toHaveLength(1)
+        expect(requests.filter(request => /^\/api\/(?:copilots\/|copilot-sets\/)/.test(request.path))).toEqual([])
       }
-      if (scenario === 'log-append') expect(requests.filter(request => request.path === '/api/agent/logs/recent?lines=200')).toHaveLength(1)
+      if (scenario === 'log-append') expect(requests.filter(request => request.path === '/api/logs?limit=200')).toHaveLength(1)
       if (scenario === 'training-reorder') {
-        expect(requests.filter(request => request.method === 'PUT' && request.path === '/api/agent/training/queue/order')).toHaveLength(1)
-        expect(requests.filter(request => request.method === 'GET' && request.path === '/api/agent/training/queue')).toHaveLength(1)
-        expect(requests.find(request => request.method === 'PUT' && request.path === '/api/agent/training/queue/order')?.bodySummary)
-          .toMatchObject({ operatorIds: ['char_202_demkni', 'char_180_amgoat'] })
+        const queuePath = `/api/training/queue?profileId=${PROFILE_ID}`
+        expect(requests.filter(request => request.method === 'PUT' && request.path === queuePath)).toHaveLength(1)
+        expect(requests.filter(request => request.method === 'GET' && request.path === queuePath)).toHaveLength(2)
+        expect(requests.find(request => request.method === 'PUT' && request.path === queuePath)?.bodySummary)
+          .toMatchObject({
+            queue: ['char_202_demkni', 'char_180_amgoat'],
+            profileId: PROFILE_ID,
+            revision: TRAINING_QUEUE.revision,
+          })
       }
       if (scenario === 'automation-keyboard' || (scenario === 'automation-drag' && dragOutcome === 'completed')) {
-        const saved = requests.find(request => request.method === 'POST' && request.path === '/api/agent/config/user/automation-tasks')
+        const saved = requests.find(request => request.method === 'PUT' && request.path === `/api/profiles/${PROFILE_ID}`)
         expect(saved?.bodySummary).toMatchObject({ taskIds: requestedIds })
-        expect(requests.filter(request => request.method === 'POST' && request.path === '/api/agent/schedules')).toHaveLength(1)
+        expect(requests.filter(request => request.method === 'GET' && request.path === '/api/plans')).toHaveLength(1)
       }
       if (scenario === 'automation-drag' && dragOutcome !== 'completed') {
         expect(finalOrder).toEqual(['启动游戏', '理智作战', '领取奖励'])
-        expect(await page.evaluate(() => localStorage.getItem('automationConfigSyncPending'))).toBeNull()
+        expect(await page.evaluate(key => localStorage.getItem(key), PROFILE_TASK_FLOW_PENDING_KEY)).toBeNull()
         expect(requests.filter(request => request.method !== 'GET')).toEqual([])
       }
       samples.push({ scenario, iteration, ...result, ...(finalOrder ? {
