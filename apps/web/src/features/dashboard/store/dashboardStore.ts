@@ -20,19 +20,6 @@ const DASHBOARD_CACHE_VERSION = 2
 const MAX_TRAINING_NAMES = 10
 const MAX_RECENT_DROPS = 50
 const MAX_OPEN_STAGE_ITEMS = 100
-const MAX_TEMPERATURE_SAMPLES = 36
-
-interface DeviceStats {
-  cpuPct?: number | null
-  load1m?: number | null
-  memPct?: number | null
-  memUsed?: string | null
-  memTotal?: string | null
-  diskPct?: number | null
-  diskUsed?: string | null
-  diskTotal?: string | null
-  temp?: number | null
-}
 
 interface DashboardSnapshot {
   activitySummary: ActivitySummary
@@ -40,8 +27,6 @@ interface DashboardSnapshot {
   trainingSummary: TrainingSummary
   dropSummary: DropSummary
   openStageSummary: OpenStageSummary
-  deviceStats: DeviceStats | null
-  temperatureHistory: number[]
   lastUpdate: number | null
 }
 
@@ -57,14 +42,8 @@ interface DashboardCacheState extends DashboardSnapshot {
    * 卡片据此把旧活动标为可能过期，而不是把失败伪装成空活动。
    */
   lastRefreshError: string | null
-  /**
-   * 最近一次投影到温度历史的采样时间（Query 的 `dataUpdatedAt`）。
-   * 不持久化：只用于抑制 Activity 恢复或重挂载时同一份缓存样本重复追加。
-   */
-  lastDeviceSampleAt: number | null
   startRefresh: () => void
   finishRefresh: (attemptedAt: number, snapshot?: DashboardBusinessSnapshot, error?: string) => void
-  updateDeviceStats: (stats: unknown, sampleAt?: number) => void
   adoptProfile: (profileId: string | null) => void
   reset: () => void
 }
@@ -82,18 +61,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> => (
   typeof value === 'object' && value !== null && !Array.isArray(value)
 )
 
-const isFiniteNumber = (value: unknown): value is number => (
-  typeof value === 'number' && Number.isFinite(value)
-)
-
 const isTimestamp = (value: unknown): value is number => (
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 )
 const isNonNegativeInteger = (value: unknown): value is number => (
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-)
-const isPercentage = (value: unknown): value is number => (
-  isFiniteNumber(value) && value >= 0 && value <= 100
 )
 
 const isOptionalString = (value: unknown) => value === undefined || typeof value === 'string'
@@ -184,18 +156,6 @@ function isOpenStageSummary(value: unknown): value is OpenStageSummary {
   return isRecord(value) && isStageList(value.open) && isStageList(value.closed)
 }
 
-function isDeviceStats(value: unknown): value is DeviceStats | null {
-  if (value === null) return true
-  if (!isRecord(value)) return false
-
-  return ['cpuPct', 'memPct', 'diskPct']
-    .every(key => value[key] == null || isPercentage(value[key]))
-    && (value.load1m == null || (isFiniteNumber(value.load1m) && value.load1m >= 0))
-    && (value.temp == null || isFiniteNumber(value.temp))
-    && ['memUsed', 'memTotal', 'diskUsed', 'diskTotal']
-      .every(key => value[key] == null || typeof value[key] === 'string')
-}
-
 function isDashboardBusinessSnapshot(
   value: unknown,
 ): value is DashboardBusinessSnapshot & Record<string, unknown> {
@@ -220,10 +180,6 @@ function isPersistedDashboardCache(value: unknown): value is PersistedDashboardC
   return typeof value.profileId === 'string'
     && value.profileId.length > 0
     && isDashboardBusinessSnapshot(snapshot)
-    && isDeviceStats(snapshot.deviceStats)
-    && Array.isArray(snapshot.temperatureHistory)
-    && snapshot.temperatureHistory.length <= MAX_TEMPERATURE_SAMPLES
-    && snapshot.temperatureHistory.every(isFiniteNumber)
 }
 
 function getDashboardStorage(): Storage | null {
@@ -242,8 +198,6 @@ function persistedSnapshotFrom(state: DashboardSnapshot): PersistedDashboardSnap
     trainingSummary: state.trainingSummary,
     dropSummary: state.dropSummary,
     openStageSummary: state.openStageSummary,
-    deviceStats: state.deviceStats,
-    temperatureHistory: state.temperatureHistory,
   }
 }
 
@@ -280,16 +234,26 @@ function restoreDashboardCache() {
     const now = Date.now()
     if (payload.savedAt > now + DASHBOARD_CACHE_MAX_FUTURE_SKEW_MS) return null
     const restoredAt = Math.min(payload.savedAt, now)
+    const {
+      activitySummary,
+      scheduleSummary,
+      trainingSummary,
+      dropSummary,
+      openStageSummary,
+    } = payload.snapshot
 
     return {
-      ...payload.snapshot,
+      activitySummary,
+      scheduleSummary,
+      trainingSummary,
+      dropSummary,
+      openStageSummary,
       profileId: payload.profileId,
       lastUpdate: restoredAt,
       hasLoaded: true,
       isRefreshing: false,
       lastRefreshAttemptAt: restoredAt,
       lastRefreshError: null,
-      lastDeviceSampleAt: null,
     }
   } catch {
     return null
@@ -312,8 +276,6 @@ const initialSnapshot = (): DashboardSnapshot => ({
   trainingSummary: { count: 0, topNames: [] },
   dropSummary: { count: 0, recent: [] },
   openStageSummary: { open: [], closed: [] },
-  deviceStats: null,
-  temperatureHistory: [],
   lastUpdate: null,
 })
 
@@ -324,7 +286,6 @@ const emptyCacheState = (profileId: string | null = null) => ({
   isRefreshing: false,
   lastRefreshAttemptAt: null,
   lastRefreshError: null,
-  lastDeviceSampleAt: null,
 })
 
 const initialCacheState = () => restoreDashboardCache() ?? emptyCacheState()
@@ -337,8 +298,6 @@ export const useDashboardStore = create<DashboardCacheState>((set, get) => ({
     set(state => validSnapshot
       ? {
           ...validSnapshot,
-          deviceStats: state.deviceStats,
-          temperatureHistory: state.temperatureHistory,
           hasLoaded: true,
           isRefreshing: false,
           lastRefreshAttemptAt: attemptedAt,
@@ -353,24 +312,6 @@ export const useDashboardStore = create<DashboardCacheState>((set, get) => ({
           lastUpdate: state.lastUpdate,
         })
     if (validSnapshot) persistDashboardCache(get())
-  },
-  updateDeviceStats: (deviceStats, sampleAt) => {
-    if (!isDeviceStats(deviceStats) || deviceStats === null) return
-    // 同一份采样（相同 dataUpdatedAt 的缓存回放）只追加一次温度点：Activity
-    // 恢复会重跑页面 Effect，但 Query 缓存里的样本没有变化。同一毫秒内
-    // 产生了新的采样对象时仍按新样本处理。
-    const state = get()
-    if (sampleAt != null && state.lastDeviceSampleAt != null) {
-      if (sampleAt < state.lastDeviceSampleAt) return
-      if (sampleAt === state.lastDeviceSampleAt && deviceStats === state.deviceStats) return
-    }
-    set(current => ({
-      deviceStats,
-      temperatureHistory: Number.isFinite(deviceStats.temp)
-        ? [...current.temperatureHistory, Number(deviceStats.temp)].slice(-36)
-        : current.temperatureHistory,
-      lastDeviceSampleAt: sampleAt ?? current.lastDeviceSampleAt,
-    }))
   },
   reset: () => {
     clearDashboardCache()

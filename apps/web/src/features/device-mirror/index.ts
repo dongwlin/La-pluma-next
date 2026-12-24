@@ -1,12 +1,8 @@
 import './styles/device-mirror.css'
 
-export { getDeviceStats } from './api'
-export { DEVICE_STATS_POLL_INTERVAL_MS, SNAPSHOT_INTERVAL_SECONDS } from './constants'
-export { useDeviceStatsSample } from './hooks/useDeviceStatsSample'
+export { SNAPSHOT_INTERVAL_SECONDS } from './constants'
 export { deviceMirrorKeys } from './model/queryKeys'
-export { deviceStatsQueryOptions } from './model/queries'
 export type { DeviceMirrorResource } from './model/queryKeys'
-export type { DeviceStatsPayload } from './model/queries'
 export { derivePreviewStatus } from './model/previewStatus'
 export type { PreviewStatus, PreviewStatusInput, PreviewTone } from './model/previewStatus'
 export { PreviewModeSegmented } from './components/PreviewModeSegmented'

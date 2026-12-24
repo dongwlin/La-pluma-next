@@ -28,7 +28,7 @@
 
 | 文档 | 内容 |
 | --- | --- |
-| [总览](specs/domain/dashboard.md) | 区域订阅、完整快照、设备采样与刷新调度 |
+| [总览](specs/domain/dashboard.md) | 区域订阅、完整快照与刷新调度 |
 | [自动化](specs/domain/automation.md) | 流程编辑、排序、定时、执行摘要、通知与基建排班编辑 |
 | [作业](specs/domain/combat.md) | 面板组合、搜索与预览、作业集视图、本地作业队列与执行接线 |
 | [肉鸽](specs/domain/roguelike.md) | 模式与字段、Core 参数构造、执行进度 |

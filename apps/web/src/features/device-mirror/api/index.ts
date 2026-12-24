@@ -129,9 +129,3 @@ export async function captureScreen(profileId: string, signal?: AbortSignal): Pr
     }))
   }
 }
-
-export async function getDeviceStats(_address?: string, signal?: AbortSignal): Promise<ApiResponse> {
-  void _address
-  void signal
-  return { success: true, data: null }
-}

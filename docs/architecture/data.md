@@ -188,7 +188,6 @@ key 只放服务端资源身份：筛选/排序等影响响应的输入放 `para
 | 活动 / schedule 投影 | `['automation','activity',profileId,clientType ?? 'profile']`、`['automation','schedule-execution',profileId]` | 活动不硬编码 `Official`，目前只由总览快照消费 |
 | 通知配置 | `['automation','notification-config']` | 30s 新鲜期，`retry:false`；保存成功用 `setQueryData` 写回 |
 | 完整快照 | `['dashboard','snapshot',profileId]` | `staleTime:0`、`gcTime:0`、`retry:false`；五路领域读取同样强制新鲜且不重试；持久化缓存记录 profileId，切换时清空 |
-| 设备采样 | `['device-mirror','device-stats']` | 5s `refetchInterval`、`staleTime:0`、`retry:false`、`refetchOnMount:'always'` |
 | 预览服务状态 | `['device-mirror','webrtc-status']` | 保留 key，当前无独立观察者 |
 
 实时/历史日志不建 Query key；WebRTC 信令、设备发现/连接测试、打开目录、配置草稿与执行命令同样不进入 Query。
@@ -277,7 +276,7 @@ const resourceQueryOptions = (profileId: string) => queryOptions({
 | settings | `GET /api/version`、`/api/device`、`/api/maintenance/diagnostics`、`/api/config/maintenance`、`/api/profiles` | 版本/设备/诊断组合为版本与核心状态；连接与实例来自 active profile；资源源来自维护文档 |
 | logs | `GET /api/logs?limit=&runId=`、`/api/runs?limit=50` | 实时/历史均为 `{items,nextCursor}`；历史文件列表由 Run 列表合成，内容按 runId 读日志 |
 | combat | `GET /api/copilots?document=&level=&operator=&orderBy=&page=&limit=`、`/api/copilots/:id`、`/api/copilot-sets/:id?raid=&profileId=`、`POST /api/copilots/import` | `copilots`/内容/`items`/`entries` 对象；导入返回受管路径 |
-| device-mirror | `GET /api/device/preview`、`/api/device/screenshot?source=preview`、`POST /api/device/preview/ticket` | 对象；设备统计适配层无端点返回 `null` |
+| device-mirror | `GET /api/device/preview`、`/api/device/screenshot?source=preview`、`POST /api/device/preview/ticket` | 对象 |
 
 设备对账/连接测试、打开目录提示、识别命令与截图是显式命令或动作，不建立 Query，也不自动重试；识别结果读取才进入只读 Query。图标与头像 helper 只构造同源 `/game-assets` URL，带 `?v=<epoch>`，由浏览器缓存，不进入 Query；epoch 存 `laPlumaItemIconVersion`，资源更新成功后推进。
 
@@ -298,7 +297,7 @@ const resourceQueryOptions = (profileId: string) => queryOptions({
 | 跨域失效发布/订阅 | `resource-invalidation` | 只传作用域，不持有资源数据 |
 | 养成队列、设置、计划 | `training` | 写入与领域语义归 training；材料刷新命令编排归 statistics |
 | 掉落、今日掉落、开放关卡、识别/材料命令 | `statistics` | 只读掉落/关卡供 Dashboard 使用 |
-| 设备采样、预览会话与基础设施 | `device-mirror` | 采样为只读轮询；预览会话在 Activity 之外，不进 Query |
+| 预览会话、截图快照与基础设施 | `device-mirror` | 快照轮询与预览会话在 Activity 之外，不进 Query |
 | Query 客户端与默认策略 | `shared/query` | 见第 2 节 |
 
 关键约束：

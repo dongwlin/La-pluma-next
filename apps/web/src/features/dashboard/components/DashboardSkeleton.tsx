@@ -117,43 +117,6 @@ export function DashboardSkeleton() {
           </div>
         </div>
 
-        <div className="dashboard-device-section" aria-hidden="true">
-          <div className="dashboard-device-grid">
-            {[1, 2, 3, 4].map((item, index) => (
-              <Card
-                key={item}
-                className="dashboard-device-card-shell dashboard-device-card dashboard-device-skeleton gap-0 space-y-3 p-3.5! max-sm:p-4!"
-              >
-                <div className="flex items-center gap-2.5">
-                  <Skeleton className="h-8 w-8 rounded-lg" />
-                  <div className="flex-1 space-y-1.5">
-                    <Skeleton className="rounded-sm h-3 w-12" />
-                    <Skeleton className="rounded-sm h-2.5 w-20" />
-                  </div>
-                  {index === 3 && <Skeleton className="rounded-sm ml-auto h-4 w-10" />}
-                </div>
-                {index === 3 ? (
-                  <div className="dashboard-temperature-chart dashboard-temperature-skeleton">
-                    <Skeleton className="h-9 w-full rounded-lg" />
-                    <div className="dashboard-temperature-range mt-1 flex justify-between">
-                      <Skeleton className="rounded-sm h-2 w-8" />
-                      <Skeleton className="rounded-sm h-2 w-8" />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between">
-                      <Skeleton className="rounded-sm h-2.5 w-10" />
-                      <Skeleton className="rounded-sm h-2.5 w-8" />
-                    </div>
-                    <Skeleton className="h-1.5 w-full rounded-full" />
-                  </div>
-                )}
-              </Card>
-            ))}
-          </div>
-        </div>
-
         <div className="dashboard-summary-grid">
           <DashboardSummarySkeleton variant="training" />
           <DashboardSummarySkeleton variant="drops" />

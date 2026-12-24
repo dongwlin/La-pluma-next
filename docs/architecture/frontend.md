@@ -30,7 +30,7 @@
 | 服务端只读资源 | 所属领域的 Query 定义与 key | 不在页面或 Zustand 再存一份可写资源；配置草稿、Run、日志与 WebRTC 会话不放进 Query |
 | Dashboard 完整展示快照 | `snapshotRefresher`、`snapshot` 与 `dashboardStore` 投影 | 五路业务读取全部成功且载荷有效才原子提交；单路失败保留上一份完整快照 |
 | 实时与历史日志 | `realtimeLogStream`、`historyLogSession` 与日志命令 | 页面不另建轮询或缓冲；过滤、折叠与导出是独立纯模型 |
-| 设备预览与采样 | `device-mirror` 的预览会话、transport、截图采样、基础设施操作与设备 Query | 预览暂停或断连不等于停止任务；Dashboard 只投影样本与同一状态源 |
+| 设备预览 | `device-mirror` 的预览会话、transport、截图快照与基础设施操作 | 预览暂停或断连不等于停止任务；Dashboard 仅消费共享预览会话与快照 |
 | 跨域写后刷新 | `resource-invalidation` 端口 | 写成功后发布精确作用域；端口不传数据、不持有缓存，消费域决定刷新方式 |
 | 面板局部状态 | 最近的面板或工作区 | 搜索词、选中项、展开状态按实际共享范围上移，不提升为第二份业务真相 |
 
@@ -46,7 +46,7 @@
 - 执行提交同时把当前 `profileId` 写入请求体与执行身份；作业集、作业队列、通用任务与肉鸽按该配置解析连接与账户进度。执行身份记录的 `profileId` 参与页面归属判断：战斗、肉鸽与 Dashboard 只观察、继续和停止当前配置发起的 run，切换配置后上一配置的 run 不再出现在本页执行投影中。
 - Dashboard 从 Run 快照的 `activeRuns` 读取全部活动 run，并按 Run 的 `profileId`（链式执行回退到 `progress.profiles[].profileName`）展示各配置的并发状态与进度；当前配置的 run 单独标记，其它配置的 run 不阻止当前配置启动，设备冲突由服务端按设备租约拒绝。
 - `automation` 持有活动与 schedule 执行投影；Dashboard 经领域 Query 并发读取活动、schedule 执行、队列、今日掉落、今日开放关卡，协调读取强制新鲜且不叠加重试。
-- `settings` 持有连接、实例选项、资源源、版本与诊断状态；连接/实例选项按当前 profile UUID 分所有者并写服务端 profile，资源源/渠道/自动更新写维护配置文档；`device-mirror` 持有预览会话、快照与状态采样。
+- `settings` 持有连接、实例选项、资源源、版本与诊断状态；连接/实例选项按当前 profile UUID 分所有者并写服务端 profile，资源源/渠道/自动更新写维护配置文档；`device-mirror` 持有预览会话、快照与基础设施状态。
 
 配置与命令写入不经过只读 Query 生命周期。写成功后领域命令刷新自己的缓存并经失效端口通知受影响资源，失败不发布虚假成功。失效 hook 在 Activity 隐藏时注销，恢复后按 revision 补发隐藏期间错过的失效；完整作用域映射见[前端数据层](data.md#4-共享资源归属与失效端口)。
 
