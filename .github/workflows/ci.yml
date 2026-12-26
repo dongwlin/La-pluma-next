@@ -110,7 +110,7 @@ jobs:
           CGO_ENABLED=0 go build ./apps/server/...
           CGO_ENABLED=0 go vet ./apps/server/...
       - name: Check Go server guardrails
-        run: go run ./apps/server/internal/archcheck
+        run: go run ./apps/server/cmd/archcheck
 
   build:
     if: github.event_name != 'push' && !startsWith(github.ref, 'refs/tags/v')

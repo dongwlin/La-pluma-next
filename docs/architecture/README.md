@@ -15,7 +15,7 @@ La Pluma Next 是面向《明日方舟》自动化的本地 Web 控制台：前�
 ## 代码边界
 
 - 前端生产源码按 `app → pages → features → shared` 组织；依赖方向、公开面、状态所有权与生命周期见[前端架构与所有权](frontend.md)，遮挡层与视觉规则以根 [DESIGN.md](../../DESIGN.md) 为唯一来源，数据层契约见[前端数据层](data.md)。
-- Go 服务端入口只解析参数并调用 `internal/app`；依赖方向为 `cmd/server → app → runtime/httpapi/usecase/adapters/infra`，`httpapi → usecase → domain`，由 `internal/archcheck` 静态检查。`domain/run` 是 Run/Step 状态与终态判定的唯一所有者；适配器负责 MaaCore、ADB、文件与外部网络边界，详见 [apps/server/AGENTS.md](../../apps/server/AGENTS.md)。
+- Go 服务端入口只解析参数并调用 `internal/app`；依赖方向为 `cmd/server → app → runtime/httpapi/usecase/adapters/infra`，`httpapi → usecase → domain`，由 `cmd/archcheck` 静态检查。`domain/run` 是 Run/Step 状态与终态判定的唯一所有者；适配器负责 MaaCore、ADB、文件与外部网络边界，详见 [apps/server/AGENTS.md](../../apps/server/AGENTS.md)。
 - 领域类型归各 `features/<domain>/types/`，不集中到 `shared/types/`。
 - `packages/maa-go/` 是独立 Go module，通过 purego 调用 MaaCore 的 C ABI；它不是 Node 包，不进入 pnpm workspace。两个 Go module 由根 `go.work` 串联，用法与部署方式见 [maa-go README](../../packages/maa-go/README.md)，公开契约见 `doc.go`。
 - 领域接口边界见 [backend-runtime](backend-runtime.md)、[backend-integrations](backend-integrations.md)、[execution](execution.md) 及 `docs/specs/domain/`。

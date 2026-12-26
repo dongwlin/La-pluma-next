@@ -14,7 +14,7 @@
 | 生产启动 | `pnpm start` |
 | Go 绑定构建与静态检查 | `CGO_ENABLED=0 go build ./packages/maa-go/...`；`CGO_ENABLED=0 go vet ./packages/maa-go/...` |
 | Go 服务端构建与静态检查 | `CGO_ENABLED=0 go build ./apps/server/...`；`CGO_ENABLED=0 go vet ./apps/server/...` |
-| Go 服务端护栏 | `go run ./apps/server/internal/archcheck` |
+| Go 服务端护栏 | `go run ./apps/server/cmd/archcheck` |
 | Go 格式检查 | `gofmt -l packages/maa-go apps/server` |
 
 ## 开发工作流

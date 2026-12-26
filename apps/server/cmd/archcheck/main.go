@@ -18,6 +18,8 @@ import (
 
 const modulePath = "github.com/dongwlin/La-pluma-next/apps/server"
 
+const checkerPath = "cmd/archcheck"
+
 type packageInfo struct {
 	Dir        string   `json:"Dir"`
 	ImportPath string   `json:"ImportPath"`
@@ -61,7 +63,8 @@ func findModuleDir() (string, error) {
 	current := cwd
 	for {
 		if _, err := os.Stat(filepath.Join(current, "go.mod")); err == nil {
-			if _, err := os.Stat(filepath.Join(current, "internal", "archcheck", "main.go")); err == nil {
+			marker := filepath.Join(current, filepath.FromSlash(checkerPath), "main.go")
+			if _, err := os.Stat(marker); err == nil {
 				return current, nil
 			}
 		}
@@ -118,8 +121,6 @@ func internalPath(importPath string) string {
 
 func packageClass(rel string) string {
 	switch {
-	case rel == "" || rel == "internal/archcheck":
-		return "meta"
 	case rel == "cmd/server":
 		return "cmd"
 	case rel == "internal/app":
@@ -163,7 +164,7 @@ func checkPackages(moduleDir string, packages []packageInfo) []string {
 	governed := make([]packageInfo, 0, len(packages))
 	for _, pkg := range packages {
 		rel := internalPath(pkg.ImportPath)
-		if strings.HasPrefix(rel, "tmp") || rel == "" {
+		if strings.HasPrefix(rel, "tmp") || rel == "" || rel == checkerPath {
 			continue
 		}
 		governed = append(governed, pkg)
@@ -219,24 +220,24 @@ func checkPackages(moduleDir string, packages []packageInfo) []string {
 func classAllowed(consClass, importedClass string) bool {
 	switch consClass {
 	case "cmd":
-		return importedClass == "app" || importedClass == "meta"
+		return importedClass == "app"
 	case "app":
 		return true
 	case "runtime":
 		return importedClass == "infra"
 	case "httpapi":
-		return importedClass == "usecase" || importedClass == "infra" || importedClass == "meta"
+		return importedClass == "usecase" || importedClass == "infra"
 	case "usecase":
-		return importedClass == "domain" || importedClass == "infra" || importedClass == "usecase" || importedClass == "meta"
+		return importedClass == "domain" || importedClass == "infra" || importedClass == "usecase"
 	case "domain":
 		return importedClass == "domain" || importedClass == "infra"
 	case "infra":
 		return importedClass == "infra"
 	case "adapters", "adapter":
-		return importedClass == "usecase" || importedClass == "domain" || importedClass == "infra" || importedClass == "meta"
+		return importedClass == "usecase" || importedClass == "domain" || importedClass == "infra"
 	default:
 		if strings.HasPrefix(consClass, "adapter") {
-			return importedClass == "usecase" || importedClass == "domain" || importedClass == "infra" || importedClass == "meta"
+			return importedClass == "usecase" || importedClass == "domain" || importedClass == "infra"
 		}
 		return false
 	}
@@ -289,7 +290,7 @@ func stringIndexByte(value string, ch byte) int {
 
 func checkExternalImport(rel, class, imported string) string {
 	if imported == "os/exec" {
-		if !strings.HasPrefix(class, "adapter") && class != "meta" {
+		if !strings.HasPrefix(class, "adapter") {
 			return "os/exec is only allowed in adapters: " + rel
 		}
 	}
@@ -350,11 +351,11 @@ func checkTransitive(rel, class, depRel, depClass string) string {
 			return fmt.Sprintf("httpapi depends transitively on %s", depRel)
 		}
 	case "infra":
-		if depClass != "infra" && depClass != "meta" {
+		if depClass != "infra" {
 			return fmt.Sprintf("infra depends transitively on %s", depRel)
 		}
 	case "runtime":
-		if depClass != "infra" && depClass != "runtime" && depClass != "meta" {
+		if depClass != "infra" && depClass != "runtime" {
 			return fmt.Sprintf("runtime depends transitively on %s", depRel)
 		}
 	}
@@ -376,7 +377,7 @@ func inspectFile(path, rel, class string) (int, []string) {
 		return lineCount, []string{fmt.Sprintf("%s: parse error: %v", path, err)}
 	}
 	violations := make([]string, 0)
-	if rel != "internal/infra/config" && rel != "internal/archcheck" {
+	if rel != "internal/infra/config" {
 		ast.Inspect(file, func(node ast.Node) bool {
 			selector, ok := node.(*ast.SelectorExpr)
 			if !ok {

@@ -9,7 +9,7 @@
 - 依赖方向固定为 `cmd/server → app`；`app → runtime/httpapi/usecase/adapters/infra`；`httpapi → usecase → domain`；`adapters → usecase + domain + infra`；`usecase → domain + infra`；`domain → 标准库 + infra 纯工具`；`infra → 标准库`。
 - `domain/run` 是 Run/Step 状态与终态判定的唯一所有者；`usecase` 只编排状态迁移、设备租约、Core 调用与投影。HTTP、Core 回调、子进程状态都不是完成信号。
 - `domain/*` 不 import `net/http`、`database/sql`、`github.com/uptrace/bun`、`os/exec`、`adapters`、`usecase`、`httpapi`、`app`、`runtime`；`usecase` 不 import `adapters`、`net/http`、`httpapi`、`app`、`runtime`；`httpapi` 不直接读写 DB、Core 或 ADB。
-- `os.Getenv`/`LookupEnv` 只允许出现在 `internal/infra/config`；`os/exec` 只允许在 `adapters`；`internal/archcheck` 用 `go list` 与 AST 检查这些规则及 adapter 互斥。
+- `os.Getenv`/`LookupEnv` 只允许出现在 `internal/infra/config`；`os/exec` 只允许在 `adapters`；`cmd/archcheck` 是开发期工具（不进镜像、自身不受治理），用 `go list` 与 AST 检查这些规则及 adapter 互斥。
 - 单文件软上限 500 行；超过先拆文件，不先拆包。`_test.go` 不入库；一次性验证脚本放仓库外，结论写入交付说明。
 
 ## 执行与 CorePort
@@ -46,7 +46,7 @@
 | --- | --- |
 | Go 构建 | `CGO_ENABLED=0 go build ./apps/server/...` |
 | Go 静态检查 | `CGO_ENABLED=0 go vet ./apps/server/...` |
-| 分层/护栏 | `go run ./apps/server/internal/archcheck` |
+| 分层/护栏 | `go run ./apps/server/cmd/archcheck` |
 | 格式检查 | `gofmt -l apps/server` |
 
 仓库不维护自动化回归测试；行为与真机结论只能来自一次性验证与真实链路观察，脚本不入库。
