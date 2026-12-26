@@ -289,46 +289,256 @@ function mapRoguelikeSummary(
   }
 }
 
+type StepActionStatus = 'success' | 'skipped' | 'failed' | 'pending'
+
+interface StepActionDescription {
+  message: string
+  fields?: JsonRecord
+}
+
+interface DropEntry {
+  name: string
+  count: number
+}
+
+const readTextList = (value: unknown): string[] => (
+  Array.isArray(value)
+    ? value.flatMap(entry => {
+        const item = text(entry)
+        return item ? [item] : []
+      })
+    : []
+)
+
+function readDropEntries(value: unknown): DropEntry[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap(entry => {
+    if (!isRecord(entry)) return []
+    const name = text(entry.name)
+    const count = finiteNumber(entry.count)
+    return name && count !== null && count > 0 ? [{ name, count }] : []
+  })
+}
+
+function formatDropEntries(entries: readonly DropEntry[]): string {
+  return entries.map(entry => `${entry.name} × ${entry.count}`).join(', ')
+}
+
+function readMastery(value: unknown): [number, number, number] | undefined {
+  if (!Array.isArray(value) || value.length !== 3) return undefined
+  const levels: number[] = []
+  for (const raw of value) {
+    const level = finiteNumber(raw)
+    if (level === null || !Number.isInteger(level) || level < 0 || level > 3) return undefined
+    levels.push(level)
+  }
+  return [levels[0]!, levels[1]!, levels[2]!]
+}
+
+function readFightDrops(data: JsonRecord): DropEntry[] {
+  const drops = readDropEntries(data.drops)
+  return drops.length > 0 ? drops : readDropEntries(data.cumulativeDrops)
+}
+
+function readOperProgressDetails(value: unknown): JsonRecord[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap(entry => {
+    if (!isRecord(entry)) return []
+    const name = text(entry.name)
+    const result = text(entry.result)
+    if (!name || (result !== 'Success' && result !== 'Failed' && result !== 'Skipped')) return []
+    const role = text(entry.role)
+    const resultDetail = text(entry.resultDetail) ?? ''
+    const elite = finiteNumber(entry.elite)
+    const skillLevel = finiteNumber(entry.skillLevel)
+    const skillMastery = readMastery(entry.skillMastery)
+    return [{
+      name,
+      ...(role ? { role } : {}),
+      result,
+      resultDetail,
+      ...(elite !== null ? { elite } : {}),
+      ...(skillLevel !== null ? { skillLevel } : {}),
+      ...(skillMastery ? { skillMastery } : {}),
+    }]
+  })
+}
+
+function describeStepAction(
+  task: string,
+  actionType: string,
+  status: StepActionStatus,
+  data: JsonRecord | null,
+  errorMessage: string | null,
+  params: JsonRecord | null,
+): StepActionDescription {
+  if (status === 'failed') return { message: errorMessage ?? `${task}执行失败` }
+  if (status === 'skipped') return { message: `${task}已跳过` }
+  if (status !== 'success') return { message: `${task}未完成` }
+
+  switch (actionType) {
+    case 'fight': {
+      if (!data) return { message: `${task}完成` }
+      const stage = text(data.stage) ?? ''
+      const times = finiteNumber(data.times) ?? finiteNumber(data.battles) ?? 0
+      const drops = readFightDrops(data)
+      const dropCount = drops.length
+      const sanityAfter = finiteNumber(data.sanityAfter)
+      const sanityBefore = finiteNumber(data.sanityBeforeStage)
+      const sanityDepleted = sanityAfter === 0 || (times === 0 && sanityBefore === 0)
+      const details: string[] = []
+      if (times > 0) details.push(`${stage || '当前关卡'} × ${times}`)
+      else if (stage) details.push(stage)
+      if (dropCount > 0) details.push(`获得 ${dropCount} 种掉落`)
+      if (sanityDepleted) details.push('理智已耗尽')
+      return {
+        message: details.length > 0 ? `作战完成：${details.join('；')}` : '理智作战已完成',
+        fields: {
+          stage,
+          times,
+          dropCount,
+          drops: formatDropEntries(drops),
+          sanityDepleted,
+        },
+      }
+    }
+    case 'depot': {
+      const itemCount = finiteNumber(data?.itemCount) ?? 0
+      if (itemCount > 0) return { message: `${task}完成，共 ${itemCount} 项` }
+      return { message: data?.done === true ? `${task}完成` : `${task}完成，但未获取到仓库数据` }
+    }
+    case 'operbox': {
+      const operCount = finiteNumber(data?.operCount) ?? 0
+      if (operCount > 0) return { message: `${task}完成，共 ${operCount} 名干员` }
+      return { message: data?.done === true ? `${task}完成` : `${task}完成，但未获取到干员数据` }
+    }
+    case 'award':
+      return { message: `${task}完成` }
+    case 'infrast': {
+      const configuredFacilities = readTextList(params?.facility)
+      if (configuredFacilities.length === 0) return { message: `${task}完成` }
+      return {
+        message: `${task}完成，处理 ${configuredFacilities.length} 类设施`,
+        fields: { configuredFacilities },
+      }
+    }
+    case 'operprogress': {
+      const observed = data?.observed === true
+      const details = readOperProgressDetails(data?.details)
+      const summary = isRecord(data?.summary) ? data.summary : null
+      const successCount = finiteNumber(summary?.success) ?? 0
+      const failedCount = finiteNumber(summary?.failed) ?? 0
+      const skippedCount = finiteNumber(summary?.skipped) ?? 0
+      const parts: string[] = []
+      if (successCount > 0) parts.push(`成功 ${successCount} 项`)
+      if (failedCount > 0) parts.push(`失败 ${failedCount} 项`)
+      if (skippedCount > 0) parts.push(`跳过 ${skippedCount} 项`)
+      return {
+        message: observed
+          ? (parts.length > 0 ? `${task}完成：${parts.join('；')}` : `${task}完成`)
+          : `${task}流程已完成，游戏结果未确认`,
+        fields: {
+          observed,
+          ...(details.length > 0 ? { details } : {}),
+        },
+      }
+    }
+    case 'switchtheme': {
+      const observed = data?.observed === true
+      if (!observed) {
+        return { message: `${task}流程已完成，游戏结果未确认`, fields: { observed } }
+      }
+      if (data?.skipped === true || text(data?.status) === 'skipped') {
+        return { message: `${task}已跳过`, fields: { observed } }
+      }
+      const notFound = readTextList(data?.notFound)
+      if (notFound.length > 0) {
+        return { message: `${task}完成，未找到主题：${notFound.join('、')}`, fields: { observed } }
+      }
+      return { message: `${task}完成`, fields: { observed } }
+    }
+    default:
+      return { message: `${task}完成` }
+  }
+}
+
+function buildFightSummary(task: string, data: JsonRecord | null): JsonRecord | null {
+  if (!data) return null
+  const stage = text(data.stage)
+  const times = finiteNumber(data.times) ?? finiteNumber(data.battles)
+  const dropsText = formatDropEntries(readFightDrops(data))
+  if (!stage && !dropsText) return null
+  return {
+    task,
+    ...(stage ? { stage } : {}),
+    ...(times !== null && times > 0 ? { times: String(times) } : {}),
+    ...(dropsText ? { drops: dropsText } : {}),
+  }
+}
+
 function mapStepResults(
   result: JsonRecord,
   definitions: WireStepDefinition[],
-): { taskResults: RunTaskResult[]; actions: JsonRecord[]; errors: Array<{ task: string; error: string }>; roguelikeSummary: JsonRecord | null } {
+): {
+  taskResults: RunTaskResult[]
+  actions: JsonRecord[]
+  errors: Array<{ task: string; error: string }>
+  summaries: JsonRecord[]
+  roguelikeSummary: JsonRecord | null
+} {
   const steps = Array.isArray(result.steps) ? result.steps : []
   const taskResults: RunTaskResult[] = []
   const actions: JsonRecord[] = []
   const errors: Array<{ task: string; error: string }> = []
+  const summaries: JsonRecord[] = []
   let roguelikeSummary: JsonRecord | null = null
   for (const raw of steps) {
     if (!isRecord(raw)) continue
     const index = finiteNumber(raw.index) ?? taskResults.length
     const definition = definitions[index]
     const type = text(raw.type) ?? definition?.type ?? 'Step'
+    const actionType = type.toLowerCase()
     const name = text(definition?.name) ?? type
     const taskId = text(raw.sourceTaskKey) ?? text(definition?.sourceTaskKey) ?? `step-${index}`
     const taskState = text(raw.state) ?? 'unknown'
     const status = mapStepState(taskState)
     if (status) taskResults.push({ index, taskId, task: name, status })
+    const data = isRecord(raw.data) ? raw.data : null
+    const params = isRecord(definition?.params) ? definition.params : null
     const errorRecord = isRecord(raw.error) ? raw.error : null
-    const message = errorRecord ? text(errorRecord.message) ?? '执行失败' : null
+    const errorMessage = errorRecord ? text(errorRecord.message) ?? '执行失败' : null
+    const actionStatus: StepActionStatus = status === 'success'
+      ? 'success'
+      : status === 'skipped'
+        ? 'skipped'
+        : status === 'pending' || status === 'running'
+          ? 'pending'
+          : 'failed'
+    const description = describeStepAction(name, actionType, actionStatus, data, errorMessage, params)
     actions.push({
       index,
       taskId,
       task: name,
-      action: type.toLowerCase(),
-      status: status === 'success' ? 'success' : status === 'skipped' ? 'skipped' : status === 'pending' || status === 'running' ? 'pending' : 'failed',
-      ...(message ? { message } : {}),
+      action: actionType,
+      status: actionStatus,
+      message: description.message,
+      ...(description.fields ?? {}),
     })
-    if (status === 'failed') errors.push({ task: name, error: message ?? '执行失败' })
-    if ((type === 'Roguelike' || type === 'Reclamation') && isRecord(raw.data) && !roguelikeSummary) {
+    if (status === 'failed') errors.push({ task: name, error: errorMessage ?? '执行失败' })
+    if (actionType === 'fight') {
+      const fightSummary = buildFightSummary(name, data)
+      if (fightSummary) summaries.push(fightSummary)
+    }
+    if ((type === 'Roguelike' || type === 'Reclamation') && data && !roguelikeSummary) {
       roguelikeSummary = mapRoguelikeSummary(
-        raw.data,
+        data,
         { id: '' } as WireRunView,
         taskState,
         type === 'Reclamation' ? 'reclamation' : 'roguelike',
       )
     }
   }
-  return { taskResults, actions, errors, roguelikeSummary }
+  return { taskResults, actions, errors, summaries, roguelikeSummary }
 }
 
 function buildLegacySummary(
@@ -348,7 +558,7 @@ function buildLegacySummary(
   const durationMs = Number.isFinite(startedAt) && Number.isFinite(finishedAt)
     ? Math.max(0, finishedAt - startedAt)
     : 0
-  const { taskResults, actions, errors, roguelikeSummary } = mapStepResults(result, definitions)
+  const { taskResults, actions, errors, summaries, roguelikeSummary } = mapStepResults(result, definitions)
   const summary: JsonRecord = {
     ...counts,
     succeeded,
@@ -361,7 +571,7 @@ function buildLegacySummary(
     failedCount: failed,
     skippedCount: skipped + stopped,
     durationMs,
-    summaries: [],
+    summaries,
     reports: [],
     actions,
     errors,
