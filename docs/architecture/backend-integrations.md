@@ -4,7 +4,7 @@
 
 ## MaaCore 会话与执行
 
-- `adapters/maacore` 通过 `packages/maa-go` 的 purego 绑定维护一个长期存活的 `Core`/`Session`：启动时 Open 一次并加载资源；任务执行前按 profile 连接参数确保 Session 连接；不在每个 Run 创建/销毁 Core。Core 不可用（未安装、符号缺失、加载失败）由 `NewUnavailable` 占位并记录 warning，不阻止控制面启动，但 `/readiness` 503 且执行准入关闭。生产路径不包含 fake Core。
+- `adapters/maacore` 通过 `packages/maa-go` 的 purego 绑定维护一个长期存活的 `Core`/`Session`：启动时 Open 一次并加载资源；任务执行前按 profile 连接参数确保 Session 连接；不在每个 Run 创建/销毁 Core。Core 不可用（未安装、符号缺失、加载失败）由 `NewUnavailable` 占位并记录 warning，不阻止控制面启动，但 `/readiness` 503。生产路径不包含 fake Core。
 - Core 回调只经绑定事件泵转成副本；`SessionFault` 会标记 Core 毒化、设备 `unknown`、中断活动 Run 且不自动重连/重试。Run 的 Core 任务串行：一次只 append/start 一个任务，成功来自 `TaskChainCompleted` 加 idle 屏障；重复/越级/非法事件不被当作终态。
 - 任务参数在 `usecase` 与 `domain/task` 归一化并校验（客户端类型、别名、枚举、数组、范围）；`POST /api/runs` 只接受 Core 任务类型，`UserDataUpdate`/`DepotMaintain` 等伪任务只经计划/任务流编译器展开。`Fight.medicine`/`stone` >0 需 admin 与显式 `allowResourceConsumption`，并记录资源消耗审计日志。
 - Run 进度由 Core 事件流投影：Fight 关卡/理智/掉落、Recruit/Infrast/Mall/Award、Roguelike/Reclamation/BlackFlow、Copilot 条目与操作、OperProgress、SwitchTheme、Depot/OperBox；未观测字段缺省而不是伪造 0，终态只由 Run 状态机判定。投影细节归 `internal/usecase/projection_*.go` 与 `progress_build*.go`。
@@ -13,7 +13,7 @@
 ## 设备与 ADB
 
 - `adapters/adb` 只执行 ADB 探活（`adb -s <address> get-state`）与截图（`exec-out screencap -p`），不持有 Run、租约或任务状态；ADB 路径/地址来自 profile 连接或环境默认值，不提供设备发现 HTTP 端点。
-- `usecase.DeviceService` 状态只有 `unknown` 与 `idle`：启动、Core 会话故障与未对账为 `unknown`；`POST /api/device/reconcile` 做 ADB 探活与截图并置 `idle`（不调用 Core），`POST /api/device/connect` 负责 Core 连接；对账完成前 `/readiness` 503 与调度/执行准入关闭。`GET /api/device/screenshot` 返回 PNG（`source=preview` 取缓存快照）。
+- `usecase.DeviceService` 状态只有 `unknown` 与 `idle`：启动、Core 会话故障与未对账为 `unknown`；启动后后台自动对账并按 5 秒重试至成功，`POST /api/device/reconcile` 也可手动触发（ADB 探活与截图后置 `idle`，不调用 Core），`POST /api/device/connect` 负责 Core 连接并在成功后置 `idle`；对账成功前 `/readiness` 503 且调度触发关闭，但 Run 创建与执行不要求手动对账（执行前按 profile 确保 Core 连接）。`GET /api/device/screenshot` 返回 PNG（`source=preview` 取缓存快照）。
 - 设备执行权按连接地址派生的 `deviceKey` 分片；同一设备忙返回 409 `execution.busy` 且不消耗幂等键；不同 deviceKey 因单 Core 串行排队。执行连接解析优先 Run 快照/profile 的连接参数，其次当前 active profile；旧 maa-cli `tools/` 自管理运行时语义不再存在。
 
 ## 文件、参考数据与资产
@@ -34,4 +34,4 @@
 
 - `NotificationService` 渠道注册顺序固定 `feishu` → `telegram`，配置文档扩展字段原样往返；凭据只存服务端 `settings.notifications`，日志/诊断/错误体不回显。`POST /api/notifications/test` 使用渠道配置发测试消息；只做出站，不提供 Telegram Bot 入站命令或自动事件发送。
 - 飞书渠道使用企业自建应用 SDK（需应用开启机器人能力并发布，授予 `im:message:send_as_bot`，目标群/用户可见），支持 text/interactive/image；Telegram 为 `botToken`/`chatId` 出站并做有限重试。
-- 预览上游为可选 ScrcpyOverWebRTC 信令服务（默认回环 8443）；`adapters/preview.Gateway` 作为同源反向代理，隐藏管理面，只代理 `connect_client` Upgrade，签发一次性 15 秒票据并注入上游 token，丢弃 `Origin`/`Proxy-Authorization`，记录观看者用于上游状态；默认 `admin/admin123` 拒绝实时票据。服务端快照缓存独立于信令，按 `preview` 设置间隔抓取设备截图。
+- 预览上游为可选 ScrcpyOverWebRTC 信令服务（默认回环 8443）；`adapters/preview.Gateway` 作为同源反向代理，隐藏管理面，只代理 `connect_client` Upgrade，签发一次性 15 秒票据并注入上游 token，丢弃 `Origin`/`Proxy-Authorization`，记录观看者用于上游状态；受管信令监听 `0.0.0.0` 供设备端 Agent 回连，签发前 Agent 未在线时按活动配置 ADB 执行预装 `agentd/run.sh` 并等待 `/devices` 在线；默认 `admin/admin123` 仍可签发实时票据，状态与启动日志会提示迁移。服务端快照缓存独立于信令，按 `preview` 设置间隔抓取设备截图。

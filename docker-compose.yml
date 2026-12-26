@@ -44,7 +44,7 @@ services:
       # 可选：手机安装 PWA 时使用可信 HTTPS，证书与私钥必须同时配置
       # - LA_PLUMA_HTTPS_CERT_PATH=/app/certs/fullchain.pem
       # - LA_PLUMA_HTTPS_KEY_PATH=/app/certs/privkey.pem
-      # 可选：实时预览，默认账号 admin/admin123 时拒绝签发实时预览票据
+      # 可选：实时预览，账号密码需与上游一致；默认沿用 admin/admin123
       # - LA_PLUMA_WEBRTC_USERNAME=admin
       # - LA_PLUMA_WEBRTC_PASSWORD=change-me
 

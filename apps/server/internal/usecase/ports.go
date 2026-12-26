@@ -72,10 +72,6 @@ type DeviceProbePort interface {
 	Screenshot(ctx context.Context, adbPath, address string) ([]byte, error)
 }
 
-type DeviceGate interface {
-	Reconciled() bool
-}
-
 type ActiveRunInterrupter interface {
 	InterruptActive(ctx context.Context, source, reason string)
 }

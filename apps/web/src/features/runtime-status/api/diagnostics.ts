@@ -106,13 +106,13 @@ export async function fetchAgentDiagnostics({
         status: deviceReconciled && coreAvailable ? 'pass' : deviceReconciled ? 'warn' : 'fail',
         summary: deviceReconciled
           ? (coreAvailable ? '设备已对账，Core 可用' : '设备已对账，但 Core 未就绪')
-          : '设备尚未对账，执行准入关闭',
+          : '设备尚未对账',
         details: [
           `设备状态：${deviceState}`,
           `Core 可用：${coreAvailable ? '是' : '否'}${typeof core.version === 'string' && core.version ? `（${core.version}）` : ''}`,
           `设备地址：${typeof device.address === 'string' && device.address ? device.address : '未配置'}`,
         ],
-        ...(deviceReconciled ? {} : { hint: '在设备页完成对账并连接 Core' }),
+        ...(deviceReconciled ? {} : { hint: '确认设备在线，或在设备页点击“测试连接”刷新状态' }),
       },
       {
         id: 'resource',

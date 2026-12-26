@@ -268,7 +268,32 @@ func (s *DeviceService) View(ctx context.Context) (DeviceView, *fault.Error) {
 	return s.buildView(conn, state, deviceKey, reconciled, lastErr, currentCore), nil
 }
 
+func (s *DeviceService) StartAutoReconcile(ctx context.Context) {
+	go func() {
+		for {
+			if s.Reconciled() {
+				return
+			}
+			if _, itemErr := s.reconcile(ctx, "", nil, true); itemErr == nil {
+				return
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(5 * time.Second):
+			}
+		}
+	}()
+}
+
 func (s *DeviceService) Reconcile(ctx context.Context, profileID string, confirm *bool) (DeviceView, *fault.Error) {
+	return s.reconcile(ctx, profileID, confirm, false)
+}
+
+func (s *DeviceService) reconcile(ctx context.Context, profileID string, confirm *bool, quiet bool) (DeviceView, *fault.Error) {
 	if confirm != nil && !*confirm {
 		return DeviceView{}, fault.Validation("/confirm", "validation.invalid_argument", "设备对账需要用户确认")
 	}
@@ -280,14 +305,14 @@ func (s *DeviceService) Reconcile(ctx context.Context, profileID string, confirm
 	probe, probeErr := s.probe.Probe(ctx, conn.ADBPath, conn.Address)
 	if probeErr != nil || probe.State != "device" {
 		s.recordLastError("device.reconcile_failed", "ADB 探活未发现可执行设备")
-		if s.logger != nil {
+		if !quiet && s.logger != nil {
 			s.logger.Warn("device reconcile probe failed", "state", probe.State, "address", conn.Address)
 		}
 		return DeviceView{}, fault.Unavailable("device.reconcile_failed", "设备对账失败", "ADB 探活未发现可执行设备")
 	}
 	if _, shotErr := s.probe.Screenshot(ctx, conn.ADBPath, conn.Address); shotErr != nil {
 		s.recordLastError("device.reconcile_failed", "设备截图失败")
-		if s.logger != nil {
+		if !quiet && s.logger != nil {
 			s.logger.Warn("device reconcile screenshot failed", "state", probe.State, "address", conn.Address)
 		}
 		return DeviceView{}, fault.Unavailable("device.reconcile_failed", "设备对账失败", "设备截图失败")
@@ -322,9 +347,6 @@ func (s *DeviceService) recordLastError(code, message string) {
 }
 
 func (s *DeviceService) Connect(ctx context.Context, profileID string) (DeviceView, *fault.Error) {
-	if !s.Reconciled() {
-		return DeviceView{}, fault.Unavailable("device.reconcile_required", "设备尚未对账", "设备状态未知，请先完成对账")
-	}
 	item, profileErr := s.profileFor(ctx, profileID, strings.TrimSpace(profileID) != "")
 	if profileErr != nil {
 		return DeviceView{}, profileErr
@@ -348,6 +370,7 @@ func (s *DeviceService) Connect(ctx context.Context, profileID string) (DeviceVi
 	if item != nil {
 		s.profileID = item.ID
 	}
+	s.state = DeviceStateIdle
 	s.reconciledAt = &now
 	s.lastError = nil
 	coreState := s.core.State()
@@ -355,6 +378,20 @@ func (s *DeviceService) Connect(ctx context.Context, profileID string) (DeviceVi
 	s.mu.Unlock()
 	s.notifyReady()
 	return s.buildView(conn, DeviceStateIdle, deviceKey, now, nil, coreState), nil
+}
+
+func (s *DeviceService) PreviewConnection(ctx context.Context, profileID string) (string, string, *fault.Error) {
+	item, profileErr := s.profileFor(ctx, profileID, strings.TrimSpace(profileID) != "")
+	if profileErr != nil {
+		return "", "", profileErr
+	}
+	conn, _ := effectiveProfile(item, s.defaults)
+	adbPath := strings.TrimSpace(conn.ADBPath)
+	address := strings.TrimSpace(conn.Address)
+	if adbPath == "" || address == "" {
+		return "", "", fault.Unavailable("device.connection_missing", "缺少设备连接信息", "请先在执行配置中填写 ADB 路径与设备地址")
+	}
+	return adbPath, address, nil
 }
 
 func (s *DeviceService) Screenshot(ctx context.Context, profileID string) ([]byte, *fault.Error) {

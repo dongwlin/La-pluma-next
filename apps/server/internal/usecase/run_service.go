@@ -71,17 +71,16 @@ type RunService struct {
 	params   TaskParamResolver
 	data     *DataService
 
-	mu         sync.Mutex
-	queue      []queueEntry
-	admitSeq   int64
-	wake       chan struct{}
-	closed     bool
-	draining   bool
-	deviceGate DeviceGate
-	ctx        context.Context
-	cancel     context.CancelFunc
-	wg         sync.WaitGroup
-	started    bool
+	mu       sync.Mutex
+	queue    []queueEntry
+	admitSeq int64
+	wake     chan struct{}
+	closed   bool
+	draining bool
+	ctx      context.Context
+	cancel   context.CancelFunc
+	wg       sync.WaitGroup
+	started  bool
 
 	handleMu sync.Mutex
 	handles  map[string]*runHandle
@@ -114,12 +113,6 @@ func (s *RunService) saveSetting(ctx context.Context, namespace string, document
 	}
 	now := clock.NowMillis(s.clock)
 	return s.settings.PutSetting(ctx, namespace, document, nil, now)
-}
-
-func (s *RunService) SetDeviceGate(gate DeviceGate) {
-	s.mu.Lock()
-	s.deviceGate = gate
-	s.mu.Unlock()
 }
 
 func (s *RunService) SetTaskParamResolver(resolver TaskParamResolver) {

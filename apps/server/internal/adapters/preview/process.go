@@ -10,15 +10,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/config"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
 )
 
 func (g *Gateway) ensureUpstream(ctx context.Context) *fault.Error {
 	if g.probe(ctx) {
 		return nil
-	}
-	if g.weakCredentials() {
-		return fault.Conflict("preview.weak_credentials", "预览凭据不安全", "默认 admin/admin123 正在生效；请修改 LA_PLUMA_WEBRTC_PASSWORD 后再启动实时预览")
 	}
 	return g.startManagedServer(ctx)
 }
@@ -67,10 +65,11 @@ func (g *Gateway) startManagedServer(ctx context.Context) *fault.Error {
 		return fault.Unavailable("preview.signaling_unavailable", "实时预览服务不可用", "无法打开预览服务日志")
 	}
 	command := exec.Command(binaryPath,
-		"-host", "127.0.0.1", "-port", strconv.Itoa(g.port),
+		"-host", "0.0.0.0", "-port", strconv.Itoa(g.port),
 		"-assets", assetsPath, "-ice_servers", "", "-tls=false",
 	)
 	command.Dir = g.dir
+	command.Env = config.Environ("PORT=" + strconv.Itoa(g.port))
 	command.Stdout = logFile
 	command.Stderr = logFile
 	if err := command.Start(); err != nil {

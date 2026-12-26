@@ -34,6 +34,7 @@ type Options struct {
 	Port     int
 	Username string
 	Password string
+	HostIP   string
 }
 
 type ticketEntry struct {
@@ -53,10 +54,12 @@ type Gateway struct {
 	port     int
 	username string
 	password string
+	hostIP   string
 	baseURL  string
 	proxy    *httputil.ReverseProxy
 
 	lifecycleMu sync.Mutex
+	agentMu     sync.Mutex
 	mu          sync.Mutex
 	tickets     map[string]ticketEntry
 	ticketKeys  []string
@@ -77,7 +80,7 @@ func New(opts Options) *Gateway {
 	password := opts.Password
 	gateway := &Gateway{
 		dir: strings.TrimSpace(opts.Dir), port: port,
-		username: username, password: password,
+		username: username, password: password, hostIP: strings.TrimSpace(opts.HostIP),
 		baseURL: "http://127.0.0.1:" + strconv.Itoa(port),
 		tickets: map[string]ticketEntry{}, viewers: map[string]int{},
 		viewerIDs: map[int]string{}, nextViewer: 1, active: map[net.Conn]struct{}{},
@@ -166,29 +169,37 @@ func (g *Gateway) upstreamLogin(ctx context.Context) (string, error) {
 	return payload.Token, nil
 }
 
-func (g *Gateway) upstreamDevices(ctx context.Context, token string) []string {
+func (g *Gateway) upstreamDeviceList(ctx context.Context, token string) ([]any, error) {
 	requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(requestCtx, http.MethodGet, g.baseURL+"/devices", nil)
 	if err != nil {
-		return []string{}
+		return nil, err
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
 	client := &http.Client{Timeout: 5 * time.Second}
 	response, err := client.Do(request)
 	if err != nil {
-		return []string{}
+		return nil, err
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return []string{}
+		return nil, errors.New("devices request rejected")
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, 256*1024))
 	if err != nil {
-		return []string{}
+		return nil, err
 	}
 	var list []any
 	if err := json.Unmarshal(data, &list); err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+func (g *Gateway) upstreamDevices(ctx context.Context, token string) []string {
+	list, err := g.upstreamDeviceList(ctx, token)
+	if err != nil {
 		return []string{}
 	}
 	devices := make([]string, 0, len(list))
@@ -237,23 +248,24 @@ func (g *Gateway) Status(ctx context.Context) usecase.PreviewLiveState {
 	}
 	switch {
 	case weak:
-		state.Note = "默认 admin/admin123 仍在生效；修改 LA_PLUMA_WEBRTC_PASSWORD 后才能启动实时预览"
+		state.Note = "默认 admin/admin123 仍在生效；建议修改 LA_PLUMA_WEBRTC_PASSWORD 并与上游保持一致"
 	case !reachable && !managedRunning:
 		state.Note = "实时预览信令服务未运行；快照模式始终可用，可预装 ScrcpyOverWebRTC 组件或在外部启动信令服务"
 	}
 	return state
 }
 
-func (g *Gateway) IssueTicket(ctx context.Context, deviceID string, ttl time.Duration) (usecase.PreviewTicket, *fault.Error) {
-	if g.weakCredentials() {
-		return usecase.PreviewTicket{}, fault.Conflict("preview.weak_credentials", "预览凭据不安全", "默认 admin/admin123 正在生效；请修改 LA_PLUMA_WEBRTC_PASSWORD 后再启动实时预览")
-	}
+func (g *Gateway) IssueTicket(ctx context.Context, request usecase.PreviewTicketRequest, ttl time.Duration) (usecase.PreviewTicket, *fault.Error) {
+	deviceID := request.DeviceID
 	if err := g.ensureUpstream(ctx); err != nil {
 		return usecase.PreviewTicket{}, err
 	}
 	upstreamToken, err := g.upstreamLogin(ctx)
 	if err != nil {
 		return usecase.PreviewTicket{}, fault.New(503, "preview.signaling_unavailable", "实时预览服务不可用", "WebRTC 信令登录失败；请核对本服务与上游的账号密码一致")
+	}
+	if err := g.ensureDeviceAgent(ctx, upstreamToken, deviceID, request.ADBPath, request.Address); err != nil {
+		return usecase.PreviewTicket{}, err
 	}
 	now := time.Now()
 	g.mu.Lock()

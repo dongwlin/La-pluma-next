@@ -18,9 +18,9 @@
    - 实例锁 → preflight → `VACUUM INTO` 与旧 JSON 副本备份 → goose v1–v6 前向迁移 → 校验 → 打开服务；
    - 迁移报告写 `<LA_PLUMA_DATA_DIR>/migration-report.json`，备份位于 `<LA_PLUMA_DATA_DIR>/backups/pre-migration-*`；
    - 失败时不启动业务 API，写入 `recovery-state.json`，按“恢复模式”处理；不得删除数据库或旧文件绕过。
-4. 检查 `/health` 为 200；`/readiness` 在完成设备对账与 Core 连接前可为 503 `{"status":"not_ready"}`，这是预期行为，不代表迁移失败。
+4. 检查 `/health` 为 200；`/readiness` 在服务自动对账完成前可为 503 `{"status":"not_ready"}`，这是预期行为，不代表迁移失败。
 5. 检查迁移报告与数据：`GET /api/profiles`、`/api/plans`、`/api/config/{ui,automation,notifications,preview,maintenance}`、`/api/training/queue`、`/api/data/...`；确认 active profile 唯一、任务流与计划完整、控制台无迁移警告未解释。
-6. 按部署指南执行设备对账 `POST /api/device/reconcile`（`{"confirm":true}`）与连接 `POST /api/device/connect`，待 `/readiness` 返回 200 `{"status":"ready"}`。
+6. 等待设备在线后的自动对账（或手动执行 `POST /api/device/reconcile` 与 `POST /api/device/connect`），待 `/readiness` 返回 200 `{"status":"ready"}`。
 7. 浏览器冒烟：概览、日常、作业、肉鸽、养成、数据、日志、配置页面加载；执行一条最低成本的 Fight/停止/日志读取与截图，确认 Run 终态、设备释放与调度重注册。再开放定时任务与外部访问。
 8. 保留旧镜像与备份至少一个发布周期；确认稳定后再清理临时演练数据。
 
@@ -59,7 +59,7 @@
 - **启动失败/迁移失败**：进程退出；若已生成 `recovery-state.json`，`lpn-server --recover` 仅绑定 `127.0.0.1:$PORT` 返回静态恢复页，显示错误码、失败 step、备份路径、迁移报告与数据目录。恢复页无业务 API、不访问设备。
 - **容器崩溃循环**：`startup-state.json` 记录连续启动尝试；达到 3 次后进程自动停留恢复模式（`startup.crash_loop`），避免重启策略死循环。修复配置/磁盘/迁移问题后，删除数据目录的 `startup-state.json`，再重启正常服务；已稳定运行 60 秒或正常退出会清理该状态。
 - **迁移失败恢复**：按恢复页给出的备份目录恢复 `state.db` 及旧数据副本，或修复被报告/quarantine 的输入文件；不要把损坏文件静默删除后当空库启动。`migration-report.json` 保留每个版本 step、行数、skipped/quarantined、fieldDrops 与 warnings。
-- **预览/设备故障**：不影响迁移与数据；设备状态 `unknown` 时 `/readiness` 503、执行准入关闭，重新对账/连接后恢复。
+- **预览/设备故障**：不影响迁移与数据；设备状态 `unknown` 时 `/readiness` 503、调度触发暂停，设备恢复后自动对账重试或手动对账/连接后恢复；Run 创建不受此限制。
 
 ## 首次发布后的运行基线
 

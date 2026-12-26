@@ -72,6 +72,7 @@ type WebRTCConfig struct {
 	Port     int
 	Username string
 	Password string
+	HostIP   string
 }
 
 type Option func(*Config)
@@ -110,6 +111,7 @@ func Load(opts ...Option) (Config, error) {
 			Dir:      os.Getenv("LA_PLUMA_WEBRTC_DIR"),
 			Username: envOr("LA_PLUMA_WEBRTC_USERNAME", "admin"),
 			Password: envOr("LA_PLUMA_WEBRTC_PASSWORD", "admin123"),
+			HostIP:   strings.TrimSpace(os.Getenv("LA_PLUMA_WEBRTC_HOST_IP")),
 		},
 	}
 	port, err := parsePort(envOr("PORT", "3000"))

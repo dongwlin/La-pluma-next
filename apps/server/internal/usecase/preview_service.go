@@ -61,15 +61,22 @@ type PreviewState struct {
 	TicketTtlMs             int                  `json:"ticketTtlMs"`
 }
 
+type PreviewTicketRequest struct {
+	DeviceID string
+	ADBPath  string
+	Address  string
+}
+
 type PreviewLivePort interface {
 	Status(ctx context.Context) PreviewLiveState
-	IssueTicket(ctx context.Context, deviceID string, ttl time.Duration) (PreviewTicket, *fault.Error)
+	IssueTicket(ctx context.Context, request PreviewTicketRequest, ttl time.Duration) (PreviewTicket, *fault.Error)
 	Close()
 }
 
 type PreviewDevicePort interface {
 	Screenshot(ctx context.Context, profileID string) ([]byte, *fault.Error)
 	Reconciled() bool
+	PreviewConnection(ctx context.Context, profileID string) (string, string, *fault.Error)
 }
 
 type previewSnapshotCache struct {
@@ -269,7 +276,16 @@ func (s *PreviewService) IssueTicket(ctx context.Context, deviceID string) (Prev
 	if len(trimmed) > 256 {
 		return PreviewTicket{}, fault.Validation("/deviceId", "validation.invalid_argument", "deviceId 不能超过 256 字符")
 	}
-	ticket, err := s.live.IssueTicket(ctx, trimmed, previewTicketTTL)
+	request := PreviewTicketRequest{DeviceID: trimmed}
+	if s.device != nil {
+		adbPath, address, connErr := s.device.PreviewConnection(ctx, "")
+		if connErr != nil {
+			return PreviewTicket{}, connErr
+		}
+		request.ADBPath = adbPath
+		request.Address = address
+	}
+	ticket, err := s.live.IssueTicket(ctx, request, previewTicketTTL)
 	if err != nil {
 		return PreviewTicket{}, err
 	}

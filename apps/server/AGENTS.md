@@ -19,7 +19,7 @@
 - 一次只 append/start 一个 Core task；成功来自 `TaskChainCompleted` 加 idle 屏障，`AllTasksCompleted` 只是辅助。停止保留 `now`/`afterCombat` 意图、`stopping` 幂等、`stop-before-start` 屏障与 remaining `not_started`；启动时所有非终态 Run 转 `interrupted`，不自动续跑。
 - `run_events.seq` 与 `runs.revision` 同源：state/terminal 事件与 Run 行同事务写入；progress 不改变终态。结构化日志写内存 ring 与每 Run JSONL（`<LA_PLUMA_DATA_DIR>/logs/<runId>.jsonl`，保留 7 天/500MB），不写 DB 大字段；`/api/logs?runId=` 读取 JSONL 历史，其余查询读取实时 ring。
 - 设备执行权按 `connection.address` 派生的 `deviceKey` 分片；同设备 busy 同步 `409 execution.busy` 且不消耗幂等键；进程内全局 Core FIFO 队列按 `admit_seq` 严格排序。
-- 设备状态只有 `idle`/`unknown`：启动与 Core 会话故障后为 `unknown`，`/readiness` 503 且执行准入关闭；`POST /api/device/reconcile` 只做 ADB 探活、截图与确认（不调用 Core）后置 `idle`；`POST /api/device/connect` 负责 Core 连接；`GET /api/device/screenshot` 返回 PNG。
+- 设备状态只有 `idle`/`unknown`：启动与 Core 会话故障后为 `unknown`，启动后后台自动对账并每 5 秒重试直至成功或退出；`POST /api/device/reconcile` 可手动触发，仅 ADB 探活、截图与确认（不调用 Core）后置 `idle`；`POST /api/device/connect` 负责 Core 连接并在成功后置 `idle`；对账成功前 `/readiness` 503 且调度触发关闭，但 Run 创建/执行不依赖手动对账；`GET /api/device/screenshot` 返回 PNG。
 - 调度器 `usecase.Scheduler` 使用 `robfig/cron/v3`：按 `Plan.timezoneProfileId`（缺省计划首 profile）的 clientType 时区注册 `plan_schedules` 的启用时间点，`pausedTimes` 不注册；启动重建注册但不启动时钟，设备 reconcile 后才接受触发；创建/更新/删除 plan 或 profile 变更后对账，注册失败写 `last_error`，触发复用 `run_daily_chain` 幂等并按 `cron:<slot>` 去重，失败只记日志不补跑。周计划/每日一次在编译期按 `taskFlow.daysOfWeek`/`dailyOnce` 与 `daily_task_marks` 判断，成功事实只写内部 `daily_task_marks`（保留最近 35 个游戏日），跳过项进入 result/progress 的 `skipped` + `reason`。
 
 ## 持久化与迁移

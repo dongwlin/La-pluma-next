@@ -35,8 +35,8 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 
 ## ADB 设备操作
 
-- 在“配置 → 连接”填写 ADB 路径与地址后，先用“测试连接”或 API 执行 `POST /api/device/reconcile`（ADB 探活与截图，需 `confirm:true` 或省略），再执行 `POST /api/device/connect` 让 Core 连接设备。对账前 `/readiness` 返回 503 且执行准入关闭。
-- 设备状态只有 `idle` 与 `unknown`：启动、Core 会话故障或未对账为 `unknown`；会话故障会毒化 Core 并中断活动 Run，不自动重试。设备离线本身不自动翻转已对账状态。
+- 在“配置 → 连接”填写 ADB 路径与地址后，服务启动时会后台自动对账并按 5 秒重试；也可用“测试连接”或 API 执行 `POST /api/device/reconcile`（ADB 探活与截图，`confirm` 可省略）再 `POST /api/device/connect` 触发 Core 连接。对账成功前 `/readiness` 返回 503 且调度触发关闭，但创建 Run 不要求先手动对账，执行时会按 profile 连接设备。
+- 设备状态只有 `idle` 与 `unknown`：启动、Core 会话故障或未对账为 `unknown`；启动后自动对账重试，`device/connect` 成功后也会置 `idle`；会话故障会毒化 Core 并中断活动 Run，不自动重试。设备离线本身不自动翻转已对账状态。
 - iOS/桌面模拟器预设只影响连接参数传递；Waydroid/PlayCover 等外部运行时由部署侧管理，不在服务端内自启动模拟器进程。
 - 实时预览与快照只读取设备截图/信令，不占用设备执行租约；截图失败不影响 Run 终态。
 

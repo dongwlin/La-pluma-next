@@ -27,7 +27,7 @@ docker run -d \
 
 ### 首次安装 MaaCore 与资源
 
-镜像不内置 Core 与资源。空数据卷启动时服务仍会提供 Web 与配置 API，`/readiness` 保持 503 并打印安装提示；执行准入在完成对账/连接前关闭。安装命令与运行容器共用同一组挂载和 `PUID`/`PGID`：
+镜像不内置 Core 与资源。空数据卷启动时服务仍会提供 Web 与配置 API，`/readiness` 保持 503 并打印安装提示；控制面启动后会后台自动对账并按需重试。安装命令与运行容器共用同一组挂载和 `PUID`/`PGID`：
 
 ```bash
 # Core 安装目录必须为空或不存在；--sha256 可选，--channel 可选 stable/beta/alpha
@@ -108,6 +108,7 @@ docker run --rm \
 | `LA_PLUMA_CORS_ORIGINS` | 显式 CORS 允许来源列表（逗号分隔）；默认不挂 CORS，不承担鉴权 | 空 |
 | `LA_PLUMA_HTTPS_CERT_PATH` / `LA_PLUMA_HTTPS_KEY_PATH` | HTTPS 证书与私钥，必须同时设置 | 空（HTTP） |
 | `LA_PLUMA_WEBRTC_DIR` / `_PORT` / `_USERNAME` / `_PASSWORD` | 预览工作目录、上游信令端口、上游登录账号密码 | `~/ScrcpyOverWebRTC` / `8443` / `admin` / `admin123` |
+| `LA_PLUMA_WEBRTC_HOST_IP` | 设备端 Agent 回连宿主机的 IPv4；留空按设备所在网段自动选择 | 空（自动选择） |
 | `LA_PLUMA_GAME_ASSET_DIR` | 本地图标/头像根目录（`item/`、`avatar/`） | 空，读资源 `template` |
 | `LA_PLUMA_PRTS_BASE_URL` | PRTS 作业搜索基地址 | `https://prts.maa.plus` |
 | 旧数据重定向变量 | `LA_PLUMA_AGENT_RUN_STORE`、`LA_PLUMA_DROP_RECORDS_DIR`、`LA_PLUMA_TRAINING_DATA_DIR`、`LA_PLUMA_COPILOT_PROGRESS_STORE`、`LA_PLUMA_ACTIVITY_COPILOT_PROGRESS_STORE`、`LA_PLUMA_MAA_LOCK_FILE` | 旧数据根下默认文件 |
@@ -118,7 +119,7 @@ docker run --rm \
 ### 存活、就绪与恢复模式
 
 - `/health` 只表示进程在应答，返回 `{"status":"ok"}`，`Cache-Control: no-store`，不受 token 约束。
-- `/readiness` 要求服务已监听、Core 可用且设备已完成对账（`idle`），满足时 200 `{"status":"ready"}`；启动初始化、Core 未安装/损坏、设备尚未对账、服务关闭中或迁移失败时 503 `{"status":"not_ready"}`，同样 `no-store`。设备离线不会主动翻转已验证的对账状态；核心会话故障会令设备回到 `unknown` 并关闭执行准入。
+- `/readiness` 要求服务已监听、Core 可用且设备已完成对账（`idle`），满足时 200 `{"status":"ready"}`；启动后后台自动对账并每 5 秒重试，启动初始化、Core 未安装/损坏、设备尚未对账、服务关闭中或迁移失败时 503 `{"status":"not_ready"}`，同样 `no-store`。设备离线不会主动翻转已验证的对账状态；核心会话故障会令设备回到 `unknown` 并关闭调度触发与 readiness，Run 创建不依赖手动对账。
 - 反向代理与编排应把 `/readiness` 用于摘流量，不要用它重启容器：优雅关闭期间 `/health` 仍应答，服务在等待 Run 落盘。
 - 启动/迁移失败自动生成 `recovery-state.json`；连续 3 次启动未成功（`startup-state.json`）后，进程只绑定回环并提供静态恢复页，展示错误码、失败步骤、备份与迁移报告路径。人工恢复页可用 `lpn-server --recover` 启动；修复后删除 `startup-state.json` 再重启。恢复页不提供业务 API，不碰设备。
 - 详细备份、恢复与回滚流程见[迁移、回滚与恢复](migration.md)。
@@ -142,7 +143,7 @@ pnpm start
 
 Docker 部署时把证书只读挂载到容器并同时设置两个变量，例如 `-v /path/to/certs:/app/certs:ro -e LA_PLUMA_HTTPS_CERT_PATH=/app/certs/fullchain.pem -e LA_PLUMA_HTTPS_KEY_PATH=/app/certs/privkey.pem`。证书必须受访问设备信任并覆盖实际域名或 IP；仅在浏览器临时忽略自签名警告不能可靠满足 PWA 安装要求。
 
-实时预览默认走服务端快照：`/api/device/preview` 返回状态与快照参数，`/api/device/screenshot?source=preview` 在设备对账后按配置间隔（默认 10 秒，设置页可调 1–60 秒）缓存最新 PNG。实时模式按需使用预装或外部 ScrcpyOverWebRTC 信令服务：网关只暴露 `/webrtc-signaling/api/login` 与 `/webrtc-signaling/connect_client`，票据一次性、15 秒有效、绑定 deviceId；上游默认账号 `admin/admin123` 存在时票据入口返回 409 `preview.weak_credentials`，修改 `LA_PLUMA_WEBRTC_PASSWORD`（与上游一致）后才可启动。预览启停不参与设备执行租约；Web 不提供安装/升级预览组件或停止外部信令服务的端点。
+实时预览默认走服务端快照：`/api/device/preview` 返回状态与快照参数，`/api/device/screenshot?source=preview` 在设备对账后按配置间隔（默认 10 秒，设置页可调 1–60 秒）缓存最新 PNG。实时模式按需使用预装或外部 ScrcpyOverWebRTC 信令服务：网关只暴露 `/webrtc-signaling/api/login` 与 `/webrtc-signaling/connect_client`，票据一次性、15 秒有效、绑定 deviceId；签发前若设备端 Agent 未在线，服务端按活动配置的 ADB 地址执行预装 `agentd/run.sh` 拉起 Agent 并等待上游 `/devices` 在线。受管信令服务监听 `0.0.0.0` 供设备回连，其管理面不经本服务暴露，局域网部署应修改上游默认账号或限制 `LA_PLUMA_WEBRTC_PORT` 来源。未配置 `LA_PLUMA_WEBRTC_USERNAME/PASSWORD` 时沿用上游默认 `admin/admin123` 并在启动日志告警；两侧凭据必须一致，只改一侧时网关登录失败返回 503。迁移默认口令时先在 ScrcpyOverWebRTC 修改管理员账号，再同步设置两个变量并重启服务。预览启停不参与设备执行租约；Web 不提供安装/升级预览组件或停止外部信令服务的端点。
 
 反向代理终止 TLS 时，需要把 `/api`、`/health`、`/readiness`、`/game-assets` 与 `/webrtc-signaling` 一并转发，并允许信令路径的 WebSocket Upgrade；保留原始 `Host`。`/game-assets` 提供只读图标/头像，同源可访问且声明 `Cross-Origin-Resource-Policy: same-origin`。
 

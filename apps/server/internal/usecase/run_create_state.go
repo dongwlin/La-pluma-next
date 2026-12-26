@@ -52,13 +52,9 @@ func (s *RunService) createFromSnapshot(ctx context.Context, params createParams
 	}
 	s.mu.Lock()
 	draining := s.draining
-	gate := s.deviceGate
 	s.mu.Unlock()
 	if draining {
 		return CreateRunResult{}, fault.Unavailable("run.shutting_down", "服务正在关闭", "当前不接受新的 Run")
-	}
-	if gate != nil && !gate.Reconciled() {
-		return CreateRunResult{}, fault.Unavailable("device.reconcile_required", "设备尚未对账", "设备状态未知，请先完成对账")
 	}
 	busy, busyErr := s.repo.DeviceBusy(ctx, params.deviceKey)
 	if busyErr != nil {

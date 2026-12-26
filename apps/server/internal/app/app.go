@@ -58,6 +58,9 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	if opts.Recover {
 		return runRecovery(ctx, cfg, logger)
 	}
+	if strings.TrimSpace(cfg.WebRTC.Username) == "" || cfg.WebRTC.Password == "admin123" {
+		logger.Warn("preview signaling gateway is still using upstream default credentials; update the upstream account and set LA_PLUMA_WEBRTC_USERNAME and LA_PLUMA_WEBRTC_PASSWORD together")
+	}
 	p := paths.New(cfg.DataDir)
 	if err := p.EnsureDirs(); err != nil {
 		return err
@@ -139,11 +142,11 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 		Config: defaultConfigName(), ClientType: cfg.ClientType,
 	}
 	deviceService := usecase.NewDeviceService(core, adb.New(), store, c, logger, defaults)
-	runService.SetDeviceGate(deviceService)
 	deviceService.SetInterrupter(runService)
 	deviceService.Start(context.Background())
 	previewGateway := previewadapter.New(previewadapter.Options{
 		Dir: cfg.WebRTC.Dir, Port: cfg.WebRTC.Port, Username: cfg.WebRTC.Username, Password: cfg.WebRTC.Password,
+		HostIP: cfg.WebRTC.HostIP,
 	})
 	previewService := usecase.NewPreviewService(store, previewGateway, c, logger)
 	previewService.SetDevicePort(deviceService)
@@ -185,6 +188,7 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	scheduler.SetAdmissionGate(deviceService.Reconciled)
 	deviceService.SetReadyHook(scheduler.StartClock)
 	scheduler.SyncAll(ctx)
+	deviceService.StartAutoReconcile(ctx)
 	taskCatalog := usecase.NewTaskCatalog()
 
 	ready := &atomic.Bool{}

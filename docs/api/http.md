@@ -25,7 +25,7 @@
 }
 ```
 
-稳定错误码按命名空间区分，例如 `auth.unauthorized`、`auth.forbidden`、`auth.signaling_forbidden`、`validation.invalid_argument`、`config.revision_conflict`、`training.revision_conflict`、`training.plan_stale`、`run.not_found`、`run.state_conflict`、`execution.busy`、`execution.requires_resource_consent`、`preview.weak_credentials`、`maintenance.update_in_progress`。旧 `/api/agent/*` 已删除，未定义路径返回 `request.not_found`。
+稳定错误码按命名空间区分，例如 `auth.unauthorized`、`auth.forbidden`、`auth.signaling_forbidden`、`validation.invalid_argument`、`config.revision_conflict`、`training.revision_conflict`、`training.plan_stale`、`run.not_found`、`run.state_conflict`、`execution.busy`、`execution.requires_resource_consent`、`maintenance.update_in_progress`。旧 `/api/agent/*` 已删除，未定义路径返回 `request.not_found`。
 
 ## 接口分组
 
@@ -73,7 +73,7 @@ Run `progress` 按步骤投影 `steps[]`、`currentStep`（1 基）、`totalStep
 - **数据**：`GET /api/data/operators`（只读干员目录）、`GET /api/data/depot`、`GET /api/data/operbox`（按 `profileId` 读取快照，无快照返回空数组/缺失状态）、`GET /api/data/drops`、`GET /api/data/drops/stats?groupBy=stage|item`、`GET /api/data/stages/open`、`GET /api/data/activity`。
 - **养成**：`GET /api/training/operators`、`GET/PUT /api/training/queue`、`POST /api/training/plan`、`POST /api/training/apply`。队列按 profile 隔离，`revision` 由队列成员与精英目标计算；应用计划校验 revision/游戏日/客户端类型并写 profile taskFlow。
 - **Copilot**：`GET /api/copilots?document=&level=&operator=&orderBy=&page=&limit=`、`GET /api/copilots/{id}`、`GET /api/copilot-sets/{id}?raid=&profileId=`、`POST /api/copilots/import`（`{name,content}`，2 MiB 上限，导入到服务端受管目录）。
-- **设备与预览**：`GET /api/device`、`POST /api/device/reconcile`（`confirm:true`；ADB 探活与截图，不调用 Core）、`POST /api/device/connect`（Core 连接）、`GET /api/device/screenshot`（PNG；`source=preview` 取缓存快照）、`GET /api/device/preview`、`POST /api/device/preview/ticket`（弱口令 409、上游不可用 503）。信令网关仅暴露 `/webrtc-signaling/api/login` 与 `/webrtc-signaling/connect_client`（一次性票据、Origin/Host/Sec-Fetch-Site 守卫），其余路径 404。
+- **设备与预览**：`GET /api/device`、`POST /api/device/reconcile`（`confirm:true`；ADB 探活与截图，不调用 Core）、`POST /api/device/connect`（Core 连接）、`GET /api/device/screenshot`（PNG；`source=preview` 取缓存快照）、`GET /api/device/preview`、`POST /api/device/preview/ticket`（上游或设备端 Agent 不可用 503）。信令网关仅暴露 `/webrtc-signaling/api/login` 与 `/webrtc-signaling/connect_client`（一次性票据、Origin/Host/Sec-Fetch-Site 守卫），其余路径 404。
 - **日志**：`GET /api/logs?runId=&level=&taskchain=&subtask=&profileId=&from=&to=&keyword=&cursor=&limit=`；有 `runId` 且有 JSONL 文件时读 `<LA_PLUMA_DATA_DIR>/logs/<runId>.jsonl`，否则查有界内存 ring；日志保留 7 天/500 MB。
 - **基建排班**：`GET /api/infrast/schedules`、`GET /api/infrast/schedules/{name}`、`PUT /api/infrast/schedules/{name}`；名称相对 `MAA_CONFIG_DIR/infrast/`，路径逃逸/符号链接拒绝。
 - **通知**：`GET/PUT /api/notifications`、`POST /api/notifications/test`；渠道注册顺序 `feishu` → `telegram`，扩展字段原样往返，凭据不回显。

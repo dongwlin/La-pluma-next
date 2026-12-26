@@ -25,7 +25,7 @@ func (s *RunService) worker() {
 			return
 		default:
 		}
-		if s.core == nil || !s.core.Available() || !s.deviceReady() {
+		if s.core == nil || !s.core.Available() {
 			select {
 			case <-ctx.Done():
 				return
@@ -44,13 +44,6 @@ func (s *RunService) worker() {
 		}
 		s.executeQueued(ctx, entry.runID)
 	}
-}
-
-func (s *RunService) deviceReady() bool {
-	s.mu.Lock()
-	gate := s.deviceGate
-	s.mu.Unlock()
-	return gate == nil || gate.Reconciled()
 }
 
 func (s *RunService) popQueue() (queueEntry, bool) {

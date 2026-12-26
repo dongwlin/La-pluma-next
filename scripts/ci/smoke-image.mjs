@@ -267,13 +267,13 @@ function assertApiAndSecurity(name, { scheme = 'http', insecure = false } = {}) 
   assert.equal(loginBadOrigin.status, 403)
   assert.equal(JSON.parse(loginBadOrigin.body()).code, 'auth.signaling_forbidden')
 
-  const loginWeak = request(name, 'POST', '/webrtc-signaling/api/login', {
+  const loginUnavailable = request(name, 'POST', '/webrtc-signaling/api/login', {
     ...requestOptions,
     auth: true,
     data: {},
   })
-  assert.equal(loginWeak.status, 409)
-  assert.equal(JSON.parse(loginWeak.body()).code, 'preview.weak_credentials')
+  assert.equal(loginUnavailable.status, 503)
+  assert.equal(JSON.parse(loginUnavailable.body()).code, 'preview.signaling_unavailable')
 
   const connectNoTicket = request(name, 'GET', '/webrtc-signaling/connect_client?token=not-a-ticket', requestOptions)
   assert.equal(connectNoTicket.status, 401)
