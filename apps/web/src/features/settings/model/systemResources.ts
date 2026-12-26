@@ -4,7 +4,7 @@ import {
   isRecord,
   unwrapApiResponse,
 } from '@/shared/api'
-import { getConfigDir, getVersion } from '../api'
+import { getVersion } from '../api'
 import { settingsKeys } from './queryKeys'
 import {
   CLI_UPDATE_CHANNELS,
@@ -89,33 +89,11 @@ export const normalizeMaaVersionInfo = (value: unknown): MaaVersionInfo | null =
   }
 }
 
-/**
- * 兼容服务端当前的 `{ path }` 与旧的纯字符串；空白路径视为不可用。
- */
-export const normalizeConfigDirectoryPath = (value: unknown): string | null => {
-  if (typeof value === 'string') {
-    return value.trim() ? value : null
-  }
-  if (isRecord(value) && typeof value.path === 'string' && value.path.trim()) {
-    return value.path
-  }
-  return null
-}
-
 export const versionQueryOptions = () => queryOptions({
   queryKey: settingsKeys.query('version'),
   queryFn: async ({ signal }): Promise<MaaVersionInfo> => {
     const info = normalizeMaaVersionInfo(unwrapApiResponse(await getVersion(signal)))
     if (!info) throw describeContractFailure('版本信息格式不正确')
     return info
-  },
-})
-
-export const configDirectoryQueryOptions = () => queryOptions({
-  queryKey: settingsKeys.query('config-directory'),
-  queryFn: async ({ signal }): Promise<string> => {
-    const path = normalizeConfigDirectoryPath(unwrapApiResponse(await getConfigDir(signal)))
-    if (!path) throw describeContractFailure('配置目录格式不正确')
-    return path
   },
 })

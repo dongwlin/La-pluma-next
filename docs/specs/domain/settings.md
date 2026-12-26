@@ -4,9 +4,9 @@
 
 ## 页面与面板
 
-- 页面由 `SettingsWorkspace` 组合 8 个区块：连接、资源、实例、配置目录、外观、干员身份、预览、组件更新。连接/资源/实例面板各自持有草稿与反馈，同时挂载互不覆盖；配置目录只读展示服务端 `MAA_CONFIG_DIR` 说明。
+- 页面由 `SettingsWorkspace` 组合 7 个区块：连接、资源、实例、外观、干员身份、预览、组件更新。连接/资源/实例面板各自持有草稿与反馈，同时挂载互不覆盖。
 - 草稿统一走 `ConfigDraftOwner` + `useAutoSave`（防抖、失焦/隐藏/卸载冲刷）；连接与实例选项读/写当前 profile（`connection` 与 `instanceOptions`），资源源读/写 `/config/maintenance` 的 `resourceSource`。页面不直接访问 API、Query、状态所有者或 localStorage；切换 profile 时按 UUID 重建对应草稿所有者并释放旧命令。
-- 设备命令 `DeviceConnectionOwner` 不进入 Query、不自动重试，同一时刻一条在途；Activity 隐藏/卸载取消本地等待但不撤销服务端动作。`DeviceConnectionPanel` 的“测试连接”调用设备对账与 Core 连接（`POST /api/device/reconcile` + `/api/device/connect`），结果用固定通知 id 展示；服务端不提供设备发现端点，查找入口仅提示在连接配置填写 ADB 地址。配置目录无打开文件系统动作。
+- 设备命令 `DeviceConnectionOwner` 不进入 Query、不自动重试，同一时刻一条在途；Activity 隐藏/卸载取消本地等待但不撤销服务端动作。`DeviceConnectionPanel` 的“测试连接”调用设备对账与 Core 连接（`POST /api/device/reconcile` + `/api/device/connect`），结果用固定通知 id 展示；服务端不提供设备发现端点，查找入口仅提示在连接配置填写 ADB 地址。
 - 组件更新与自动更新各自订阅、互不重渲染：`ComponentUpdatePanel` 读取 `/api/maintenance/diagnostics`、保存 Core 渠道（`config/maintenance.coreChannel`）并提交 `core-update`/`resource-update` 维护 Job，然后轮询诊断直到终态；不提供 CLI 更新、任务取消或更换渠道热重载。`AutoUpdateConfigPanel` 只编辑 `enabled` 与 `updateCore`（服务端每 6 小时检查，仅无活动 Run/设备租约/维护 Job 时触发）；时间点设置已移除。
 - `OperatorIdentityPanel` 读取 `/config/ui` 与 `/data/operators`，保存 `operatorId`/`signature`；保存成功调用 `invalidateDailyOperatorQuote()` 派发 `lpn-operator-quote-updated`，侧栏头像/称号/签名立即刷新。`PreviewConfigPanel` 读写 `/config/preview` 的默认模式（关/快照/实时）与快照间隔（1–60 秒）；浏览器本地 `preview-storage` 优先于服务端默认值。
 

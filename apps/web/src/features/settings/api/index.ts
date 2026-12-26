@@ -162,17 +162,6 @@ export async function getVersion(signal?: AbortSignal): Promise<ApiResponse> {
   }
 }
 
-export type ConfigDirectoryValue = string | { path: string }
-
-export async function getConfigDir(signal?: AbortSignal): Promise<ApiResponse<ConfigDirectoryValue>> {
-  void signal
-  return { success: true, data: { path: '由服务端 MAA_CONFIG_DIR 指定' } }
-}
-
-export async function openConfigDir(): Promise<ApiResponse> {
-  return failure('request.unsupported', '服务端部署模式不支持从浏览器打开配置目录')
-}
-
 export async function getConfig(profileName: string = 'default', signal?: AbortSignal): Promise<ApiResponse> {
   const profiles = await readProfiles(signal)
   if (!profiles.success) return profiles

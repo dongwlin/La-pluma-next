@@ -2,7 +2,6 @@ import { CONFIG_SECTION_IDS } from './configSection'
 
 export const SETTINGS_SECTION_IDS = [
   ...CONFIG_SECTION_IDS,
-  'config-directory',
   'appearance',
   'identity',
   'preview',
@@ -15,7 +14,6 @@ export const SETTINGS_SECTION_LABELS: Record<SettingsSectionId, string> = {
   connection: '连接',
   resource: '资源',
   instance: '实例',
-  'config-directory': '配置目录',
   appearance: '外观',
   identity: '干员身份',
   preview: '实时预览',

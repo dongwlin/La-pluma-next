@@ -182,7 +182,7 @@ key 只放服务端资源身份：筛选/排序等影响响应的输入放 `para
 | 候选 `trainingCandidatesQueryOptions(profileId, filters)` | `['training','candidates',profileId,status,rarity,needsElite2]` | `rarity` 缺省 `null`、`needsElite2` 缺省 `false`；`recognition` 不进 key |
 | 计数 `trainingStatusCountsQueryOptions(profileId, filters)` | `['training','counts',profileId,rarity,needsElite2]` | 同上；`placeholderData` 只复用同一 profile 的旧值 + 结构共享 |
 | connection / 实例选项 / 资源源 | `['settings','maa-config',profile]`、`['settings','maa-instance-options',profile]`、`['settings','resource-source']` | 面板不可见时 `enabled:false`；资源源保存成功后主动重取 |
-| 版本 / 配置目录 | `['settings','version']`、`['settings','config-directory']` | 默认；目录卡片是唯一观察者 |
+| 版本 | `['settings','version']` | 默认 |
 | 作业搜索 / 关卡目录 / 悖论搜索 | `['combat','copilot-search',...]`、`['combat','copilot-stages']`、`['combat','paradox-search',name]` | 显式搜索 `staleTime:0`；目录 30 分钟新鲜期，打开发现时按需读取 |
 | 单作业 / 作业集 / 作业集计划 | `['combat','copilot',id]`、`['combat','copilot-set',id]`、`['combat','copilot-set-plan',id,raid,profileId]` | 强制预览读 `staleTime:0`；计划读取带当前 profileId，进度文件本身仍全局共享；重置进度后按 id 前缀失效 |
 | 活动 / schedule 投影 | `['automation','activity',profileId,clientType ?? 'profile']`、`['automation','schedule-execution',profileId]` | 活动不硬编码 `Official`，目前只由总览快照消费 |
@@ -190,7 +190,7 @@ key 只放服务端资源身份：筛选/排序等影响响应的输入放 `para
 | 完整快照 | `['dashboard','snapshot',profileId]` | `staleTime:0`、`gcTime:0`、`retry:false`；五路领域读取同样强制新鲜且不重试；持久化缓存记录 profileId，切换时清空 |
 | 预览服务状态 | `['device-mirror','webrtc-status']` | 保留 key，当前无独立观察者 |
 
-实时/历史日志不建 Query key；WebRTC 信令、设备发现/连接测试、打开目录、配置草稿与执行命令同样不进入 Query。
+实时/历史日志不建 Query key；WebRTC 信令、设备发现/连接测试、配置草稿与执行命令同样不进入 Query。
 
 ### 2.4 失效
 
@@ -258,7 +258,7 @@ const resourceQueryOptions = (profileId: string) => queryOptions({
 
 - 错误响应当失败，不当成功数据；2xx 合法的裸资源统一包装为成功结果，不再按旧 `{success,data}` 信封解包。
 - 非 2xx 一律按 problem+json 失败处理，HTTP 状态优先；空 2xx 响应体成功且 `data` 为 `null`。
-- 载荷校验属于领域：只校验本域必需字段，允许既有空值和旧形状（仓库/设备状态 `null`、配置目录字符串或 `{path}`、旧版掉落记录数组、缺少 `dailyTrend` 的统计），但不接受明显错误类型。
+- 载荷校验属于领域：只校验本域必需字段，允许既有空值和旧形状（仓库/设备状态 `null`、旧版掉落记录数组、缺少 `dailyTrend` 的统计），但不接受明显错误类型。
 - 取消不展示为失败；`fetchWithAuth` 也不能把取消改写成“无法连接后端服务”。
 
 取消读取、停止后台运行、取消本地观察、撤销 mutation 是四件事：读取 `signal` 不得接到停止端点，也不用于判断服务端是否仍在执行；页面隐藏只取消本地读取；提交的 `AbortSignal` 只表示不再等待响应，不表示撤销已发出的写入；当前协议没有 mutation 撤销。
@@ -278,7 +278,7 @@ const resourceQueryOptions = (profileId: string) => queryOptions({
 | combat | `GET /api/copilots?document=&level=&operator=&orderBy=&page=&limit=`、`/api/copilots/:id`、`/api/copilot-sets/:id?raid=&profileId=`、`POST /api/copilots/import` | `copilots`/内容/`items`/`entries` 对象；导入返回受管路径 |
 | device-mirror | `GET /api/device/preview`、`/api/device/screenshot?source=preview`、`POST /api/device/preview/ticket` | 对象 |
 
-设备对账/连接测试、打开目录提示、识别命令与截图是显式命令或动作，不建立 Query，也不自动重试；识别结果读取才进入只读 Query。图标与头像 helper 只构造同源 `/game-assets` URL，带 `?v=<epoch>`，由浏览器缓存，不进入 Query；epoch 存 `laPlumaItemIconVersion`，资源更新成功后推进。
+设备对账/连接测试、识别命令与截图是显式命令或动作，不建立 Query，也不自动重试；识别结果读取才进入只读 Query。图标与头像 helper 只构造同源 `/game-assets` URL，带 `?v=<epoch>`，由浏览器缓存，不进入 Query；epoch 存 `laPlumaItemIconVersion`，资源更新成功后推进。
 
 ### 3.2 兼容边界
 

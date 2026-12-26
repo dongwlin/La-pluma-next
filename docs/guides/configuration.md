@@ -32,7 +32,6 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 | 通知渠道 | 是 | 飞书（`feishu`）在前、Telegram（`telegram`）在后；可保存配置并向渠道发送测试消息；只做出站通知，不提供 Telegram Bot 入站命令 |
 | 干员身份 | 是 | `/config/ui` 保存 `operatorId`（默认 `char_002_amiya`，校验在只读干员目录）与 `signature`；签名空白时回退所选干员台词，保存后侧栏立即刷新 |
 | 预览默认模式 | 是 | `/config/preview` 保存 `defaultMode`（`off`/`snapshot`/`live`，默认 `snapshot`）与 `snapshotIntervalSeconds`（1–60，默认 10）；浏览器本地 `preview-storage` 偏好优先 |
-| 配置目录 | 显示 | 只读显示服务端 `MAA_CONFIG_DIR` 说明；浏览器不提供打开/修改服务器文件系统 |
 
 ## ADB 设备操作
 
