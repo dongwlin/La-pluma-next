@@ -88,7 +88,7 @@ export default function AutomationTaskEditor({
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2.5 rounded-lg border border-border p-3">
+              <div className="mb-3 flex flex-col gap-2.5 rounded-lg border border-border p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-medium text-muted-foreground">每周执行日</span>
                   <ToggleGroup
