@@ -46,6 +46,7 @@ type DeviceView struct {
 type DeviceService struct {
 	core      CorePort
 	probe     DeviceProbePort
+	runtime   DeviceRuntimePort
 	profiles  ProfileRepository
 	clock     clock.Clock
 	logger    *slog.Logger
@@ -77,6 +78,12 @@ func NewDeviceService(core CorePort, probe DeviceProbePort, profiles ProfileRepo
 func (s *DeviceService) SetInterrupter(interrupter ActiveRunInterrupter) {
 	s.mu.Lock()
 	s.interrupt = interrupter
+	s.mu.Unlock()
+}
+
+func (s *DeviceService) SetRuntime(runtime DeviceRuntimePort) {
+	s.mu.Lock()
+	s.runtime = runtime
 	s.mu.Unlock()
 }
 
@@ -184,12 +191,12 @@ func (s *DeviceService) profileFor(ctx context.Context, profileID string, requir
 func effectiveProfile(item *profile.Profile, defaults profile.Connection) (profile.Connection, map[string]any) {
 	options := map[string]any{}
 	if item == nil {
-		return fillConnectionDefaults(defaults, defaults), options
+		return resolvePresetConnection(defaults, defaults), options
 	}
 	if item.InstanceOptions != nil {
 		options = item.InstanceOptions
 	}
-	return fillConnectionDefaults(item.Connection, defaults), options
+	return resolvePresetConnection(item.Connection, defaults), options
 }
 
 func fillConnectionDefaults(conn profile.Connection, defaults profile.Connection) profile.Connection {
@@ -212,9 +219,14 @@ func fillConnectionDefaults(conn profile.Connection, defaults profile.Connection
 }
 
 func coreConnectionFor(conn profile.Connection, options map[string]any) CoreConnection {
+	adbPath := conn.ADBPath
+	preset := profile.RuntimePreset(conn.Preset)
+	if preset == profile.PresetPlayCover {
+		adbPath = ""
+	}
 	return CoreConnection{
-		ADBPath: conn.ADBPath, Address: conn.Address, Config: conn.Config,
-		ClientType: conn.ClientType, InstanceOptions: options,
+		ADBPath: adbPath, Address: conn.Address, Config: conn.Config,
+		Preset: preset, ClientType: conn.ClientType, InstanceOptions: options,
 	}
 }
 
@@ -229,8 +241,8 @@ func (s *DeviceService) buildView(conn profile.Connection, state, deviceKey stri
 		},
 		LastError: lastError,
 	}
-	if deviceKey == "" && strings.TrimSpace(conn.Address) != "" {
-		view.DeviceKey = deriveDeviceKey(conn.Address)
+	if deviceKey == "" {
+		view.DeviceKey = connectionDeviceKey(conn, s.defaults)
 	}
 	if reconciledAt > 0 {
 		text := isoMillis(reconciledAt)
@@ -249,7 +261,7 @@ func (s *DeviceService) View(ctx context.Context) (DeviceView, *fault.Error) {
 	state := s.state
 	deviceKey := s.deviceKey
 	if deviceKey == "" {
-		deviceKey = deriveDeviceKey(conn.Address)
+		deviceKey = connectionDeviceKey(conn, s.defaults)
 	}
 	var reconciled int64
 	if s.reconciledAt != nil {
@@ -302,23 +314,43 @@ func (s *DeviceService) reconcile(ctx context.Context, profileID string, confirm
 		return DeviceView{}, profileErr
 	}
 	conn, _ := effectiveProfile(item, s.defaults)
-	probe, probeErr := s.probe.Probe(ctx, conn.ADBPath, conn.Address)
-	if probeErr != nil || probe.State != "device" {
-		s.recordLastError("device.reconcile_failed", "ADB 探活未发现可执行设备")
-		if !quiet && s.logger != nil {
-			s.logger.Warn("device reconcile probe failed", "state", probe.State, "address", conn.Address)
+	preset := profile.RuntimePreset(conn.Preset)
+	if preset == profile.PresetPlayCover {
+		status, ok := s.runtimeStatus(ctx, conn)
+		if !ok || !status.Running {
+			s.recordLastError("device.reconcile_failed", "PlayCover 运行时未就绪")
+			if !quiet && s.logger != nil {
+				s.logger.Warn("device reconcile playcover runtime not ready", "address", conn.Address)
+			}
+			return DeviceView{}, fault.Unavailable("device.reconcile_failed", "设备对账失败", "PlayCover 运行时未就绪")
 		}
-		return DeviceView{}, fault.Unavailable("device.reconcile_failed", "设备对账失败", "ADB 探活未发现可执行设备")
-	}
-	if _, shotErr := s.probe.Screenshot(ctx, conn.ADBPath, conn.Address); shotErr != nil {
-		s.recordLastError("device.reconcile_failed", "设备截图失败")
-		if !quiet && s.logger != nil {
-			s.logger.Warn("device reconcile screenshot failed", "state", probe.State, "address", conn.Address)
+		if status.Address != "" {
+			conn.Address = status.Address
 		}
-		return DeviceView{}, fault.Unavailable("device.reconcile_failed", "设备对账失败", "设备截图失败")
+	} else {
+		if preset == profile.PresetWaydroid {
+			if status, ok := s.runtimeStatus(ctx, conn); ok && status.Running && status.Address != "" {
+				conn.Address = status.Address
+			}
+		}
+		probe, probeErr := s.probe.Probe(ctx, conn.ADBPath, conn.Address)
+		if probeErr != nil || probe.State != "device" {
+			s.recordLastError("device.reconcile_failed", "ADB 探活未发现可执行设备")
+			if !quiet && s.logger != nil {
+				s.logger.Warn("device reconcile probe failed", "state", probe.State, "address", conn.Address)
+			}
+			return DeviceView{}, fault.Unavailable("device.reconcile_failed", "设备对账失败", "ADB 探活未发现可执行设备")
+		}
+		if _, shotErr := s.probe.Screenshot(ctx, conn.ADBPath, conn.Address); shotErr != nil {
+			s.recordLastError("device.reconcile_failed", "设备截图失败")
+			if !quiet && s.logger != nil {
+				s.logger.Warn("device reconcile screenshot failed", "state", probe.State, "address", conn.Address)
+			}
+			return DeviceView{}, fault.Unavailable("device.reconcile_failed", "设备对账失败", "设备截图失败")
+		}
 	}
 	now := clock.NowMillis(s.clock)
-	deviceKey := deriveDeviceKey(conn.Address)
+	deviceKey := connectionDeviceKey(conn, s.defaults)
 	s.mu.Lock()
 	s.address = conn.Address
 	s.adbPath = conn.ADBPath
@@ -352,6 +384,9 @@ func (s *DeviceService) Connect(ctx context.Context, profileID string) (DeviceVi
 		return DeviceView{}, profileErr
 	}
 	conn, options := effectiveProfile(item, s.defaults)
+	if status, ok := s.runtimeStatus(ctx, conn); ok && status.Address != "" {
+		conn.Address = status.Address
+	}
 	if err := s.core.EnsureConnection(ctx, coreConnectionFor(conn, options)); err != nil {
 		s.recordLastError("device.connect_failed", "Core 未能连接当前设备")
 		if s.logger != nil {
@@ -360,7 +395,7 @@ func (s *DeviceService) Connect(ctx context.Context, profileID string) (DeviceVi
 		return DeviceView{}, fault.Unavailable("device.connect_failed", "设备连接失败", "Core 未能连接当前设备")
 	}
 	now := clock.NowMillis(s.clock)
-	deviceKey := deriveDeviceKey(conn.Address)
+	deviceKey := connectionDeviceKey(conn, s.defaults)
 	s.mu.Lock()
 	s.address = conn.Address
 	s.adbPath = conn.ADBPath
@@ -386,6 +421,14 @@ func (s *DeviceService) PreviewConnection(ctx context.Context, profileID string)
 		return "", "", profileErr
 	}
 	conn, _ := effectiveProfile(item, s.defaults)
+	if profile.RuntimePreset(conn.Preset) == profile.PresetPlayCover {
+		return "", "", fault.Unavailable("device.preview_unsupported", "设备预览不可用", "PlayCover 预设不支持 ADB 设备预览")
+	}
+	if profile.RuntimePreset(conn.Preset) == profile.PresetWaydroid {
+		if status, ok := s.runtimeStatus(ctx, conn); ok && status.Running && status.Address != "" {
+			conn.Address = status.Address
+		}
+	}
 	adbPath := strings.TrimSpace(conn.ADBPath)
 	address := strings.TrimSpace(conn.Address)
 	if adbPath == "" || address == "" {
@@ -400,6 +443,14 @@ func (s *DeviceService) Screenshot(ctx context.Context, profileID string) ([]byt
 		return nil, profileErr
 	}
 	conn, _ := effectiveProfile(item, s.defaults)
+	if profile.RuntimePreset(conn.Preset) == profile.PresetPlayCover {
+		return nil, fault.Unavailable("device.screenshot_failed", "设备截图失败", "PlayCover 预设不支持 ADB 截图")
+	}
+	if profile.RuntimePreset(conn.Preset) == profile.PresetWaydroid {
+		if status, ok := s.runtimeStatus(ctx, conn); ok && status.Running && status.Address != "" {
+			conn.Address = status.Address
+		}
+	}
 	data, err := s.probe.Screenshot(ctx, conn.ADBPath, conn.Address)
 	if err != nil {
 		if s.logger != nil {
@@ -410,30 +461,31 @@ func (s *DeviceService) Screenshot(ctx context.Context, profileID string) ([]byt
 	return data, nil
 }
 
-func (s *RunService) connectionForProfile(ctx context.Context, snapshot RunInputSnapshot, targetProfileID string) CoreConnection {
+func (s *RunService) rawConnectionFor(ctx context.Context, snapshot RunInputSnapshot, targetProfileID string) (profile.Connection, map[string]any) {
 	if snapshot.PlanID == "" && snapshot.Connection != nil {
-		conn := fillConnectionDefaults(*snapshot.Connection, profile.Connection{})
-		return coreConnectionFor(conn, snapshot.InstanceOptions)
+		return *snapshot.Connection, snapshot.InstanceOptions
 	}
 	if strings.TrimSpace(targetProfileID) == "" {
 		targetProfileID = snapshot.ProfileID
 	}
 	for _, profileItem := range snapshot.Profiles {
 		if profileItem.ProfileID == targetProfileID && profileItem.Connection != nil {
-			conn := fillConnectionDefaults(*profileItem.Connection, profile.Connection{})
-			return coreConnectionFor(conn, profileItem.InstanceOptions)
+			return *profileItem.Connection, profileItem.InstanceOptions
 		}
 	}
 	if targetProfileID != "" && s.profiles != nil {
 		if item, err := s.profiles.GetProfile(ctx, targetProfileID); err == nil && item != nil {
-			conn, options := effectiveProfile(item, profile.Connection{})
-			return coreConnectionFor(conn, options)
+			return item.Connection, item.InstanceOptions
 		}
 	}
-	var conn profile.Connection
 	if snapshot.Connection != nil {
-		conn = *snapshot.Connection
+		return *snapshot.Connection, snapshot.InstanceOptions
 	}
-	conn = fillConnectionDefaults(conn, profile.Connection{})
-	return coreConnectionFor(conn, snapshot.InstanceOptions)
+	return profile.Connection{}, snapshot.InstanceOptions
+}
+
+func (s *RunService) connectionForProfile(ctx context.Context, snapshot RunInputSnapshot, targetProfileID string) CoreConnection {
+	conn, options := s.rawConnectionFor(ctx, snapshot, targetProfileID)
+	resolved := resolvePresetConnection(conn, s.defaults)
+	return coreConnectionFor(resolved, options)
 }

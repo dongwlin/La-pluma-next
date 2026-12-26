@@ -30,10 +30,10 @@ Step 状态为 `not_started`、`running`、`succeeded`、`failed`、`skipped`、
 
 ### Profile 与计划链
 
-- profile 是账户/执行作用域（连接、`instance_options`、`taskFlow`、账户数据与输入快照）；active profile 至多且至少一个（有 profile 时）。`plan` 绑定有序 `profileIds`、`failurePolicy`、`schedule`，计划执行创建单一 `run_daily_chain` Run：按顺序跨 profile 串行，外层按 profile 设备取租约并在各配置间释放/重取设备租约；`stop` 在失败后停止，`continue` 跳过失败配置继续；用户停止后剩余配置保持 `pending` 不启动。
+- profile 是账户/执行作用域（连接、`instance_options`、`taskFlow`、账户数据与输入快照）；active profile 至多且至少一个（有 profile 时）。`plan` 绑定有序 `profileIds`、`failurePolicy`、`schedule`，计划执行创建单一 `run_daily_chain` Run：按顺序跨 profile 串行，外层按 profile 设备取租约并在各配置间释放/重取设备租约；`stop` 在失败后停止，`continue` 跳过失败配置继续；用户停止后剩余配置保持 `pending` 不启动。profile 连接包含 `runtimeStop`：`never`（默认，不主动停止外部运行时）或 `onCloseDown`（本 Run 的 CloseDown 步骤结束后停止 Waydroid 会话或退出 PlayCover 游戏 App）。
 - 链进度放 `progress.planId`、`currentProfileIndex`、`totalProfiles`、`profiles[]`，顶层 `currentStep`/`currentTask`/`taskResults` 指向当前 profile；终态 `result.summary.profiles[]` 保留每个 profile 的结果/状态。配置间客户端切换由各 profile 的 `taskFlow`（StartUp/CloseDown 等）负责，链不注入隐式步骤。
 - 调度器使用 cron 按计划 `timezoneProfileId`（缺省首 profile）的 `clientType` 时区注册 `times`，`pausedTimes` 不注册；设备对账前不触发。周计划/每日一次按 `daysOfWeek`/`dailyOnce` 与 `daily_task_marks`（游戏日 04:00 时区，保留 35 天）在编译/触发时跳过并记录原因。触发幂等键含 `cron:<slot>`，前一次未完成不重复触发；注册失败写 `last_error`，不自动补跑。
-- 设备启动后后台自动对账并按 5 秒重试，对账成功前调度触发跳过、`/readiness` 503；Run 创建不要求先手动对账，执行每一步前按 profile 调用 Core 连接设备；Core 会话故障会中断活动 Run 并令设备回到 `unknown`。
+- 设备启动后后台自动对账并按 5 秒重试，对账成功前调度触发跳过、`/readiness` 503；Run 创建不要求先手动对账，执行每一步前按 profile 适配 Waydroid/PlayCover 运行时（按需启动并解析地址）再调用 Core 连接设备；CloseDown 步骤结束（无论成功/失败）后按 `runtimeStop` 停止运行时；运行时启动失败该步骤记录 `execution.runtime_failed`；Core 会话故障会中断活动 Run 并令设备回到 `unknown`。
 
 ## 作业集与队列
 

@@ -207,6 +207,13 @@ func (a *API) registerOperations() error {
 		return err
 	}
 	if err := registerOp(a, operationConfig{
+		OperationID: "device-discover", Method: http.MethodGet, Path: "/api/device/discover",
+		Summary: "发现 ADB、本地端口与 Waydroid/PlayCover 设备", Role: config.RoleExecute, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity},
+	}, a.handleDeviceDiscover); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
 		OperationID: "device-preview-get", Method: http.MethodGet, Path: "/api/device/preview",
 		Summary: "读取简化预览状态与快照信息", Role: config.RoleRead, Safety: "read", Idempotency: "none",
 	}, a.handleDevicePreviewGet); err != nil {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/profile"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/usecase"
 	"github.com/dongwlin/La-pluma-next/packages/maa-go"
 )
@@ -24,6 +25,7 @@ type normalizedOptions struct {
 	AdbLiteEnabled      string `json:"adbLiteEnabled"`
 	KillAdbOnExit       string `json:"killAdbOnExit"`
 	ClientType          string `json:"clientType"`
+	Preset              string `json:"preset,omitempty"`
 }
 
 func normalizeTouchMode(value string) (string, error) {
@@ -65,10 +67,12 @@ func normalizeBoolOption(value any, fallback bool) (string, error) {
 func normalizedForConnection(conn usecase.CoreConnection) (normalizedOptions, error) {
 	out := normalizedOptions{
 		TouchMode: "maatouch", DeploymentWithPause: "0", AdbLiteEnabled: "0", KillAdbOnExit: "0",
-		ClientType: strings.TrimSpace(conn.ClientType),
+		ClientType: strings.TrimSpace(conn.ClientType), Preset: profile.RuntimePreset(conn.Preset),
 	}
 	options := conn.InstanceOptions
-	if raw, ok := options["touch_mode"]; ok {
+	if out.Preset == profile.PresetPlayCover {
+		out.TouchMode = "MacPlayTools"
+	} else if raw, ok := options["touch_mode"]; ok {
 		text, ok := raw.(string)
 		if !ok {
 			return out, fmt.Errorf("maacore: touch_mode must be a string")

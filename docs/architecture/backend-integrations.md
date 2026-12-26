@@ -4,7 +4,7 @@
 
 ## MaaCore 会话与执行
 
-- `adapters/maacore` 通过 `packages/maa-go` 的 purego 绑定维护一个长期存活的 `Core`/`Session`：启动时 Open 一次并加载资源；任务执行前按 profile 连接参数确保 Session 连接；不在每个 Run 创建/销毁 Core。Core 不可用（未安装、符号缺失、加载失败）由 `NewUnavailable` 占位并记录 warning，不阻止控制面启动，但 `/readiness` 503。生产路径不包含 fake Core。
+- `adapters/maacore` 通过 `packages/maa-go` 的 purego 绑定维护一个长期存活的 `Core`/`Session`：启动时 Open 一次并加载基础资源；首次连接 PlayCover 预设时向同一 Core 追加加载资源 `platform_diff/iOS`（缺失会令连接失败）；任务执行前按 profile 连接参数确保 Session 连接；不在每个 Run 创建/销毁 Core。Core 不可用（未安装、符号缺失、加载失败）由 `NewUnavailable` 占位并记录 warning，不阻止控制面启动，但 `/readiness` 503。生产路径不包含 fake Core。
 - Core 回调只经绑定事件泵转成副本；`SessionFault` 会标记 Core 毒化、设备 `unknown`、中断活动 Run 且不自动重连/重试。Run 的 Core 任务串行：一次只 append/start 一个任务，成功来自 `TaskChainCompleted` 加 idle 屏障；重复/越级/非法事件不被当作终态。
 - 任务参数在 `usecase` 与 `domain/task` 归一化并校验（客户端类型、别名、枚举、数组、范围）；`POST /api/runs` 只接受 Core 任务类型，`UserDataUpdate`/`DepotMaintain` 等伪任务只经计划/任务流编译器展开。`Fight.medicine`/`stone` >0 需 admin 与显式 `allowResourceConsumption`，并记录资源消耗审计日志。
 - Run 进度由 Core 事件流投影：Fight 关卡/理智/掉落、Recruit/Infrast/Mall/Award、Roguelike/Reclamation/BlackFlow、Copilot 条目与操作、OperProgress、SwitchTheme、Depot/OperBox；未观测字段缺省而不是伪造 0，终态只由 Run 状态机判定。投影细节归 `internal/usecase/projection_*.go` 与 `progress_build*.go`。
@@ -12,9 +12,10 @@
 
 ## 设备与 ADB
 
-- `adapters/adb` 只执行 ADB 探活（`adb -s <address> get-state`）与截图（`exec-out screencap -p`），不持有 Run、租约或任务状态；ADB 路径/地址来自 profile 连接或环境默认值，不提供设备发现 HTTP 端点。
-- `usecase.DeviceService` 状态只有 `unknown` 与 `idle`：启动、Core 会话故障与未对账为 `unknown`；启动后后台自动对账并按 5 秒重试至成功，`POST /api/device/reconcile` 也可手动触发（ADB 探活与截图后置 `idle`，不调用 Core），`POST /api/device/connect` 负责 Core 连接并在成功后置 `idle`；对账成功前 `/readiness` 503 且调度触发关闭，但 Run 创建与执行不要求手动对账（执行前按 profile 确保 Core 连接）。`GET /api/device/screenshot` 返回 PNG（`source=preview` 取缓存快照）。
-- 设备执行权按连接地址派生的 `deviceKey` 分片；同一设备忙返回 409 `execution.busy` 且不消耗幂等键；不同 deviceKey 因单 Core 串行排队。执行连接解析优先 Run 快照/profile 的连接参数，其次当前 active profile；旧 maa-cli `tools/` 自管理运行时语义不再存在。
+- `adapters/adb` 执行 ADB 探活（`adb -s <address> get-state`）、截图（`exec-out screencap -p`）与设备发现（`adb devices` 与常见本地模拟器端口 TCP 探测），不持有 Run、租约或任务状态；ADB 路径/地址来自 profile 连接或环境默认值。
+- `adapters/emulator` 管理 Waydroid/PlayCover 外部运行时：Waydroid 仅 Linux，执行 `waydroid status`、运行 `waydroid session start` 并等待会话 IP，再用 profile 配置的 ADB 执行 `adb connect IP:5555` 并等待 `get-state=device`，连接使用 `Config=Waydroid`；PlayCover 仅 macOS，检查/启动客户端类型对应游戏 App，默认地址 `127.0.0.1:1717`、忽略 ADB 路径并强制触控模式 `MacPlayTools`。运行时只在 Run 执行连接前按需启动，已就绪时复用；CloseDown 步骤结束后按 profile `connection.runtimeStop=onCloseDown` 停止 Waydroid 会话或退出 PlayCover 游戏 App，默认 `never` 不停止。
+- `usecase.DeviceService` 状态只有 `unknown` 与 `idle`：启动、Core 会话故障与未对账为 `unknown`；启动后后台自动对账并按 5 秒重试至成功，`POST /api/device/reconcile` 也可手动触发（ADB 预设做探活与截图后置 `idle`；Waydroid 若会话运行先取运行时 IP；PlayCover 以运行时 TCP 状态判定，不执行 ADB 探活/截图；均不调用 Core），`POST /api/device/connect` 负责 Core 连接并在成功后置 `idle`；对账成功前 `/readiness` 503 且调度触发关闭，但 Run 创建与执行不要求手动对账（执行前按 profile 确保 Core 连接）。`GET /api/device/screenshot` 返回 PNG（`source=preview` 取缓存快照；PlayCover 预设返回 503），PlayCover 的 ADB 设备预览同样返回 503。`GET /api/device/discover` 需要 execute 角色，汇总 `adb devices`、常见本地模拟器端口与当前平台的 Waydroid/PlayCover 运行时发现项，不启动运行时、不改设备状态。
+- 设备执行权按解析后的连接地址派生的 `deviceKey` 分片（Waydroid 使用稳定的 `waydroid` key，PlayCover 使用解析后的 PlayTools 地址）；同一设备忙返回 409 `execution.busy` 且不消耗幂等键；不同 deviceKey 因单 Core 串行排队。执行连接解析优先 Run 快照/profile 的连接参数，其次当前 active profile；预设连接语义（Waydroid/PlayCover）在 Run 执行前由服务端适配，旧 maa-cli `tools/` 自管理运行时语义不再存在。
 
 ## 文件、参考数据与资产
 

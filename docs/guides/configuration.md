@@ -23,7 +23,8 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 
 | 配置 | 设置页 | 说明 |
 | --- | --- | --- |
-| ADB 路径 / 连接地址 / 平台配置 / 连接预设 | 是 | 保存在 profile `connection`，供设备对账、Core 连接与 Run 执行使用 |
+| ADB 路径 / 连接地址 / 平台配置 / 连接预设 | 是 | 保存在 profile `connection`，供设备发现、对账、Core 连接与 Run 执行使用 |
+| 运行时停止时机 | 是 | `connection.runtimeStop`：`never`（默认，不主动停止）或 `onCloseDown`（CloseDown 步骤结束后停止）；只对 Waydroid/PlayCover 生效 |
 | 自动重连 | 是 | `connection.autoReconnect` |
 | 实例选项 | 是 | 触控模式、部署暂停、ADB Lite、退出时结束 ADB 等，保存在 `instanceOptions`；未知字段保留 |
 | 资源源（Git/本地/MirrorChyan、自动更新、失败告警、CDK、检查间隔） | 是 | 维护 `config/maintenance/document.resourceSource`；Git 需系统 `git`，本地源路径须在服务端可见；CDK 支持明文/`{env}`/`{cmd}`/关闭，凭据只存服务端，不回显于日志/错误 |
@@ -35,9 +36,11 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 
 ## ADB 设备操作
 
-- 在“配置 → 连接”填写 ADB 路径与地址后，服务启动时会后台自动对账并按 5 秒重试；也可用“测试连接”或 API 执行 `POST /api/device/reconcile`（ADB 探活与截图，`confirm` 可省略）再 `POST /api/device/connect` 触发 Core 连接。对账成功前 `/readiness` 返回 503 且调度触发关闭，但创建 Run 不要求先手动对账，执行时会按 profile 连接设备。
+- 在“配置 → 连接”填写 ADB 路径与地址后，服务启动时会后台自动对账并按 5 秒重试；也可用“测试连接”或 API 执行 `POST /api/device/reconcile`（ADB 探活与截图，`confirm` 可省略）再 `POST /api/device/connect` 触发 Core 连接。对账成功前 `/readiness` 返回 503 且调度触发关闭，但创建 Run 不要求先手动对账，执行时会按 profile 连接设备。PlayCover 预设的对账改以运行时 TCP 状态为准（不执行 ADB 探活/截图），其 `device/screenshot` 与 ADB 预览端点返回 503。
 - 设备状态只有 `idle` 与 `unknown`：启动、Core 会话故障或未对账为 `unknown`；启动后自动对账重试，`device/connect` 成功后也会置 `idle`；会话故障会毒化 Core 并中断活动 Run，不自动重试。设备离线本身不自动翻转已对账状态。
-- iOS/桌面模拟器预设只影响连接参数传递；Waydroid/PlayCover 等外部运行时由部署侧管理，不在服务端内自启动模拟器进程。
+- “查找设备”调用 `GET /api/device/discover`（要求 `execute` 角色，可带当前草稿 `adbPath`/`address`/`preset`/`clientType`），列出 `adb devices` 的在线/离线/未授权设备、常见本地模拟器端口，以及当前平台的 Waydroid（Linux）或 PlayCover（macOS）运行时发现项；选择结果只回填地址与 ADB 路径。
+- Waydroid/PlayCover 预设由服务端在 Run 执行前按需拉起并自动解析运行时地址：Waydroid 在 Linux 执行 `waydroid status`，未运行时 `waydroid session start` 并等待 ADB/IP，再使用 profile 配置的 ADB 执行 `adb connect` 并等待 `get-state=device`，连接使用 `Config=Waydroid` 与运行时 `IP:5555`；PlayCover 在 macOS 检查/启动 `clientType` 对应 App，默认地址 `127.0.0.1:1717`、忽略 ADB 路径、强制 `touch_mode=MacPlayTools`，并在首次连接时加载资源 `platform_diff/iOS`。运行时已就绪时复用，不重复启动；非对应平台执行该类预设步骤会以 `execution.runtime_failed` 失败。
+- 运行时停止由 profile `connection.runtimeStop` 控制：默认 `never` 不主动停止；`onCloseDown` 在本 Run 的 CloseDown 步骤结束后（不论成功/失败）停止 Waydroid 会话或退出 PlayCover 游戏 App。设备对账/连接/服务器退出不触发运行时停止。
 - 实时预览与快照只读取设备截图/信令，不占用设备执行租约；截图失败不影响 Run 终态。
 
 ## 日常任务与资源维护

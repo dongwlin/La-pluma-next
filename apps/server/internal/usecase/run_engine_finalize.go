@@ -156,6 +156,7 @@ func (s *RunService) finishFailedStep(ctx context.Context, runID string, snapsho
 	})
 	progressJSON, _ := json.Marshal(executionSnapshot{Progress: buildProgress(snapshot, steps, string(run.StateRunning), ""), Steps: steps})
 	_, _ = s.repo.AppendEvents(ctx, runID, []EventWrite{{Type: run.EventStep, PayloadJSON: eventPayload, AtMs: now}}, rawMessagePtr(progressJSON), now)
+	s.stopRuntimeAfterCloseDown(ctx, runID, snapshot, *step)
 	item, err := s.repo.GetRun(ctx, runID)
 	if err != nil {
 		return false

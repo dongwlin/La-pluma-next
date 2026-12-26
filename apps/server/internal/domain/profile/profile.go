@@ -9,6 +9,14 @@ import (
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/id"
 )
 
+const (
+	RuntimeStopNever       = "never"
+	RuntimeStopOnCloseDown = "onCloseDown"
+
+	PresetWaydroid  = "waydroid"
+	PresetPlayCover = "playcover"
+)
+
 type Connection struct {
 	ADBPath       string `json:"adb_path,omitempty"`
 	Address       string `json:"address,omitempty"`
@@ -16,7 +24,26 @@ type Connection struct {
 	Preset        string `json:"preset,omitempty"`
 	ClientType    string `json:"client_type,omitempty"`
 	AutoReconnect *bool  `json:"auto_reconnect,omitempty"`
+	RuntimeStop   string `json:"runtime_stop,omitempty"`
 	LegacyPreset  string `json:"legacyPreset,omitempty"`
+}
+
+func NormalizeRuntimeStop(value string) string {
+	if strings.EqualFold(strings.TrimSpace(value), RuntimeStopOnCloseDown) {
+		return RuntimeStopOnCloseDown
+	}
+	return RuntimeStopNever
+}
+
+func RuntimePreset(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "waydroid":
+		return PresetWaydroid
+	case "playcover", "playtools":
+		return PresetPlayCover
+	default:
+		return ""
+	}
 }
 
 func (c Connection) ClientTypeOrDefault(defaultType string) string {

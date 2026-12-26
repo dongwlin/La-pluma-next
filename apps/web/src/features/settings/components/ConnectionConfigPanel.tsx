@@ -7,8 +7,8 @@ import { useSettingsConnectionConfig } from '../hooks/useSettingsConnectionConfi
 import { useClearConnectionTestFeedback } from '../hooks/useSettingsDeviceConnection'
 import ConfigEditorCard from './ConfigEditorCard'
 import DeviceConnectionPanel from './DeviceConnectionPanel'
-import { MAA_CONNECTION_PRESETS } from '../types'
-import type { MaaConnectionConfig, MaaConnectionPreset } from '../types'
+import { MAA_CONNECTION_PRESETS, MAA_RUNTIME_STOPS } from '../types'
+import type { MaaConnectionConfig, MaaConnectionPreset, MaaRuntimeStop } from '../types'
 
 const PRESET_LABELS: Record<MaaConnectionPreset, string> = {
   ADB: 'ADB（通用）',
@@ -21,6 +21,16 @@ const PRESET_LABELS: Record<MaaConnectionPreset, string> = {
 const PRESET_OPTIONS = MAA_CONNECTION_PRESETS.map(preset => ({
   value: preset,
   label: PRESET_LABELS[preset],
+}))
+
+const RUNTIME_STOP_LABELS: Record<MaaRuntimeStop, string> = {
+  never: '不停止',
+  onCloseDown: 'CloseDown 后停止',
+}
+
+const RUNTIME_STOP_OPTIONS = MAA_RUNTIME_STOPS.map(mode => ({
+  value: mode,
+  label: RUNTIME_STOP_LABELS[mode],
 }))
 
 export default function ConnectionConfigPanel() {
@@ -130,6 +140,17 @@ export default function ConnectionConfigPanel() {
         }}
         disabled={!connectionLoaded}
         items={PRESET_OPTIONS}
+      />
+      <ConfigFieldSelect
+        id="connection-runtime-stop"
+        label="运行时停止"
+        hint="Waydroid/PlayCover 生效"
+        value={configData.runtime_stop}
+        onValueChange={(value) => {
+          updateConnectionConfigNow({ runtime_stop: value as MaaRuntimeStop })
+        }}
+        disabled={!connectionLoaded}
+        items={RUNTIME_STOP_OPTIONS}
       />
       <ConfigFieldSelect
         id="connection-platform-config"

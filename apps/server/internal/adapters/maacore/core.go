@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/profile"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/usecase"
 	"github.com/dongwlin/La-pluma-next/packages/maa-go"
 )
@@ -41,6 +42,7 @@ type Core struct {
 	closing     bool
 	lastConn    usecase.CoreConnection
 	lastConnSet bool
+	resources   *resourceLoader
 
 	events   chan usecase.CoreEvent
 	faults   chan usecase.CoreFault
@@ -147,8 +149,11 @@ func (c *Core) EnsureConnection(ctx context.Context, conn usecase.CoreConnection
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if strings.TrimSpace(conn.ADBPath) == "" || strings.TrimSpace(conn.Address) == "" {
-		return errors.New("maacore: adb path and address are required")
+	if strings.TrimSpace(conn.Address) == "" {
+		return errors.New("maacore: address is required")
+	}
+	if profile.RuntimePreset(conn.Preset) != profile.PresetPlayCover && strings.TrimSpace(conn.ADBPath) == "" {
+		return errors.New("maacore: adb path is required")
 	}
 	signature, sigErr := connectionSignature(conn)
 	if sigErr != nil {
@@ -171,6 +176,12 @@ func (c *Core) EnsureConnection(ctx context.Context, conn usecase.CoreConnection
 	session := c.session
 	currentSig := c.connSig
 	c.mu.Unlock()
+
+	if profile.RuntimePreset(conn.Preset) == profile.PresetPlayCover {
+		if err := c.ensurePlatformResource(nativeCore, "iOS"); err != nil {
+			return err
+		}
+	}
 
 	c.mu.Lock()
 	c.lastConn = cloneCoreConnection(conn)

@@ -64,6 +64,8 @@ type RunService struct {
 	repo     RunRepository
 	profiles ProfileRepository
 	core     CorePort
+	runtime  DeviceRuntimePort
+	defaults profile.Connection
 	clock    clock.Clock
 	logger   *slog.Logger
 	logs     *LogsService
@@ -411,7 +413,7 @@ func (s *RunService) CreateRun(ctx context.Context, input CreateRunInput) (Creat
 		}
 		return CreateRunResult{Preview: preview}, nil
 	}
-	deviceKey := deriveDeviceKey(activeProfile.Connection.Address)
+	deviceKey := connectionDeviceKey(activeProfile.Connection, s.defaults)
 	if deviceKey == "" {
 		deviceKey = "unknown-device"
 	}

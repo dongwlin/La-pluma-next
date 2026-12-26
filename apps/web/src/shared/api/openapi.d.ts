@@ -238,6 +238,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/device/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 发现 ADB、本地端口与 Waydroid/PlayCover 设备 */
+        get: operations["device-discover"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/device/preview": {
         parameters: {
             query?: never;
@@ -970,6 +987,7 @@ export interface components {
             config?: string;
             legacyPreset?: string;
             preset?: string;
+            runtimeStop?: string;
         };
         CopilotDetailView: {
             /** Format: int64 */
@@ -1184,6 +1202,11 @@ export interface components {
             poisoned: boolean;
             version?: string;
         };
+        DeviceDiscoveryResult: {
+            devices: components["schemas"]["DiscoveredDevice"][] | null;
+            message?: string;
+            success: boolean;
+        };
         DeviceErrorView: {
             code: string;
             message: string;
@@ -1202,6 +1225,13 @@ export interface components {
             deviceKey: string;
             lastError?: components["schemas"]["DeviceErrorView"];
             reconciledAt?: string;
+            state: string;
+        };
+        DiscoveredDevice: {
+            adbPath?: string;
+            address: string;
+            details?: string;
+            source: string;
             state: string;
         };
         DropItem: {
@@ -3103,6 +3133,68 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "device-discover": {
+        parameters: {
+            query?: {
+                adbPath?: string;
+                address?: string;
+                clientType?: string;
+                preset?: string;
+                profileId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceDiscoveryResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -4,11 +4,13 @@
 import { isRecord } from '@/shared/api'
 import {
   MAA_CONNECTION_PRESETS,
+  MAA_RUNTIME_STOPS,
   MAA_TOUCH_MODES,
   type AutoUpdateConfig,
   type MaaConnectionConfig,
   type MaaConnectionPreset,
   type MaaInstanceOptions,
+  type MaaRuntimeStop,
   type MaaTouchMode,
   type OperatorIdentityDraft,
 } from '../types'
@@ -18,6 +20,7 @@ export const DEFAULT_CONNECTION_CONFIG: MaaConnectionConfig = {
   address: '127.0.0.1:16384',
   config: 'CompatMac',
   preset: 'ADB',
+  runtime_stop: 'never',
   auto_reconnect: true,
 }
 
@@ -49,6 +52,10 @@ export const isMaaTouchMode = (value: unknown): value is MaaTouchMode => (
   typeof value === 'string' && (MAA_TOUCH_MODES as readonly string[]).includes(value)
 )
 
+export const isMaaRuntimeStop = (value: unknown): value is MaaRuntimeStop => (
+  typeof value === 'string' && (MAA_RUNTIME_STOPS as readonly string[]).includes(value)
+)
+
 /**
  * 归一化 MAA profile 的 connection 段。
  *
@@ -65,6 +72,9 @@ export const normalizeConnectionConfig = (value: unknown): MaaConnectionConfig |
     address: typeof value.address === 'string' ? value.address : DEFAULT_CONNECTION_CONFIG.address,
     config: typeof value.config === 'string' ? value.config : DEFAULT_CONNECTION_CONFIG.config,
     preset: isMaaConnectionPreset(value.preset) ? value.preset : DEFAULT_CONNECTION_CONFIG.preset,
+    runtime_stop: isMaaRuntimeStop(value.runtime_stop)
+      ? value.runtime_stop
+      : DEFAULT_CONNECTION_CONFIG.runtime_stop,
     auto_reconnect: typeof value.auto_reconnect === 'boolean'
       ? value.auto_reconnect
       : DEFAULT_CONNECTION_CONFIG.auto_reconnect,

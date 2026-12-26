@@ -28,20 +28,23 @@ type ConnectionView struct {
 	Preset        string `json:"preset,omitempty"`
 	ClientType    string `json:"clientType,omitempty"`
 	AutoReconnect *bool  `json:"autoReconnect,omitempty"`
+	RuntimeStop   string `json:"runtimeStop,omitempty"`
 	LegacyPreset  string `json:"legacyPreset,omitempty"`
 }
 
 func ConnectionViewFrom(item profile.Connection) ConnectionView {
 	return ConnectionView{
 		ADBPath: item.ADBPath, Address: item.Address, Config: item.Config, Preset: item.Preset,
-		ClientType: item.ClientType, AutoReconnect: item.AutoReconnect, LegacyPreset: item.LegacyPreset,
+		ClientType: item.ClientType, AutoReconnect: item.AutoReconnect,
+		RuntimeStop: profile.NormalizeRuntimeStop(item.RuntimeStop), LegacyPreset: item.LegacyPreset,
 	}
 }
 
 func connectionFromView(view ConnectionView, defaults profile.Connection) profile.Connection {
 	out := profile.Connection{
 		ADBPath: view.ADBPath, Address: view.Address, Config: view.Config, Preset: view.Preset,
-		ClientType: view.ClientType, AutoReconnect: view.AutoReconnect, LegacyPreset: view.LegacyPreset,
+		ClientType: view.ClientType, AutoReconnect: view.AutoReconnect,
+		RuntimeStop: profile.NormalizeRuntimeStop(view.RuntimeStop), LegacyPreset: view.LegacyPreset,
 	}
 	if out.ADBPath == "" {
 		out.ADBPath = defaults.ADBPath

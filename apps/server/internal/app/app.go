@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/adb"
+	emulatoradapter "github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/emulator"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/files"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/maacore"
 	maintenanceadapter "github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/maintenance"
@@ -141,7 +142,11 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 		ADBPath: defaultADBPath(cfg), Address: defaultADBAddress(cfg),
 		Config: defaultConfigName(), ClientType: cfg.ClientType,
 	}
+	runtimeAdapter := emulatoradapter.New()
+	runService.SetConnectionDefaults(defaults)
+	runService.SetDeviceRuntime(runtimeAdapter)
 	deviceService := usecase.NewDeviceService(core, adb.New(), store, c, logger, defaults)
+	deviceService.SetRuntime(runtimeAdapter)
 	deviceService.SetInterrupter(runService)
 	deviceService.Start(context.Background())
 	previewGateway := previewadapter.New(previewadapter.Options{

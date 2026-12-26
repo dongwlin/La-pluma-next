@@ -2,6 +2,9 @@
 export const MAA_CONNECTION_PRESETS = ['ADB', 'MuMuPro', 'PlayCover', 'Waydroid', 'Androws'] as const
 export type MaaConnectionPreset = (typeof MAA_CONNECTION_PRESETS)[number]
 
+export const MAA_RUNTIME_STOPS = ['never', 'onCloseDown'] as const
+export type MaaRuntimeStop = (typeof MAA_RUNTIME_STOPS)[number]
+
 /** 实例选项 `touchMode` 的受支持取值。 */
 export const MAA_TOUCH_MODES = ['Adb', 'MiniTouch', 'MaaTouch', 'MacPlayTools', 'MaaFwAdb'] as const
 export type MaaTouchMode = (typeof MAA_TOUCH_MODES)[number]
@@ -11,6 +14,7 @@ export interface MaaConnectionConfig {
   address: string
   config: string
   preset: MaaConnectionPreset
+  runtime_stop: MaaRuntimeStop
   auto_reconnect?: boolean
   /** MAA profile 的 connection 段可能包含本页不展示的选项，保存时原样回写。 */
   [key: string]: unknown

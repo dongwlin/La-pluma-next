@@ -58,7 +58,7 @@ func (s *PlanService) executePlan(ctx context.Context, planID, tokenID, tokenRol
 			return CreateRunResult{}, fault.Forbidden("auth.forbidden", "权限不足", "计划包含资源消耗步骤，需要 admin token")
 		}
 	}
-	deviceKey := deriveDeviceKey(profileItems[0].Connection.Address)
+	deviceKey := s.runs.connectionDeviceKey(profileItems[0].Connection)
 	if deviceKey == "" {
 		deviceKey = "unknown-device"
 	}

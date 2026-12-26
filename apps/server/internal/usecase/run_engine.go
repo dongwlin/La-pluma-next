@@ -195,6 +195,7 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 			s.captureProjection(ctx, runID, snapshot, waiter, steps, nextIndex, run.StepFailed, &run.ErrorInfo{
 				Code: "execution.state_persist_failed", Message: "步骤状态保存失败", Retryable: false,
 			}, now)
+			s.stopRuntimeAfterCloseDown(ctx, runID, snapshot, *step)
 			s.finishStepUnknown(ctx, *item, snapshot, steps, nextIndex, &run.ErrorInfo{
 				Code: "execution.state_persist_failed", Message: "步骤状态保存失败", Retryable: false,
 			}, now)
@@ -204,7 +205,21 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 			Ts: now, Level: "info", Source: "app", RunID: runID, StepIndex: &step.Index,
 			Msg: "step started", Fields: stepLogFieldsForStep(snapshot, *step, nextIndex, map[string]any{"type": step.Type, "name": step.Name}),
 		})
-		connection := s.connectionForProfile(ctx, snapshot, profileID)
+		connection, prepareErr := s.prepareExecutionConnection(ctx, s.connectionForProfile(ctx, snapshot, profileID))
+		if prepareErr != nil {
+			s.closeWaiter(waiter)
+			stepIndex := step.Index
+			s.appendLog(ctx, logging.Record{
+				Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID, StepIndex: &stepIndex,
+				Msg: "device runtime prepare failed", Fields: stepLogFieldsForStep(snapshot, *step, nextIndex, map[string]any{"error": prepareErr.Error()}),
+			})
+			info := &run.ErrorInfo{Code: "execution.runtime_failed", Message: "设备运行时启动失败", Retryable: false}
+			s.captureProjection(ctx, runID, snapshot, waiter, steps, nextIndex, run.StepFailed, info, clock.NowMillis(s.clock))
+			if !s.finishFailedStep(ctx, runID, snapshot, steps, nextIndex, info, "", clock.NowMillis(s.clock), startTimeOf(step)) {
+				return
+			}
+			continue
+		}
 		if connectErr := s.core.EnsureConnection(ctx, connection); connectErr != nil {
 			s.closeWaiter(waiter)
 			info := &run.ErrorInfo{Code: "execution.connect_failed", Message: "Core 未能连接当前设备", Retryable: false}
@@ -217,6 +232,7 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 		if s.stopRequestedBeforeStart(ctx, runID, handle) {
 			s.closeWaiter(waiter)
 			s.captureProjection(ctx, runID, snapshot, waiter, steps, nextIndex, run.StepStopped, nil, clock.NowMillis(s.clock))
+			s.stopRuntimeAfterCloseDown(ctx, runID, snapshot, *step)
 			s.finalizePreStartStop(ctx, runID, snapshot, steps, nextIndex, handle)
 			return
 		}
@@ -252,6 +268,7 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 		finishedNow := clock.NowMillis(s.clock)
 		s.captureProjection(ctx, runID, snapshot, waiter, steps, nextIndex, outcome.state, outcome.err, finishedNow)
 		s.handleOutcome(ctx, runID, snapshot, steps, nextIndex, outcome, finishedNow, startTimeOf(step))
+		s.stopRuntimeAfterCloseDown(ctx, runID, snapshot, steps[nextIndex])
 		if outcome.state == run.StepSucceeded && outcome.stopMode == "" {
 			steps = s.expandDynamicSteps(ctx, runID, snapshot, steps, nextIndex, clock.NowMillis(s.clock))
 		}

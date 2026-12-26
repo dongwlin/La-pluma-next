@@ -33,6 +33,7 @@ type CoreConnection struct {
 	ADBPath         string
 	Address         string
 	Config          string
+	Preset          string
 	ClientType      string
 	InstanceOptions map[string]any
 }
@@ -67,9 +68,51 @@ type DeviceProbe struct {
 	Devices string
 }
 
+type DiscoveredDevice struct {
+	Address string `json:"address"`
+	State   string `json:"state"`
+	Details string `json:"details,omitempty"`
+	ADBPath string `json:"adbPath,omitempty"`
+	Source  string `json:"source"`
+}
+
+type DeviceDiscoveryRequest struct {
+	ADBPath    string
+	Address    string
+	Preset     string
+	ClientType string
+}
+
+type DeviceDiscoveryResult struct {
+	Success bool               `json:"success"`
+	Devices []DiscoveredDevice `json:"devices"`
+	Message string             `json:"message,omitempty"`
+}
+
 type DeviceProbePort interface {
 	Probe(ctx context.Context, adbPath, address string) (DeviceProbe, error)
 	Screenshot(ctx context.Context, adbPath, address string) ([]byte, error)
+	Discover(ctx context.Context, adbPath string) ([]DiscoveredDevice, error)
+}
+
+type DeviceRuntimeRequest struct {
+	Preset     string
+	ClientType string
+	ADBPath    string
+	Address    string
+}
+
+type DeviceRuntimeStatus struct {
+	Address string
+	Running bool
+	Detail  string
+}
+
+type DeviceRuntimePort interface {
+	Prepare(ctx context.Context, request DeviceRuntimeRequest) (DeviceRuntimeStatus, error)
+	Status(ctx context.Context, request DeviceRuntimeRequest) (DeviceRuntimeStatus, error)
+	Stop(ctx context.Context, request DeviceRuntimeRequest) error
+	Discover(ctx context.Context, request DeviceRuntimeRequest) ([]DiscoveredDevice, error)
 }
 
 type ActiveRunInterrupter interface {

@@ -81,6 +81,29 @@ type deviceScreenshotOutput struct {
 	Body        []byte
 }
 
+type deviceDiscoverInput struct {
+	ProfileID  string `query:"profileId"`
+	ADBPath    string `query:"adbPath"`
+	Address    string `query:"address"`
+	Preset     string `query:"preset"`
+	ClientType string `query:"clientType"`
+}
+
+type deviceDiscoverOutput struct {
+	Body usecase.DeviceDiscoveryResult
+}
+
+func (a *API) handleDeviceDiscover(ctx context.Context, in *deviceDiscoverInput) (*deviceDiscoverOutput, error) {
+	result, err := a.deps.DeviceService.Discover(ctx, usecase.DeviceDiscoverInput{
+		ProfileID: in.ProfileID, ADBPath: in.ADBPath, Address: in.Address,
+		Preset: in.Preset, ClientType: in.ClientType,
+	})
+	if err != nil {
+		return nil, ProblemFromFault(err)
+	}
+	return &deviceDiscoverOutput{Body: result}, nil
+}
+
 func (a *API) handleDeviceScreenshot(ctx context.Context, in *deviceScreenshotInput) (*deviceScreenshotOutput, error) {
 	if in.Source == "preview" {
 		data, err := a.deps.PreviewService.SnapshotFrame(ctx, in.ProfileID)

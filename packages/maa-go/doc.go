@@ -9,6 +9,8 @@
 // Close, makes the process permanently unavailable (ErrUnavailable). A Core
 // holds one Session at a time. Session Close destroys the native instance but
 // does not close the Core, so a later NewSession may follow on the same Core.
+// Open loads Config.ResourceRoot; Core.LoadResource loads an additional
+// resource root, such as platform_diff/iOS, into the same open Core.
 //
 // Session.Close is idempotent and never calls Stop. Fault is closed on the
 // first binding fault, before cleanup. Done is closed only after Destroy

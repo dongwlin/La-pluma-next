@@ -55,6 +55,10 @@ function mapConnectionToLegacy(value: unknown): Record<string, unknown> {
     address: typeof connection.address === 'string' ? connection.address : '',
     config: typeof connection.config === 'string' ? connection.config : '',
     preset: typeof connection.preset === 'string' && connection.preset ? connection.preset : 'ADB',
+    runtime_stop: typeof connection.runtimeStop === 'string' && connection.runtimeStop
+      ? connection.runtimeStop
+      : 'never',
+    ...(typeof connection.clientType === 'string' ? { client_type: connection.clientType } : {}),
     ...(typeof connection.autoReconnect === 'boolean' ? { auto_reconnect: connection.autoReconnect } : {}),
   }
 }
@@ -67,12 +71,14 @@ function mapConnectionToWire(legacy: Record<string, unknown>, current: Record<st
   if (typeof current.preset === 'string') output.preset = current.preset
   if (typeof current.clientType === 'string') output.clientType = current.clientType
   if (typeof current.autoReconnect === 'boolean') output.autoReconnect = current.autoReconnect
+  if (typeof current.runtimeStop === 'string') output.runtimeStop = current.runtimeStop
   if (typeof current.legacyPreset === 'string') output.legacyPreset = current.legacyPreset
   if (typeof legacy.adb_path === 'string') output.adbPath = legacy.adb_path
   if (typeof legacy.address === 'string') output.address = legacy.address
   if (typeof legacy.config === 'string') output.config = legacy.config
   if (typeof legacy.preset === 'string' && legacy.preset) output.preset = legacy.preset
   if (typeof legacy.auto_reconnect === 'boolean') output.autoReconnect = legacy.auto_reconnect
+  if (typeof legacy.runtime_stop === 'string') output.runtimeStop = legacy.runtime_stop
   if (typeof legacy.client_type === 'string') output.clientType = legacy.client_type
   return output
 }
@@ -311,13 +317,28 @@ export async function testConnection(adbPath?: string, address?: string, signal?
   }
 }
 
-export async function discoverDevices(_adbPath: string, signal?: AbortSignal): Promise<ApiResponse> {
-  void _adbPath
-  void signal
-  return {
-    success: true,
-    data: { devices: [], message: '请直接在连接配置中填写 ADB 地址' },
-  }
+export interface DiscoverDevicesQuery {
+  adbPath?: string
+  address?: string
+  preset?: string
+  clientType?: string
+}
+
+export async function discoverDevices(query: DiscoverDevicesQuery = {}, signal?: AbortSignal): Promise<ApiResponse> {
+  const params: {
+    adbPath?: string
+    address?: string
+    preset?: string
+    clientType?: string
+  } = {}
+  if (query.adbPath && query.adbPath.trim()) params.adbPath = query.adbPath.trim()
+  if (query.address && query.address.trim()) params.address = query.address.trim()
+  if (query.preset && query.preset.trim()) params.preset = query.preset.trim()
+  if (query.clientType && query.clientType.trim()) params.clientType = query.clientType.trim()
+  return fetchJson(apiClient.GET('/api/device/discover', {
+    params: { query: params },
+    signal,
+  }))
 }
 
 export async function updateMaaCore(version?: string): Promise<ApiResponse> {
