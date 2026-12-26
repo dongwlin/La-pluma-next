@@ -5,6 +5,7 @@ import { Field, FieldLabel } from '@/shared/ui/field'
 import { Input } from '@/shared/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/select'
 import { getOperatorAvatarUrl } from '@/features/game-data'
+import { DEFAULT_OPERATOR_QUOTE } from '@/features/operator-quotes'
 import ConfigEditorCard from './ConfigEditorCard'
 import { useAutoSave } from '../hooks/useAutoSave'
 import { useConfigDraftPanel } from '../hooks/useConfigDraftPanel'
@@ -57,7 +58,7 @@ export default function OperatorIdentityPanel() {
   const selected = sorted.find(operator => operator.id === draft.operatorId) ?? null
   const options = sorted.map(operator => ({ value: operator.id, label: operator.name || operator.id }))
   const previewName = draft.displayName.trim() || selected?.name || draft.operatorId
-  const previewQuote = draft.signature.trim() || selected?.quote || ''
+  const previewQuote = draft.signature.trim() || selected?.quote || DEFAULT_OPERATOR_QUOTE.quote
 
   const updateNow = (patch: Partial<OperatorIdentityDraft>) => {
     update(patch)
@@ -81,14 +82,20 @@ export default function OperatorIdentityPanel() {
         <>
           <div className="flex items-center gap-3">
             <img
+              key={draft.operatorId}
               src={getOperatorAvatarUrl(draft.operatorId, 'base')}
               alt=""
               className="size-12 rounded-full border border-border object-cover"
-              onError={event => { event.currentTarget.style.display = 'none' }}
+              onError={(event) => {
+                const target = event.currentTarget
+                if (target.dataset.fallbackApplied === 'true') return
+                target.dataset.fallbackApplied = 'true'
+                target.src = `${import.meta.env.BASE_URL}logo-graphite.svg?v=1`
+              }}
             />
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-foreground">{previewName}</p>
-              <p className="truncate text-xs text-muted-foreground">{previewQuote || '台词将在选择干员后显示'}</p>
+              <p className="truncate text-xs text-muted-foreground">{previewQuote}</p>
             </div>
           </div>
           <Field>

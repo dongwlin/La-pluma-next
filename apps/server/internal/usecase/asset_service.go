@@ -88,7 +88,7 @@ func (s *AssetService) ListOperators(ctx context.Context) []OperatorView {
 			ID: entry.ID, Name: entry.Name, Rarity: entry.Rarity,
 			Profession: entry.Profession, Position: entry.Position,
 			Quote:     operator.QuoteFor(entry),
-			AvatarURL: "/game-assets/avatar/" + url.PathEscape(entry.ID) + ".png",
+			AvatarURL: "/game-assets/avatar/" + url.PathEscape(operator.CanonicalID(entry.ID)) + ".png",
 		})
 	}
 	return views

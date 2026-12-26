@@ -15,7 +15,7 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 - `LA_PLUMA_CORE_DIR` 指定 Core 动态库目录或文件；未设置时取 `MAA_DATA_DIR`；`LA_PLUMA_RESOURCE_DIR` 指定含 `resource/` 的资源根，未设置时跟随 Core 目录。在线更新使用 `<LA_PLUMA_DATA_DIR>/core-active.json` 与 `resource-active.json` 指向版本目录，显式环境变量作为无 active 指针时的回退。
 - 应用状态根目录 `LA_PLUMA_DATA_DIR` 默认相对当前工作目录的 `data/`（容器为 `/app/server/data`），包含 `state.db`、迁移备份/报告、日志、结果外置文件、配置与 reference 文件。运行期不再生成或写入 maa-cli `profiles/<uuid>.toml`；旧 TOML 仅作为迁移/导入的只读输入。
 - 参考数据（`materials.json`、`material-formulas.json`、`operator-materials.json`、`penguin-drop-data.json`，以及可选 `StageActivityV2.json`）由部署侧放到 `LA_PLUMA_DATA_DIR`、其 `reference/` 或资源目录；镜像不内置、仓库不提供抓取脚本。缺失时养成与掉落相关页面为空或显示警告。
-- 图标与头像通过同源 `/game-assets/{kind}/{file}` 提供；显式 `LA_PLUMA_GAME_ASSET_DIR` 时读其 `item/`、`avatar/`（头像变体 `<id>_1.png`、`<id>_2.png`），否则读资源 `template/items` 与 `template/avatar`，并用资源 `item_table.json`/`item_index.json` 解析图标键。`/game-assets` 声明同源资源策略。
+- 图标与头像通过同源 `/game-assets/{kind}/{file}` 提供；显式 `LA_PLUMA_GAME_ASSET_DIR` 时读其 `item/`、`avatar/`（头像变体 `<id>_1.png`、`<id>_2.png`），否则读资源 `template/items` 与 `template/avatar`，并用资源 `item_table.json`/`item_index.json` 解析图标键。阿米娅升变形态 `char_1001_amiya2`、`char_1037_amiya3` 缺少独立头像文件时回退到 `char_002_amiya.png`。`/game-assets` 声明同源资源策略。
 
 ## 执行配置与连接
 
@@ -30,7 +30,7 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 | Core 更新渠道与组件更新 | 是 | `stable`/`beta`/`alpha` 或显式版本；维护任务成功后退出码 75 重启；失败保留旧版本 |
 | 自动更新 | 是 | 维护文档 `autoUpdate.enabled` 与是否同步更新 Core；默认关闭；开启后调度器每 6 小时在无活动 Run/无维护任务时检查并触发同一 Job，失败写 `lastError` 不重试 |
 | 通知渠道 | 是 | 飞书（`feishu`）在前、Telegram（`telegram`）在后；可保存配置并向渠道发送测试消息；只做出站通知，不提供 Telegram Bot 入站命令 |
-| 个人名片 | 是 | `/config/ui` 保存 `displayName`（默认空，空白时显示所选干员名称）、`operatorId`（默认 `char_002_amiya`，校验在只读干员目录）与 `signature`（空白时回退所选干员台词）；自动保存后侧栏名片立即刷新 |
+| 个人名片 | 是 | `/config/ui` 保存 `displayName`（默认空，空白时显示所选干员名称）、`operatorId`（默认 `char_002_amiya`，校验在只读干员目录）与 `signature`（空白时回退默认台词“今天也请多指教”）；自动保存后侧栏名片立即刷新 |
 | 预览默认模式 | 是 | `/config/preview` 保存 `defaultMode`（`off`/`snapshot`/`live`，默认 `snapshot`）与 `snapshotIntervalSeconds`（1–60，默认 10）；浏览器本地 `preview-storage` 偏好优先 |
 
 ## ADB 设备操作

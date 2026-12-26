@@ -77,13 +77,23 @@ func (s *AssetStore) ReadGameAsset(ctx context.Context, kind, fileName string) (
 	if contentType == "" {
 		return nil, "", false, nil
 	}
-	for _, dir := range s.assetDirs(kind) {
-		data, found, err := readAssetFromDir(dir, fileName)
-		if err != nil {
-			return nil, "", false, err
+	fileNames := []string{fileName}
+	if kind == "avatar" {
+		extension := filepath.Ext(fileName)
+		stem := strings.TrimSuffix(fileName, extension)
+		if alias := operator.CanonicalID(stem); alias != stem {
+			fileNames = append(fileNames, alias+extension)
 		}
-		if found {
-			return data, contentType, true, nil
+	}
+	for _, candidateName := range fileNames {
+		for _, dir := range s.assetDirs(kind) {
+			data, found, err := readAssetFromDir(dir, candidateName)
+			if err != nil {
+				return nil, "", false, err
+			}
+			if found {
+				return data, contentType, true, nil
+			}
 		}
 	}
 	return nil, "", false, nil
