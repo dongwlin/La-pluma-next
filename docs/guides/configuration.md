@@ -30,7 +30,7 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 | Core 更新渠道与组件更新 | 是 | `stable`/`beta`/`alpha` 或显式版本；维护任务成功后退出码 75 重启；失败保留旧版本 |
 | 自动更新 | 是 | 维护文档 `autoUpdate.enabled` 与是否同步更新 Core；默认关闭；开启后调度器每 6 小时在无活动 Run/无维护任务时检查并触发同一 Job，失败写 `lastError` 不重试 |
 | 通知渠道 | 是 | 飞书（`feishu`）在前、Telegram（`telegram`）在后；可保存配置并向渠道发送测试消息；只做出站通知，不提供 Telegram Bot 入站命令 |
-| 干员身份 | 是 | `/config/ui` 保存 `operatorId`（默认 `char_002_amiya`，校验在只读干员目录）与 `signature`；签名空白时回退所选干员台词，保存后侧栏立即刷新 |
+| 个人名片 | 是 | `/config/ui` 保存 `displayName`（默认空，空白时显示所选干员名称）、`operatorId`（默认 `char_002_amiya`，校验在只读干员目录）与 `signature`（空白时回退所选干员台词）；自动保存后侧栏名片立即刷新 |
 | 预览默认模式 | 是 | `/config/preview` 保存 `defaultMode`（`off`/`snapshot`/`live`，默认 `snapshot`）与 `snapshotIntervalSeconds`（1–60，默认 10）；浏览器本地 `preview-storage` 偏好优先 |
 
 ## ADB 设备操作

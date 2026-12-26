@@ -10,6 +10,7 @@ import {
   type MaaConnectionPreset,
   type MaaInstanceOptions,
   type MaaTouchMode,
+  type OperatorIdentityDraft,
 } from '../types'
 
 export const DEFAULT_CONNECTION_CONFIG: MaaConnectionConfig = {
@@ -32,6 +33,12 @@ export const DEFAULT_AUTO_UPDATE_CONFIG: AutoUpdateConfig = {
   time: '04:00',
   updateCore: true,
   updateCli: true,
+}
+
+export const DEFAULT_OPERATOR_IDENTITY: OperatorIdentityDraft = {
+  displayName: '',
+  operatorId: 'char_002_amiya',
+  signature: '',
 }
 
 export const isMaaConnectionPreset = (value: unknown): value is MaaConnectionPreset => (
@@ -98,6 +105,25 @@ export const normalizeAutoUpdateConfig = (value: unknown): AutoUpdateConfig | nu
     time: typeof value.time === 'string' ? value.time : DEFAULT_AUTO_UPDATE_CONFIG.time,
     updateCore: typeof value.updateCore === 'boolean' ? value.updateCore : DEFAULT_AUTO_UPDATE_CONFIG.updateCore,
     updateCli: typeof value.updateCli === 'boolean' ? value.updateCli : DEFAULT_AUTO_UPDATE_CONFIG.updateCli,
+  }
+}
+
+/**
+ * 归一化 `/config/ui` 中个人名片使用的字段；缺失或类型不合法的字段使用默认值。
+ */
+export const normalizeOperatorIdentityDraft = (value: unknown): OperatorIdentityDraft | null => {
+  if (!isRecord(value)) return null
+
+  return {
+    displayName: typeof value.displayName === 'string'
+      ? value.displayName
+      : DEFAULT_OPERATOR_IDENTITY.displayName,
+    operatorId: typeof value.operatorId === 'string' && value.operatorId.trim()
+      ? value.operatorId
+      : DEFAULT_OPERATOR_IDENTITY.operatorId,
+    signature: typeof value.signature === 'string'
+      ? value.signature
+      : DEFAULT_OPERATOR_IDENTITY.signature,
   }
 }
 

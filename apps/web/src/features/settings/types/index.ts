@@ -25,6 +25,13 @@ export interface MaaInstanceOptions {
   [key: string]: unknown
 }
 
+export interface OperatorIdentityDraft {
+  displayName: string
+  operatorId: string
+  signature: string
+  [key: string]: unknown
+}
+
 export const RESOURCE_SOURCE_TYPES = ['git', 'local', 'mirrorchyan'] as const
 export type ResourceSourceType = (typeof RESOURCE_SOURCE_TYPES)[number]
 

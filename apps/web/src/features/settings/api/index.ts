@@ -8,7 +8,12 @@ import {
   type ApiResponse,
   type components,
 } from '@/shared/api'
-import type { AutoUpdateConfig, ResourceSourceConfig, UpdateChannelScope } from '../types'
+import type {
+  AutoUpdateConfig,
+  OperatorIdentityDraft,
+  ResourceSourceConfig,
+  UpdateChannelScope,
+} from '../types'
 
 type Schemas = components['schemas']
 type ProfileWire = Schemas['ProfileView']
@@ -376,16 +381,13 @@ export interface OperatorDirectoryEntry {
   id: string
   name: string
   quote: string
-  rarity?: number
-  profession?: string
-  avatarUrl?: string
 }
 
 export interface OperatorIdentitySnapshot {
+  displayName: string
   operatorId: string
   signature: string
   operators: OperatorDirectoryEntry[]
-  revision: number
 }
 
 export async function getOperatorIdentitySnapshot(signal?: AbortSignal): Promise<ApiResponse<OperatorIdentitySnapshot>> {
@@ -404,18 +406,15 @@ export async function getOperatorIdentitySnapshot(signal?: AbortSignal): Promise
   return {
     success: true,
     data: {
+      displayName: typeof document.displayName === 'string' ? document.displayName : '',
       operatorId: typeof document.operatorId === 'string' && document.operatorId.trim() ? document.operatorId : 'char_002_amiya',
       signature: typeof document.signature === 'string' ? document.signature : '',
-      revision: typeof config.data?.revision === 'number' ? config.data.revision : 0,
       operators: items.flatMap(item => {
         if (!isRecord(item) || typeof item.id !== 'string') return []
         return [{
           id: item.id,
           name: typeof item.name === 'string' ? item.name : item.id,
           quote: typeof item.quote === 'string' ? item.quote : '',
-          ...(typeof item.rarity === 'number' ? { rarity: item.rarity } : {}),
-          ...(typeof item.profession === 'string' ? { profession: item.profession } : {}),
-          ...(typeof item.avatarUrl === 'string' ? { avatarUrl: item.avatarUrl } : {}),
         }]
       }),
     },
@@ -423,7 +422,7 @@ export async function getOperatorIdentitySnapshot(signal?: AbortSignal): Promise
   }
 }
 
-export async function saveOperatorIdentity(operatorId: string, signature: string): Promise<ApiResponse> {
+export async function saveOperatorIdentity(identity: OperatorIdentityDraft): Promise<ApiResponse> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const current = await fetchJson(apiClient.GET('/api/config/{namespace}', {
       params: { path: { namespace: 'ui' } },
@@ -432,8 +431,9 @@ export async function saveOperatorIdentity(operatorId: string, signature: string
     const document = isRecord(current.data?.document) ? current.data.document : {}
     const written = await writeMaintenanceLikeConfig('ui', {
       ...document,
-      operatorId,
-      signature,
+      displayName: identity.displayName,
+      operatorId: identity.operatorId,
+      signature: identity.signature,
     }, current.data?.revision)
     if (written.success) return written
     if (written.errorInfo?.code === 'config.revision_conflict' && attempt < 2) continue

@@ -64,7 +64,7 @@ Run `progress` 按步骤投影 `steps[]`、`currentStep`（1 基）、`totalStep
 | `GET/POST /api/plans`、`GET/PUT/DELETE /api/plans/{planId}` | 计划 CRUD |
 | `GET/PUT /api/plans/{planId}/schedule` | 计划定时（`enabled`、`times`、`pausedTimes` 等） |
 | `POST /api/plans/{planId}/execute` | 以 `run_daily_chain` 执行计划；必填幂等键；按 `profileIds` 串行并保留链进度摘要 |
-| `GET/PUT /api/config/{namespace}` | namespace 仅 `ui`、`automation`、`notifications`、`preview`、`maintenance`；PUT 接受 `{document, revision?}`，revision 冲突返回 `config.revision_conflict`；`ui` 校验 `operatorId` 属于干员目录，`maintenance` 归一资源源/Core 渠道/自动更新；凭据不回显在日志/错误 |
+| `GET/PUT /api/config/{namespace}` | namespace 仅 `ui`、`automation`、`notifications`、`preview`、`maintenance`；PUT 接受 `{document, revision?}`，revision 冲突返回 `config.revision_conflict`；`ui` 校验 `operatorId` 属于干员目录且 `displayName`/`signature` 为字符串，`maintenance` 归一资源源/Core 渠道/自动更新；凭据不回显在日志/错误 |
 
 `POST /api/runs` 的 `steps` 直接是 Core 任务类型与参数（如 `Fight`、`Recruit`、`Infrast`、`Roguelike`、`Reclamation`、`Copilot`、`SSSCopilot`、`ParadoxCopilot`、`Depot`、`OperBox`、`OperProgress`、`SwitchTheme`、`StartUp`、`CloseDown` 等）。`UserDataUpdate`/`DepotMaintain` 是任务流伪任务，不进入 `/api/task-types`，不能直接提交单步。任务流参数、周计划与 `dailyOnce` 在通过 plan/taskFlow 执行时由计划编译器展开为 Step 与标记。
 

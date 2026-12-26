@@ -29,10 +29,12 @@ async function loadOperatorIdentityQuote(): Promise<OperatorQuote> {
     ? document.operatorId.trim()
     : DEFAULT_OPERATOR_QUOTE.operatorId
   const signature = typeof document.signature === 'string' ? document.signature.trim() : ''
+  const displayName = typeof document.displayName === 'string' ? document.displayName.trim() : ''
   const items = Array.isArray(operatorsParsed.data?.items) ? operatorsParsed.data.items : []
   const matched = items.find(item => isRecord(item) && item.id === operatorId)
   if (!isRecord(matched)) return DEFAULT_OPERATOR_QUOTE
-  const operator = typeof matched.name === 'string' && matched.name.trim() ? matched.name.trim() : operatorId
+  const operatorName = typeof matched.name === 'string' && matched.name.trim() ? matched.name.trim() : operatorId
+  const operator = displayName || operatorName
   const quote = signature || (typeof matched.quote === 'string' && matched.quote.trim() ? matched.quote.trim() : DEFAULT_OPERATOR_QUOTE.quote)
   return { operatorId, operator, quote }
 }

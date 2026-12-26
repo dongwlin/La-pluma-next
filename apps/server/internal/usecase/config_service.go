@@ -121,6 +121,11 @@ func (s *ConfigService) validateConfigDocument(ctx context.Context, namespace st
 			}
 			obj["operatorId"] = text
 		}
+		if value, exists := obj["displayName"]; !exists || value == nil {
+			obj["displayName"] = ""
+		} else if _, ok := value.(string); !ok {
+			return nil, fault.Validation("/displayName", "validation.invalid_argument", "displayName 必须是字符串")
+		}
 		if value, exists := obj["signature"]; !exists || value == nil {
 			obj["signature"] = ""
 		} else if _, ok := value.(string); !ok {

@@ -15,7 +15,7 @@ export const SETTINGS_SECTION_LABELS: Record<SettingsSectionId, string> = {
   resource: '资源',
   instance: '实例',
   appearance: '外观',
-  identity: '干员身份',
+  identity: '个人名片',
   preview: '实时预览',
   updates: '组件更新',
 }

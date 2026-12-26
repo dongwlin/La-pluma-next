@@ -128,8 +128,9 @@ func (im *Importer) normalizeNotifications() (map[string]any, error) {
 
 func (im *Importer) normalizeUI() (map[string]any, error) {
 	ui := map[string]any{
-		"operatorId": "char_002_amiya",
-		"signature":  "",
+		"displayName": "",
+		"operatorId":  "char_002_amiya",
+		"signature":   "",
 	}
 	combat, err := im.readOptionalUIPreference("combat-tasks.json")
 	if err != nil {
