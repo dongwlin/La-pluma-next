@@ -24,7 +24,7 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 | 配置 | 设置页 | 说明 |
 | --- | --- | --- |
 | ADB 路径 / 连接地址 / 平台配置 / 连接预设 | 是 | 保存在 profile `connection`，供设备发现、对账、Core 连接与 Run 执行使用 |
-| 运行时停止时机 | 是 | `connection.runtimeStop`：`never`（默认，不主动停止）或 `onCloseDown`（CloseDown 步骤结束后停止）；只对 Waydroid/PlayCover 生效 |
+| 运行时停止时机 | 是 | `connection.runtimeStop`：`never`（默认，不主动停止）或 `onCloseDown`（CloseDown 步骤结束后停止）；仅在连接预设为 Waydroid/PlayCover 时显示并生效 |
 | 自动重连 | 是 | `connection.autoReconnect` |
 | 实例选项 | 是 | 触控模式、部署暂停、ADB Lite、退出时结束 ADB 等，保存在 `instanceOptions`；未知字段保留 |
 | 资源源（Git/本地/MirrorChyan、自动更新、失败告警、CDK、检查间隔） | 是 | 维护 `config/maintenance/document.resourceSource`；Git 需系统 `git`，本地源路径须在服务端可见；CDK 支持明文/`{env}`/`{cmd}`/关闭，凭据只存服务端，不回显于日志/错误 |

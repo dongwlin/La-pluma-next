@@ -99,6 +99,8 @@ export default function ConnectionConfigPanel() {
     clearTestFeedback()
   }
 
+  const showRuntimeStop = configData.preset === 'Waydroid' || configData.preset === 'PlayCover'
+
   return (
     <ConfigEditorCard
       feedback={configFeedback}
@@ -141,17 +143,18 @@ export default function ConnectionConfigPanel() {
         disabled={!connectionLoaded}
         items={PRESET_OPTIONS}
       />
-      <ConfigFieldSelect
-        id="connection-runtime-stop"
-        label="运行时停止"
-        hint="Waydroid/PlayCover 生效"
-        value={configData.runtime_stop}
-        onValueChange={(value) => {
-          updateConnectionConfigNow({ runtime_stop: value as MaaRuntimeStop })
-        }}
-        disabled={!connectionLoaded}
-        items={RUNTIME_STOP_OPTIONS}
-      />
+      {showRuntimeStop && (
+        <ConfigFieldSelect
+          id="connection-runtime-stop"
+          label="运行时停止"
+          value={configData.runtime_stop}
+          onValueChange={(value) => {
+            updateConnectionConfigNow({ runtime_stop: value as MaaRuntimeStop })
+          }}
+          disabled={!connectionLoaded}
+          items={RUNTIME_STOP_OPTIONS}
+        />
+      )}
       <ConfigFieldSelect
         id="connection-platform-config"
         label="平台配置"
