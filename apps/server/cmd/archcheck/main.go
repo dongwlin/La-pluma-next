@@ -125,8 +125,6 @@ func packageClass(rel string) string {
 		return "cmd"
 	case rel == "internal/app":
 		return "app"
-	case rel == "internal/runtime":
-		return "runtime"
 	case rel == "internal/usecase":
 		return "usecase" + "|" + rel
 	case strings.HasPrefix(rel, "internal/usecase/"):
@@ -223,8 +221,6 @@ func classAllowed(consClass, importedClass string) bool {
 		return importedClass == "app"
 	case "app":
 		return true
-	case "runtime":
-		return importedClass == "infra"
 	case "httpapi":
 		return importedClass == "usecase" || importedClass == "infra"
 	case "usecase":
@@ -336,27 +332,23 @@ func checkExternalImport(rel, class, imported string) string {
 func checkTransitive(rel, class, depRel, depClass string) string {
 	switch class {
 	case "domain":
-		if depClass == "app" || depClass == "runtime" || depClass == "httpapi" || depClass == "usecase" ||
+		if depClass == "app" || depClass == "httpapi" || depClass == "usecase" ||
 			strings.HasPrefix(depClass, "adapter") || depClass == "adapters" {
 			return fmt.Sprintf("domain depends transitively on %s", depRel)
 		}
 	case "usecase":
-		if depClass == "app" || depClass == "runtime" || depClass == "httpapi" ||
+		if depClass == "app" || depClass == "httpapi" ||
 			strings.HasPrefix(depClass, "adapter") || depClass == "adapters" {
 			return fmt.Sprintf("usecase depends transitively on %s", depRel)
 		}
 	case "httpapi":
-		if depClass == "app" || depClass == "runtime" ||
+		if depClass == "app" ||
 			strings.HasPrefix(depClass, "adapter") || depClass == "adapters" {
 			return fmt.Sprintf("httpapi depends transitively on %s", depRel)
 		}
 	case "infra":
 		if depClass != "infra" {
 			return fmt.Sprintf("infra depends transitively on %s", depRel)
-		}
-	case "runtime":
-		if depClass != "infra" && depClass != "runtime" {
-			return fmt.Sprintf("runtime depends transitively on %s", depRel)
 		}
 	}
 	return ""

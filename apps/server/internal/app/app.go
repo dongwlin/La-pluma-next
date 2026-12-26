@@ -30,7 +30,6 @@ import (
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/lock"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/logging"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/paths"
-	lpnruntime "github.com/dongwlin/La-pluma-next/apps/server/internal/runtime"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/usecase"
 )
 
@@ -213,7 +212,7 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	if err != nil {
 		return fmt.Errorf("build http api: %w", err)
 	}
-	server := lpnruntime.New(cfg, api.Handler(), logger, ready)
+	server := newHTTPServer(cfg, api.Handler(), logger, ready)
 	runService.Start(context.Background())
 	previewService.Start(ctx)
 	if err := server.Start(); err != nil {
@@ -339,7 +338,7 @@ func readRecoveryState(dataDir string) (recoveryState, bool) {
 }
 
 func runRecovery(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
-	info := lpnruntime.RecoveryInfo{
+	info := recoveryInfo{
 		ErrorCode: "manual_recovery", DataDir: cfg.DataDir,
 		ReportPath: filepath.Join(cfg.DataDir, "migration-report.json"),
 	}
@@ -357,7 +356,7 @@ func runRecovery(ctx context.Context, cfg config.Config, logger *slog.Logger) er
 }
 
 func runRecoveryInfo(ctx context.Context, cfg config.Config, logger *slog.Logger, state recoveryState) error {
-	info := lpnruntime.RecoveryInfo{
+	info := recoveryInfo{
 		ErrorCode: state.ErrorCode, FailedStep: state.FailedStep, BackupPath: state.BackupPath,
 		ReportPath: state.ReportPath, Detail: state.Detail, DataDir: cfg.DataDir,
 	}
@@ -365,7 +364,7 @@ func runRecoveryInfo(ctx context.Context, cfg config.Config, logger *slog.Logger
 		info.ReportPath = filepath.Join(cfg.DataDir, "migration-report.json")
 	}
 	addr := net.JoinHostPort("127.0.0.1", fmt.Sprintf("%d", cfg.Port))
-	return lpnruntime.ServeRecovery(ctx, addr, info, logger)
+	return serveRecoveryPage(ctx, addr, info, logger)
 }
 
 func writeRecoveryState(dataDir string, state recoveryState) error {

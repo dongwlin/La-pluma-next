@@ -1,4 +1,4 @@
-package runtime
+package app
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-type RecoveryInfo struct {
+type recoveryInfo struct {
 	ErrorCode  string
 	FailedStep string
 	BackupPath string
@@ -37,7 +37,7 @@ h1{font-size:1.4rem}
 <section><h2>恢复步骤</h2><ol><li>停止新服务，确认没有活动 Run 或设备占用。</li><li>按备份目录恢复 <code>state.db</code> 与旧 JSON 数据，或修复失败的输入文件。</li><li>若因连续启动失败进入本模式，先修复错误，再删除数据目录下的 <code>startup-state.json</code>。</li><li>启动旧镜像或修复后重新启动新服务。</li><li>若需要再次查看诊断，使用 <code>--recover</code> 仅绑定回环地址启动。</li></ol></section>
 </body></html>`
 
-func ServeRecovery(ctx context.Context, addr string, info RecoveryInfo, logger *slog.Logger) error {
+func serveRecoveryPage(ctx context.Context, addr string, info recoveryInfo, logger *slog.Logger) error {
 	tmpl, err := template.New("recovery").Parse(recoveryTemplate)
 	if err != nil {
 		return err

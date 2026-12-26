@@ -1,4 +1,4 @@
-package runtime
+package app
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/config"
 )
 
-type Server struct {
+type httpServer struct {
 	cfg      config.Config
 	handler  http.Handler
 	logger   *slog.Logger
@@ -22,11 +22,11 @@ type Server struct {
 	ready    *atomic.Bool
 }
 
-func New(cfg config.Config, handler http.Handler, logger *slog.Logger, ready *atomic.Bool) *Server {
-	return &Server{cfg: cfg, handler: handler, logger: logger, ready: ready}
+func newHTTPServer(cfg config.Config, handler http.Handler, logger *slog.Logger, ready *atomic.Bool) *httpServer {
+	return &httpServer{cfg: cfg, handler: handler, logger: logger, ready: ready}
 }
 
-func (s *Server) Start() error {
+func (s *httpServer) Start() error {
 	address := net.JoinHostPort(s.cfg.Host, fmt.Sprintf("%d", s.cfg.Port))
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
@@ -66,14 +66,14 @@ func (s *Server) Start() error {
 	return nil
 }
 
-func (s *Server) Address() string {
+func (s *httpServer) Address() string {
 	if s.listener == nil {
 		return ""
 	}
 	return s.listener.Addr().String()
 }
 
-func (s *Server) Shutdown(ctx context.Context) error {
+func (s *httpServer) Shutdown(ctx context.Context) error {
 	if s.ready != nil {
 		s.ready.Store(false)
 	}
