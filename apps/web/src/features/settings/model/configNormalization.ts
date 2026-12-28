@@ -36,9 +36,9 @@ export const DEFAULT_INSTANCE_OPTIONS: MaaInstanceOptions = {
 
 export const DEFAULT_AUTO_UPDATE_CONFIG: AutoUpdateConfig = {
   enabled: false,
-  time: '04:00',
   updateCore: true,
-  updateCli: true,
+  updateResource: false,
+  warnOnFailure: false,
 }
 
 export const DEFAULT_OPERATOR_IDENTITY: OperatorIdentityDraft = {
@@ -124,9 +124,13 @@ export const normalizeAutoUpdateConfig = (value: unknown): AutoUpdateConfig | nu
 
   return {
     enabled: typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_AUTO_UPDATE_CONFIG.enabled,
-    time: typeof value.time === 'string' ? value.time : DEFAULT_AUTO_UPDATE_CONFIG.time,
     updateCore: typeof value.updateCore === 'boolean' ? value.updateCore : DEFAULT_AUTO_UPDATE_CONFIG.updateCore,
-    updateCli: typeof value.updateCli === 'boolean' ? value.updateCli : DEFAULT_AUTO_UPDATE_CONFIG.updateCli,
+    updateResource: typeof value.updateResource === 'boolean'
+      ? value.updateResource
+      : DEFAULT_AUTO_UPDATE_CONFIG.updateResource,
+    warnOnFailure: typeof value.warnOnFailure === 'boolean'
+      ? value.warnOnFailure
+      : DEFAULT_AUTO_UPDATE_CONFIG.warnOnFailure,
   }
 }
 
@@ -163,11 +167,4 @@ export const normalizePreviewConfigDraft = (value: unknown): PreviewConfigDraft 
       ? normalizePreviewSnapshotInterval(value.snapshotIntervalSeconds)
       : DEFAULT_PREVIEW_CONFIG.snapshotIntervalSeconds,
   }
-}
-
-/** 校验自动更新时间是否为 00:00–23:59 的 `HH:MM`。 */
-export const isValidUpdateTime = (value: string): boolean => {
-  const match = /^(\d{2}):(\d{2})$/.exec(value)
-  if (!match) return false
-  return Number(match[1]) <= 23 && Number(match[2]) <= 59
 }

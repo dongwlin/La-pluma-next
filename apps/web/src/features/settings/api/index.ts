@@ -241,11 +241,8 @@ function mapResourceSource(value: unknown): Record<string, unknown> {
   const mirror = isRecord(source.mirrorchyan) ? source.mirrorchyan : {}
   const kind = source.source === 'mirrorchyan' || source.source === 'local' ? source.source : 'git'
   return {
-    autoUpdate: source.autoUpdate === true,
-    warnOnUpdateFailure: source.warnOnUpdateFailure === true,
     source: kind,
     git: {
-      backend: git.backend === 'libgit2' ? 'libgit2' : 'git',
       url: typeof git.url === 'string' ? git.url : '',
       branch: typeof git.branch === 'string' ? git.branch : null,
     },
@@ -267,18 +264,19 @@ export async function getResourceSource(signal?: AbortSignal): Promise<ApiRespon
 export async function saveResourceSource(config: Record<string, unknown>): Promise<ApiResponse> {
   const result = await mutateMaintenanceDocument(document => {
     const current = isRecord(document.resourceSource) ? document.resourceSource : {}
-    const currentGit = isRecord(current.git) ? current.git : {}
+    const currentGitRaw = isRecord(current.git) ? current.git : {}
+    const currentGit: Record<string, unknown> = { ...currentGitRaw }
+    delete currentGit.backend
     const currentMirror = isRecord(current.mirrorchyan) ? current.mirrorchyan : {}
     const next: Record<string, unknown> = {
       ...current,
-      autoUpdate: config.autoUpdate === true,
-      warnOnUpdateFailure: config.warnOnUpdateFailure === true,
       source: config.source === 'mirrorchyan' || config.source === 'local' ? config.source : 'git',
     }
+    delete next.autoUpdate
+    delete next.warnOnUpdateFailure
     if (isRecord(config.git)) {
       next.git = {
         ...currentGit,
-        ...(typeof config.git.backend === 'string' ? { backend: config.git.backend } : {}),
         ...(typeof config.git.url === 'string' ? { url: config.git.url } : {}),
         ...('branch' in config.git ? { branch: typeof config.git.branch === 'string' && config.git.branch.trim() ? config.git.branch.trim() : null } : {}),
       }
@@ -393,6 +391,8 @@ export async function setupAutoUpdate(config: AutoUpdateConfig): Promise<ApiResp
         ...previous,
         enabled: config.enabled === true,
         updateCore: config.updateCore !== false,
+        updateResource: config.updateResource === true,
+        warnOnFailure: config.warnOnFailure === true,
       },
     }
   })

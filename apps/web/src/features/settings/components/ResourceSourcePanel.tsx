@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { ConfigFieldCheckbox, ConfigFieldInput, ConfigFieldSelect } from './ConfigFieldControls'
-import SwitchSettingRow from './SwitchSettingRow'
 import { SETTINGS_CONFIG_RESOURCE_SOURCE_NOTICE_ID } from '@/shared/notifications'
 import { isRunStatusBusy, useStatusStore } from '@/features/runtime-status'
 import { useAutoSave } from '../hooks/useAutoSave'
@@ -8,9 +7,8 @@ import { useConfigDraftPanel } from '../hooks/useConfigDraftPanel'
 import { useSettingsResourceSource } from '../hooks/useSettingsResourceSource'
 import ConfigEditorCard from './ConfigEditorCard'
 import { DEFAULT_MIRRORCHYAN_CHECK_INTERVAL } from '../model/resourceSource'
-import { GIT_BACKENDS, RESOURCE_SOURCE_TYPES } from '../types'
+import { RESOURCE_SOURCE_TYPES } from '../types'
 import type {
-  GitBackend,
   ResourceSecretKind,
   ResourceSourceDraft,
   ResourceSourceType,
@@ -25,16 +23,6 @@ const SOURCE_LABELS: Record<ResourceSourceType, string> = {
 const SOURCE_OPTIONS = RESOURCE_SOURCE_TYPES.map(source => ({
   value: source,
   label: SOURCE_LABELS[source],
-}))
-
-const BACKEND_LABELS: Record<GitBackend, string> = {
-  git: 'git（系统命令）',
-  libgit2: 'libgit2（内置）',
-}
-
-const BACKEND_OPTIONS = GIT_BACKENDS.map(backend => ({
-  value: backend,
-  label: BACKEND_LABELS[backend],
 }))
 
 const describeCdk = (kind: ResourceSecretKind): string => {
@@ -145,16 +133,6 @@ export default function ResourceSourcePanel() {
 
       {draft.source === 'git' && (
         <>
-          <ConfigFieldSelect
-            id="resource-git-backend"
-            label="Git 后端"
-            value={draft.git.backend}
-            onValueChange={(value) => {
-              updateNow({ git: { ...draft.git, backend: value as GitBackend } })
-            }}
-            disabled={!loaded || runBusy}
-            items={BACKEND_OPTIONS}
-          />
           <ConfigFieldInput
             id="resource-git-url"
             label="Git 地址"
@@ -228,25 +206,6 @@ export default function ResourceSourcePanel() {
           />
         </>
       )}
-
-      <SwitchSettingRow
-        id="resource-auto-update"
-        label="自动更新资源"
-        checked={draft.autoUpdate}
-        onCheckedChange={(checked: boolean) => {
-          updateNow({ autoUpdate: checked })
-        }}
-        disabled={!loaded || runBusy}
-      />
-      <SwitchSettingRow
-        id="resource-warn-on-update-failure"
-        label="更新失败时告警"
-        checked={draft.warnOnUpdateFailure}
-        onCheckedChange={(checked: boolean) => {
-          updateNow({ warnOnUpdateFailure: checked })
-        }}
-        disabled={!loaded || runBusy}
-      />
     </ConfigEditorCard>
   )
 }

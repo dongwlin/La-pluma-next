@@ -48,14 +48,10 @@ export interface PreviewConfigDraft {
 export const RESOURCE_SOURCE_TYPES = ['git', 'local', 'mirrorchyan'] as const
 export type ResourceSourceType = (typeof RESOURCE_SOURCE_TYPES)[number]
 
-export const GIT_BACKENDS = ['git', 'libgit2'] as const
-export type GitBackend = (typeof GIT_BACKENDS)[number]
-
 /** 资源源凭据的形态；页面只回显形态，不回显明文。 */
 export type ResourceSecretKind = 'none' | 'prompt' | 'plain' | 'env' | 'command'
 
 export interface ResourceGitSource {
-  backend: GitBackend
   readonly url: string
   branch: string | null
 }
@@ -67,8 +63,6 @@ export interface ResourceMirrorChyanSource {
 
 /** 服务端资源源视图（来自 `/api/config/maintenance` 的 `resourceSource`）。 */
 export interface ResourceSourceConfig {
-  autoUpdate: boolean
-  warnOnUpdateFailure: boolean
   source: ResourceSourceType
   git: ResourceGitSource
   local?: { path: string }
@@ -79,11 +73,8 @@ export interface ResourceSourceConfig {
  * 页面草稿：CDK 留空时保留已保存的值，除非显式选择清除。
  */
 export interface ResourceSourceDraft {
-  autoUpdate: boolean
-  warnOnUpdateFailure: boolean
   source: ResourceSourceType
   git: {
-    backend: GitBackend
     url: string
     branch: string
   }
@@ -101,9 +92,9 @@ export interface ResourceSourceDraft {
 
 export interface AutoUpdateConfig {
   enabled: boolean
-  time: string
   updateCore: boolean
-  updateCli: boolean
+  updateResource: boolean
+  warnOnFailure: boolean
 }
 
 export type UpdateChannelScope = 'core' | 'cli'

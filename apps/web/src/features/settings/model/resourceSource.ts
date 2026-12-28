@@ -7,23 +7,19 @@ import {
 } from '@/shared/api'
 import { getResourceSource, saveResourceSource } from '../api'
 import type {
-  GitBackend,
   ResourceSecretKind,
   ResourceSourceDraft,
 } from '../types'
 import { ConfigDraftOwner, configValuesEqual } from './configDraftOwner'
 import type { ConfigDraftState, ConfigSaveOutcome, ConfigSnapshot } from './configDraftOwner'
-import { GIT_BACKENDS, RESOURCE_SOURCE_TYPES } from '../types'
+import { RESOURCE_SOURCE_TYPES } from '../types'
 import { settingsKeys } from './queryKeys'
 
 export const DEFAULT_MIRRORCHYAN_CHECK_INTERVAL = 600
 
 export const DEFAULT_RESOURCE_SOURCE_DRAFT: ResourceSourceDraft = {
-  autoUpdate: false,
-  warnOnUpdateFailure: false,
   source: 'git',
   git: {
-    backend: 'git',
     url: 'https://github.com/MaaAssistantArknights/MaaResource.git',
     branch: '',
   },
@@ -57,10 +53,6 @@ const isSecretKind = (value: unknown): value is ResourceSecretKind => (
   typeof value === 'string' && (SECRET_KINDS as readonly string[]).includes(value)
 )
 
-const isGitBackend = (value: unknown): value is GitBackend => (
-  typeof value === 'string' && (GIT_BACKENDS as readonly string[]).includes(value)
-)
-
 const isResourceSourceType = (value: unknown): value is ResourceSourceDraft['source'] => (
   typeof value === 'string' && (RESOURCE_SOURCE_TYPES as readonly string[]).includes(value)
 )
@@ -87,11 +79,8 @@ export const normalizeResourceSourceDraft = (value: unknown): ResourceSourceDraf
   const local = isRecord(value.local) ? value.local : {}
 
   return {
-    autoUpdate: value.autoUpdate === true,
-    warnOnUpdateFailure: value.warnOnUpdateFailure === true,
     source: value.source,
     git: {
-      backend: isGitBackend(git.backend) ? git.backend : 'git',
       url: typeof git.url === 'string' ? git.url : DEFAULT_RESOURCE_SOURCE_DRAFT.git.url,
       branch: typeof git.branch === 'string' ? git.branch : '',
     },
@@ -112,11 +101,8 @@ export const normalizeResourceSourceDraft = (value: unknown): ResourceSourceDraf
 export const buildResourceSourcePayload = (draft: ResourceSourceDraft): Record<string, unknown> => {
   const cdk = draft.mirrorchyan.cdk.trim()
   return {
-    autoUpdate: draft.autoUpdate,
-    warnOnUpdateFailure: draft.warnOnUpdateFailure,
     source: draft.source,
     git: {
-      backend: draft.git.backend,
       url: draft.git.url,
       branch: draft.git.branch || null,
     },

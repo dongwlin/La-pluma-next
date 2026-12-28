@@ -17,9 +17,6 @@ import {
 
 export const AUTO_UPDATE_STORAGE_KEY = 'autoUpdateConfig'
 
-export const INVALID_UPDATE_TIME_MESSAGE =
-  '更新时间格式无效，请输入 00:00 到 23:59 之间的时间'
-
 export interface AutoUpdateFeedback {
   readonly type: 'success' | 'error' | 'warning'
   readonly message: string
@@ -43,7 +40,6 @@ export type AutoUpdateSaveStatus =
   | 'saved'
   | 'superseded'
   | 'failed'
-  | 'invalid'
   | 'ignored'
 
 export interface AutoUpdateSaveOutcome {
@@ -192,9 +188,9 @@ export class AutoUpdateConfigOwner {
     const next = { ...this.state.draft, ...patch }
     if (
       next.enabled === this.state.draft.enabled
-      && next.time === this.state.draft.time
       && next.updateCore === this.state.draft.updateCore
-      && next.updateCli === this.state.draft.updateCli
+      && next.updateResource === this.state.draft.updateResource
+      && next.warnOnFailure === this.state.draft.warnOnFailure
     ) return
     this.touched = true
     this.revision += 1

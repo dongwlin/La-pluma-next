@@ -5,13 +5,11 @@ import {
   type Notify,
 } from '@/shared/notifications'
 import {
-  INVALID_UPDATE_TIME_MESSAGE,
   settingsAutoUpdateOwner,
   type AutoUpdateConfigOwner,
   type AutoUpdateConfigState,
   type AutoUpdateSaveOutcome,
 } from '../model/autoUpdateConfig'
-import { isValidUpdateTime } from '../model/configNormalization'
 import type { AutoUpdateConfig } from '../types'
 import { useAutoSave, type AutoSaveState } from './useAutoSave'
 
@@ -67,10 +65,6 @@ export function useSettingsAutoUpdate(
         id: SETTINGS_AUTO_UPDATE_NOTICE_ID,
         action: { label: '重试保存', onClick: () => { void retryRef.current() } },
       })
-    } else if (outcome.status === 'invalid') {
-      notifyNotice(outcome.feedback?.message ?? INVALID_UPDATE_TIME_MESSAGE, 'error', {
-        id: SETTINGS_AUTO_UPDATE_NOTICE_ID,
-      })
     } else if (outcome.status === 'saved' || outcome.status === 'superseded') {
       dismissNotice(SETTINGS_AUTO_UPDATE_NOTICE_ID)
     }
@@ -98,10 +92,6 @@ export function useSettingsAutoUpdate(
     },
     getState: getAutoSaveState,
     save: saveWithFeedback,
-    canSave: current => !current.draft.enabled || isValidUpdateTime(current.draft.time),
-    onBlocked: () => {
-      notifyNotice(INVALID_UPDATE_TIME_MESSAGE, 'error', { id: SETTINGS_AUTO_UPDATE_NOTICE_ID })
-    },
     saveBlocked: state.feedback?.type === 'error',
   })
 

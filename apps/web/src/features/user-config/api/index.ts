@@ -99,7 +99,9 @@ export async function saveUserConfig(configType: string, data: any): Promise<Api
           autoUpdate: {
             ...previous,
             enabled: input.enabled === true,
-            ...(typeof input.updateCore === 'boolean' ? { updateCore: input.updateCore } : {}),
+            updateCore: input.updateCore !== false,
+            updateResource: input.updateResource === true,
+            warnOnFailure: input.warnOnFailure === true,
           },
         }
       })
@@ -141,8 +143,8 @@ export async function loadUserConfig(configType: string, signal?: AbortSignal): 
       data: {
         enabled: autoUpdate.enabled === true,
         updateCore: autoUpdate.updateCore !== false,
-        updateCli: false,
-        time: '',
+        updateResource: autoUpdate.updateResource === true,
+        warnOnFailure: autoUpdate.warnOnFailure === true,
       },
       meta: result.meta,
     }

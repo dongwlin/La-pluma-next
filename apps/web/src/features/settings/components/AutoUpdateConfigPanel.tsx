@@ -42,8 +42,20 @@ export default function AutoUpdateConfigPanel() {
                 onCheckedChange={(checked: boolean) => applyUpdate({ updateCore: checked })}
                 label="更新 MaaCore"
               />
+              <ConfigFieldCheckbox
+                id="auto-update-resource"
+                checked={autoUpdate.updateResource}
+                onCheckedChange={(checked: boolean) => applyUpdate({ updateResource: checked })}
+                label="更新游戏资源"
+              />
+              <SwitchSettingRow
+                id="auto-update-warn-on-failure"
+                label="更新失败时通知"
+                checked={autoUpdate.warnOnFailure}
+                onCheckedChange={(checked: boolean) => applyUpdate({ warnOnFailure: checked })}
+              />
               <p className="text-xs leading-5 text-tertiary">
-                自动更新由服务端每 6 小时检查一次，仅在设备空闲且没有活动 Run 时触发；不再支持自定义时间与 MAA CLI 更新。
+                自动更新由服务端每 6 小时检查一次，仅在设备空闲且没有活动 Run 时触发；更新 MaaCore 时会同步更新游戏资源。组件更新失败时，若开启“更新失败时通知”，会向已启用的通知渠道发送提醒。
               </p>
             </div>
           </motion.div>

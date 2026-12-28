@@ -186,13 +186,10 @@ const configMaintenanceResource = {
   updatedAt: '2026-10-24T04:00:00+08:00',
   document: {
     coreChannel: 'stable',
-    autoUpdate: { enabled: true, time: '04:30', updateCore: true, updateCli: false },
+    autoUpdate: { enabled: true, updateCore: true, updateResource: true, warnOnFailure: true },
     resourceSource: {
-      autoUpdate: true,
-      warnOnUpdateFailure: true,
       source: 'git',
       git: {
-        backend: 'git',
         url: 'https://github.com/MaaAssistantArknights/MaaResource.git',
         branch: 'main',
       },
