@@ -135,30 +135,42 @@ function request(name, method, path, {
 
 async function waitForHealth(name, { scheme = 'http', insecure = false } = {}) {
   const deadline = Date.now() + 60_000
+  let lastError = ''
   while (Date.now() < deadline) {
-    const health = request(name, 'GET', '/health', { scheme, insecure })
-    if (health.status === 200 && health.body().includes('"status":"ok"')) return
+    try {
+      const health = request(name, 'GET', '/health', { scheme, insecure })
+      if (health.status === 200 && health.body().includes('"status":"ok"')) return
+      lastError = `unexpected /health response: ${health.status}`
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error)
+    }
     const running = docker(['inspect', '--format', '{{.State.Running}}', name])
     if (running.status !== 0 || running.stdout.trim() !== 'true') {
       throw new Error(`Container stopped before becoming healthy: ${running.stderr.trim()}`)
     }
     await setTimeout(500)
   }
-  throw new Error('Production container did not become healthy within 60 seconds')
+  throw new Error(`Production container did not become healthy within 60 seconds: ${lastError}`)
 }
 
 async function waitForRecoveryPage(name) {
   const deadline = Date.now() + 30_000
+  let lastError = ''
   while (Date.now() < deadline) {
-    const page = request(name, 'GET', '/')
-    if (page.status === 200 && page.body().includes('恢复模式')) return page
+    try {
+      const page = request(name, 'GET', '/')
+      if (page.status === 200 && page.body().includes('恢复模式')) return page
+      lastError = `unexpected recovery page response: ${page.status}`
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error)
+    }
     const running = docker(['inspect', '--format', '{{.State.Running}}', name])
     if (running.status !== 0 || running.stdout.trim() !== 'true') {
       throw new Error(`Container stopped before entering recovery mode: ${running.stderr.trim()}`)
     }
     await setTimeout(300)
   }
-  throw new Error('Container did not serve recovery page within 30 seconds')
+  throw new Error(`Container did not serve recovery page within 30 seconds: ${lastError}`)
 }
 
 function assertBasePathAssets(name, shellPath, { scheme = 'http', insecure = false } = {}) {
