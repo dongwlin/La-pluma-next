@@ -46,25 +46,29 @@ func (s *MaintenanceService) checkCoreUpdate(ctx context.Context, channel string
 	return check
 }
 
-func (s *MaintenanceService) checkResourceUpdate(ctx context.Context, sourceConfig map[string]any) MaintenanceComponentCheck {
-	current := ""
+func (s *MaintenanceService) currentResourceVersion() string {
 	if pointer, ok := readActivePointer(s.dataDir, resourceActivePointerFile); ok {
-		current = normalizeMaintenanceVersion(pointer.Version)
-	} else {
-		_, resourceDir, _, _ := s.runtimeDirs()
-		if strings.TrimSpace(resourceDir) != "" {
-			if version, err := s.port.ReadResourceVersion(resourceDir); err == nil {
-				current = normalizeMaintenanceVersion(version)
-			}
+		return normalizeMaintenanceVersion(pointer.Version)
+	}
+	_, resourceDir, _, _ := s.runtimeDirs()
+	if strings.TrimSpace(resourceDir) != "" {
+		if version, err := s.port.ReadResourceVersion(resourceDir); err == nil {
+			return normalizeMaintenanceVersion(version)
 		}
 	}
+	return ""
+}
+
+func (s *MaintenanceService) checkResourceUpdate(ctx context.Context, sourceConfig map[string]any) MaintenanceComponentCheck {
+	current := s.currentResourceVersion()
 	check := MaintenanceComponentCheck{CurrentVersion: current}
-	latest, err := s.port.CheckResourceVersion(ctx, sourceConfig)
+	latest, err := s.port.CheckResourceVersion(ctx, sourceConfig, current)
 	if err != nil {
 		check.Error = readableMaintenanceCheckError(err, "资源版本检查失败")
 		return check
 	}
 	latest = normalizeMaintenanceVersion(latest)
+	s.refreshResourceCheckMarker(sourceConfig, latest, current)
 	check.LatestVersion = latest
 	check.Available = latest != "" && (current == "" || latest != current)
 	return check

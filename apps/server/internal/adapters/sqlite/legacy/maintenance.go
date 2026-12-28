@@ -13,8 +13,7 @@ const officialResourceGitURL = "https://github.com/MaaAssistantArknights/MaaReso
 
 func (im *Importer) normalizeMaintenance() (map[string]any, error) {
 	autoUpdate := map[string]any{
-		"enabled":    false,
-		"updateCore": true,
+		"enabled": false, "updateCore": true, "updateResource": false, "warnOnFailure": false,
 	}
 	if path := filepath.Join(im.userConfigsDir(), "auto-update.json"); fileExists(path) {
 		obj, err := readJSONObject(path)
@@ -75,7 +74,7 @@ func (im *Importer) normalizeMaintenance() (map[string]any, error) {
 			im.Report.Drop("maa-config/cli.toml", "cli", "CLI self-update settings removed")
 		}
 		if resource, ok := doc["resource"].(map[string]any); ok {
-			cliUnknown = im.mergeResourceSource(resource, resourceSource)
+			cliUnknown = im.mergeResourceSource(resource, resourceSource, autoUpdate)
 		}
 		for key := range doc {
 			if key != "core" && key != "cli" && key != "resource" {
@@ -97,13 +96,10 @@ func (im *Importer) normalizeMaintenance() (map[string]any, error) {
 
 func defaultResourceSource() map[string]any {
 	return map[string]any{
-		"autoUpdate":          false,
-		"warnOnUpdateFailure": false,
-		"source":              "git",
+		"source": "git",
 		"git": map[string]any{
-			"backend": "git",
-			"branch":  nil,
-			"url":     officialResourceGitURL,
+			"branch": nil,
+			"url":    officialResourceGitURL,
 		},
 		"mirrorchyan": map[string]any{
 			"cdk":           false,
@@ -123,12 +119,12 @@ func normalizeCoreChannel(value string) string {
 	}
 }
 
-func (im *Importer) mergeResourceSource(resource map[string]any, target map[string]any) bool {
+func (im *Importer) mergeResourceSource(resource map[string]any, target map[string]any, autoUpdate map[string]any) bool {
 	if v, ok := resource["auto_update"].(bool); ok {
-		target["autoUpdate"] = v
+		autoUpdate["updateResource"] = v
 	}
 	if v, ok := resource["warn_on_update_failure"].(bool); ok {
-		target["warnOnUpdateFailure"] = v
+		autoUpdate["warnOnFailure"] = v
 	}
 	sourceTable, hasSource := resource["source"].(map[string]any)
 	remoteTable, hasRemote := resource["remote"].(map[string]any)
@@ -170,12 +166,8 @@ func (im *Importer) mergeResourceSource(resource map[string]any, target map[stri
 		}
 	}
 	if value, ok := read("backend"); ok {
-		if text, ok := value.(string); ok {
-			if strings.EqualFold(strings.TrimSpace(text), "libgit2") {
-				git["backend"] = "libgit2"
-			} else {
-				git["backend"] = "git"
-			}
+		if text, ok := value.(string); ok && strings.EqualFold(strings.TrimSpace(text), "libgit2") {
+			im.Report.Warn("cli.toml resource git backend libgit2 removed; system git used")
 		}
 	}
 	if value, ok := read("branch"); ok {

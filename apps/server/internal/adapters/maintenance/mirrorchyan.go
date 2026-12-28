@@ -28,7 +28,7 @@ func (p *Port) prepareMirrorChyan(ctx context.Context, sourceConfig map[string]a
 	if err != nil {
 		return "", "", "", err
 	}
-	versionName, downloadURL, err := p.mirrorChyanLatest(ctx, cdk)
+	versionName, downloadURL, err := p.mirrorChyanLatest(ctx, cdk, "")
 	if err != nil {
 		return "", "", "", err
 	}
@@ -117,32 +117,59 @@ func resolveMirrorChyanCDK(ctx context.Context, value any) (string, error) {
 	return "", errors.New("MirrorChyan CDK 未配置")
 }
 
-func (p *Port) mirrorChyanLatest(ctx context.Context, cdk string) (string, string, error) {
+func mirrorChyanSameVersion(left, right string) bool {
+	normalize := func(value string) string {
+		value = strings.TrimSpace(value)
+		return strings.TrimPrefix(strings.TrimPrefix(value, "v"), "V")
+	}
+	return normalize(left) != "" && strings.EqualFold(normalize(left), normalize(right))
+}
+
+func (p *Port) mirrorChyanLatest(ctx context.Context, cdk, currentVersion string) (string, string, error) {
+	current := strings.TrimSpace(currentVersion)
+	versionName, downloadURL, code, err := p.mirrorChyanLatestOnce(ctx, cdk, current)
+	if err != nil && current != "" && current != "0" && code != 0 {
+		fallbackVersion, fallbackURL, _, fallbackErr := p.mirrorChyanLatestOnce(ctx, cdk, "")
+		if fallbackErr == nil {
+			return fallbackVersion, fallbackURL, nil
+		}
+	}
+	if err != nil {
+		return "", "", err
+	}
+	return versionName, downloadURL, nil
+}
+
+func (p *Port) mirrorChyanLatestOnce(ctx context.Context, cdk, currentVersion string) (string, string, int64, error) {
 	endpoint, err := url.Parse(p.mirrorChyanAPIBase)
 	if err != nil {
-		return "", "", errors.New("MirrorChyan 接口配置无效")
+		return "", "", 0, errors.New("MirrorChyan 接口配置无效")
 	}
 	query := endpoint.Query()
-	query.Set("current_version", "0")
+	currentVersion = strings.TrimSpace(currentVersion)
+	if currentVersion == "" {
+		currentVersion = "0"
+	}
+	query.Set("current_version", currentVersion)
 	query.Set("cdk", cdk)
 	query.Set("user_agent", "lpn-server")
 	endpoint.RawQuery = query.Encode()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
 	if err != nil {
-		return "", "", errors.New("构造 MirrorChyan 请求失败")
+		return "", "", 0, errors.New("构造 MirrorChyan 请求失败")
 	}
 	request.Header.Set("User-Agent", "lpn-server")
 	response, err := p.apiClient.do(request)
 	if err != nil {
-		return "", "", errors.New("MirrorChyan 请求失败")
+		return "", "", 0, errors.New("MirrorChyan 请求失败")
 	}
 	defer response.Body.Close()
 	if response.StatusCode >= 300 && response.StatusCode < 400 {
-		return "", "", errors.New("MirrorChyan 接口不允许重定向")
+		return "", "", 0, errors.New("MirrorChyan 接口不允许重定向")
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, 64*1024))
 	if err != nil {
-		return "", "", errors.New("读取 MirrorChyan 响应失败")
+		return "", "", 0, errors.New("读取 MirrorChyan 响应失败")
 	}
 	var reply struct {
 		Code int64 `json:"code"`
@@ -152,26 +179,26 @@ func (p *Port) mirrorChyanLatest(ctx context.Context, cdk string) (string, strin
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &reply); err != nil {
-		return "", "", errors.New("MirrorChyan 响应格式无效")
+		return "", "", 0, errors.New("MirrorChyan 响应格式无效")
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return "", "", errors.New("MirrorChyan 接口返回失败")
+		return "", "", reply.Code, errors.New("MirrorChyan 接口返回失败")
 	}
 	if reply.Code != 0 {
-		return "", "", errors.New("MirrorChyan 返回错误码")
+		return "", "", reply.Code, errors.New("MirrorChyan 返回错误码")
 	}
 	if reply.Data == nil {
-		return "", "", errors.New("MirrorChyan 响应缺少数据")
+		return "", "", 0, errors.New("MirrorChyan 响应缺少数据")
 	}
 	versionName := strings.TrimSpace(reply.Data.VersionName)
 	downloadURL := strings.TrimSpace(reply.Data.URL)
 	if versionName == "" {
-		return "", "", errors.New("MirrorChyan 缺少资源版本")
+		return "", "", 0, errors.New("MirrorChyan 缺少资源版本")
 	}
-	if downloadURL == "" {
-		return "", "", errors.New("MirrorChyan 未返回下载地址")
+	if downloadURL == "" && !(currentVersion != "0" && mirrorChyanSameVersion(versionName, currentVersion)) {
+		return "", "", 0, errors.New("MirrorChyan 未返回下载地址")
 	}
-	return versionName, downloadURL, nil
+	return versionName, downloadURL, 0, nil
 }
 
 func extractResourceZip(ctx context.Context, archivePath, stagedDir string) error {

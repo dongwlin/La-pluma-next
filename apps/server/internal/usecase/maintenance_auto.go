@@ -61,9 +61,15 @@ func (s *MaintenanceService) autoUpdateTick(ctx context.Context) {
 		}
 		return
 	}
+	updateResource, _ := auto["updateResource"].(bool)
+	if !updateResource {
+		return
+	}
 	source, _ := document["resourceSource"].(map[string]any)
-	resourceAuto, _ := source["autoUpdate"].(bool)
-	if !resourceAuto {
+	if s.resourceCheckFresh(source, clock.NowMillis(s.clock)) {
+		if s.logger != nil {
+			s.logger.Info("auto resource update skipped: MirrorChyan check interval not reached")
+		}
 		return
 	}
 	if _, startErr := s.startJob("resource", "auto", "", "", "", CoreUpdateInput{}, cloneNotificationMap(source)); startErr != nil {
@@ -76,7 +82,9 @@ func (s *MaintenanceService) recordAutoError(ctx context.Context, message string
 	_ = s.mutateMaintenance(ctx, func(document map[string]any) {
 		settings, _ := document["autoUpdate"].(map[string]any)
 		if settings == nil {
-			settings = map[string]any{"enabled": false, "updateCore": true}
+			settings = map[string]any{
+				"enabled": false, "updateCore": true, "updateResource": false, "warnOnFailure": false,
+			}
 			document["autoUpdate"] = settings
 		}
 		settings["lastError"] = message

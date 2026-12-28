@@ -181,14 +181,20 @@ func (s *MaintenanceService) finishJob(jobID string, stage string, jobErr *Maint
 	if cancel != nil {
 		cancel()
 	}
+	warnOnFailure := false
 	_ = s.mutateMaintenance(context.Background(), func(document map[string]any) {
 		document["lastJob"] = jobMap(view)
-		if autoJob {
-			settings, _ := document["autoUpdate"].(map[string]any)
-			if settings == nil {
-				settings = map[string]any{"enabled": false, "updateCore": true}
-				document["autoUpdate"] = settings
+		settings, _ := document["autoUpdate"].(map[string]any)
+		if settings == nil {
+			settings = map[string]any{
+				"enabled": false, "updateCore": true, "updateResource": false, "warnOnFailure": false,
 			}
+			document["autoUpdate"] = settings
+		}
+		if flag, ok := settings["warnOnFailure"].(bool); ok {
+			warnOnFailure = flag
+		}
+		if autoJob {
 			if jobErr != nil {
 				settings["lastError"] = jobErr.Message
 				settings["lastErrorAt"] = now
@@ -203,6 +209,9 @@ func (s *MaintenanceService) finishJob(jobID string, stage string, jobErr *Maint
 		} else {
 			s.logger.Info("maintenance job finished", "jobId", jobID, "kind", view.Kind, "stage", stage)
 		}
+	}
+	if stage == MaintenanceStageFailed && warnOnFailure {
+		s.dispatchMaintenanceFailure(view)
 	}
 }
 

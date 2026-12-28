@@ -12,19 +12,26 @@ func DefaultMaintenanceDocument() map[string]any {
 	return map[string]any{
 		"coreChannel": "stable",
 		"resourceSource": map[string]any{
-			"autoUpdate":          false,
-			"warnOnUpdateFailure": false,
-			"source":              "git",
+			"source": "git",
 			"git": map[string]any{
-				"backend": "git", "branch": nil, "url": officialResourceGitURL,
+				"branch": nil, "url": officialResourceGitURL,
 			},
 			"mirrorchyan": map[string]any{
 				"cdk": false, "checkInterval": 600,
 			},
 		},
-		"autoUpdate": map[string]any{"enabled": false, "updateCore": true},
-		"lastJob":    nil,
+		"autoUpdate": map[string]any{
+			"enabled": false, "updateCore": true, "updateResource": false, "warnOnFailure": false,
+		},
+		"lastJob": nil,
 	}
+}
+
+type legacyAutoUpdateMigration struct {
+	hasUpdateResource bool
+	updateResource    bool
+	hasWarnOnFailure  bool
+	warnOnFailure     bool
 }
 
 func NormalizeMaintenanceDocument(raw map[string]any) (map[string]any, *fault.Error) {
@@ -38,12 +45,12 @@ func NormalizeMaintenanceDocument(raw map[string]any) (map[string]any, *fault.Er
 		channel = text
 	}
 	document["coreChannel"] = channel
-	resourceSource, sourceErr := normalizeResourceSource(document["resourceSource"])
+	resourceSource, legacyAuto, sourceErr := normalizeResourceSource(document["resourceSource"])
 	if sourceErr != nil {
 		return nil, sourceErr
 	}
 	document["resourceSource"] = resourceSource
-	autoUpdate, autoErr := normalizeAutoUpdateDocument(document["autoUpdate"])
+	autoUpdate, autoErr := normalizeAutoUpdateDocument(document["autoUpdate"], legacyAuto)
 	if autoErr != nil {
 		return nil, autoErr
 	}
@@ -56,50 +63,62 @@ func NormalizeMaintenanceDocument(raw map[string]any) (map[string]any, *fault.Er
 	return document, nil
 }
 
-func normalizeResourceSource(value any) (map[string]any, *fault.Error) {
+func normalizeResourceSource(value any) (map[string]any, legacyAutoUpdateMigration, *fault.Error) {
 	source := map[string]any{}
+	var legacy legacyAutoUpdateMigration
 	if value != nil {
 		parsed, ok := value.(map[string]any)
 		if !ok {
-			return nil, fault.Validation("/resourceSource", "validation.invalid_argument", "resourceSource 必须是对象")
+			return nil, legacy, fault.Validation("/resourceSource", "validation.invalid_argument", "resourceSource 必须是对象")
 		}
 		source = cloneNotificationMap(parsed)
 	}
-	for _, key := range []string{"autoUpdate", "warnOnUpdateFailure"} {
-		if raw, exists := source[key]; !exists || raw == nil {
-			source[key] = false
-		} else if _, ok := raw.(bool); !ok {
-			return nil, fault.Validation("/resourceSource/"+key, "validation.invalid_argument", key+" 必须是布尔值")
+	if raw, exists := source["autoUpdate"]; exists && raw != nil {
+		flag, ok := raw.(bool)
+		if !ok {
+			return nil, legacy, fault.Validation("/resourceSource/autoUpdate", "validation.invalid_argument", "autoUpdate 必须是布尔值")
 		}
+		legacy.hasUpdateResource = true
+		legacy.updateResource = flag
 	}
+	delete(source, "autoUpdate")
+	if raw, exists := source["warnOnUpdateFailure"]; exists && raw != nil {
+		flag, ok := raw.(bool)
+		if !ok {
+			return nil, legacy, fault.Validation("/resourceSource/warnOnUpdateFailure", "validation.invalid_argument", "warnOnUpdateFailure 必须是布尔值")
+		}
+		legacy.hasWarnOnFailure = true
+		legacy.warnOnFailure = flag
+	}
+	delete(source, "warnOnUpdateFailure")
 	kind := "git"
 	if raw, exists := source["source"]; exists && raw != nil {
 		text, ok := raw.(string)
 		if !ok || (text != "git" && text != "mirrorchyan" && text != "local") {
-			return nil, fault.Validation("/resourceSource/source", "validation.invalid_argument", "source 必须是 git、mirrorchyan 或 local")
+			return nil, legacy, fault.Validation("/resourceSource/source", "validation.invalid_argument", "source 必须是 git、mirrorchyan 或 local")
 		}
 		kind = text
 	}
 	source["source"] = kind
 	git, gitErr := normalizeResourceGit(source["git"])
 	if gitErr != nil {
-		return nil, gitErr
+		return nil, legacy, gitErr
 	}
 	source["git"] = git
 	mirror, mirrorErr := normalizeResourceMirrorChyan(source["mirrorchyan"])
 	if mirrorErr != nil {
-		return nil, mirrorErr
+		return nil, legacy, mirrorErr
 	}
 	source["mirrorchyan"] = mirror
 	if rawLocal, exists := source["local"]; exists && rawLocal != nil {
 		local, ok := rawLocal.(map[string]any)
 		if !ok {
-			return nil, fault.Validation("/resourceSource/local", "validation.invalid_argument", "local 必须是对象")
+			return nil, legacy, fault.Validation("/resourceSource/local", "validation.invalid_argument", "local 必须是对象")
 		}
 		cloned := cloneNotificationMap(local)
 		if rawPath, exists := cloned["path"]; exists && rawPath != nil {
 			if _, ok := rawPath.(string); !ok {
-				return nil, fault.Validation("/resourceSource/local/path", "validation.invalid_argument", "path 必须是字符串")
+				return nil, legacy, fault.Validation("/resourceSource/local/path", "validation.invalid_argument", "path 必须是字符串")
 			}
 		}
 		source["local"] = cloned
@@ -108,20 +127,20 @@ func normalizeResourceSource(value any) (map[string]any, *fault.Error) {
 		local, _ := source["local"].(map[string]any)
 		path, _ := local["path"].(string)
 		if strings.TrimSpace(path) == "" {
-			return nil, fault.Validation("/resourceSource/local/path", "validation.invalid_argument", "本地资源源需要填写 path")
+			return nil, legacy, fault.Validation("/resourceSource/local/path", "validation.invalid_argument", "本地资源源需要填写 path")
 		}
 	}
 	if kind == "git" {
 		url, _ := git["url"].(string)
 		if strings.TrimSpace(url) == "" {
-			return nil, fault.Validation("/resourceSource/git/url", "validation.invalid_argument", "Git 资源源需要填写 url")
+			return nil, legacy, fault.Validation("/resourceSource/git/url", "validation.invalid_argument", "Git 资源源需要填写 url")
 		}
 	}
-	return source, nil
+	return source, legacy, nil
 }
 
 func normalizeResourceGit(value any) (map[string]any, *fault.Error) {
-	git := map[string]any{"backend": "git", "branch": nil, "url": officialResourceGitURL}
+	git := map[string]any{"branch": nil, "url": officialResourceGitURL}
 	if value != nil {
 		parsed, ok := value.(map[string]any)
 		if !ok {
@@ -131,14 +150,7 @@ func normalizeResourceGit(value any) (map[string]any, *fault.Error) {
 			git[key] = raw
 		}
 	}
-	if backend, exists := git["backend"]; exists && backend != nil {
-		text, ok := backend.(string)
-		if !ok || (text != "git" && text != "libgit2") {
-			return nil, fault.Validation("/resourceSource/git/backend", "validation.invalid_argument", "backend 必须是 git 或 libgit2")
-		}
-	} else {
-		git["backend"] = "git"
-	}
+	delete(git, "backend")
 	if url, exists := git["url"]; !exists || url == nil {
 		git["url"] = officialResourceGitURL
 	} else if text, ok := url.(string); !ok || strings.TrimSpace(text) == "" {
@@ -208,18 +220,33 @@ func validateMirrorChyanSecretShape(value any) *fault.Error {
 	return fault.Validation("/resourceSource/mirrorchyan/cdk", "validation.invalid_argument", "cdk 必须是 false、字符串、{env} 或 {cmd}")
 }
 
-func normalizeAutoUpdateDocument(value any) (map[string]any, *fault.Error) {
-	settings := map[string]any{"enabled": false, "updateCore": true}
+func normalizeAutoUpdateDocument(value any, legacy legacyAutoUpdateMigration) (map[string]any, *fault.Error) {
+	parsed := map[string]any{}
 	if value != nil {
-		parsed, ok := value.(map[string]any)
+		document, ok := value.(map[string]any)
 		if !ok {
 			return nil, fault.Validation("/autoUpdate", "validation.invalid_argument", "autoUpdate 必须是对象")
 		}
-		for key, raw := range parsed {
+		parsed = cloneNotificationMap(document)
+	}
+	settings := map[string]any{}
+	for key, raw := range parsed {
+		switch key {
+		case "time", "updateCli", "warnOnUpdateFailure":
+			continue
+		default:
 			settings[key] = raw
 		}
 	}
-	for _, key := range []string{"enabled", "updateCore"} {
+	aliasWarn, hasAliasWarn := false, false
+	if raw, exists := parsed["warnOnUpdateFailure"]; exists && raw != nil {
+		flag, ok := raw.(bool)
+		if !ok {
+			return nil, fault.Validation("/autoUpdate/warnOnUpdateFailure", "validation.invalid_argument", "warnOnUpdateFailure 必须是布尔值")
+		}
+		aliasWarn, hasAliasWarn = flag, true
+	}
+	for _, key := range []string{"enabled", "updateCore", "updateResource", "warnOnFailure"} {
 		if raw, exists := settings[key]; exists && raw != nil {
 			if _, ok := raw.(bool); !ok {
 				return nil, fault.Validation("/autoUpdate/"+key, "validation.invalid_argument", key+" 必须是布尔值")
@@ -231,6 +258,23 @@ func normalizeAutoUpdateDocument(value any) (map[string]any, *fault.Error) {
 	}
 	if _, exists := settings["updateCore"]; !exists || settings["updateCore"] == nil {
 		settings["updateCore"] = true
+	}
+	if _, exists := settings["updateResource"]; !exists || settings["updateResource"] == nil {
+		if legacy.hasUpdateResource {
+			settings["updateResource"] = legacy.updateResource
+		} else {
+			settings["updateResource"] = false
+		}
+	}
+	if _, exists := settings["warnOnFailure"]; !exists || settings["warnOnFailure"] == nil {
+		switch {
+		case hasAliasWarn:
+			settings["warnOnFailure"] = aliasWarn
+		case legacy.hasWarnOnFailure:
+			settings["warnOnFailure"] = legacy.warnOnFailure
+		default:
+			settings["warnOnFailure"] = false
+		}
 	}
 	if raw, exists := settings["lastError"]; exists && raw != nil {
 		if _, ok := raw.(string); !ok {

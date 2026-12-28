@@ -183,6 +183,7 @@ func (s *RunService) InterruptActive(ctx context.Context, source, reason string)
 			Ts: now, Level: "error", Source: "app", RunID: item.ID, Msg: "run interrupted by engine fault",
 			Fields: map[string]any{"source": source},
 		})
+		s.dispatchStoredRunNotification(*item, run.StateInterrupted, errorInfo, now)
 	}
 }
 

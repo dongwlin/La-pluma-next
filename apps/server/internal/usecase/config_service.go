@@ -56,6 +56,19 @@ func (s *ConfigService) Get(ctx context.Context, namespace string) (SettingRecor
 	if !found {
 		return SettingRecord{}, fault.NotFound("config.namespace_not_found", "配置不存在", "尚未写入该配置类型")
 	}
+	if namespace == "maintenance" {
+		if object, ok := decodeObject(record.DocumentJSON); ok {
+			normalized, normalizeErr := NormalizeMaintenanceDocument(object)
+			if normalizeErr != nil {
+				return SettingRecord{}, fault.Internal("维护配置损坏")
+			}
+			encoded, encodeErr := json.Marshal(normalized)
+			if encodeErr != nil {
+				return SettingRecord{}, fault.Internal("序列化维护配置失败")
+			}
+			record.DocumentJSON = encoded
+		}
+	}
 	return record, nil
 }
 

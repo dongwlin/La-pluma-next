@@ -369,4 +369,8 @@ func (s *RunService) finalizeRun(ctx context.Context, item run.Run, snapshot Run
 		Ts: now, Level: level, Source: "app", RunID: item.ID, Msg: "run finished",
 		Fields: map[string]any{"state": string(target), "completion": string(completion), "planId": snapshot.PlanID},
 	})
+	if target != run.StateStopped {
+		result := buildTerminalResult(snapshot, steps, completion, target, info, item.StartedAtMs, now)
+		s.dispatchRunNotification(item.ID, snapshot, result, target, info)
+	}
 }

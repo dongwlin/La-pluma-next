@@ -31,7 +31,10 @@ func (s *RunService) failQueuedRunWithoutRead(ctx context.Context, runID string,
 			Ts: now, Level: "error", Source: "app", RunID: runID,
 			Msg: "queued run failure persist failed", Fields: map[string]any{"error": err.Error()},
 		})
+		return
 	}
+	result := buildTerminalResult(RunInputSnapshot{}, nil, run.CompletionNone, run.StateFailed, info, nil, now)
+	s.dispatchRunNotification(runID, RunInputSnapshot{}, result, run.StateFailed, info)
 }
 
 func (s *RunService) failDynamicExpansion(ctx context.Context, runID string, snapshot RunInputSnapshot, steps []run.Step, index int, info *run.ErrorInfo, now int64) {

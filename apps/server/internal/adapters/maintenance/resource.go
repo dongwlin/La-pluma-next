@@ -63,7 +63,7 @@ func (p *Port) ReadResourceVersion(root string) (string, error) {
 	return readResourceVersionFile(filepath.Join(sourceDir, "version.json"))
 }
 
-func (p *Port) CheckResourceVersion(ctx context.Context, sourceConfig map[string]any) (string, error) {
+func (p *Port) CheckResourceVersion(ctx context.Context, sourceConfig map[string]any, currentVersion string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", errors.New("资源版本检查已取消")
 	}
@@ -79,7 +79,7 @@ func (p *Port) CheckResourceVersion(ctx context.Context, sourceConfig map[string
 		if err != nil {
 			return "", err
 		}
-		versionName, _, err := p.mirrorChyanLatest(ctx, cdk)
+		versionName, _, err := p.mirrorChyanLatest(ctx, cdk, currentVersion)
 		if err != nil {
 			return "", err
 		}

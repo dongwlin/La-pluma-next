@@ -125,6 +125,8 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	}
 	logStore.Prune(c.Now().UnixMilli(), int64(7*24*time.Hour/time.Millisecond), 500<<20)
 	logsService := usecase.NewLogsService(logsBuffer, logStore)
+	notificationService := usecase.NewNotificationService(store, c, logger)
+	notifyadapter.RegisterChannels(notificationService)
 	core := openCore(cfg, p.DataDir, logger)
 	resourceRoot := resolveResourceRoot(cfg.ResourceDir, cfg.CoreDir)
 	referenceStore := files.NewReferenceStore(cfg.DataDir, resourceRoot)
@@ -134,6 +136,7 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	runService.SetTaskParamResolver(files.NewTaskResolver(cfg.ResolvedMAAConfigDir()))
 	runService.SetDataService(dataService)
 	runService.SetCopilotProgress(store)
+	runService.SetNotifier(notificationService)
 	if _, recoverErr := runService.RecoverStartup(ctx); recoverErr != nil {
 		return errors.New(recoverErr.Error())
 	}
@@ -166,8 +169,6 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	copilotService := usecase.NewCopilotService(prts.NewClient(cfg.PRTSBaseURL), referenceStore, store, store, files.NewCopilotFileStore(cfg.DataDir))
 	copilotService.SetSnapshots(store)
 	infrastService := usecase.NewInfrastService(files.NewInfrastFileStore(cfg.ResolvedMAAConfigDir()))
-	notificationService := usecase.NewNotificationService(store, c, logger)
-	notifyadapter.RegisterChannels(notificationService)
 	maintenanceService := usecase.NewMaintenanceService(
 		store, maintenanceadapter.New(maintenanceadapter.Options{}), c, logger,
 		usecase.MaintenanceOptions{
@@ -177,6 +178,7 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 		},
 	)
 	maintenanceService.SetRunRepository(store)
+	maintenanceService.SetNotifier(notificationService)
 	reloader := &maintenanceReloader{
 		core: core, runs: runService, device: deviceService,
 		references: referenceStore, assets: assetStore,

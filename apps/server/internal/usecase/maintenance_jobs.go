@@ -279,6 +279,12 @@ func (s *MaintenanceService) runCoreJob(state *maintenanceJobState) {
 	}
 
 	s.SetRuntimeDirs(coreTarget, resourcePlan.resourceRoot)
+	if resourcePlan.resourceTarget != "" {
+		if document, _, _, docErr := s.maintenanceDocument(ctx); docErr == nil {
+			sourceConfig, _ := document["resourceSource"].(map[string]any)
+			s.refreshResourceCheckMarker(sourceConfig, resourcePlan.resourceVersion, resourcePlan.resourceVersion)
+		}
+	}
 	s.finishJob(jobID, MaintenanceStageSucceeded, nil)
 }
 
@@ -340,6 +346,22 @@ func (s *MaintenanceService) runResourceJob(state *maintenanceJobState) {
 	if ctx.Err() != nil {
 		s.finishJob(jobID, MaintenanceStageCanceled, nil)
 		return
+	}
+	mirrorChyan := resourceSourceKind(state.resourceConfig) == "mirrorchyan"
+	if mirrorChyan {
+		current := s.currentResourceVersion()
+		latest, checkErr := s.port.CheckResourceVersion(ctx, state.resourceConfig, current)
+		if checkErr != nil {
+			s.failJobUnlessCanceled(ctx, jobID, "maintenance.resource_update_failed", "资源同步下载或结构校验失败")
+			return
+		}
+		latest = normalizeMaintenanceVersion(latest)
+		if current != "" && latest == current && state.job.SHA256 == "" {
+			s.refreshResourceCheckMarker(state.resourceConfig, latest, current)
+			s.setStage(jobID, MaintenanceStageVerifying, func(job *MaintenanceJobView) { job.Version = latest })
+			s.finishJob(jobID, MaintenanceStageSucceeded, nil)
+			return
+		}
 	}
 	progress := func(percent int) { s.updateProgress(jobID, percent) }
 	prepared, prepareErr := s.port.PrepareResource(ctx, state.resourceConfig, filepath.Join(s.dataDir, "resource-versions"), state.job.SHA256, progress)
@@ -446,5 +468,8 @@ func (s *MaintenanceService) runResourceJob(state *maintenanceJobState) {
 		return
 	}
 	s.SetRuntimeDirs(coreDir, target)
+	if mirrorChyan {
+		s.refreshResourceCheckMarker(state.resourceConfig, version, version)
+	}
 	s.finishJob(jobID, MaintenanceStageSucceeded, nil)
 }

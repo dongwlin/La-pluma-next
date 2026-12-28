@@ -42,12 +42,14 @@ type MaintenanceService struct {
 	reloader         MaintenanceReloader
 	coreVersion      func() string
 
-	mu          sync.Mutex
-	active      *maintenanceJobState
-	ctx         context.Context
-	cancel      context.CancelFunc
-	wg          sync.WaitGroup
-	autoStarted bool
+	mu              sync.Mutex
+	active          *maintenanceJobState
+	ctx             context.Context
+	cancel          context.CancelFunc
+	wg              sync.WaitGroup
+	autoStarted     bool
+	notifier        NotificationSender
+	failureNotified map[string]struct{}
 }
 
 func NewMaintenanceService(store SettingsRepository, port MaintenancePort, c clock.Clock, logger *slog.Logger, opts MaintenanceOptions) *MaintenanceService {
@@ -142,6 +144,10 @@ func (s *MaintenanceService) recoverStartup(ctx context.Context) {
 		return
 	}
 	now := clock.NowMillis(s.clock)
+	warnOnFailure := false
+	if auto, ok := document["autoUpdate"].(map[string]any); ok {
+		warnOnFailure, _ = auto["warnOnFailure"].(bool)
+	}
 	switch {
 	case job.Stage == MaintenanceStageReloading:
 		if s.reloadCommitted(job) {
@@ -155,22 +161,34 @@ func (s *MaintenanceService) recoverStartup(ctx context.Context) {
 			}
 			break
 		}
+		previousStage := job.Stage
 		job.Stage = MaintenanceStageFailed
 		job.Error = &MaintenanceJobError{Code: "maintenance.interrupted", Message: "更新任务在完成前被中断，未自动重试"}
 		job.UpdatedAt = isoMillis(now)
 		job.FinishedAt = isoMillis(now)
 		document["lastJob"] = jobMap(job)
-		if s.writeMaintenanceDocument(ctx, document, revision, found) && s.logger != nil {
-			s.logger.Warn("recovered interrupted maintenance job as failed", "jobId", job.ID, "previousStage", job.Stage)
+		if s.writeMaintenanceDocument(ctx, document, revision, found) {
+			if s.logger != nil {
+				s.logger.Warn("recovered interrupted maintenance job as failed", "jobId", job.ID, "previousStage", previousStage)
+			}
+			if warnOnFailure {
+				s.dispatchMaintenanceFailure(job)
+			}
 		}
 	case maintenanceStageInProgress(job.Stage):
+		previousStage := job.Stage
 		job.Stage = MaintenanceStageFailed
 		job.Error = &MaintenanceJobError{Code: "maintenance.interrupted", Message: "更新任务在完成前被中断，未自动重试"}
 		job.UpdatedAt = isoMillis(now)
 		job.FinishedAt = isoMillis(now)
 		document["lastJob"] = jobMap(job)
-		if s.writeMaintenanceDocument(ctx, document, revision, found) && s.logger != nil {
-			s.logger.Warn("recovered interrupted maintenance job as failed", "jobId", job.ID, "previousStage", job.Stage)
+		if s.writeMaintenanceDocument(ctx, document, revision, found) {
+			if s.logger != nil {
+				s.logger.Warn("recovered interrupted maintenance job as failed", "jobId", job.ID, "previousStage", previousStage)
+			}
+			if warnOnFailure {
+				s.dispatchMaintenanceFailure(job)
+			}
 		}
 	case job.Stage == MaintenanceStageRestarting:
 		job.Stage = MaintenanceStageSucceeded

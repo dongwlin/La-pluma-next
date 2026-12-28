@@ -113,7 +113,7 @@ type MaintenancePort interface {
 	ExtractCoreArchive(ctx context.Context, archivePath, destDir string) error
 	VerifyCore(ctx context.Context, coreDir, resourceDir string) (string, error)
 	PrepareResource(ctx context.Context, sourceConfig map[string]any, stagingParent, expectedSHA256 string, progress MaintenanceProgressFunc) (ResourcePrepared, error)
-	CheckResourceVersion(ctx context.Context, sourceConfig map[string]any) (string, error)
+	CheckResourceVersion(ctx context.Context, sourceConfig map[string]any, currentVersion string) (string, error)
 	ReadResourceVersion(root string) (string, error)
 }
 

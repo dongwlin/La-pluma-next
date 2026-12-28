@@ -75,6 +75,7 @@ type RunService struct {
 	data     *DataService
 	dataDir  string
 	progress CopilotProgressRepository
+	notifier NotificationSender
 
 	mu          sync.Mutex
 	queue       []queueEntry
@@ -98,6 +99,10 @@ type RunService struct {
 	waiterAt int
 
 	createMu sync.Mutex
+
+	notifyMu     sync.Mutex
+	notifiedRuns map[string]struct{}
+	notifyOrder  []string
 }
 
 func NewRunService(repo RunRepository, profiles ProfileRepository, settings SettingsRepository, core CorePort, c clock.Clock, logger *slog.Logger, logs *LogsService) *RunService {
@@ -179,6 +184,16 @@ func (s *RunService) RecoverStartup(ctx context.Context) ([]RecoveredRun, *fault
 	}
 	if s.logger != nil && len(recovered) > 0 {
 		s.logger.Warn("recovered unfinished runs as interrupted", "count", len(recovered))
+	}
+	if len(recovered) > 0 && s.notifierPort() != nil {
+		info := &run.ErrorInfo{Code: "execution.interrupted", Message: "服务重启前执行尚未结束，已标记为中断且不会自动续跑", Retryable: false}
+		for _, recoveredItem := range recovered {
+			item, getErr := s.repo.GetRun(ctx, recoveredItem.ID)
+			if getErr != nil {
+				continue
+			}
+			s.dispatchStoredRunNotification(*item, run.StateInterrupted, info, clock.NowMillis(s.clock))
+		}
 	}
 	return recovered, nil
 }

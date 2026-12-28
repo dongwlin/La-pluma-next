@@ -296,6 +296,8 @@ func (s *RunService) SkipRun(ctx context.Context, runID string) (RunView, *fault
 		if updateErr != nil {
 			return RunView{}, fault.Internal("跳过步骤失败")
 		}
+		result := buildTerminalResult(snapshot, execSnapshot.Steps, completion, state, nil, item.StartedAtMs, now)
+		s.dispatchRunNotification(runID, snapshot, result, state, nil)
 		updated, getErr := s.repo.GetRun(ctx, runID)
 		if getErr != nil {
 			return RunView{}, fault.Internal("读取 Run 失败")
