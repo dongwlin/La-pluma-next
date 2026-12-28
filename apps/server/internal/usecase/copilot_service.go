@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
 )
@@ -13,6 +15,10 @@ type PRTSClient interface {
 	Query(ctx context.Context, params map[string]string) (map[string]any, error)
 	Copilot(ctx context.Context, id string) (map[string]any, error)
 	Set(ctx context.Context, id string) (map[string]any, error)
+}
+
+type PRTSLevelsClient interface {
+	Levels(ctx context.Context) (any, error)
 }
 
 type CopilotSavedFile struct {
@@ -33,7 +39,10 @@ type CopilotService struct {
 	progress  CopilotProgressRepository
 	files     CopilotFileWriter
 	snapshots RecognitionRepository
-	clock     interface{}
+
+	stageMu        sync.Mutex
+	stageEntries   []CopilotStageCatalogEntry
+	stageFetchedAt time.Time
 }
 
 func NewCopilotService(prts PRTSClient, catalog GameDataCatalog, profiles ProfileRepository, progress CopilotProgressRepository, files CopilotFileWriter) *CopilotService {
@@ -159,6 +168,19 @@ type CopilotImportView struct {
 	Stage   string `json:"stage"`
 }
 
+type CopilotSetProgressResetView struct {
+	SetID     string `json:"setId"`
+	ProfileID string `json:"profileId"`
+}
+
+type CopilotStageCatalogEntry struct {
+	StageID  string `json:"stageId"`
+	Code     string `json:"code"`
+	Name     string `json:"name"`
+	Category string `json:"category"`
+	Zone     string `json:"zone"`
+}
+
 func copilotUpstreamError(action string, err error) *fault.Error {
 	failure := fault.New(502, "upstream.prts_unavailable", "作业站暂不可用", action+"失败")
 	failure.Retryable = true
@@ -184,18 +206,26 @@ func copilotNotFoundError(message string) *fault.Error {
 	return fault.NotFound("copilot.not_found", "作业不存在", message)
 }
 
-func parseCopilotID(raw string) (string, *fault.Error) {
+func normalizeCopilotNumericID(raw string) (string, bool) {
 	trimmed := strings.TrimSpace(raw)
 	trimmed = strings.TrimPrefix(trimmed, "prts://")
 	trimmed = strings.TrimPrefix(trimmed, "maa://")
 	trimmed = strings.TrimPrefix(trimmed, "s")
 	if trimmed == "" {
-		return "", fault.Validation("/id", "validation.invalid_argument", "作业 id 必须是数字")
+		return "", false
 	}
 	for _, ch := range trimmed {
 		if ch < '0' || ch > '9' {
-			return "", fault.Validation("/id", "validation.invalid_argument", "作业 id 必须是数字")
+			return "", false
 		}
+	}
+	return trimmed, true
+}
+
+func parseCopilotID(raw string) (string, *fault.Error) {
+	trimmed, ok := normalizeCopilotNumericID(raw)
+	if !ok {
+		return "", fault.Validation("/id", "validation.invalid_argument", "作业 id 必须是数字")
 	}
 	return trimmed, nil
 }
@@ -269,12 +299,18 @@ func (s *CopilotService) Search(ctx context.Context, query CopilotSearchQuery) (
 	if orderBy != "latest" && orderBy != "views" {
 		orderBy = "hot"
 	}
+	upstreamOrderBy := "hot"
+	if orderBy == "latest" {
+		upstreamOrderBy = "id"
+	} else if orderBy == "views" {
+		upstreamOrderBy = "views"
+	}
 	stageID, stageErr := s.resolveSearchStage(ctx, query.Stage)
 	if stageErr != nil {
 		return CopilotSearchResult{}, stageErr
 	}
 	params := map[string]string{
-		"page": formatInt(query.Page), "limit": formatInt(query.Limit), "order_by": orderBy,
+		"page": formatInt(query.Page), "limit": formatInt(query.Limit), "order_by": upstreamOrderBy,
 	}
 	if keyword := strings.TrimSpace(query.Query); keyword != "" {
 		params["document"] = keyword

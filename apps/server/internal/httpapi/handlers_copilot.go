@@ -78,6 +78,37 @@ func (a *API) handleCopilotSetGet(ctx context.Context, in *copilotSetGetInput) (
 	return &copilotSetGetOutput{Body: view}, nil
 }
 
+type copilotsStagesInput struct{}
+
+type copilotsStagesOutput struct {
+	Body []usecase.CopilotStageCatalogEntry
+}
+
+func (a *API) handleCopilotsStages(ctx context.Context, _ *copilotsStagesInput) (*copilotsStagesOutput, error) {
+	entries, err := a.deps.CopilotService.Stages(ctx)
+	if err != nil {
+		return nil, ProblemFromFault(err)
+	}
+	return &copilotsStagesOutput{Body: entries}, nil
+}
+
+type copilotSetResetProgressInput struct {
+	ID        string `path:"id"`
+	ProfileID string `query:"profileId"`
+}
+
+type copilotSetResetProgressOutput struct {
+	Body usecase.CopilotSetProgressResetView
+}
+
+func (a *API) handleCopilotSetResetProgress(ctx context.Context, in *copilotSetResetProgressInput) (*copilotSetResetProgressOutput, error) {
+	view, err := a.deps.CopilotService.ResetSetProgress(ctx, in.ID, strings.TrimSpace(in.ProfileID))
+	if err != nil {
+		return nil, ProblemFromFault(err)
+	}
+	return &copilotSetResetProgressOutput{Body: view}, nil
+}
+
 type CopilotImportBody struct {
 	Name    string `json:"name,omitempty"`
 	Content string `json:"content"`

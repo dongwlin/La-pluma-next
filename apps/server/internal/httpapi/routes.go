@@ -374,6 +374,20 @@ func (a *API) registerOperations() error {
 		return err
 	}
 	if err := registerOp(a, operationConfig{
+		OperationID: "copilots-stages-list", Method: http.MethodGet, Path: "/api/copilots/stages",
+		Summary: "读取 PRTS Copilot 关卡目录", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusUnprocessableEntity, http.StatusBadGateway},
+	}, a.handleCopilotsStages); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "copilot-sets-reset-progress", Method: http.MethodPost, Path: "/api/copilot-sets/{id}/reset-progress",
+		Summary: "重置 Copilot 作业集进度", Role: config.RoleAdmin, Safety: "admin", Idempotency: "idempotent",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusInternalServerError},
+	}, a.handleCopilotSetResetProgress); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
 		OperationID: "copilots-import", Method: http.MethodPost, Path: "/api/copilots/import",
 		Summary: "导入本地 Copilot 作业文件", Role: config.RoleAdmin, Safety: "admin", Idempotency: "none",
 		DefaultStatus: http.StatusOK,

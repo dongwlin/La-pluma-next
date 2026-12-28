@@ -208,11 +208,33 @@ func navigationStageFromContent(parsed parsedCopilotContent) string {
 	return parsed.StageName
 }
 
-func stageFromCode(code string) string {
-	if strings.Contains(code, "-") {
-		return code
+func lookupLocalStage(stages []GameDataStage, input string) (GameDataStage, bool) {
+	raw := strings.TrimSpace(input)
+	if raw == "" {
+		return GameDataStage{}, false
 	}
-	return code
+	for _, stage := range stages {
+		if strings.EqualFold(stage.StageID, raw) {
+			return stage, true
+		}
+	}
+	normalizedCode := strings.ToUpper(normalizeCopilotStageCode(raw))
+	for _, stage := range stages {
+		if stage.Code != "" && strings.ToUpper(normalizeCopilotStageCode(stage.Code)) == normalizedCode {
+			return stage, true
+		}
+	}
+	return GameDataStage{}, false
+}
+
+func resolveImportStageCode(content parsedCopilotContent, stageID string, stages []GameDataStage) string {
+	if stage, ok := lookupLocalStage(stages, stageID); ok && stage.Code != "" {
+		return stage.Code
+	}
+	if match := copilotTitleStagePattern.FindString(content.Title); match != "" {
+		return match
+	}
+	return stageID
 }
 
 func matchLocalStage(stages []GameDataStage, input string) (GameDataStage, string) {

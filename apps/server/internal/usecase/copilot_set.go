@@ -144,6 +144,27 @@ func (s *CopilotService) GetSet(ctx context.Context, rawID, raidInput, profileID
 	return view, nil
 }
 
+func (s *CopilotService) ResetSetProgress(ctx context.Context, rawID, profileIDInput string) (CopilotSetProgressResetView, *fault.Error) {
+	setID, idErr := parseCopilotID(rawID)
+	if idErr != nil {
+		return CopilotSetProgressResetView{}, idErr
+	}
+	if s.progress == nil {
+		return CopilotSetProgressResetView{}, fault.Internal("作业进度存储不可用")
+	}
+	if s.profiles == nil {
+		return CopilotSetProgressResetView{}, fault.Internal("执行配置读取不可用")
+	}
+	profileItem, profileErr := lookupProfile(ctx, s.profiles, profileIDInput)
+	if profileErr != nil {
+		return CopilotSetProgressResetView{}, profileErr
+	}
+	if err := s.progress.ResetCopilotProgress(ctx, profileItem.ID, setID); err != nil {
+		return CopilotSetProgressResetView{}, fault.Internal("重置作业集进度失败")
+	}
+	return CopilotSetProgressResetView{SetID: setID, ProfileID: profileItem.ID}, nil
+}
+
 func keyForCopilotEntry(itemIndex, copilotID int, mode string) string {
 	return formatInt(itemIndex) + ":" + formatInt(copilotID) + ":" + mode
 }
@@ -189,15 +210,7 @@ func (s *CopilotService) Import(ctx context.Context, nameInput, content string) 
 		return CopilotImportView{}, fault.Internal("保存作业文件失败")
 	}
 	stageID := normalizeCopilotStageID(stageName)
-	stageCode := stageFromCode(stageID)
-	if stages := s.loadStages(ctx); len(stages) > 0 {
-		if stage, status := matchLocalStage(stages, stageID); status == "matched" {
-			stageCode = stage.Code
-			if stageCode == "" {
-				stageCode = stageID
-			}
-		}
-	}
+	stageCode := resolveImportStageCode(parseCopilotContentFields(parsed), stageID, s.loadStages(ctx))
 	return CopilotImportView{
 		ID: saved.ID, Name: saved.Name, Path: saved.Path, Bytes: saved.Bytes,
 		StageID: stageID, Stage: stageCode,
