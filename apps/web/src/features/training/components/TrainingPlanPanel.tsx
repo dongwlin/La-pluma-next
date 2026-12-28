@@ -3,7 +3,7 @@ import { Check, LoaderCircle, Sparkles } from 'lucide-react'
 import { Disclosure, EmptyState, InlineAlert } from '@/shared/components'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/shared/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/shared/ui/card'
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldTitle } from '@/shared/ui/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/select'
 import { Skeleton } from '@/shared/ui/skeleton'
@@ -88,8 +88,6 @@ export default function TrainingPlanPanel({
     <Card role="region" aria-labelledby="training-plan-title" className="min-w-0 gap-0 p-0!">
       <CardHeader className="px-4 py-4">
         <CardTitle id="training-plan-title" role="heading" aria-level={2} className="text-lg font-semibold">刷图计划</CardTitle>
-        <CardDescription>先预览，再应用到任务流程</CardDescription>
-        <CardAction><Sparkles size={20} className="text-tertiary" aria-hidden="true" /></CardAction>
       </CardHeader>
       <CardContent className="p-0">
         <FieldGroup className="training-plan-controls grid gap-2">

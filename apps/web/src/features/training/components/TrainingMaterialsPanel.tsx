@@ -21,7 +21,7 @@ export default function TrainingMaterialsPanel({ target, queuePending, queueErro
     <Card role="region" aria-labelledby="training-materials-title" className="min-w-0 gap-0 p-0!">
       <CardHeader className="px-4 py-4">
         <CardTitle id="training-materials-title" role="heading" aria-level={2} className="text-lg font-semibold">{summary.title}</CardTitle>
-        <CardDescription>{summary.subtitle}</CardDescription>
+        {summary.subtitle && <CardDescription>{summary.subtitle}</CardDescription>}
         {target && <CardAction><span className="training-progress-value">{summary.progress}%<small>材料筹备进度</small></span></CardAction>}
       </CardHeader>
       <CardContent className="p-0">

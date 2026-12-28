@@ -20,7 +20,7 @@ export const selectMissingMaterials = (
 
 export interface TargetMaterialSummary {
   title: string
-  subtitle: string
+  subtitle?: string
   /** 展示用进度，保持服务端原值（进度条自行夹紧到 0–100）。 */
   progress: number
   materials: MaterialNode[]
@@ -36,7 +36,6 @@ export const summarizeTargetMaterials = (
   if (!target) {
     return {
       title: '材料筹备',
-      subtitle: '添加目标后查看材料缺口',
       progress: 0,
       materials: [],
       missingMaterials: [],
