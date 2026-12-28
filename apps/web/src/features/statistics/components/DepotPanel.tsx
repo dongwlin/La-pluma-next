@@ -236,13 +236,14 @@ export default function DepotPanel({ isActive, command }: DepotPanelProps) {
                       <Button
                         type="button"
                         variant="outline"
-                        size="sm"
+                        size="icon-sm"
                         className="bg-popover shadow-md dark:bg-popover"
                         style={{ pointerEvents: 'auto' }}
+                        aria-label="回到顶部"
+                        title="回到顶部"
                         onClick={scrollToTop}
                       >
-                        <ArrowUp size={14} aria-hidden="true" />
-                        回到顶部
+                        <ArrowUp size={16} aria-hidden="true" />
                       </Button>
                     )}
                   </div>
