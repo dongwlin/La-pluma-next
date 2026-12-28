@@ -160,21 +160,22 @@ func initializeSteps(snapshot RunInputSnapshot) []run.Step {
 func (s *RunService) parseExecutionSnapshot(item run.Run, snapshot RunInputSnapshot) (executionSnapshot, *fault.Error) {
 	if len(item.ProgressJSON) > 0 {
 		var parsed executionSnapshot
-		if err := json.Unmarshal(item.ProgressJSON, &parsed); err == nil && len(parsed.Steps) >= len(snapshot.Steps) {
-			for i := range parsed.Steps {
-				parsed.Steps[i].Index = i
-				if parsed.Steps[i].State == "" {
-					parsed.Steps[i].State = run.StepNotStarted
-				}
-				if parsed.Steps[i].ProfileID == "" && i < len(snapshot.Steps) {
-					parsed.Steps[i].ProfileID = snapshot.Steps[i].ProfileID
-				}
-				if parsed.Steps[i].ProfileID == "" {
-					parsed.Steps[i].ProfileID = snapshot.ProfileID
-				}
-			}
-			return parsed, nil
+		if err := json.Unmarshal(item.ProgressJSON, &parsed); err != nil || len(parsed.Steps) < len(snapshot.Steps) {
+			return executionSnapshot{}, fault.Internal("读取步骤状态失败")
 		}
+		for i := range parsed.Steps {
+			parsed.Steps[i].Index = i
+			if parsed.Steps[i].State == "" {
+				parsed.Steps[i].State = run.StepNotStarted
+			}
+			if parsed.Steps[i].ProfileID == "" && i < len(snapshot.Steps) {
+				parsed.Steps[i].ProfileID = snapshot.Steps[i].ProfileID
+			}
+			if parsed.Steps[i].ProfileID == "" {
+				parsed.Steps[i].ProfileID = snapshot.ProfileID
+			}
+		}
+		return parsed, nil
 	}
 	steps := initializeSteps(snapshot)
 	return executionSnapshot{
