@@ -717,11 +717,16 @@
   }
 
   .combat-copilot-discovery-card-code {
+    max-width: 100%;
+    min-width: 0;
     flex: none;
+    overflow: hidden;
     color: var(--primary-strong);
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 0.75rem;
     font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .combat-copilot-discovery-card-label {

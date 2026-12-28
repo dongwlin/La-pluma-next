@@ -81,12 +81,12 @@ export default function CombatCopilotDiscoveryCard({
         )}
         className="min-w-0 px-0 py-0 text-left"
       >
-        <ItemContent className="gap-1.5">
+        <ItemContent className="min-w-0 gap-1.5">
           <span className="combat-copilot-discovery-card-stage">
             <span className="combat-copilot-discovery-card-code">{stage.code}</span>
             {stage.label && <span className="combat-copilot-discovery-card-label">{stage.label}</span>}
           </span>
-          <ItemTitle className="block w-full truncate text-sm leading-snug font-semibold">{title}</ItemTitle>
+          <ItemTitle className="block w-full min-w-0 truncate text-sm leading-snug font-semibold">{title}</ItemTitle>
           {operators.length > 0 && (
             <span className="combat-copilot-discovery-card-operators">
               {visibleOperators.map((name, index) => {
@@ -101,10 +101,10 @@ export default function CombatCopilotDiscoveryCard({
                   <Badge
                     key={`${name}-${index}`}
                     variant="secondary"
-                    className={ownershipClass}
+                    className={`max-w-full ${ownershipClass}`}
                     title={`${name}（${ownershipLabel}）`}
                   >
-                    {name}
+                    <span className="min-w-0 truncate">{name}</span>
                   </Badge>
                 )
               })}
@@ -114,11 +114,11 @@ export default function CombatCopilotDiscoveryCard({
             </span>
           )}
           <span className="combat-copilot-discovery-card-meta">
-            <span>作者 {item.uploader?.trim() || '未知'}</span>
-            <span>浏览 {item.views}</span>
-            <span>热度 {formatCopilotHotScore(item.hotScore)}</span>
-            {uploadedAt && <span>上传 {uploadedAt}</span>}
-            {unrecognized && <span className="combat-copilot-discovery-card-unmatched">未识别</span>}
+            <span className="min-w-0 wrap-anywhere">作者 {item.uploader?.trim() || '未知'}</span>
+            <span className="min-w-0 wrap-anywhere">浏览 {item.views}</span>
+            <span className="min-w-0 wrap-anywhere">热度 {formatCopilotHotScore(item.hotScore)}</span>
+            {uploadedAt && <span className="min-w-0 wrap-anywhere">上传 {uploadedAt}</span>}
+            {unrecognized && <span className="combat-copilot-discovery-card-unmatched min-w-0 wrap-anywhere">未识别</span>}
           </span>
         </ItemContent>
       </Item>
