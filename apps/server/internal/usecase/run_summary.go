@@ -74,6 +74,7 @@ func buildStepResults(steps []run.Step) []run.StepResult {
 		stepResult := run.StepResult{
 			Index: step.Index, State: step.State, Type: step.Type, Required: step.Required,
 			Data: step.Data, Error: step.Error, Reason: step.Reason, SourceTaskKey: step.SourceTaskKey,
+			Smart: step.Smart, Pinned: step.Pinned, TrainingOperators: step.TrainingOperators,
 		}
 		if step.StartedAtMs != nil {
 			text := isoMillis(*step.StartedAtMs)

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/profile"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
 )
 
@@ -190,32 +191,6 @@ func trainingDocSettings(doc map[string]any) map[string]any {
 	return normalizeTrainingSettings(raw)
 }
 
-func trainingDocFlowSync(doc map[string]any) TrainingFlowSync {
-	flow, _ := doc["trainingFlow"].(map[string]any)
-	errorText, _ := stringField(doc, "flowSyncError")
-	sync := TrainingFlowSync{Status: "not_applied", TaskName: "理智作战"}
-	if flow != nil {
-		status, _ := stringField(flow, "status")
-		if status == "" {
-			status = "synced"
-		}
-		sync.Status = status
-		sync.FlowName, _ = stringField(flow, "flowName")
-		if taskName, ok := stringField(flow, "taskName"); ok {
-			sync.TaskName = taskName
-		}
-		sync.Mode, _ = stringField(flow, "mode")
-		if revision, ok := stringField(flow, "syncedRevision"); ok {
-			sync.SyncedRevision = &revision
-		}
-	}
-	if errorText != "" {
-		sync.Status = "failed"
-		sync.Error = &errorText
-	}
-	return sync
-}
-
 func (s *TrainingService) updateTrainingDoc(ctx context.Context, profileID string, mutate func(doc map[string]any) *fault.Error) *fault.Error {
 	now := s.clock.Now()
 	nowISO := isoMillis(now.UnixMilli())
@@ -253,4 +228,69 @@ func (s *TrainingService) updateTrainingDoc(ctx context.Context, profileID strin
 		return nil
 	}
 	return fault.Conflict("training.revision_conflict", "训练队列已被更新", "并发更新冲突，请重试")
+}
+
+func (s *TrainingService) commitProfileAndTrainingDoc(ctx context.Context, updated *profile.Profile, mutate func(doc map[string]any) *fault.Error) *fault.Error {
+	now := s.clock.Now()
+	nowISO := isoMillis(now.UnixMilli())
+	if transactor, ok := s.profiles.(ProfileSettingTransaction); ok {
+		for attempt := 0; attempt < 4; attempt++ {
+			root, revision, found, err := s.loadTrainingRoot(ctx)
+			if err != nil {
+				return fault.Internal("读取训练队列失败")
+			}
+			profileDoc := trainingProfileDoc(root, updated.ID, nowISO)
+			if mutateErr := mutate(profileDoc); mutateErr != nil {
+				return mutateErr
+			}
+			profileDoc["lastUpdated"] = nowISO
+			profiles, _ := root["profiles"].(map[string]any)
+			if profiles == nil {
+				profiles = map[string]any{}
+				root["profiles"] = profiles
+			}
+			profiles[updated.ID] = profileDoc
+			encoded, marshalErr := json.Marshal(root)
+			if marshalErr != nil {
+				return fault.Internal("保存训练队列失败")
+			}
+			var expected *int64
+			if found {
+				value := revision
+				expected = &value
+			}
+			putErr := transactor.UpdateProfileAndSetting(ctx, updated, "training", encoded, expected, now.UnixMilli())
+			if putErr == nil {
+				return nil
+			}
+			if errors.Is(putErr, ErrRevisionConflict) {
+				continue
+			}
+			if errors.Is(putErr, ErrNotFound) {
+				return fault.NotFound("profile.not_found", "配置不存在", "未找到指定执行配置")
+			}
+			if errors.Is(putErr, ErrConflict) {
+				return fault.Conflict("profile.name_conflict", "配置名称已存在", "配置名称必须唯一")
+			}
+			return fault.Internal("更新任务流程失败")
+		}
+		return fault.Conflict("training.revision_conflict", "训练队列已被更新", "并发更新冲突，请重试")
+	}
+	existing, _ := s.profiles.GetProfile(ctx, updated.ID)
+	if err := s.profiles.UpdateProfile(ctx, updated); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return fault.NotFound("profile.not_found", "配置不存在", "未找到指定执行配置")
+		}
+		if errors.Is(err, ErrConflict) {
+			return fault.Conflict("profile.name_conflict", "配置名称已存在", "配置名称必须唯一")
+		}
+		return fault.Internal("更新任务流程失败")
+	}
+	if docErr := s.updateTrainingDoc(ctx, updated.ID, mutate); docErr != nil {
+		if existing != nil {
+			_ = s.profiles.UpdateProfile(ctx, existing)
+		}
+		return docErr
+	}
+	return nil
 }

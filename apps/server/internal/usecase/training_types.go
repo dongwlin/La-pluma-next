@@ -193,16 +193,38 @@ type TrainingPlan struct {
 	Summary           *TrainingPlanSummary             `json:"summary,omitempty"`
 }
 
+type TrainingScheduleSync struct {
+	Attempted bool    `json:"attempted"`
+	Success   bool    `json:"success"`
+	Message   *string `json:"message"`
+}
+
 type TrainingApplyResult struct {
-	Success       bool             `json:"success"`
-	ProfileID     string           `json:"profileId"`
-	StageCount    int              `json:"stageCount"`
-	TotalStages   int              `json:"totalStages"`
-	QueueUpdated  bool             `json:"queueUpdated"`
-	QueueRevision string           `json:"queueRevision"`
-	FlowName      string           `json:"flowName"`
-	TaskName      string           `json:"taskName"`
-	FlowSync      TrainingFlowSync `json:"flowSync"`
-	Profile       *ProfileView     `json:"profile,omitempty"`
-	Warnings      []string         `json:"warnings,omitempty"`
+	Success       bool                 `json:"success"`
+	ProfileID     string               `json:"profileId"`
+	StageCount    int                  `json:"stageCount"`
+	TotalStages   int                  `json:"totalStages"`
+	HasFallback   bool                 `json:"hasFallback"`
+	QueueUpdated  bool                 `json:"queueUpdated"`
+	QueueRevision string               `json:"queueRevision"`
+	FlowName      string               `json:"flowName"`
+	TaskName      string               `json:"taskName"`
+	FlowSync      TrainingFlowSync     `json:"flowSync"`
+	ScheduleSync  TrainingScheduleSync `json:"scheduleSync"`
+	Profile       *ProfileView         `json:"profile,omitempty"`
+	Warnings      []string             `json:"warnings,omitempty"`
+}
+
+type TrainingSyncResult struct {
+	Success       bool                 `json:"success,omitempty"`
+	StageCount    int                  `json:"stageCount,omitempty"`
+	TotalStages   int                  `json:"totalStages,omitempty"`
+	HasFallback   bool                 `json:"hasFallback,omitempty"`
+	QueueUpdated  bool                 `json:"queueUpdated"`
+	QueueRevision string               `json:"queueRevision"`
+	FlowName      string               `json:"flowName,omitempty"`
+	TaskName      string               `json:"taskName,omitempty"`
+	FlowSync      TrainingFlowSync     `json:"flowSync"`
+	ScheduleSync  TrainingScheduleSync `json:"scheduleSync"`
+	Warnings      []string             `json:"warnings,omitempty"`
 }

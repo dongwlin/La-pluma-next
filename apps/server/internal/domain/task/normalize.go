@@ -51,6 +51,7 @@ var commaArrayKeys = map[string]struct{}{
 }
 
 var emptyArrayKept = map[Type]map[string]struct{}{
+	TypeFight:        {"stages": {}},
 	TypeInfrast:      {"facility": {}},
 	TypeOperProgress: {"plans": {}},
 	TypeRecruit:      {"confirm": {}, "select": {}},

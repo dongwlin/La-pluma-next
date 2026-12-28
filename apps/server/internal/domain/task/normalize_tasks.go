@@ -64,53 +64,6 @@ func injectClientType(params map[string]any, clientType string) *ParamError {
 	return nil
 }
 
-func normalizeFight(params map[string]any, clientType string) (map[string]any, *ParamError) {
-	if err := normalizeStringField(params, "stage"); err != nil {
-		return nil, err
-	}
-	if _, _, err := normalizeIntField(params, "times"); err != nil {
-		return nil, err
-	}
-	if err := normalizeStringField(params, "client_type"); err != nil {
-		return nil, err
-	}
-	if err := injectClientType(params, clientType); err != nil {
-		return nil, err
-	}
-	if err := normalizeIntFieldRequired(params, "medicine", 0, math.MaxInt); err != nil {
-		return nil, err
-	}
-	if err := normalizeIntFieldRequired(params, "medicine_expire_days", 0, math.MaxInt); err != nil {
-		return nil, err
-	}
-	if err := normalizeIntFieldRequired(params, "stone", 0, math.MaxInt); err != nil {
-		return nil, err
-	}
-	if err := normalizeIntFieldRequired(params, "series", -1, 10); err != nil {
-		return nil, err
-	}
-	for _, key := range []string{"DrGrandet", "report_to_penguin", "report_to_yituliu"} {
-		if err := normalizeBoolField(params, key); err != nil {
-			return nil, err
-		}
-	}
-	for _, key := range []string{"penguin_id", "yituliu_id"} {
-		if err := normalizeStringField(params, key); err != nil {
-			return nil, err
-		}
-	}
-	if value, ok := params["drops"]; ok && !isOmitted(value) {
-		drops, err := normalizeDrops(value)
-		if err != nil {
-			return nil, err
-		}
-		params["drops"] = drops
-	} else {
-		delete(params, "drops")
-	}
-	return params, nil
-}
-
 func normalizeIntFieldRequired(params map[string]any, key string, minValue, maxValue int) *ParamError {
 	n, present, err := normalizeIntField(params, key)
 	if err != nil || !present {

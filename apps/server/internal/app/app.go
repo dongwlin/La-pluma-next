@@ -198,6 +198,8 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	planService.SetScheduler(scheduler)
 	planService.SetDataService(dataService)
 	profileService.SetScheduler(scheduler)
+	trainingService.SetScheduler(scheduler)
+	runService.SetCompletionHook(trainingService.HandleRunCompletion)
 	scheduler.SetAdmissionGate(deviceService.Reconciled)
 	deviceService.SetReadyHook(scheduler.StartClock)
 	scheduler.SyncAll(ctx)

@@ -204,6 +204,54 @@ func (s *Scheduler) ReconcilePlan(ctx context.Context, planID string) {
 	s.setRegistrationStatus(ctx, planID, &now, lastErr)
 }
 
+func planReferencesProfile(item plan.Plan, profileID string) bool {
+	trimmed := strings.TrimSpace(profileID)
+	if trimmed == "" {
+		return false
+	}
+	for _, id := range item.ProfileIDs {
+		if id == trimmed {
+			return true
+		}
+	}
+	return item.TimezoneProfileID != nil && strings.TrimSpace(*item.TimezoneProfileID) == trimmed
+}
+
+func (s *Scheduler) ReconcileProfile(ctx context.Context, profileID string) (bool, bool, string) {
+	items, err := s.repo.ListPlans(ctx)
+	if err != nil {
+		return false, true, ""
+	}
+	attempted := false
+	failures := make([]string, 0)
+	for _, item := range items {
+		if !planReferencesProfile(item, profileID) {
+			continue
+		}
+		schedule := plan.NormalizeSchedule(item.Schedule)
+		if !schedule.Enabled || len(schedule.Times) == 0 {
+			continue
+		}
+		attempted = true
+		s.ReconcilePlan(ctx, item.ID)
+		updated, getErr := s.repo.GetPlan(ctx, item.ID)
+		if getErr != nil {
+			failures = append(failures, "读取计划失败")
+			continue
+		}
+		if updated.Schedule.LastError != nil && strings.TrimSpace(*updated.Schedule.LastError) != "" {
+			failures = append(failures, strings.TrimSpace(*updated.Schedule.LastError))
+		}
+	}
+	if !attempted {
+		return false, true, ""
+	}
+	if len(failures) > 0 {
+		return true, false, strings.Join(failures, "; ")
+	}
+	return true, true, ""
+}
+
 func (s *Scheduler) removeRegistration(planID string) {
 	s.mu.Lock()
 	previous := s.registrations[planID]

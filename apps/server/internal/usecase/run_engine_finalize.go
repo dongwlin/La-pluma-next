@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/run"
@@ -372,5 +373,27 @@ func (s *RunService) finalizeRun(ctx context.Context, item run.Run, snapshot Run
 	if target != run.StateStopped {
 		result := buildTerminalResult(snapshot, steps, completion, target, info, item.StartedAtMs, now)
 		s.dispatchRunNotification(item.ID, snapshot, result, target, info)
+	}
+	s.invokeCompletionHook(ctx, item.ID, snapshot, steps, target)
+}
+
+func (s *RunService) invokeCompletionHook(ctx context.Context, runID string, snapshot RunInputSnapshot, steps []run.Step, state run.State) {
+	hook := s.completionHook
+	if hook == nil {
+		return
+	}
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			s.appendLog(ctx, logging.Record{
+				Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
+				Msg: "run completion hook panic", Fields: map[string]any{"panic": fmt.Sprint(recovered)},
+			})
+		}
+	}()
+	if err := hook(ctx, snapshot, steps, state); err != nil {
+		s.appendLog(ctx, logging.Record{
+			Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
+			Msg: "run completion hook failed", Fields: map[string]any{"error": err.Error()},
+		})
 	}
 }

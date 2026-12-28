@@ -19,7 +19,12 @@ type TrainingService struct {
 	reference   TrainingReference
 	clock       clock.Clock
 	defaultType string
+	scheduler   ScheduleSyncer
 	mu          sync.Mutex
+}
+
+func (s *TrainingService) SetScheduler(syncer ScheduleSyncer) {
+	s.scheduler = syncer
 }
 
 func NewTrainingService(settings SettingsRepository, profiles ProfileRepository, data *DataService, assets OperatorCatalog, reference TrainingReference, c clock.Clock, defaultType string) *TrainingService {
@@ -42,7 +47,12 @@ func (s *TrainingService) GetQueue(ctx context.Context, profileID string) (Train
 		return TrainingQueueSnapshot{}, fault.Internal("读取训练队列失败")
 	}
 	doc := trainingProfileDoc(root, profileItem.ID, isoMillis(now.UnixMilli()))
-	return s.buildQueueSnapshot(ctx, profileItem.ID, profileItem.Name, clientType, day, doc)
+	snapshot, snapshotErr := s.buildQueueSnapshot(ctx, profileItem.ID, profileItem.Name, clientType, day, doc)
+	if snapshotErr != nil {
+		return TrainingQueueSnapshot{}, snapshotErr
+	}
+	snapshot.FlowSync = s.computeQueueFlowSync(ctx, profileItem.Name, string(profileItem.TaskFlow), doc)
+	return snapshot, nil
 }
 
 func (s *TrainingService) buildQueueSnapshot(ctx context.Context, profileID, profileName, clientType, day string, doc map[string]any) (TrainingQueueSnapshot, *fault.Error) {
@@ -52,7 +62,7 @@ func (s *TrainingService) buildQueueSnapshot(ctx context.Context, profileID, pro
 	depotCounts := s.depotCounts(ctx, profileID)
 	views := make([]TrainingQueueItemView, 0, len(queue))
 	for _, item := range queue {
-		view, viewErr := s.enrichQueueItem(ctx, item, materialsData, depotCounts)
+		view, viewErr := s.enrichQueueItem(ctx, profileID, item, materialsData, depotCounts)
 		if viewErr != nil {
 			return TrainingQueueSnapshot{}, viewErr
 		}
@@ -62,15 +72,14 @@ func (s *TrainingService) buildQueueSnapshot(ctx context.Context, profileID, pro
 	if lastUpdated == "" {
 		lastUpdated = isoMillis(s.clock.Now().UnixMilli())
 	}
-	_ = profileName
 	return TrainingQueueSnapshot{
 		ProfileID: profileID, Revision: trainingQueueRevision(queue), Queue: views,
 		Settings: settings, LastUpdated: lastUpdated, GameDate: day, ClientType: clientType,
-		FlowSync: trainingDocFlowSync(doc),
+		FlowSync: TrainingFlowSync{Status: "not_applied", FlowName: flowNameFor(profileName), TaskName: "理智作战", Mode: "current"},
 	}, nil
 }
 
-func (s *TrainingService) enrichQueueItem(ctx context.Context, item map[string]any, materialsData map[string]OperatorMaterialData, depotCounts map[string]int) (TrainingQueueItemView, *fault.Error) {
+func (s *TrainingService) enrichQueueItem(ctx context.Context, profileID string, item map[string]any, materialsData map[string]OperatorMaterialData, depotCounts map[string]int) (TrainingQueueItemView, *fault.Error) {
 	operatorID, _ := stringField(item, "operatorId")
 	currentElite, _ := intField(item, "currentElite")
 	targetElite, _ := intField(item, "targetElite")
@@ -99,14 +108,14 @@ func (s *TrainingService) enrichQueueItem(ctx context.Context, item map[string]a
 		view.Extra = nil
 	} else {
 		view.LMD = LMDRequirement{Have: depotCounts["4001"]}
-		if placed := s.operatorFallback(ctx, operatorID); placed != nil {
+		if placed := s.operatorFallback(ctx, profileID, operatorID); placed != nil {
 			view.Operator = placed
 		}
 	}
 	return view, nil
 }
 
-func (s *TrainingService) operatorFallback(ctx context.Context, operatorID string) map[string]any {
+func (s *TrainingService) operatorFallback(ctx context.Context, profileID, operatorID string) map[string]any {
 	if s.assets != nil {
 		for _, item := range s.assets.ListOperators(ctx) {
 			if item.ID == operatorID {
@@ -117,7 +126,7 @@ func (s *TrainingService) operatorFallback(ctx context.Context, operatorID strin
 		}
 	}
 	if s.data != nil {
-		if box, err := s.data.OperBox(ctx, ""); err == nil {
+		if box, err := s.data.OperBox(ctx, profileID); err == nil {
 			for _, entry := range box.Data {
 				id, _ := stringField(entry, "id")
 				if id != operatorID {
@@ -212,23 +221,9 @@ func (s *TrainingService) UpdateQueue(ctx context.Context, input TrainingQueueUp
 			doc["queue"] = asAny
 		}
 		if input.HasSettings {
-			settings := trainingDocSettings(doc)
-			for key, value := range input.Settings {
-				if key == "autoSwitch" || key == "notifyOnComplete" {
-					flag, ok := value.(bool)
-					if !ok {
-						return fault.Validation("/settings/"+key, "validation.invalid_argument", key+" 必须是布尔值")
-					}
-					settings[key] = flag
-				} else if key == "useMedicine" || key == "useStone" {
-					number, ok := intValue(value)
-					if !ok {
-						return fault.Validation("/settings/"+key, "validation.invalid_argument", key+" 必须是整数")
-					}
-					settings[key] = number
-				} else if key != "notify" {
-					settings[key] = value
-				}
+			settings, settingsErr := mergeTrainingSettings(trainingDocSettings(doc), input.Settings)
+			if settingsErr != nil {
+				return settingsErr
 			}
 			doc["settings"] = settings
 		}
@@ -236,6 +231,11 @@ func (s *TrainingService) UpdateQueue(ctx context.Context, input TrainingQueueUp
 	})
 	if updateErr != nil {
 		return TrainingQueueSnapshot{}, updateErr
+	}
+	if input.HasQueue {
+		if _, syncErr := s.syncTrainingFlowLocked(ctx, profileItem); syncErr != nil {
+			return TrainingQueueSnapshot{}, syncErr
+		}
 	}
 	return s.GetQueue(ctx, profileItem.ID)
 }
@@ -325,8 +325,6 @@ func (s *TrainingService) ListOperators(ctx context.Context, profileID string, f
 		case !hasSnapshot:
 			ownership = "unknown"
 		case box.Recognition.Status == "complete":
-			ownership = "unowned"
-		case inCatalog && !catalogOwn:
 			ownership = "unowned"
 		case inCatalog && catalogOwn:
 			ownership = "owned"

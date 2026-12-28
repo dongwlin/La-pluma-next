@@ -152,3 +152,28 @@ func (a *API) handleTrainingApply(ctx context.Context, in *trainingApplyInput) (
 	}
 	return &trainingApplyOutput{Body: result}, nil
 }
+
+type TrainingSyncBody struct {
+	ProfileID string `json:"profileId,omitempty"`
+}
+
+type trainingSyncInput struct {
+	ProfileID string            `query:"profileId"`
+	Body      *TrainingSyncBody `required:"false"`
+}
+
+type trainingSyncOutput struct {
+	Body usecase.TrainingSyncResult
+}
+
+func (a *API) handleTrainingSync(ctx context.Context, in *trainingSyncInput) (*trainingSyncOutput, error) {
+	profileID := strings.TrimSpace(in.ProfileID)
+	if in.Body != nil && strings.TrimSpace(in.Body.ProfileID) != "" {
+		profileID = strings.TrimSpace(in.Body.ProfileID)
+	}
+	result, err := a.deps.TrainingService.SyncTrainingFlow(ctx, profileID)
+	if err != nil {
+		return nil, ProblemFromFault(err)
+	}
+	return &trainingSyncOutput{Body: result}, nil
+}

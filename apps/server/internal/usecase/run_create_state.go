@@ -151,6 +151,7 @@ func initializeSteps(snapshot RunInputSnapshot) []run.Step {
 			Required: def.Required, State: state, Reason: reason, SourceTaskKey: def.SourceTaskKey,
 			ProfileID: profileID, MarkKey: def.MarkKey, MarkPeriod: def.MarkPeriod,
 			MarkToken: def.MarkToken, DailyOnce: def.DailyOnce, Dynamic: def.Dynamic,
+			Smart: def.Smart, Pinned: def.Pinned, TrainingOperators: def.TrainingOperators,
 		})
 	}
 	return steps
@@ -247,6 +248,7 @@ func buildPlanProjection(snapshot RunInputSnapshot) *run.PlanSnapshot {
 		steps = append(steps, run.StepDefinition{
 			Name: step.Name, Type: step.Type, Params: step.Params,
 			Required: step.Required, SourceTaskKey: step.SourceTaskKey,
+			Smart: step.Smart, Pinned: step.Pinned, TrainingOperators: step.TrainingOperators,
 		})
 	}
 	return &run.PlanSnapshot{Steps: steps, OnFailure: run.NormalizeFailurePolicy(snapshot.OnFailure)}

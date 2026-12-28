@@ -18,6 +18,7 @@ type Error struct {
 	Detail    string
 	Retryable bool
 	Errors    []FieldError
+	Details   map[string]any
 	Cause     error
 }
 
@@ -93,5 +94,10 @@ func Wrap(err *Error, cause error) *Error {
 
 func (e *Error) WithDetail(format string, args ...any) *Error {
 	e.Detail = fmt.Sprintf(format, args...)
+	return e
+}
+
+func (e *Error) WithDetails(details map[string]any) *Error {
+	e.Details = details
 	return e
 }

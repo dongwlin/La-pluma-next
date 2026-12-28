@@ -56,6 +56,9 @@ func (im *Importer) transformLegacyParams(rawType string, params map[string]any,
 		if key == "stages" || key == "skip_robot" {
 			continue
 		}
+		if rawType == "Fight" && (key == "smart" || key == "pinned" || key == "trainingOperators") {
+			continue
+		}
 		if _, isComma := commaArrayKeys[key]; isComma {
 			if text, ok := value.(string); ok {
 				parts := strings.Split(text, ",")

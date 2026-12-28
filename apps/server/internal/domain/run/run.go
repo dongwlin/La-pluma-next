@@ -176,11 +176,14 @@ func TransitionStep(from, to StepState) error {
 }
 
 type StepDefinition struct {
-	Name          string          `json:"name,omitempty"`
-	Type          string          `json:"type"`
-	Params        json.RawMessage `json:"params,omitempty"`
-	Required      bool            `json:"required"`
-	SourceTaskKey string          `json:"sourceTaskKey,omitempty"`
+	Name              string          `json:"name,omitempty"`
+	Type              string          `json:"type"`
+	Params            json.RawMessage `json:"params,omitempty"`
+	Required          bool            `json:"required"`
+	SourceTaskKey     string          `json:"sourceTaskKey,omitempty"`
+	Smart             bool            `json:"smart,omitempty"`
+	Pinned            bool            `json:"pinned,omitempty"`
+	TrainingOperators []string        `json:"trainingOperators,omitempty"`
 }
 
 type PlanSnapshot struct {
@@ -203,25 +206,28 @@ type Recovery struct {
 }
 
 type Step struct {
-	Index         int             `json:"index"`
-	Name          string          `json:"name,omitempty"`
-	Type          string          `json:"type"`
-	Params        json.RawMessage `json:"params,omitempty"`
-	Required      bool            `json:"required"`
-	State         StepState       `json:"state"`
-	Reason        string          `json:"reason,omitempty"`
-	Error         *ErrorInfo      `json:"error,omitempty"`
-	Data          json.RawMessage `json:"data,omitempty"`
-	Progress      json.RawMessage `json:"progress,omitempty"`
-	SourceTaskKey string          `json:"sourceTaskKey,omitempty"`
-	ProfileID     string          `json:"profileId,omitempty"`
-	MarkKey       string          `json:"markKey,omitempty"`
-	MarkPeriod    string          `json:"markPeriod,omitempty"`
-	MarkToken     string          `json:"markToken,omitempty"`
-	DailyOnce     bool            `json:"dailyOnce,omitempty"`
-	Dynamic       json.RawMessage `json:"dynamic,omitempty"`
-	StartedAtMs   *int64          `json:"-"`
-	FinishedAtMs  *int64          `json:"-"`
+	Index             int             `json:"index"`
+	Name              string          `json:"name,omitempty"`
+	Type              string          `json:"type"`
+	Params            json.RawMessage `json:"params,omitempty"`
+	Required          bool            `json:"required"`
+	State             StepState       `json:"state"`
+	Reason            string          `json:"reason,omitempty"`
+	Error             *ErrorInfo      `json:"error,omitempty"`
+	Data              json.RawMessage `json:"data,omitempty"`
+	Progress          json.RawMessage `json:"progress,omitempty"`
+	SourceTaskKey     string          `json:"sourceTaskKey,omitempty"`
+	ProfileID         string          `json:"profileId,omitempty"`
+	MarkKey           string          `json:"markKey,omitempty"`
+	MarkPeriod        string          `json:"markPeriod,omitempty"`
+	MarkToken         string          `json:"markToken,omitempty"`
+	DailyOnce         bool            `json:"dailyOnce,omitempty"`
+	Dynamic           json.RawMessage `json:"dynamic,omitempty"`
+	Smart             bool            `json:"smart,omitempty"`
+	Pinned            bool            `json:"pinned,omitempty"`
+	TrainingOperators []string        `json:"trainingOperators,omitempty"`
+	StartedAtMs       *int64          `json:"-"`
+	FinishedAtMs      *int64          `json:"-"`
 }
 
 func (s Step) Terminal() bool {
@@ -233,16 +239,19 @@ func (s Step) Failed() bool {
 }
 
 type StepResult struct {
-	Index         int             `json:"index"`
-	State         StepState       `json:"state"`
-	Type          string          `json:"type"`
-	Required      bool            `json:"required"`
-	Data          json.RawMessage `json:"data,omitempty"`
-	Error         *ErrorInfo      `json:"error,omitempty"`
-	Reason        string          `json:"reason,omitempty"`
-	SourceTaskKey string          `json:"sourceTaskKey,omitempty"`
-	StartedAt     *string         `json:"startedAt,omitempty"`
-	FinishedAt    *string         `json:"finishedAt,omitempty"`
+	Index             int             `json:"index"`
+	State             StepState       `json:"state"`
+	Type              string          `json:"type"`
+	Required          bool            `json:"required"`
+	Data              json.RawMessage `json:"data,omitempty"`
+	Error             *ErrorInfo      `json:"error,omitempty"`
+	Reason            string          `json:"reason,omitempty"`
+	SourceTaskKey     string          `json:"sourceTaskKey,omitempty"`
+	StartedAt         *string         `json:"startedAt,omitempty"`
+	FinishedAt        *string         `json:"finishedAt,omitempty"`
+	Smart             bool            `json:"smart,omitempty"`
+	Pinned            bool            `json:"pinned,omitempty"`
+	TrainingOperators []string        `json:"trainingOperators,omitempty"`
 }
 
 type Result struct {

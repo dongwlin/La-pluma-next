@@ -2,11 +2,11 @@ package usecase
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"strings"
+	"time"
 
-	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/task"
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/profile"
+
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
 )
 
@@ -22,91 +22,119 @@ type TrainingApplyInput struct {
 	HasSettings bool
 }
 
-func extractApplyStages(plan map[string]any) []trainingApplyStage {
-	var rawCandidates []any
-	if rawOpen, exists := plan["openStages"]; exists {
-		if list, ok := rawOpen.([]any); ok {
-			rawCandidates = list
-		}
+func planSummaryStrings(plan map[string]any) (planGameDate, planClientType string, summary map[string]any) {
+	summary, _ = plan["summary"].(map[string]any)
+	if summary == nil {
+		return "", "", nil
 	}
-	if rawCandidates == nil {
-		if rawStages, ok := plan["stages"].([]any); ok {
-			rawCandidates = rawStages
-		}
+	rawDate, _ := stringField(summary, "gameDate")
+	rawClient, _ := stringField(summary, "clientType")
+	return strings.TrimSpace(rawDate), strings.TrimSpace(rawClient), summary
+}
+
+func summaryOpenStageSet(summary map[string]any) map[string]struct{} {
+	out := map[string]struct{}{}
+	if summary == nil {
+		return out
 	}
-	stages := make([]trainingApplyStage, 0, len(rawCandidates))
-	seen := map[string]struct{}{}
-	for _, raw := range rawCandidates {
+	entries, _ := summary["todayOpenResourceStages"].([]any)
+	for _, raw := range entries {
 		record, ok := raw.(map[string]any)
 		if !ok {
 			continue
 		}
-		if isOpen, exists := record["isOpen"]; exists {
-			if flag, ok := isOpen.(bool); ok && !flag {
-				continue
-			}
-		}
 		stage, _ := stringField(record, "stage")
-		if stage == "" {
-			continue
+		stage = strings.ToUpper(strings.TrimSpace(stage))
+		if stage != "" {
+			out[stage] = struct{}{}
 		}
-		totalTimes := 0
-		if value, ok := intField(record, "totalTimes"); ok {
-			totalTimes = value
-		} else if value, exists := record["times"]; exists {
-			if number, ok := intValue(value); ok {
-				totalTimes = number
-			}
-		}
-		if totalTimes <= 0 {
-			continue
-		}
-		key := strings.ToUpper(stage)
-		if _, exists := seen[key]; exists {
-			continue
-		}
-		seen[key] = struct{}{}
-		stages = append(stages, trainingApplyStage{Stage: stage, TotalTimes: totalTimes})
 	}
-	return stages
+	return out
 }
 
-func trainingFightTaskID(stage string, used map[string]struct{}) string {
-	base := "training-fight-" + strings.ToLower(strings.TrimSpace(stage))
-	var builder strings.Builder
-	for _, ch := range base {
-		if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' {
-			builder.WriteRune(ch)
+func buildApplySmartStages(stages []trainingApplyStage, operatorNames []string) []any {
+	names := cleanFlowOperatorNames(operatorNames)
+	out := make([]any, 0, len(stages))
+	for _, stage := range stages {
+		out = append(out, map[string]any{
+			"stage": stage.Stage, "times": itoa(stage.TotalTimes),
+			"smart": true, "trainingOperators": names,
+		})
+	}
+	return out
+}
+
+func applyStaleDetails(reason, gameDate, planGameDate, clientType, planClientType string, closedStages []string) map[string]any {
+	details := map[string]any{
+		"reason": reason, "gameDate": gameDate, "clientType": clientType,
+		"closedStages": closedStages,
+	}
+	if planGameDate != "" {
+		details["planGameDate"] = planGameDate
+	} else {
+		details["planGameDate"] = nil
+	}
+	if planClientType != "" {
+		details["planClientType"] = planClientType
+	} else {
+		details["planClientType"] = nil
+	}
+	return details
+}
+
+func stalePlanError(detail string, details map[string]any) *fault.Error {
+	err := fault.Conflict("training.plan_stale", "养成计划已过期", detail)
+	err.WithDetails(details)
+	return err
+}
+
+func (s *TrainingService) validateApplyPlan(ctx context.Context, profileItem *profile.Profile, plan map[string]any, now time.Time) ([]trainingApplyStage, *fault.Error) {
+	clientType := normalizeActivityClient(profileClientType(profileItem, s.defaultType))
+	gameDate, _ := gameDay(now, clientType)
+	planGameDate, rawPlanClientType, summary := planSummaryStrings(plan)
+	planClientType := ""
+	if rawPlanClientType != "" {
+		planClientType = normalizeActivityClient(rawPlanClientType)
+	}
+	stages := applicablePlanStages(plan)
+	allOpen := false
+	activityUnreadable := s.data == nil
+	if s.data != nil {
+		activity, activityErr := s.data.activityForClient(ctx, clientType)
+		if activityErr != nil || activity.Failure != nil {
+			activityUnreadable = true
 		} else {
-			builder.WriteByte('-')
+			allOpen = activity.ResourceCollection.Open
 		}
 	}
-	id := builder.String()
-	if id == "" || id == "training-fight-" {
-		id = "training-fight"
+	exemptOpen := map[string]struct{}{}
+	if activityUnreadable && planGameDate != "" && planGameDate == gameDate && planClientType == clientType {
+		exemptOpen = summaryOpenStageSet(summary)
 	}
-	candidate := id
-	for suffix := 2; ; suffix++ {
-		if _, exists := used[candidate]; !exists {
-			used[candidate] = struct{}{}
-			return candidate
+	closedStages := make([]string, 0)
+	for _, stage := range stages {
+		if stageOpenForClient(stage.Stage, now, clientType, allOpen) {
+			continue
 		}
-		candidate = fmt.Sprintf("%s-%d", id, suffix)
+		if _, exempt := exemptOpen[strings.ToUpper(strings.TrimSpace(stage.Stage))]; exempt {
+			continue
+		}
+		closedStages = append(closedStages, stage.Stage)
 	}
-}
-
-func parseTaskFlowEntries(raw json.RawMessage) ([]map[string]any, *fault.Error) {
-	if len(strings.TrimSpace(string(raw))) == 0 || strings.TrimSpace(string(raw)) == "null" {
-		return []map[string]any{}, nil
+	reason := ""
+	switch {
+	case planGameDate != "" && planGameDate != gameDate:
+		reason = "game_day"
+	case planClientType != "" && planClientType != clientType:
+		reason = "client_type"
+	case len(closedStages) > 0:
+		reason = "stage_closed"
 	}
-	var entries []map[string]any
-	if err := json.Unmarshal(raw, &entries); err != nil {
-		return nil, fault.Validation("/profile/taskFlow", "validation.invalid_argument", "现有任务流程格式无效")
+	if reason != "" {
+		details := applyStaleDetails(reason, gameDate, planGameDate, clientType, planClientType, closedStages)
+		return nil, stalePlanError("养成计划已过期，请重新生成计划后应用", details)
 	}
-	if entries == nil {
-		entries = []map[string]any{}
-	}
-	return entries, nil
+	return stages, nil
 }
 
 func (s *TrainingService) ApplyPlan(ctx context.Context, input TrainingApplyInput) (TrainingApplyResult, *fault.Error) {
@@ -120,7 +148,7 @@ func (s *TrainingService) ApplyPlan(ctx context.Context, input TrainingApplyInpu
 		return TrainingApplyResult{}, fault.Validation("/plan", "validation.invalid_argument", "plan 必须是对象")
 	}
 	queueRevision, _ := stringField(input.Plan, "queueRevision")
-	if queueRevision == "" {
+	if strings.TrimSpace(queueRevision) == "" {
 		return TrainingApplyResult{}, fault.Validation("/plan/queueRevision", "validation.invalid_argument", "plan.queueRevision 缺失")
 	}
 	now := s.clock.Now()
@@ -134,141 +162,100 @@ func (s *TrainingService) ApplyPlan(ctx context.Context, input TrainingApplyInpu
 	queue := trainingDocQueue(doc)
 	currentRevision := trainingQueueRevision(queue)
 	if queueRevision != currentRevision {
-		return TrainingApplyResult{}, fault.Conflict("training.plan_stale", "养成计划已过期", "养成队列已变化，请重新生成计划后应用")
+		details := map[string]any{"reason": "queue_revision"}
+		return TrainingApplyResult{}, stalePlanError("养成队列已变化，请重新生成计划后应用", details)
 	}
-	clientType := profileClientType(profileItem, s.defaultType)
-	mode, _ := stringField(input.Plan, "mode")
-	if mode == "" {
-		mode = "current"
+	stages, staleErr := s.validateApplyPlan(ctx, profileItem, input.Plan, now)
+	if staleErr != nil {
+		return TrainingApplyResult{}, staleErr
 	}
-	if summary, ok := input.Plan["summary"].(map[string]any); ok {
-		if planClient, ok := stringField(summary, "clientType"); ok && normalizeActivityClient(planClient) != normalizeActivityClient(clientType) {
-			return TrainingApplyResult{}, fault.Conflict("training.plan_stale", "养成计划已过期", "客户端类型已变化，请重新生成计划后应用")
+	effectiveSettings := trainingDocSettings(doc)
+	if input.Settings != nil {
+		merged, settingsErr := mergeTrainingSettings(effectiveSettings, input.Settings)
+		if settingsErr != nil {
+			return TrainingApplyResult{}, settingsErr
 		}
-		if planDate, ok := stringField(summary, "gameDate"); ok {
-			gameDate, _ := gameDay(now, clientType)
-			if planDate != gameDate {
-				return TrainingApplyResult{}, fault.Conflict("training.plan_stale", "养成计划已过期", "游戏日已变化，请重新生成计划后应用")
-			}
+		effectiveSettings = merged
+	}
+	entries, parseErr := parseFlowEntries(profileItem.TaskFlow)
+	if parseErr != nil {
+		return TrainingApplyResult{}, parseErr
+	}
+	cleaned := removeLegacyTrainingEntries(collapseSplitFightEntries(entries))
+	target := resolveTrainingFlowTarget(profileItem.Name, cleaned, doc)
+	operatorNames := planOperatorNames(input.Plan)
+	smartStages := buildApplySmartStages(stages, operatorNames)
+	hasFallback := false
+	if len(queue) > 0 {
+		if fallback, ok := fallbackSmartStage(effectiveSettings, operatorNames); ok {
+			smartStages = append(smartStages, fallback)
+			hasFallback = true
 		}
 	}
-	stages := extractApplyStages(input.Plan)
-	entries, flowErr := parseTaskFlowEntries(profileItem.TaskFlow)
-	if flowErr != nil {
-		return TrainingApplyResult{}, flowErr
-	}
-	bindingTaskID := ""
-	if flow, ok := doc["trainingFlow"].(map[string]any); ok {
-		bindingTaskID, _ = stringField(flow, "taskId")
-	}
-	kept := make([]map[string]any, 0, len(entries)+len(stages))
 	usedIDs := map[string]struct{}{}
-	for _, entry := range entries {
-		id, _ := stringField(entry, "id")
-		if (id != "" && strings.HasPrefix(id, "training-")) || (bindingTaskID != "" && id == bindingTaskID) {
-			continue
-		}
-		if id != "" {
+	for _, entry := range cleaned {
+		if id := entryID(entry.Data); id != "" {
 			usedIDs[id] = struct{}{}
 		}
-		kept = append(kept, entry)
 	}
-	newEntries := make([]map[string]any, 0, len(stages))
-	firstTaskID := ""
-	firstTaskName := ""
-	for _, stage := range stages {
-		id := trainingFightTaskID(stage.Stage, usedIDs)
-		name := "养成刷取 " + stage.Stage
-		params, normalizeErr := task.NormalizeParams("Fight", map[string]any{
-			"stage": stage.Stage, "times": stage.TotalTimes,
-		}, clientType)
-		if normalizeErr != nil {
-			return TrainingApplyResult{}, fault.Validation("/plan/stages", "validation.invalid_argument", normalizeErr.Message)
+	mode := "current"
+	if rawMode, _ := stringField(input.Plan, "mode"); rawMode == "all" {
+		mode = "all"
+	}
+	var stageCount, totalStages int
+	var targetTaskID, taskName string
+	if target.EntryIndex >= 0 {
+		entry := &cleaned[target.EntryIndex]
+		dropLegacy := target.FromSplit && target.BindingPresent && !target.HasSmartStages
+		stageCount, totalStages = applyFightStages(entry.Data, smartStages, effectiveSettings, dropLegacy)
+		targetTaskID = entryID(entry.Data)
+		taskName = target.TaskName
+		if name := entryName(entry.Data); name != "" {
+			taskName = name
 		}
-		encodedParams, err := json.Marshal(params)
-		if err != nil {
-			return TrainingApplyResult{}, fault.Internal("序列化训练任务参数失败")
-		}
+	} else {
+		targetTaskID = uniqueFlowTaskID("fight-"+formatInt(int(nowMs)), usedIDs)
+		taskName = target.TaskName
+		params := map[string]any{}
 		entry := map[string]any{
-			"id": id, "name": name, "type": "Fight", "params": json.RawMessage(encodedParams),
+			"id": targetTaskID, "name": taskName, "type": "Fight", "params": params,
 			"enabled": true, "required": true,
 		}
-		newEntries = append(newEntries, entry)
-		if firstTaskID == "" {
-			firstTaskID = id
-			firstTaskName = name
-		}
+		stageCount, totalStages = applyFightStages(entry, smartStages, effectiveSettings, false)
+		cleaned = append(cleaned, flowEntry{Data: entry})
 	}
-	updatedEntries := append(kept, newEntries...)
-	taskFlowJSON, err := json.Marshal(updatedEntries)
-	if err != nil {
-		return TrainingApplyResult{}, fault.Internal("序列化任务流程失败")
+	taskFlow, encodeErr := encodeFlowEntries(cleaned)
+	if encodeErr != nil {
+		return TrainingApplyResult{}, encodeErr
 	}
+	flowName := flowNameFor(profileItem.Name)
 	updatedProfile := *profileItem
-	updatedProfile.TaskFlow = taskFlowJSON
+	updatedProfile.TaskFlow = taskFlow
 	updatedProfile.UpdatedAtMs = nowMs
-	flowName := updatedProfile.Name
-	taskName := "理智作战"
-	if firstTaskName != "" {
-		taskName = firstTaskName
-	}
-	flowStatus := "synced"
-	flowError := ""
-	if updateErr := s.profiles.UpdateProfile(ctx, &updatedProfile); updateErr != nil {
-		flowStatus = "failed"
-		flowError = "更新任务流程失败"
-	}
-	var settingsPatch map[string]any
-	if input.HasSettings {
-		settingsPatch = input.Settings
-	}
-	var applyErr *fault.Error
-	docErr := s.updateTrainingDoc(ctx, profileItem.ID, func(target map[string]any) *fault.Error {
-		if settingsPatch != nil {
-			settings := trainingDocSettings(target)
-			for key, value := range settingsPatch {
-				if key == "autoSwitch" || key == "notifyOnComplete" {
-					flag, ok := value.(bool)
-					if !ok {
-						return fault.Validation("/settings/"+key, "validation.invalid_argument", key+" 必须是布尔值")
-					}
-					settings[key] = flag
-				} else if key == "useMedicine" || key == "useStone" {
-					number, ok := intValue(value)
-					if !ok {
-						return fault.Validation("/settings/"+key, "validation.invalid_argument", key+" 必须是整数")
-					}
-					settings[key] = number
-				} else if key != "notify" {
-					settings[key] = value
-				}
-			}
-			target["settings"] = settings
+	commitErr := s.commitProfileAndTrainingDoc(ctx, &updatedProfile, func(targetDoc map[string]any) *fault.Error {
+		targetDoc["settings"] = effectiveSettings
+		targetDoc["trainingFlow"] = map[string]any{
+			"taskId": targetTaskID, "taskName": taskName, "flowName": flowName,
+			"mode": mode, "status": "synced", "syncedRevision": currentRevision,
 		}
-		flow := map[string]any{
-			"taskId": firstTaskID, "taskName": taskName, "flowName": flowName,
-			"mode": mode, "status": flowStatus, "syncedRevision": currentRevision,
-		}
-		if flowError != "" {
-			target["flowSyncError"] = flowError
-		} else {
-			delete(target, "flowSyncError")
-		}
-		target["trainingFlow"] = flow
+		delete(targetDoc, "flowSyncError")
 		return nil
 	})
-	if docErr != nil {
-		applyErr = docErr
+	if commitErr != nil {
+		return TrainingApplyResult{}, commitErr
+	}
+	scheduleSync := s.reconcileApplySchedules(ctx, profileItem.ID)
+	updatedTarget := trainingFlowTarget{
+		Applied: true, TaskID: targetTaskID, TaskName: taskName, FlowName: flowName,
+		Mode: mode, Status: "synced", SyncedRevision: currentRevision,
 	}
 	result := TrainingApplyResult{
-		Success: flowStatus == "synced" && applyErr == nil, ProfileID: profileItem.ID,
-		StageCount: len(stages), TotalStages: len(stages), QueueUpdated: applyErr == nil,
-		QueueRevision: currentRevision, FlowName: flowName, TaskName: taskName,
-		FlowSync: trainingDocFlowSyncWith(flowStatus, flowName, taskName, mode, currentRevision, flowError),
+		Success: true, ProfileID: profileItem.ID,
+		StageCount: stageCount, TotalStages: totalStages, HasFallback: hasFallback,
+		QueueUpdated: true, QueueRevision: currentRevision,
+		FlowName: flowName, TaskName: taskName,
+		FlowSync: flowSyncFromTarget(nil, updatedTarget), ScheduleSync: scheduleSync,
 		Warnings: []string{},
-	}
-	if applyErr != nil {
-		return result, applyErr
 	}
 	reloaded, reloadErr := s.profiles.GetProfile(ctx, profileItem.ID)
 	if reloadErr == nil && reloaded != nil {
@@ -278,21 +265,24 @@ func (s *TrainingService) ApplyPlan(ctx context.Context, input TrainingApplyInpu
 		view := ProfileViewFrom(updatedProfile)
 		result.Profile = &view
 	}
-	if flowStatus == "failed" {
-		result.Warnings = append(result.Warnings, flowError)
-	}
 	return result, nil
 }
 
-func trainingDocFlowSyncWith(status, flowName, taskName, mode, revision, errorText string) TrainingFlowSync {
-	sync := TrainingFlowSync{
-		Status: status, FlowName: flowName, TaskName: taskName, Mode: mode,
+func (s *TrainingService) reconcileApplySchedules(ctx context.Context, profileID string) TrainingScheduleSync {
+	if s.scheduler == nil {
+		return hiddenScheduleSync()
 	}
-	if revision != "" {
-		sync.SyncedRevision = &revision
+	reconciler, ok := s.scheduler.(ProfileScheduleSyncer)
+	if !ok {
+		return hiddenScheduleSync()
 	}
-	if errorText != "" {
-		sync.Error = &errorText
+	attempted, success, message := reconciler.ReconcileProfile(ctx, profileID)
+	var messagePtr *string
+	if strings.TrimSpace(message) != "" {
+		messagePtr = &message
 	}
-	return sync
+	if !attempted {
+		return hiddenScheduleSync()
+	}
+	return TrainingScheduleSync{Attempted: true, Success: success, Message: messagePtr}
 }

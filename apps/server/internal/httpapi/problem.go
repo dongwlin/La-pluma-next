@@ -26,6 +26,7 @@ type Problem struct {
 	RequestID string         `json:"requestId,omitempty"`
 	Retryable bool           `json:"retryable"`
 	Errors    []ProblemError `json:"errors,omitempty"`
+	Details   map[string]any `json:"details,omitempty"`
 }
 
 func (p *Problem) Error() string {
@@ -58,6 +59,7 @@ func ProblemFromFault(item *fault.Error) *Problem {
 	problem := &Problem{
 		Type: problemType(item.Code), Title: item.Title, Status: item.Status,
 		Detail: item.Detail, Code: item.Code, Retryable: item.Retryable,
+		Details: item.Details,
 	}
 	for _, field := range item.Errors {
 		problem.Errors = append(problem.Errors, ProblemError{
@@ -129,6 +131,7 @@ func newProblem(ctx huma.Context, status int, message string, errs ...error) *Pr
 			problem.Title = faultErr.Title
 			problem.Detail = faultErr.Detail
 			problem.Retryable = faultErr.Retryable
+			problem.Details = faultErr.Details
 			for _, field := range faultErr.Errors {
 				problem.Errors = append(problem.Errors, ProblemError{
 					Pointer: field.Pointer, Code: field.Code, Message: field.Message,

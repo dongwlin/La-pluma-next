@@ -218,6 +218,10 @@ type ProfileRepository interface {
 	ActiveProfile(ctx context.Context) (*profile.Profile, error)
 }
 
+type ProfileSettingTransaction interface {
+	UpdateProfileAndSetting(ctx context.Context, item *profile.Profile, namespace string, document json.RawMessage, expectedRevision *int64, nowMs int64) error
+}
+
 type PlanRepository interface {
 	FindIdempotency(ctx context.Context, scope, key string) (IdempotencyRecord, bool, error)
 	ListPlans(ctx context.Context) ([]plan.Plan, error)
@@ -234,6 +238,10 @@ type PlanRepository interface {
 type ScheduleSyncer interface {
 	ReconcilePlan(ctx context.Context, planID string)
 	ReconcileAll(ctx context.Context)
+}
+
+type ProfileScheduleSyncer interface {
+	ReconcileProfile(ctx context.Context, profileID string) (bool, bool, string)
 }
 
 type TaskParamResolver interface {

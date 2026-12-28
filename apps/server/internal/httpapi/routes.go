@@ -158,6 +158,14 @@ func (a *API) registerOperations() error {
 		return err
 	}
 	if err := registerOp(a, operationConfig{
+		OperationID: "training-sync", Method: http.MethodPost, Path: "/api/training/sync",
+		Summary: "同步训练队列到任务流程", Role: config.RoleAdmin, Safety: "admin", Idempotency: "none",
+		DefaultStatus: http.StatusOK,
+		Errors:        []int{http.StatusBadRequest, http.StatusNotFound, http.StatusInternalServerError},
+	}, a.handleTrainingSync); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
 		OperationID: "training-plan-create", Method: http.MethodPost, Path: "/api/training/plan",
 		Summary: "生成养成刷取计划", Role: config.RoleRead, Safety: "read", Idempotency: "none",
 		DefaultStatus: http.StatusOK,

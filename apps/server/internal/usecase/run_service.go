@@ -24,6 +24,8 @@ type queueEntry struct {
 	admitSeq int64
 }
 
+type RunCompletionHook func(ctx context.Context, snapshot RunInputSnapshot, steps []run.Step, state run.State) error
+
 type runHandle struct {
 	stopCh chan string
 	modeMu sync.Mutex
@@ -101,6 +103,8 @@ type RunService struct {
 
 	createMu sync.Mutex
 
+	completionHook RunCompletionHook
+
 	notifyMu     sync.Mutex
 	notifiedRuns map[string]struct{}
 	notifyOrder  []string
@@ -142,6 +146,10 @@ func (s *RunService) SetDataService(data *DataService) {
 
 func (s *RunService) SetCopilotProgress(progress CopilotProgressRepository) {
 	s.progress = progress
+}
+
+func (s *RunService) SetCompletionHook(hook RunCompletionHook) {
+	s.completionHook = hook
 }
 
 func (s *RunService) Start(ctx context.Context) {
@@ -384,32 +392,35 @@ func (s *RunService) compileSteps(steps []StepInput, clientType string, allowRes
 		if len(strings.TrimSpace(string(params))) == 0 {
 			params = json.RawMessage("{}")
 		}
-		normalized, compileErr := CompileTaskParams(stepType, params, clientType)
+		compiledSteps, compileErr := CompileTaskSteps(stepType, params, clientType)
 		if compileErr != nil {
 			return nil, 0, 0, prefixParamError(compileErr, "/steps/"+itoa(index))
 		}
-		if stepType == string(task.TypeFight) {
-			parsed := parseNormalizedParams(normalized)
-			medicine := numericParam(parsed, "medicine")
-			stone := numericParam(parsed, "stone")
-			if medicine > 0 || stone > 0 {
-				if !allowResourceConsumption {
-					pointer := "/steps/" + itoa(index) + "/params/medicine"
-					if stone > 0 {
-						pointer = "/steps/" + itoa(index) + "/params/stone"
+		for _, normalizedStep := range compiledSteps {
+			if stepType == string(task.TypeFight) {
+				parsed := parseNormalizedParams(normalizedStep.Params)
+				medicine := numericParam(parsed, "medicine")
+				stone := numericParam(parsed, "stone")
+				if medicine > 0 || stone > 0 {
+					if !allowResourceConsumption {
+						pointer := "/steps/" + itoa(index) + "/params/medicine"
+						if stone > 0 {
+							pointer = "/steps/" + itoa(index) + "/params/stone"
+						}
+						return nil, 0, 0, fault.Validation(pointer, "validation.resource_consumption_required", "消耗理智药或源石需要显式 allowResourceConsumption:true")
 					}
-					return nil, 0, 0, fault.Validation(pointer, "validation.resource_consumption_required", "消耗理智药或源石需要显式 allowResourceConsumption:true")
+					if role != string("admin") {
+						return nil, 0, 0, fault.Forbidden("auth.forbidden", "权限不足", "资源消耗需要 admin token")
+					}
+					totalMedicine += medicine
+					totalStone += stone
 				}
-				if role != string("admin") {
-					return nil, 0, 0, fault.Forbidden("auth.forbidden", "权限不足", "资源消耗需要 admin token")
-				}
-				totalMedicine += medicine
-				totalStone += stone
 			}
+			compiled = append(compiled, RunStepSnapshot{
+				Name: step.Name, Type: stepType, Params: normalizedStep.Params, Required: true,
+				Smart: normalizedStep.Smart, Pinned: normalizedStep.Pinned, TrainingOperators: normalizedStep.TrainingOperators,
+			})
 		}
-		compiled = append(compiled, RunStepSnapshot{
-			Name: step.Name, Type: stepType, Params: normalized, Required: true,
-		})
 	}
 	return compiled, totalMedicine, totalStone, nil
 }

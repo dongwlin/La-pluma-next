@@ -156,21 +156,26 @@ func (s *PlanService) compileEntry(ctx context.Context, item plan.Plan, profileI
 	if len(strings.TrimSpace(string(params))) == 0 {
 		params = json.RawMessage("{}")
 	}
-	normalized, parseErr := CompileTaskParams(entry.Type, params, clientType)
+	compiledSteps, parseErr := CompileTaskSteps(entry.Type, params, clientType)
 	if parseErr != nil {
 		return nil, prefixParamError(parseErr, "/taskFlow/"+entry.ID)
 	}
-	step := RunStepSnapshot{
-		Name: entry.Name, Type: entry.Type, Params: normalized, Required: entry.IsRequired(),
-		SourceTaskKey: entry.ID, ProfileID: profileItem.ID, SkipReason: skipReason,
+	steps := make([]RunStepSnapshot, 0, len(compiledSteps))
+	for _, compiled := range compiledSteps {
+		step := RunStepSnapshot{
+			Name: entry.Name, Type: entry.Type, Params: compiled.Params, Required: entry.IsRequired(),
+			SourceTaskKey: entry.ID, ProfileID: profileItem.ID, SkipReason: skipReason,
+			Smart: compiled.Smart, Pinned: compiled.Pinned, TrainingOperators: compiled.TrainingOperators,
+		}
+		if entry.DailyOnce {
+			step.MarkKey = entry.ID
+			step.MarkPeriod = "daily"
+			step.MarkToken = day
+			step.DailyOnce = true
+		}
+		steps = append(steps, step)
 	}
-	if entry.DailyOnce {
-		step.MarkKey = entry.ID
-		step.MarkPeriod = "daily"
-		step.MarkToken = day
-		step.DailyOnce = true
-	}
-	return []RunStepSnapshot{step}, nil
+	return steps, nil
 }
 
 func (s *PlanService) loadMarks(ctx context.Context) (map[string]map[string]map[string]bool, error) {

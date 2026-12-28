@@ -136,11 +136,6 @@ func (im *Importer) expandEntry(entry map[string]any, profileID string) []any {
 			}
 		}
 	}
-	if entryType == "Fight" {
-		if split := im.splitFightEntry(entry, profileID); split != nil {
-			return split
-		}
-	}
 	return []any{entry}
 }
 
@@ -159,89 +154,6 @@ func resolveEntryType(entry map[string]any) string {
 		commandID = parts[0]
 	}
 	return commandToType[strings.ToLower(commandID)]
-}
-
-func (im *Importer) splitFightEntry(entry map[string]any, profileID string) []any {
-	params, _ := entry["params"].(map[string]any)
-	if params == nil {
-		return nil
-	}
-	rawStages, hasStages := params["stages"]
-	stages, stagesIsArray := rawStages.([]any)
-	type stageEntry struct {
-		stage string
-		times any
-	}
-	entries := make([]stageEntry, 0)
-	if hasStages && stagesIsArray && len(stages) > 0 {
-		for _, raw := range stages {
-			switch typed := raw.(type) {
-			case string:
-				if strings.TrimSpace(typed) != "" {
-					entries = append(entries, stageEntry{stage: strings.TrimSpace(typed)})
-				}
-			case map[string]any:
-				stage, _ := typed["stage"].(string)
-				if strings.TrimSpace(stage) == "" {
-					continue
-				}
-				for _, key := range []string{"smart", "pinned", "trainingOperators"} {
-					if _, ok := typed[key]; ok {
-						im.Report.Drop("taskFlow:"+profileID, "params.stages."+key, "legacy UI-only fight stage field")
-					}
-				}
-				times := normalizeLegacyTimes(typed["times"])
-				var timeValue any
-				if times != "" {
-					timeValue = times
-				}
-				entries = append(entries, stageEntry{stage: strings.TrimSpace(stage), times: timeValue})
-			}
-		}
-	}
-	if len(entries) == 0 {
-		stage, _ := params["stage"].(string)
-		if strings.TrimSpace(stage) == "" {
-			im.Report.Warn("fight taskFlow entry dropped: empty stage for profile " + profileID)
-			return nil
-		}
-		times := normalizeLegacyTimes(params["times"])
-		var timeValue any
-		if times != "" {
-			timeValue = times
-		}
-		entries = append(entries, stageEntry{stage: strings.TrimSpace(stage), times: timeValue})
-	}
-	baseID, _ := entry["id"].(string)
-	base := cloneRecord(entry)
-	baseParams := cloneRecord(params)
-	delete(baseParams, "stages")
-	delete(baseParams, "stage")
-	delete(baseParams, "times")
-	for _, key := range []string{"smart", "pinned", "trainingOperators"} {
-		if _, ok := baseParams[key]; ok {
-			delete(baseParams, key)
-			im.Report.Drop("taskFlow:"+profileID, "params."+key, "legacy UI-only fight field")
-		}
-	}
-	base["params"] = baseParams
-	result := make([]any, 0, len(entries))
-	for index, stage := range entries {
-		item := cloneRecord(base)
-		itemParams := cloneRecord(baseParams)
-		itemParams["stage"] = stage.stage
-		if stage.times != nil {
-			itemParams["times"] = stage.times
-		}
-		item["params"] = itemParams
-		if index == 0 {
-			item["id"] = baseID
-		} else if baseID != "" {
-			item["id"] = baseID + "#" + strconv.Itoa(index+1)
-		}
-		result = append(result, item)
-	}
-	return result
 }
 
 func normalizeLegacyTimes(value any) string {

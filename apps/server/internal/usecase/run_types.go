@@ -22,19 +22,22 @@ type StepInput struct {
 }
 
 type RunStepSnapshot struct {
-	Index         int             `json:"index,omitempty"`
-	Name          string          `json:"name,omitempty"`
-	Type          string          `json:"type"`
-	Params        json.RawMessage `json:"params"`
-	Required      bool            `json:"required"`
-	SourceTaskKey string          `json:"sourceTaskKey,omitempty"`
-	ProfileID     string          `json:"profileId,omitempty"`
-	SkipReason    string          `json:"skipReason,omitempty"`
-	MarkKey       string          `json:"markKey,omitempty"`
-	MarkPeriod    string          `json:"markPeriod,omitempty"`
-	MarkToken     string          `json:"markToken,omitempty"`
-	DailyOnce     bool            `json:"dailyOnce,omitempty"`
-	Dynamic       json.RawMessage `json:"dynamic,omitempty"`
+	Index             int             `json:"index,omitempty"`
+	Name              string          `json:"name,omitempty"`
+	Type              string          `json:"type"`
+	Params            json.RawMessage `json:"params"`
+	Required          bool            `json:"required"`
+	SourceTaskKey     string          `json:"sourceTaskKey,omitempty"`
+	ProfileID         string          `json:"profileId,omitempty"`
+	SkipReason        string          `json:"skipReason,omitempty"`
+	MarkKey           string          `json:"markKey,omitempty"`
+	MarkPeriod        string          `json:"markPeriod,omitempty"`
+	MarkToken         string          `json:"markToken,omitempty"`
+	DailyOnce         bool            `json:"dailyOnce,omitempty"`
+	Dynamic           json.RawMessage `json:"dynamic,omitempty"`
+	Smart             bool            `json:"smart,omitempty"`
+	Pinned            bool            `json:"pinned,omitempty"`
+	TrainingOperators []string        `json:"trainingOperators,omitempty"`
 }
 
 type RunProfileSnapshot struct {

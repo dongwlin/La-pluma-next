@@ -35,3 +35,11 @@ func CompileTaskParams(taskType string, raw json.RawMessage, clientType string) 
 	}
 	return normalized, nil
 }
+
+func CompileTaskSteps(taskType string, raw json.RawMessage, clientType string) ([]task.CompiledStep, *fault.Error) {
+	steps, err := task.CompileSteps(taskType, raw, clientType)
+	if err != nil {
+		return nil, fault.Validation(err.Pointer, err.Code, err.Message)
+	}
+	return steps, nil
+}
