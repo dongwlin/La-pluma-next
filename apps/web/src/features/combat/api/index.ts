@@ -110,8 +110,7 @@ export async function searchCopilot(
 }
 
 export async function getCopilotStages(signal?: AbortSignal): Promise<ApiResponse> {
-  void signal
-  return { success: true, data: [] }
+  return fetchJson(apiClient.GET('/api/copilots/stages', { signal }))
 }
 
 export async function searchParadoxCopilot(operatorName: string, signal?: AbortSignal): Promise<ApiResponse> {
@@ -432,19 +431,27 @@ export async function executeCopilotSetPlan(
     ))
     if (targetEntries.length === 0) return failure('没有可执行的作业条目', 'validation.invalid_argument')
     const steps: RunStepInput[] = []
+    const progressEntries: Array<{ stepIndex: number; entryKey: string }> = []
     for (const entry of targetEntries) {
       if (!isRecord(entry) || typeof entry.copilotId !== 'number') continue
       const filename = await importCopilotContent(String(entry.copilotId), `prts-${entry.copilotId}.json`)
       const name = typeof entry.displayStage === 'string' && entry.displayStage.trim()
         ? entry.displayStage
         : `作业 #${entry.copilotId}`
+      const mode = typeof entry.mode === 'string' && entry.mode ? entry.mode : 'normal'
+      const stepIndex = steps.length
       steps.push(buildEntryStep(filename, name, typeof entry.mode === 'string' ? entry.mode : null, payload.options))
+      const entryKey = typeof entry.key === 'string' && entry.key
+        ? entry.key
+        : `${entry.itemIndex}:${entry.copilotId}:${mode}`
+      progressEntries.push({ stepIndex, entryKey })
     }
     if (steps.length === 0) return failure('没有可执行的作业条目', 'validation.invalid_argument')
     const response = await submitRunSteps(steps, {
       idempotencyKey: options.idempotencyKey,
       profileId: payload.profileId,
       pauseAfterEach: payload.mode === 'manual',
+      copilotProgress: { setId: String(copilotId), entries: progressEntries },
     })
     const runId = response.success && typeof response.data?.runId === 'string' ? response.data.runId : ''
     if (runId) {
@@ -485,10 +492,16 @@ export async function continueCopilotSet(
 }
 
 export async function resetCopilotSetProgress(
-  _copilotId: string,
-  _profileId?: string,
+  copilotId: string,
+  profileId?: string,
 ): Promise<ApiResponse> {
-  return failure('作业集进度重置需要通过迁移或重新执行作业完成，当前服务端未提供重置端点', 'request.unsupported')
+  const result = await fetchJson(apiClient.POST('/api/copilot-sets/{id}/reset-progress', {
+    params: {
+      path: { id: copilotId },
+      ...(profileId ? { query: { profileId } } : {}),
+    },
+  }))
+  return result
 }
 
 export type CopilotQueueRunMode = CopilotSetRunMode

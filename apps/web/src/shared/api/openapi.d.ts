@@ -34,6 +34,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/copilot-sets/{id}/reset-progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 重置 Copilot 作业集进度 */
+        post: operations["copilot-sets-reset-progress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/copilots": {
         parameters: {
             query?: never;
@@ -79,6 +96,23 @@ export interface paths {
         put?: never;
         /** 导入本地 Copilot 作业文件 */
         post: operations["copilots-import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/copilots/stages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取 PRTS Copilot 关卡目录 */
+        get: operations["copilots-stages-list"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1132,6 +1166,15 @@ export interface components {
             items: components["schemas"]["CopilotItemProgress"][] | null;
             target?: string;
         };
+        CopilotProgressContext: {
+            entries: components["schemas"]["CopilotProgressEntry"][] | null;
+            setId: string;
+        };
+        CopilotProgressEntry: {
+            entryKey: string;
+            /** Format: int64 */
+            stepIndex: number;
+        };
         CopilotRecommended: {
             uri: string;
         };
@@ -1206,6 +1249,10 @@ export interface components {
             supportsRaid: boolean;
             uri: string;
         };
+        CopilotSetProgressResetView: {
+            profileId: string;
+            setId: string;
+        };
         CopilotSetView: {
             entries: components["schemas"]["CopilotSetEntry"][] | null;
             items: components["schemas"]["CopilotSetItem"][] | null;
@@ -1214,8 +1261,16 @@ export interface components {
             raid: string;
             setId: string;
         };
+        CopilotStageCatalogEntry: {
+            category: string;
+            code: string;
+            name: string;
+            stageId: string;
+            zone: string;
+        };
         CreateRunBody: {
             allowResourceConsumption?: boolean;
+            copilotProgress?: components["schemas"]["CopilotProgressContext"];
             dryRun?: boolean;
             /** @enum {string} */
             onFailure?: "stop" | "continue";
@@ -2622,6 +2677,66 @@ export interface operations {
             };
         };
     };
+    "copilot-sets-reset-progress": {
+        parameters: {
+            query?: {
+                profileId?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopilotSetProgressResetView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     "copilots-search": {
         parameters: {
             query?: {
@@ -2790,6 +2905,53 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "copilots-stages-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopilotStageCatalogEntry"][] | null;
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

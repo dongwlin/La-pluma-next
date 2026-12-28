@@ -139,7 +139,11 @@ export class CopilotPreviewSession {
   resetProgressView(setId: string): void {
     const preview = this.state.preview
     if (!preview || preview.id !== setId) return
-    this.setState({ preview: { ...preview, currentIndex: 0 }, loading: this.state.loading })
+    const copilots = preview.copilots?.map(item => ({ ...item, completedModes: undefined }))
+    this.setState({
+      preview: { ...preview, currentIndex: 0, ...(copilots ? { copilots } : {}) },
+      loading: this.state.loading,
+    })
   }
 
   private async execute(

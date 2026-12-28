@@ -15,6 +15,8 @@ export {
 export type {
   AgentRequestOptions,
   RunActionData,
+  RunCopilotProgressContext,
+  RunCopilotProgressEntry,
   RunStepInput,
   SubmitRunOptions,
   TaskConfig,

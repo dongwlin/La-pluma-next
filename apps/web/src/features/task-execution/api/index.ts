@@ -36,11 +36,22 @@ export interface RunStepInput {
   params?: Record<string, unknown>
 }
 
+export interface RunCopilotProgressEntry {
+  stepIndex: number
+  entryKey: string
+}
+
+export interface RunCopilotProgressContext {
+  setId: string
+  entries: RunCopilotProgressEntry[]
+}
+
 export interface SubmitRunOptions extends AgentRequestOptions {
   signal?: AbortSignal
   onFailure?: 'stop' | 'continue'
   pauseAfterEach?: boolean
   dryRun?: boolean
+  copilotProgress?: RunCopilotProgressContext
 }
 
 interface RunSubmissionPayload {
@@ -105,6 +116,7 @@ async function submitSteps(
     ...(options.pauseAfterEach ? { pauseAfterEach: true } : {}),
     ...(options.allowResourceConsumption ? { allowResourceConsumption: true } : {}),
     ...(options.dryRun ? { dryRun: true } : {}),
+    ...(options.copilotProgress ? { copilotProgress: options.copilotProgress } : {}),
   }
   const parsed = await apiClient.POST('/api/runs', {
     params: {
