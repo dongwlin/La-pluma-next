@@ -36,6 +36,15 @@ export interface OperatorIdentityDraft {
   [key: string]: unknown
 }
 
+export const PREVIEW_MODES = ['off', 'snapshot', 'live'] as const
+export type PreviewMode = (typeof PREVIEW_MODES)[number]
+
+export interface PreviewConfigDraft {
+  defaultMode: PreviewMode
+  snapshotIntervalSeconds: number
+  [key: string]: unknown
+}
+
 export const RESOURCE_SOURCE_TYPES = ['git', 'local', 'mirrorchyan'] as const
 export type ResourceSourceType = (typeof RESOURCE_SOURCE_TYPES)[number]
 

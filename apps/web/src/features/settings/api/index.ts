@@ -401,7 +401,6 @@ export async function startResourceUpdateJob(body: { sha256?: string } = {}): Pr
 export interface OperatorDirectoryEntry {
   id: string
   name: string
-  quote: string
 }
 
 export interface OperatorIdentitySnapshot {
@@ -435,7 +434,6 @@ export async function getOperatorIdentitySnapshot(signal?: AbortSignal): Promise
         return [{
           id: item.id,
           name: typeof item.name === 'string' ? item.name : item.id,
-          quote: typeof item.quote === 'string' ? item.quote : '',
         }]
       }),
     },

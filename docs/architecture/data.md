@@ -183,6 +183,7 @@ key 只放服务端资源身份：筛选/排序等影响响应的输入放 `para
 | 计数 `trainingStatusCountsQueryOptions(profileId, filters)` | `['training','counts',profileId,rarity,needsElite2]` | 同上；`placeholderData` 只复用同一 profile 的旧值 + 结构共享 |
 | connection / 实例选项 / 资源源 | `['settings','maa-config',profile]`、`['settings','maa-instance-options',profile]`、`['settings','resource-source']` | 面板不可见时 `enabled:false`；资源源保存成功后主动重取 |
 | 个人名片 | `['settings','identity']` | 默认；自动保存成功后刷新侧栏名片 |
+| 实时预览默认配置 | `['settings','preview']` | 默认；自动保存 |
 | 版本 | `['settings','version']` | 默认 |
 | 作业搜索 / 关卡目录 / 悖论搜索 | `['combat','copilot-search',...]`、`['combat','copilot-stages']`、`['combat','paradox-search',name]` | 显式搜索 `staleTime:0`；目录 30 分钟新鲜期，打开发现时按需读取 |
 | 单作业 / 作业集 / 作业集计划 | `['combat','copilot',id]`、`['combat','copilot-set',id]`、`['combat','copilot-set-plan',id,raid,profileId]` | 强制预览读 `staleTime:0`；计划读取带当前 profileId，进度文件本身仍全局共享；重置进度后按 id 前缀失效 |

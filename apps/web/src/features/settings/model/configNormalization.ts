@@ -6,6 +6,7 @@ import {
   MAA_CONNECTION_PRESETS,
   MAA_RUNTIME_STOPS,
   MAA_TOUCH_MODES,
+  PREVIEW_MODES,
   type AutoUpdateConfig,
   type MaaConnectionConfig,
   type MaaConnectionPreset,
@@ -13,6 +14,8 @@ import {
   type MaaRuntimeStop,
   type MaaTouchMode,
   type OperatorIdentityDraft,
+  type PreviewConfigDraft,
+  type PreviewMode,
 } from '../types'
 
 export const DEFAULT_CONNECTION_CONFIG: MaaConnectionConfig = {
@@ -44,6 +47,11 @@ export const DEFAULT_OPERATOR_IDENTITY: OperatorIdentityDraft = {
   signature: '',
 }
 
+export const DEFAULT_PREVIEW_CONFIG: PreviewConfigDraft = {
+  defaultMode: 'snapshot',
+  snapshotIntervalSeconds: 10,
+}
+
 export const isMaaConnectionPreset = (value: unknown): value is MaaConnectionPreset => (
   typeof value === 'string' && (MAA_CONNECTION_PRESETS as readonly string[]).includes(value)
 )
@@ -54,6 +62,10 @@ export const isMaaTouchMode = (value: unknown): value is MaaTouchMode => (
 
 export const isMaaRuntimeStop = (value: unknown): value is MaaRuntimeStop => (
   typeof value === 'string' && (MAA_RUNTIME_STOPS as readonly string[]).includes(value)
+)
+
+export const isPreviewMode = (value: unknown): value is PreviewMode => (
+  typeof value === 'string' && (PREVIEW_MODES as readonly string[]).includes(value)
 )
 
 /**
@@ -134,6 +146,22 @@ export const normalizeOperatorIdentityDraft = (value: unknown): OperatorIdentity
     signature: typeof value.signature === 'string'
       ? value.signature
       : DEFAULT_OPERATOR_IDENTITY.signature,
+  }
+}
+
+export const normalizePreviewSnapshotInterval = (value: number): number => {
+  if (!value) return DEFAULT_PREVIEW_CONFIG.snapshotIntervalSeconds
+  return Math.min(60, Math.max(1, Math.trunc(value)))
+}
+
+export const normalizePreviewConfigDraft = (value: unknown): PreviewConfigDraft | null => {
+  if (!isRecord(value)) return null
+
+  return {
+    defaultMode: isPreviewMode(value.defaultMode) ? value.defaultMode : DEFAULT_PREVIEW_CONFIG.defaultMode,
+    snapshotIntervalSeconds: typeof value.snapshotIntervalSeconds === 'number'
+      ? normalizePreviewSnapshotInterval(value.snapshotIntervalSeconds)
+      : DEFAULT_PREVIEW_CONFIG.snapshotIntervalSeconds,
   }
 }
 
