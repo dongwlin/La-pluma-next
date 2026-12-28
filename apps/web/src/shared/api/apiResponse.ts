@@ -9,6 +9,7 @@ interface ProblemBody {
   retryable?: unknown
   requestId?: unknown
   errors?: unknown
+  details?: unknown
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => (
@@ -33,16 +34,19 @@ const readProblemMessage = (body: ProblemBody): string => {
   return title || '请求失败'
 }
 
-const readProblemErrors = (body: ProblemBody): unknown => {
-  if (!Array.isArray(body.errors)) return undefined
-  const errors = body.errors
-    .filter(isRecord)
-    .map(entry => ({
-      pointer: typeof entry.pointer === 'string' ? entry.pointer : undefined,
-      code: typeof entry.code === 'string' ? entry.code : undefined,
-      message: typeof entry.message === 'string' ? entry.message : undefined,
-    }))
-  return errors.length > 0 ? { errors } : undefined
+const readProblemDetails = (body: ProblemBody): unknown => {
+  const details: Record<string, unknown> = isRecord(body.details) ? { ...body.details } : {}
+  if (Array.isArray(body.errors)) {
+    const errors = body.errors
+      .filter(isRecord)
+      .map(entry => ({
+        pointer: typeof entry.pointer === 'string' ? entry.pointer : undefined,
+        code: typeof entry.code === 'string' ? entry.code : undefined,
+        message: typeof entry.message === 'string' ? entry.message : undefined,
+      }))
+    if (errors.length > 0) details.errors = errors
+  }
+  return Object.keys(details).length > 0 ? details : undefined
 }
 
 const fallbackFailureMessage = (status: number): string => {
@@ -66,7 +70,7 @@ export const createProblemFailure = <T = unknown>(response: Response, rawBody: u
     kind: 'api',
     status,
   }
-  const details = body ? readProblemErrors(body) : undefined
+  const details = body ? readProblemDetails(body) : undefined
   if (details !== undefined) failure.details = details
   return {
     success: false,

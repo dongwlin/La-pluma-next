@@ -305,10 +305,21 @@ export async function updateTrainingQueueOrder(
 }
 
 export async function retryTrainingSync(profileId?: string): Promise<ApiResponse> {
-  const current = await readQueueWire(profileId)
-  if (!current.success) return current
-  const snapshot = isRecord(current.data) ? current.data : {}
-  return { success: true, data: { flowSync: mapFlowSync(snapshot.flowSync) }, meta: current.meta }
+  const result = await fetchJson(apiClient.POST('/api/training/sync', {
+    ...(profileId ? { params: { query: { profileId } } } : {}),
+    headers: { 'Content-Type': 'application/json' },
+    body: {},
+  }))
+  if (!result.success) return result
+  const data: Record<string, unknown> = isRecord(result.data) ? result.data : {}
+  return {
+    success: true,
+    data: {
+      ...data,
+      flowSync: mapFlowSync(data.flowSync),
+    },
+    meta: result.meta,
+  }
 }
 
 export async function updateTrainingSettings(
@@ -323,7 +334,11 @@ export async function updateTrainingSettings(
   }))
   if (!result.success) return result
   const data: Record<string, unknown> = isRecord(result.data) ? result.data : {}
-  return { success: true, data: mutationData(data), meta: result.meta }
+  return {
+    success: true,
+    data: { ...mutationData(data), settings: mapSettings(data.settings, settings as TrainingSettings) },
+    meta: result.meta,
+  }
 }
 
 function mapPlanMaterial(value: unknown): Record<string, unknown> | null {

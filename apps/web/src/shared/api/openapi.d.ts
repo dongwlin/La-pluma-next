@@ -895,6 +895,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/training/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 同步训练队列到任务流程 */
+        post: operations["training-sync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/version": {
         parameters: {
             query?: never;
@@ -1857,6 +1874,9 @@ export interface components {
         Problem: {
             code: string;
             detail?: string;
+            details?: {
+                [key: string]: unknown;
+            };
             errors?: components["schemas"]["ProblemError"][] | null;
             /** Format: uri */
             instance?: string;
@@ -2143,8 +2163,11 @@ export interface components {
         StepDefinition: {
             name?: string;
             params?: unknown;
+            pinned?: boolean;
             required: boolean;
+            smart?: boolean;
             sourceTaskKey?: string;
+            trainingOperators?: string[] | null;
             type: string;
         };
         StepInput: {
@@ -2165,11 +2188,14 @@ export interface components {
             finishedAt?: string;
             /** Format: int64 */
             index: number;
+            pinned?: boolean;
             reason?: string;
             required: boolean;
+            smart?: boolean;
             sourceTaskKey?: string;
             startedAt?: string;
             state: string;
+            trainingOperators?: string[] | null;
             type: string;
         };
         StopRunBody: {
@@ -2271,10 +2297,12 @@ export interface components {
         TrainingApplyResult: {
             flowName: string;
             flowSync: components["schemas"]["TrainingFlowSync"];
+            hasFallback: boolean;
             profile?: components["schemas"]["ProfileView"];
             profileId: string;
             queueRevision: string;
             queueUpdated: boolean;
+            scheduleSync: components["schemas"]["TrainingScheduleSync"];
             /** Format: int64 */
             stageCount: number;
             success: boolean;
@@ -2479,6 +2507,29 @@ export interface components {
             settings: {
                 [key: string]: unknown;
             };
+        };
+        TrainingScheduleSync: {
+            attempted: boolean;
+            message: string | null;
+            success: boolean;
+        };
+        TrainingSyncBody: {
+            profileId?: string;
+        };
+        TrainingSyncResult: {
+            flowName?: string;
+            flowSync: components["schemas"]["TrainingFlowSync"];
+            hasFallback?: boolean;
+            queueRevision: string;
+            queueUpdated: boolean;
+            scheduleSync: components["schemas"]["TrainingScheduleSync"];
+            /** Format: int64 */
+            stageCount?: number;
+            success?: boolean;
+            taskName?: string;
+            /** Format: int64 */
+            totalStages?: number;
+            warnings?: string[] | null;
         };
         VersionBody: {
             apiVersion: string;
@@ -5944,6 +5995,68 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "training-sync": {
+        parameters: {
+            query?: {
+                profileId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TrainingSyncBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingSyncResult"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -71,13 +71,11 @@ function resolveLegacyType(item: Record<string, unknown>): string | null {
   return null
 }
 
-function normalizeLegacyTimes(value: unknown): string | number | null {
-  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value
-  if (typeof value === 'string' && value.trim()) {
-    const numeric = Number(value)
-    if (Number.isFinite(numeric) && numeric > 0) return value.trim()
-  }
-  return null
+function normalizeStageForWire(value: unknown): unknown {
+  if (typeof value === 'string') return value.trim()
+  if (!isRecord(value)) return value
+  const stage = typeof value.stage === 'string' ? value.stage.trim() : value.stage
+  return { ...value, ...(typeof stage === 'string' ? { stage } : {}) }
 }
 
 function convertLegacyFlowToWire(flow: readonly unknown[]): Record<string, unknown>[] {
@@ -115,36 +113,31 @@ function convertLegacyFlowToWire(flow: readonly unknown[]): Record<string, unkno
       continue
     }
     if (type === 'Fight') {
-      const stages = Array.isArray(params.stages) ? params.stages : []
-      const entries: Array<{ stage: string; times: string | number | null }> = []
-      for (const stageRaw of stages) {
-        if (typeof stageRaw === 'string' && stageRaw.trim()) {
-          entries.push({ stage: stageRaw.trim(), times: normalizeLegacyTimes(params.times) })
-        } else if (isRecord(stageRaw) && typeof stageRaw.stage === 'string' && stageRaw.stage.trim()) {
-          entries.push({ stage: stageRaw.stage.trim(), times: normalizeLegacyTimes(stageRaw.times) })
-        }
+      if (Array.isArray(params.stages)) {
+        params.stages = params.stages.map(normalizeStageForWire)
+        delete params.stage
+        delete params.times
+        delete params.smart
+        delete params.pinned
+        delete params.trainingOperators
+      } else if (
+        params.smart !== undefined
+        || params.pinned !== undefined
+        || params.trainingOperators !== undefined
+      ) {
+        const entry: Record<string, unknown> = {}
+        if (typeof params.stage === 'string') entry.stage = params.stage.trim()
+        if (params.times !== undefined && params.times !== null) entry.times = params.times
+        if (params.smart === true) entry.smart = true
+        if (params.pinned === true) entry.pinned = true
+        if (Array.isArray(params.trainingOperators)) entry.trainingOperators = params.trainingOperators
+        delete params.stage
+        delete params.times
+        delete params.smart
+        delete params.pinned
+        delete params.trainingOperators
+        params.stages = entry.stage ? [entry] : []
       }
-      if (entries.length === 0) {
-        const stage = typeof params.stage === 'string' ? params.stage.trim() : ''
-        if (!stage) continue
-        entries.push({ stage, times: normalizeLegacyTimes(params.times) })
-      }
-      delete params.stages
-      delete params.stage
-      delete params.times
-      delete params.smart
-      delete params.pinned
-      delete params.trainingOperators
-      entries.forEach((entry, index) => {
-        const entryParams: Record<string, unknown> = { ...params, stage: entry.stage }
-        if (entry.times !== null) entryParams.times = entry.times
-        out.push({
-          ...base,
-          id: index === 0 ? id : `${id}#${index + 1}`,
-          params: entryParams,
-        })
-      })
-      continue
     }
     out.push(base)
   }
@@ -171,6 +164,30 @@ function mapParamsForLegacy(value: unknown): Record<string, unknown> {
   return source
 }
 
+function mergeEntryMarkers(stages: unknown[], params: Record<string, unknown>): unknown[] {
+  const hasMarkers = typeof params.smart === 'boolean'
+    || typeof params.pinned === 'boolean'
+    || Array.isArray(params.trainingOperators)
+  if (!hasMarkers || stages.length === 0) return stages
+  const out = [...stages]
+  const first = out[0]
+  if (typeof first === 'string') {
+    const record: Record<string, unknown> = { stage: first }
+    if (params.smart === true) record.smart = true
+    if (params.pinned === true) record.pinned = true
+    if (Array.isArray(params.trainingOperators)) record.trainingOperators = params.trainingOperators
+    out[0] = record
+  } else if (isRecord(first)) {
+    out[0] = {
+      ...first,
+      ...(params.smart === true ? { smart: true } : {}),
+      ...(params.pinned === true ? { pinned: true } : {}),
+      ...(Array.isArray(params.trainingOperators) ? { trainingOperators: params.trainingOperators } : {}),
+    }
+  }
+  return out
+}
+
 function convertWireFlowToLegacy(flow: unknown): unknown[] {
   if (!Array.isArray(flow)) return []
   const entries = flow.filter((item): item is Record<string, unknown> => isRecord(item))
@@ -183,7 +200,6 @@ function convertWireFlowToLegacy(flow: unknown): unknown[] {
     if (type === 'Fight') {
       const baseMatch = /^(.*)#\d+$/.exec(id)
       const baseKey = baseMatch ? baseMatch[1] : id
-      const stages: Array<{ stage: string; times: string }> = []
       const group: Record<string, unknown>[] = [item]
       let cursor = index + 1
       while (cursor < entries.length) {
@@ -196,16 +212,33 @@ function convertWireFlowToLegacy(flow: unknown): unknown[] {
         cursor += 1
       }
       const firstParams = mapParamsForLegacy(item.params)
+      const stages: unknown[] = []
       for (const entry of group) {
         const params = isRecord(entry.params) ? entry.params : {}
-        const stage = typeof params.stage === 'string' ? params.stage : ''
-        if (!stage) continue
-        const times = params.times === undefined || params.times === null ? '' : String(params.times)
-        stages.push({ stage, times })
+        let entryStages: unknown[] = []
+        if (Array.isArray(params.stages)) {
+          entryStages = params.stages.map(stage => (
+            isRecord(stage) ? { ...stage } : stage
+          ))
+          entryStages = mergeEntryMarkers(entryStages, params)
+        } else {
+          const stage = typeof params.stage === 'string' ? params.stage.trim() : ''
+          if (stage) {
+            const stageEntry: Record<string, unknown> = { stage, times: params.times === undefined || params.times === null ? '' : String(params.times) }
+            if (params.smart === true) stageEntry.smart = true
+            if (params.pinned === true) stageEntry.pinned = true
+            if (Array.isArray(params.trainingOperators)) stageEntry.trainingOperators = params.trainingOperators
+            entryStages = [stageEntry]
+          }
+        }
+        stages.push(...entryStages)
       }
       const combinedParams: Record<string, unknown> = { ...firstParams, stages }
       delete combinedParams.stage
       delete combinedParams.times
+      delete combinedParams.smart
+      delete combinedParams.pinned
+      delete combinedParams.trainingOperators
       out.push({
         id: baseKey,
         name: item.name ?? type,
@@ -257,22 +290,7 @@ function convertWireFlowToLegacy(flow: unknown): unknown[] {
     })
     index += 1
   }
-  // CloseDown 的 Depot/OperBox 前缀可能出现在 CloseDown 之前，需要过滤掉已被折叠的项。
-  const foldedIds = new Set<string>()
-  for (const item of out) {
-    if (isRecord(item) && item.commandId === 'closedown') {
-      const id = typeof item.id === 'string' ? item.id : ''
-      const params = isRecord(item.params) ? item.params : {}
-      if (params.recognizeDepotBeforeClose === true) foldedIds.add(`${id}#depot`)
-      if (params.recognizeOperBoxBeforeClose === true) foldedIds.add(`${id}#operbox`)
-    }
-  }
-  return out.filter(item => {
-    if (!isRecord(item)) return false
-    const id = typeof item.id === 'string' ? item.id : ''
-    if (!foldedIds.has(id)) return true
-    return false
-  })
+  return out
 }
 
 function mapWireProfile(profile: WireProfile): ExecutionProfile {

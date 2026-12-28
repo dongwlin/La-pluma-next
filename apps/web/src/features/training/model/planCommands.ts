@@ -50,10 +50,9 @@ export const TRAINING_PLAN_APPLIED_SCOPES = [
 ] as const satisfies readonly ResourceScope[]
 
 /**
- * 任务流程同步（队列写入、重试同步）只改写 automation 配置。
- *
- * 这些路径不会重注册已存在的定时任务，因此不能发布 `automation-schedule`；
- * 该作用域只属于显式应用计划（服务端会重新注册）。Dashboard 仍需刷新快照。
+ * 任务流程同步（重试同步）只改写 automation 配置，不触发计划定时对账，
+ * 因此不能发布 `automation-schedule`；该作用域只属于显式应用计划（服务端
+ * 对账引用该 profile 的计划并返回 `scheduleSync`）。Dashboard 仍需刷新快照。
  */
 export const TRAINING_FLOW_SYNCED_SCOPES = [
   'automation-config',
