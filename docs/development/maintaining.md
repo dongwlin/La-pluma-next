@@ -58,7 +58,7 @@ La Pluma Next 是 [mps233/La-pluma](https://github.com/mps233/La-pluma) 的社�
 
 正式发布前由发布负责人确认：
 
-1. `pnpm verify`、Go 命令（`gofmt -l packages/maa-go apps/server`、binding/server build & vet、`go run ./apps/server/cmd/archcheck`）全通过；工作树干净，无 `_test.go`/临时脚本入库。
+1. `pnpm verify`、Go 命令（`gofmt -l packages/maa-go apps/server`、`golangci-lint run ./apps/server/... ./packages/maa-go/...`、binding/server build & vet、`go run ./apps/server/cmd/archcheck`）全通过；工作树干净，无 `_test.go`/临时脚本入库。
 2. 浏览器人工走查全部页面（概览/日常/作业/肉鸽/养成/数据/日志/配置）与主题/断点，覆盖快照预览、设置保存、通知测试、队列/计划与导出；确认无 CSP/console 错误。
 3. 真机矩阵按当前发布范围执行并留存证据：连接/截图、StartUp、Fight、日常流程、立即停止与 `afterCombat`、断连重连、Core 崩溃/重启、预览并发、Core/资源在线更新成功/失败/并发拒绝、旧数据迁移与回滚演练；真实设备链路不能由浏览器或临时脚本替代。
 4. 72 小时 soak：使用真实 Core/资源与目标设备，启动 Go 服务（容器或二进制）连续运行 72 小时，开启代表性日常/定时/计划链与周期截图/日志读取，并每小时记录 `/health`、`/readiness`、进程内存/文件描述符、数据目录与日志体积、活动 Run 状态；过程中按计划做一次 kill/重启恢复演练、一次备份恢复与一次在线资源更新（如适用）。soak 期间不得用加速时钟/缩短 sleep 冒充时长；记录实际起止时间、镜像 digest、Core 版本、资源 SHA、设备/模拟器与发现的缺陷。失败/重启须保留日志与恢复结论。

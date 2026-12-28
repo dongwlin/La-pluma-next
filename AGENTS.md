@@ -2,16 +2,17 @@
 
 ## 环境与常用命令
 
-使用 Node.js 24+、pnpm 12+ 与 Go 1.26.10+；依赖只在仓库根目录安装，只保留根 `pnpm-lock.yaml`，不引入子包锁文件。Go 代码按 module 各自持有 `go.mod`、`go.sum`，根 `go.work` 只用于本地串联，不合并依赖文件。以下命令均在仓库根目录执行。
+使用 Node.js 24+、pnpm 12+ 与 Go 1.26.10+；Go 静态分析使用 golangci-lint 2.14.0。依赖只在仓库根目录安装，只保留根 `pnpm-lock.yaml`，不引入子包锁文件。Go 代码按 module 各自持有 `go.mod`、`go.sum`，根 `go.work` 只用于本地串联，不合并依赖文件。以下命令均在仓库根目录执行。
 
 | 目的 | 命令 |
 | --- | --- |
 | 安装依赖 | `pnpm install`（复现 CI 时加 `--frozen-lockfile`） |
 | 启动前后端 | `pnpm dev`；单独启动 `pnpm dev:client` / `pnpm dev:server` |
 | 构建 | `pnpm build`：客户端类型检查、构建与 precache 校验；服务端语法检查 |
-| 主要质量检查 | `pnpm verify`：两个包的 guardrails 与构建；客户端另含 oxlint、stylelint 与类型检查，服务端另含语法检查与类型检查 |
+| 主要质量检查 | `pnpm verify`：两个包的 guardrails 与构建；客户端另含 oxlint、stylelint 与类型检查，服务端另含 Go lint、语法检查与类型检查 |
 | 样式检查 | `pnpm --filter la-pluma-next-client stylelint` |
 | 生产启动 | `pnpm start` |
+| Go 静态分析 | `golangci-lint run ./apps/server/... ./packages/maa-go/...`（`pnpm lint:go`） |
 | Go 绑定构建与静态检查 | `CGO_ENABLED=0 go build ./packages/maa-go/...`；`CGO_ENABLED=0 go vet ./packages/maa-go/...` |
 | Go 服务端构建与静态检查 | `CGO_ENABLED=0 go build ./apps/server/...`；`CGO_ENABLED=0 go vet ./apps/server/...` |
 | Go 服务端护栏 | `go run ./apps/server/cmd/archcheck` |

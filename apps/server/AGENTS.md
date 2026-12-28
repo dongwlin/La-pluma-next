@@ -46,6 +46,7 @@
 | --- | --- |
 | Go 构建 | `CGO_ENABLED=0 go build ./apps/server/...` |
 | Go 静态检查 | `CGO_ENABLED=0 go vet ./apps/server/...` |
+| Go 静态分析 | `golangci-lint run ./apps/server/... ./packages/maa-go/...` |
 | 分层/护栏 | `go run ./apps/server/cmd/archcheck` |
 | 格式检查 | `gofmt -l apps/server` |
 

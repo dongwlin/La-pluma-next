@@ -22,4 +22,4 @@ La Pluma Next 是面向《明日方舟》自动化的本地 Web 控制台：前�
 
 ## 验证入口
 
-`pnpm verify` 汇总客户端 guardrails/lint/stylelint/tsc/build/precache 与 Go 格式、构建、vet、archcheck；镜像构建在 CI 中执行根路径/子路径 startup smoke。静态护栏只证明依赖方向与字面约束，不证明运行时所有权；执行生命周期、设备链路与视觉交互需要真实链路或浏览器人工核对。
+`pnpm verify` 汇总客户端 guardrails/lint/stylelint/tsc/build/precache 与 Go 格式、golangci-lint 静态分析、构建、vet、archcheck；镜像构建在 CI 中执行根路径/子路径 startup smoke。静态护栏只证明依赖方向与字面约束，不证明运行时所有权；执行生命周期、设备链路与视觉交互需要真实链路或浏览器人工核对。

@@ -2,7 +2,7 @@
 
 ## 环境
 
-Node.js 24+、pnpm 12+、Go 1.26.10+；本地构建与浏览器检查不要求 MaaCore，真实任务联调需要 MaaCore 动态库、游戏资源与 ADB。依赖只在仓库根目录安装，只保留根 `pnpm-lock.yaml`；Go 依赖按 module 保存在 `apps/server/go.mod`、`packages/maa-go/go.mod`，根 `go.work` 只做本地串联。
+Node.js 24+、pnpm 12+、Go 1.26.10+，Go 静态分析使用 golangci-lint 2.14.0（`go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0`）；本地构建与浏览器检查不要求 MaaCore，真实任务联调需要 MaaCore 动态库、游戏资源与 ADB。依赖只在仓库根目录安装，只保留根 `pnpm-lock.yaml`；Go 依赖按 module 保存在 `apps/server/go.mod`、`packages/maa-go/go.mod`，根 `go.work` 只做本地串联。
 
 ## 多 worktree 开发
 
@@ -69,7 +69,8 @@ Go 服务端遵循 `apps/server/AGENTS.md` 的分层与文件大小约束；前�
 | 命令 | 内容 |
 | --- | --- |
 | `pnpm build` | 客户端 `tsc -b`、Vite 构建、预缓存校验，同步 dist，并编译 Go 服务端 |
-| `pnpm verify` | 客户端 guardrails/lint/stylelint/type-check/build/precache + Go `gofmt` 检查、binding 与服务端 build/vet、`archcheck` |
+| `pnpm verify` | 客户端 guardrails/lint/stylelint/type-check/build/precache + Go `gofmt` 检查、golangci-lint 静态分析、binding 与服务端 build/vet、`archcheck` |
+| `pnpm lint:go` | 仅运行 Go 静态分析（staticcheck/unused/unparam） |
 | `pnpm dev` / `pnpm dev:client` / `pnpm dev:server` | 同时或分别启动开发进程 |
 | `pnpm start` | 以当前嵌入产物启动 Go 服务端（需先构建） |
 

@@ -99,6 +99,10 @@ jobs:
           cache-dependency-path: |
             apps/server/go.sum
             packages/maa-go/go.sum
+      - name: Install golangci-lint
+        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
+      - name: Lint the Go modules
+        run: golangci-lint run ./apps/server/... ./packages/maa-go/...
       - name: Check Go formatting
         run: test -z "$(gofmt -l packages/maa-go apps/server)"
       - name: Build and vet the Go binding

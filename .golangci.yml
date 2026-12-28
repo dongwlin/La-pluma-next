@@ -1,0 +1,29 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+    - unused
+    - unparam
+  settings:
+    staticcheck:
+      checks:
+        - S1031
+        - QF1003
+        - SA4006
+        - SA4017
+  exclusions:
+    rules:
+      - path: packages/maa-go/internal/native/callback_types.go
+        linters:
+          - unused
+        text: "windowsCallback"
+      - path: packages/maa-go/internal/native/callback_types.go
+        linters:
+          - unused
+        text: "unixCallback"
+      - path: packages/maa-go/internal/native/loader.go
+        linters:
+          - unused
+        text: "errNullHandle"

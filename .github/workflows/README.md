@@ -12,9 +12,9 @@
 
 `push`（main）通过 `paths-ignore` 排除 `docs/**`、`screenshots/**`、`**.md` 和 `LICENSE`；仅这些文件变更时不触发工作流。PR、tag 推送和手动运行不受路径过滤影响。
 
-源码检查按职责并行：`checks` 校验工作流与发布 tag，`client-checks` 运行客户端护栏、Lint 和样式检查，`client-build` 运行客户端类型检查、生产构建与预缓存校验，`server-checks` 检查 Go 格式、构建与静态检查 `packages/maa-go` 和 `apps/server`，并运行 Go 分层护栏。本地 `pnpm verify` 运行客户端 verify 与等价的 Go 检查。
+源码检查按职责并行：`checks` 校验工作流与发布 tag，`client-checks` 运行客户端护栏、Lint 和样式检查，`client-build` 运行客户端类型检查、生产构建与预缓存校验，`server-checks` 检查 Go 格式、`golangci-lint` 静态分析、构建与 `go vet` `packages/maa-go` 和 `apps/server`，并运行 Go 分层护栏。本地 `pnpm verify` 运行客户端 verify 与等价的 Go 检查。
 
-源码检查与镜像检查的宿主机 Node 版本在两个工作流中固定，并保持一致。Go 工具链固定为 `1.26.10`，与 `apps/server/go.mod` 的 `go` 版本一致；更新版本时同步更新工作流与文档。应用运行时下限仍由根 `package.json` 的 `engines` 定义。
+源码检查与镜像检查的宿主机 Node 版本在两个工作流中固定，并保持一致。Go 工具链固定为 `1.26.10`，与 `apps/server/go.mod` 的 `go` 版本一致；Go 静态分析工具固定为 `golangci-lint` `v2.14.0`；更新版本时同步更新工作流与文档。应用运行时下限仍由根 `package.json` 的 `engines` 定义。
 
 分支保护继续要求 **`verify`**。它要求各必需源码检查成功；PR/手动分支运行要求普通双架构构建成功，tag 要求发布双架构构建成功。任何必需任务失败、取消或意外跳过均阻止通过。PR 新提交取消旧运行；tag 发布不自动取消正在执行的同 tag 运行。
 
@@ -55,6 +55,7 @@ pnpm --filter la-pluma-next-client lint
 pnpm --filter la-pluma-next-client build
 pnpm --filter la-pluma-next-client stylelint
 test -z "$(gofmt -l packages/maa-go apps/server)"
+golangci-lint run ./apps/server/... ./packages/maa-go/...
 CGO_ENABLED=0 go build ./packages/maa-go/...
 CGO_ENABLED=0 go vet ./packages/maa-go/...
 CGO_ENABLED=0 go build ./apps/server/...

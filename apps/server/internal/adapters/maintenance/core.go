@@ -132,9 +132,10 @@ func (p *Port) ExtractCoreArchive(ctx context.Context, archivePath, destDir stri
 		return errors.New("不支持的 Core 归档格式")
 	}
 	library := "libMaaCore.so"
-	if runtime.GOOS == "windows" {
+	switch runtime.GOOS {
+	case "windows":
 		library = "MaaCore.dll"
-	} else if runtime.GOOS == "darwin" {
+	case "darwin":
 		library = "libMaaCore.dylib"
 	}
 	info, err := os.Stat(destDir + string(os.PathSeparator) + library)
