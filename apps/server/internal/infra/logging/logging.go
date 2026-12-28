@@ -78,14 +78,27 @@ func (b *Buffer) Query(filter Filter) []Record {
 		limit = 1000
 	}
 	out := make([]Record, 0, limit)
-	for _, record := range b.records {
+	if filter.AfterSeq > 0 {
+		for _, record := range b.records {
+			if !MatchFilter(record, filter) {
+				continue
+			}
+			out = append(out, record)
+			if len(out) == limit {
+				break
+			}
+		}
+		return out
+	}
+	for i := len(b.records) - 1; i >= 0 && len(out) < limit; i-- {
+		record := b.records[i]
 		if !MatchFilter(record, filter) {
 			continue
 		}
 		out = append(out, record)
-		if len(out) == limit {
-			break
-		}
+	}
+	for left, right := 0, len(out)-1; left < right; left, right = left+1, right-1 {
+		out[left], out[right] = out[right], out[left]
 	}
 	return out
 }

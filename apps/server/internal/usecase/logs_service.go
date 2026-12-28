@@ -100,15 +100,19 @@ func (s *LogsService) Query(ctx context.Context, query LogQuery) (LogPage, *faul
 			return LogPage{}, fault.Internal("读取日志文件失败")
 		}
 		if found {
-			items := make([]logging.Record, 0, limit)
+			matched := make([]logging.Record, 0, limit)
 			for _, record := range records {
 				if !logging.MatchFilter(record, filter) {
 					continue
 				}
-				items = append(items, record)
-				if len(items) == limit {
+				matched = append(matched, record)
+				if cursor.Seq > 0 && len(matched) == limit {
 					break
 				}
+			}
+			items := matched
+			if cursor.Seq == 0 && len(matched) > limit {
+				items = matched[len(matched)-limit:]
 			}
 			next := cursor
 			if len(items) > 0 {

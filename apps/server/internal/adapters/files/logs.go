@@ -94,6 +94,9 @@ func (s *LogStore) QueryRun(runID string, afterSeq uint64, limit int) ([]logging
 	}
 	defer file.Close()
 	records := make([]logging.Record, 0)
+	tail := afterSeq == 0 && limit > 0
+	ring := make([]logging.Record, 0, limit)
+	next := 0
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	for scanner.Scan() {
@@ -108,6 +111,15 @@ func (s *LogStore) QueryRun(runID string, afterSeq uint64, limit int) ([]logging
 		if record.Seq <= afterSeq {
 			continue
 		}
+		if tail {
+			if len(ring) < limit {
+				ring = append(ring, record)
+			} else {
+				ring[next] = record
+				next = (next + 1) % limit
+			}
+			continue
+		}
 		records = append(records, record)
 		if limit > 0 && len(records) >= limit {
 			break
@@ -115,6 +127,15 @@ func (s *LogStore) QueryRun(runID string, afterSeq uint64, limit int) ([]logging
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, true, err
+	}
+	if tail {
+		if next == 0 {
+			return ring, true, nil
+		}
+		ordered := make([]logging.Record, 0, len(ring))
+		ordered = append(ordered, ring[next:]...)
+		ordered = append(ordered, ring[:next]...)
+		return ordered, true, nil
 	}
 	return records, true, nil
 }
