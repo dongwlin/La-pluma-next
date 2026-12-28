@@ -109,13 +109,6 @@ const officialTaskFlow = [
     enabled: true,
   },
   {
-    id: 'readme-closedown-7#depot',
-    name: '关闭前仓库识别',
-    type: 'Depot',
-    params: { enable: true },
-    enabled: true,
-  },
-  {
     id: 'readme-closedown-7',
     name: '关闭游戏',
     type: 'CloseDown',

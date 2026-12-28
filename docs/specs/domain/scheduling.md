@@ -4,7 +4,7 @@
 
 ## 所有者与数据
 
-- 前端 `execution-profiles` 持有当前 profile、profile 列表、计划列表与执行；`automation` 通过适配器把任务流编辑结果保存到当前 profile 的 `taskFlow`（适配器把旧 `commandId`/字段映射为 Go 任务类型与参数，保留 Fight `stages` 中的 `smart`/`pinned`/`trainingOperators` 标记，CloseDown 识别开关展开为 Depot/OperBox Step、参数 camelCase 归一）。`useAutomationExecution` 提交时调用计划/任务流执行路径，不直接向 Core 传 CLI 命令字符串。
+- 前端 `execution-profiles` 持有当前 profile、profile 列表、计划列表与执行；`automation` 通过适配器把任务流编辑结果保存到当前 profile 的 `taskFlow`（适配器把旧 `commandId`/字段映射为 Go 任务类型与参数，保留 Fight `stages` 中的 `smart`/`pinned`/`trainingOperators` 标记、参数 camelCase 归一）。`useAutomationExecution` 提交时调用计划/任务流执行路径，不直接向 Core 传 CLI 命令字符串。
 - 服务端 profile 与 plan 存 SQLite：`profiles`（connection JSON、instanceOptions、taskFlow JSON、active 唯一）、`plans`、`plan_profiles`（有序 profileIds）、`plan_schedules`。非 UUID 的旧 MAA profile 只经导入接口成为 UUID profile；运行期不读写 TOML。`/config/automation` 文档只保留旧任务流/UI 状态，`activeProfileId` 由 profiles.active 管理并拒绝直接写入。
 - 任务流条目字段：`id`、`name`、`type`、`params`、`enabled`、`required`、`daysOfWeek`、`dailyOnce`；`UserDataUpdate`/`DepotMaintain` 是伪任务，只在计划/任务流编译时展开。`Fight` 任务可带 `params.stages` 数组（字符串或含 `stage`/`times`/`smart`/`pinned`/`trainingOperators` 的对象）；计划编译把每个有效关卡展开为独立 Fight Step，Step 快照/计划投影保留 `smart`/`pinned`/`trainingOperators` 标记但不传给 Core 参数；`stages` 为空表示不产生 Fight Step。旧 Node 迁移的 `baseID#N` 拆分与 `training-` 旧步骤在训练应用/同步时折叠或替换。
 

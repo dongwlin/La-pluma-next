@@ -92,26 +92,6 @@ function convertLegacyFlowToWire(flow: readonly unknown[]): Record<string, unkno
     if (typeof raw.required === 'boolean') base.required = raw.required
     if (Array.isArray(raw.daysOfWeek)) base.daysOfWeek = raw.daysOfWeek
     if (raw.dailyOnce === true) base.dailyOnce = true
-    if (type === 'CloseDown') {
-      const depot = params.recognizeDepotBeforeClose === true
-      const operbox = params.recognizeOperBoxBeforeClose === true
-      delete params.recognizeDepotBeforeClose
-      delete params.recognizeOperBoxBeforeClose
-      if (depot) {
-        out.push({
-          id: `${id}#depot`, name: '关闭前仓库识别', type: 'Depot', params: { enable: true }, enabled,
-          ...(typeof raw.required === 'boolean' ? { required: raw.required } : {}),
-        })
-      }
-      if (operbox) {
-        out.push({
-          id: `${id}#operbox`, name: '关闭前干员识别', type: 'OperBox', params: { enable: true }, enabled,
-          ...(typeof raw.required === 'boolean' ? { required: raw.required } : {}),
-        })
-      }
-      out.push(base)
-      continue
-    }
     if (type === 'Fight') {
       if (Array.isArray(params.stages)) {
         params.stages = params.stages.map(normalizeStageForWire)
@@ -252,29 +232,6 @@ function convertWireFlowToLegacy(flow: unknown): unknown[] {
       })
       index = cursor
       continue
-    }
-    if (type === 'CloseDown') {
-      const params: Record<string, unknown> = mapParamsForLegacy(item.params)
-      if (typeof id === 'string') {
-        const depotId = `${id}#depot`
-        const operboxId = `${id}#operbox`
-        const depot = entries.find(entry => entry.type === 'Depot' && entry.id === depotId)
-        const operbox = entries.find(entry => entry.type === 'OperBox' && entry.id === operboxId)
-        if (depot) params.recognizeDepotBeforeClose = true
-        if (operbox) params.recognizeOperBoxBeforeClose = true
-        out.push({
-          id,
-          name: item.name ?? type,
-          commandId: 'closedown',
-          taskType: 'CloseDown',
-          params,
-          enabled: item.enabled !== false,
-          ...(typeof item.required === 'boolean' ? { required: item.required } : {}),
-        })
-        index += 1
-        while (index < entries.length && (entries[index] === depot || entries[index] === operbox)) index += 1
-        continue
-      }
     }
     const commandId = TYPE_TO_COMMAND[type] ?? type.toLowerCase()
     out.push({

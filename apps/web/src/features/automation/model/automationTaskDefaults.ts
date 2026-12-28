@@ -160,9 +160,7 @@ export const AUTOMATION_TASK_DEFAULTS: readonly AutomationTaskDefaults[] = [
     name: '关闭游戏',
     description: '关闭游戏客户端',
     defaultParams: {
-      clientType: 'Official',
-      recognizeDepotBeforeClose: false,
-      recognizeOperBoxBeforeClose: false
+      clientType: 'Official'
     },
   },
 ]

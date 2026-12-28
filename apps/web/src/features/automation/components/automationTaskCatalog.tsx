@@ -126,8 +126,6 @@ const TASK_PARAM_FIELDS: Record<TaskCommandId, TaskParamField[]> = {
       { value: 'YoStarKR', label: '韩服' },
       { value: 'Txwy', label: '繁中服' }
     ]},
-    { key: 'recognizeDepotBeforeClose', label: '关闭前识别仓库', type: 'checkbox' },
-    { key: 'recognizeOperBoxBeforeClose', label: '关闭前识别干员', type: 'checkbox' }
   ],
 }
 

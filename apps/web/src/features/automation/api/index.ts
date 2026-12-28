@@ -224,16 +224,6 @@ function flowToSteps(flow: TaskFlowWireItem[]): RunStepInput[] {
       }
       continue
     }
-    if (type === 'CloseDown') {
-      if (params.recognizeDepotBeforeClose === true) {
-        steps.push({ name: '关闭前仓库识别', type: 'Depot', params: { enable: true } })
-      }
-      if (params.recognizeOperBoxBeforeClose === true) {
-        steps.push({ name: '关闭前干员识别', type: 'OperBox', params: { enable: true } })
-      }
-      delete params.recognizeDepotBeforeClose
-      delete params.recognizeOperBoxBeforeClose
-    }
     steps.push({ name: task.name || type, type, params })
   }
   return steps

@@ -75,7 +75,7 @@ Activity 隐藏保留页面 React 状态并清理 Effects；它与真正卸载�
 | --- | --- |
 | Run 旧模型字段（`AgentRun`、`RunSnapshot`、`RunProgress`、`StopMode`/`RunStopIntent`） | `task-execution/api` 将服务端裸 Run 投影为旧组件模型（`queued→accepted`、`paused→waiting` 等），组件契约不改；新调用必须使用服务端 `runId` 与 `run.not_found`/`run.state_conflict` 语义 |
 | `stopTask()` 与旧停止导出 | 公开导出保留作兼容层：列出活动 Run 后逐个立即停止；新代码一律 `stopRun(runId)`，页面按当前 profile 的 tracked Run 停止 |
-| 旧任务/配置适配 | `execution-profiles`、`automation`、`combat`、`roguelike`、training 等把 Go wire 数据适配为旧 UI 模型；Fight `params.stages` 与其 `smart`/`pinned`/`trainingOperators` 标记在读取/保存间保留（旧 `baseID#N` 拆分读时折叠），CloseDown 识别开关、`commandId`/camelCase 参数与 Roguelike CLI 形状在保存/提交时归一为 Go TaskFlow/Step，不恢复 CLI 字符串执行 |
+| 旧任务/配置适配 | `execution-profiles`、`automation`、`combat`、`roguelike`、training 等把 Go wire 数据适配为旧 UI 模型；Fight `params.stages` 与其 `smart`/`pinned`/`trainingOperators` 标记在读取/保存间保留（旧 `baseID#N` 拆分读时折叠），`commandId`/camelCase 参数与 Roguelike CLI 形状在保存/提交时归一为 Go TaskFlow/Step，不恢复 CLI 字符串执行 |
 | 作业集 `app`/`cli` 模式别名 | 前端映射为 `continuous`，`manual` 保留逐项 `paused` + `continue`/`skip`；本地元数据 key `la-pluma-combat-run-meta-v1` 仅作展示映射，服务端 Run 是终态唯一来源 |
 | `la-pluma-copilot-queue-v1` 本地作业队列 | 保留 `{version:1,entries:[...]}` 信封、版本校验与 50 项上限，不清空损坏/未知版本旧数据；升级须新增版本或迁移 |
 | `maa-task-flow-execution` 旧断点 | 仅由 `useAutomationExecution` 首份快照后只读迁移一次，接受 24 小时内既有 Run 关联，不触发启动或重试 |
