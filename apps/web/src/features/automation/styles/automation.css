@@ -15,105 +15,12 @@
     font-weight: 600;
   }
 
-  @media (width >= 1200px) {
-    .automation-flow-card-header {
-      align-items: flex-start;
-      flex-direction: column;
-      gap: 0.75rem;
-    }
-
-    .automation-flow-card-identity,
-    .automation-flow-card-controls {
-      width: 100%;
-    }
-
-    .automation-flow-card-controls {
-      justify-content: space-between;
-      padding-left: 2.375rem;
-    }
-  }
-
-  .automation-flow-card-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    min-width: 0;
-    gap: 1rem;
-    margin-bottom: 1rem;
-    padding-bottom: 0.875rem;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .automation-flow-card-identity,
-  .automation-flow-card-controls {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-  }
-
-  .automation-flow-card-identity {
-    gap: 0.625rem;
-  }
-
-  .automation-flow-card-controls {
-    flex: 0 0 auto;
-    gap: 0.625rem;
-  }
-
-  .automation-flow-sequence {
-    flex: 0 0 auto;
-    color: var(--primary);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 0.625rem;
-    font-weight: 700;
-  }
-
-  .automation-flow-task-name {
-    min-width: 0;
-    display: grid;
-    gap: 0.125rem;
-  }
-
-  .automation-flow-task-name strong {
-    overflow: hidden;
-    color: var(--foreground);
-    font-size: 0.875rem;
-    font-weight: 600;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .automation-flow-task-name small {
-    overflow: hidden;
-    color: var(--tertiary-foreground);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 0.6875rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
   @media (width < 640px) {
     .automation-flow-header {
       min-height: 0;
       align-items: stretch;
       flex-direction: column;
       padding: 0.875rem;
-    }
-
-    .automation-flow-card-header {
-      align-items: flex-start;
-      flex-direction: column;
-      gap: 0.75rem;
-    }
-
-    .automation-flow-card-identity,
-    .automation-flow-card-controls {
-      width: 100%;
-    }
-
-    .automation-flow-card-controls {
-      justify-content: space-between;
-      padding-left: 2.375rem;
     }
   }
 
@@ -514,20 +421,6 @@
     color: var(--foreground);
     font-size: 1rem;
     font-weight: 600;
-  }
-
-  .automation-editor-heading > span {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 1.875rem;
-    height: 1.75rem;
-    border-radius: 9999px;
-    background: var(--primary-soft);
-    color: var(--primary);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 0.625rem;
-    font-weight: 700;
   }
 
   .automation-side-card {
@@ -965,36 +858,6 @@
     opacity: 0.58;
   }
 
-  .automation-task-editor.is-current {
-    box-shadow: none;
-  }
-
-  .automation-task-editor .automation-flow-card-header {
-    align-items: center;
-    flex-direction: row;
-    gap: 1rem;
-    margin-bottom: 1rem;
-    padding-bottom: 0.875rem;
-  }
-
-  .automation-task-editor.is-current .automation-flow-card-header {
-    border-bottom-color: color-mix(in srgb, var(--primary) 42%, var(--border));
-  }
-
-  .automation-task-editor .automation-flow-card-identity,
-  .automation-task-editor .automation-flow-card-controls {
-    width: auto;
-  }
-
-  .automation-task-editor .automation-flow-card-controls {
-    justify-content: flex-end;
-    padding-left: 0;
-  }
-
-  .automation-task-editor .automation-flow-sequence {
-    display: none;
-  }
-
   .automation-param-fields {
     display: grid;
     min-width: 0;
@@ -1292,12 +1155,6 @@
   ) {
     /* S3: 自动化分组使用更淡的发丝线，压过 border-border。 */
     border-color: var(--automation-hairline) !important;
-  }
-
-  [data-page-kind="automation"] .automation-editor-heading > span {
-    background: var(--muted);
-    color: var(--muted-foreground);
-    font-variant-numeric: tabular-nums;
   }
 
   [data-page-kind="automation"] .automation-sequence-list {

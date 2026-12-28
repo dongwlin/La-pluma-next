@@ -37,7 +37,6 @@ import {
   updateTaskFlowParams,
 } from '../model/taskFlowCommands'
 import {
-  resolveFlowTaskExecutionState,
   selectFlowCurrentStep,
   selectFlowDisplaySummary,
   selectFlowTaskResults,
@@ -208,11 +207,8 @@ export default function AutomationWorkspace() {
     displaySummary,
   })
   const currentStep = selectFlowCurrentStep(displayedTaskFlow, executionProgress, isRunning)
-  const executionView = { isRunning, taskResults, currentStep }
   const activeTaskIndex = displayedTaskFlow.findIndex(task => task.id === activeTaskId)
   const activeTask = activeTaskIndex >= 0 ? displayedTaskFlow[activeTaskIndex] ?? null : null
-  const activeTaskIsCurrent = activeTask !== null
-    && resolveFlowTaskExecutionState(activeTask, activeTaskIndex, executionView) === 'running'
 
   const selectTaskForEditing = (taskId: string) => {
     if (isFlowEditingLockedRef.current) return
@@ -606,11 +602,9 @@ export default function AutomationWorkspace() {
             task={activeTask}
             taskIndex={activeTaskIndex}
             isEditingLocked={isFlowEditingLocked}
-            isCurrentTask={activeTaskIsCurrent}
             connectionStatus={connectionStatus}
             testingConnectionTaskId={testingConnectionTaskId}
             containerRef={editorColumnRef}
-            onToggleEnabled={toggleTaskEnabled}
             onUpdateTaskMeta={updateTaskMeta}
             onUpdateParam={updateTaskParam}
             onTestConnection={testConnection}
