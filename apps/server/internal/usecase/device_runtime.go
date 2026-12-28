@@ -89,9 +89,10 @@ func (s *DeviceService) ensureReconcileRuntime(ctx context.Context, conn profile
 			prepared, err := runtime.Prepare(ctx, runtimeRequestFor(conn, s.defaults))
 			if err != nil {
 				detail := "设备运行时启动失败"
-				if preset == profile.PresetPlayCover {
+				switch preset {
+				case profile.PresetPlayCover:
 					detail = "PlayCover 运行时启动失败"
-				} else if preset == profile.PresetWaydroid {
+				case profile.PresetWaydroid:
 					detail = "Waydroid 运行时启动失败"
 				}
 				return conn, detail, err

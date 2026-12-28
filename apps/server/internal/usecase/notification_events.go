@@ -135,7 +135,9 @@ func buildRunNotificationMessage(snapshot RunInputSnapshot, result run.Result, t
 		} else {
 			content.WriteString("计划：未命名\n")
 		}
-		content.WriteString("状态：" + stateLabel + "\n")
+		content.WriteString("状态：")
+		content.WriteString(stateLabel)
+		content.WriteString("\n")
 		if summary.TotalProfiles > 0 {
 			fmt.Fprintf(&content, "执行配置：%d 个（成功 %d，失败 %d，待执行 %d）\n",
 				summary.TotalProfiles, summary.SucceededProfiles, summary.FailedProfiles, summary.PendingProfiles)
@@ -157,7 +159,9 @@ func buildRunNotificationMessage(snapshot RunInputSnapshot, result run.Result, t
 				lines = append(lines, line)
 			}
 			if len(lines) > 0 {
-				content.WriteString("\n执行配置结果\n" + strings.Join(lines, "\n") + "\n")
+				content.WriteString("\n执行配置结果\n")
+				content.WriteString(strings.Join(lines, "\n"))
+				content.WriteString("\n")
 			}
 		}
 	} else {
@@ -246,7 +250,9 @@ func appendRunActions(content *strings.Builder, result run.Result, isPlan bool) 
 		lines = append(lines, message)
 	}
 	if len(lines) > 0 {
-		content.WriteString("\n执行结果\n" + strings.Join(lines, "\n") + "\n")
+		content.WriteString("\n执行结果\n")
+		content.WriteString(strings.Join(lines, "\n"))
+		content.WriteString("\n")
 	}
 }
 
@@ -284,7 +290,9 @@ func appendRunFailureDetails(content *strings.Builder, result run.Result, info *
 	if len(lines) == 0 {
 		return
 	}
-	content.WriteString("\n问题\n" + strings.Join(lines, "\n") + "\n")
+	content.WriteString("\n问题\n")
+	content.WriteString(strings.Join(lines, "\n"))
+	content.WriteString("\n")
 }
 
 func buildMaintenanceFailureNotification(job MaintenanceJobView) NotificationMessage {

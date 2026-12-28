@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -164,11 +163,7 @@ func (s *DataService) activityForClient(ctx context.Context, clientType string) 
 		view.Failure = &ActivityFailure{Source: view.Source, Message: "活动表缺少该区服数据"}
 		return view, nil
 	}
-	parsed, resourceCollection, parseErr := parseActivityDocument(clientData, nowMs)
-	if parseErr != nil {
-		view.Failure = &ActivityFailure{Source: view.Source, Message: parseErr.Error()}
-		return view, nil
-	}
+	parsed, resourceCollection := parseActivityDocument(clientData, nowMs)
 	view.ResourceCollection = resourceCollection
 	view.Activities = parsed
 	if len(parsed) == 0 {
@@ -237,15 +232,15 @@ func activityMarksRerun(values ...string) bool {
 	return false
 }
 
-func parseActivityDocument(clientData map[string]any, nowMs int64) ([]ActivityEntry, ResourceCollectionView, error) {
+func parseActivityDocument(clientData map[string]any, nowMs int64) ([]ActivityEntry, ResourceCollectionView) {
 	resourceCollection := parseResourceCollection(clientData["resourceCollection"], nowMs)
 	rawSide, exists := clientData["sideStoryStage"]
 	if !exists || rawSide == nil {
-		return []ActivityEntry{}, resourceCollection, nil
+		return []ActivityEntry{}, resourceCollection
 	}
 	groups, ok := rawSide.(map[string]any)
 	if !ok {
-		return nil, resourceCollection, nil
+		return nil, resourceCollection
 	}
 	entries := make([]ActivityEntry, 0)
 	for code, rawGroup := range groups {
@@ -299,7 +294,7 @@ func parseActivityDocument(clientData map[string]any, nowMs int64) ([]ActivityEn
 		}
 		return entries[i].Code < entries[j].Code
 	})
-	return entries, resourceCollection, nil
+	return entries, resourceCollection
 }
 
 func parseActivityStages(group map[string]any) []string {
@@ -454,12 +449,4 @@ func stageOpenForClient(stage string, now time.Time, clientType string, allOpen 
 		return containsInt(schedule.Days, isoWeekday%7)
 	}
 	return true
-}
-
-func parseIntDefault(value string, fallback int) int {
-	n, err := strconv.Atoi(strings.TrimSpace(value))
-	if err != nil {
-		return fallback
-	}
-	return n
 }

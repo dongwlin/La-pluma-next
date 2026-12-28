@@ -40,7 +40,7 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	violations := checkPackages(moduleDir, packages)
+	violations := checkPackages(packages)
 	if len(violations) > 0 {
 		sort.Strings(violations)
 		for _, violation := range violations {
@@ -157,7 +157,7 @@ func className(class string) string {
 	return parts[0]
 }
 
-func checkPackages(moduleDir string, packages []packageInfo) []string {
+func checkPackages(packages []packageInfo) []string {
 	violations := make([]string, 0)
 	governed := make([]packageInfo, 0, len(packages))
 	for _, pkg := range packages {
@@ -194,7 +194,7 @@ func checkPackages(moduleDir string, packages []packageInfo) []string {
 				continue
 			}
 			depClass := className(packageClass(depRel))
-			if violation := checkTransitive(rel, class, depRel, depClass); violation != "" {
+			if violation := checkTransitive(class, depRel, depClass); violation != "" {
 				violations = append(violations, fmt.Sprintf("%s: transitive %s", pkg.ImportPath, violation))
 				break
 			}
@@ -205,7 +205,7 @@ func checkPackages(moduleDir string, packages []packageInfo) []string {
 				violations = append(violations, fmt.Sprintf("%s: test files are not allowed", path))
 				continue
 			}
-			lines, envErr := inspectFile(path, rel, class)
+			lines, envErr := inspectFile(path, rel)
 			violations = append(violations, envErr...)
 			if lines > 500 {
 				fmt.Fprintf(os.Stderr, "warning: %s: %d lines exceeds soft limit 500\n", rel+"/"+goFile, lines)
@@ -329,7 +329,7 @@ func checkExternalImport(rel, class, imported string) string {
 	return ""
 }
 
-func checkTransitive(rel, class, depRel, depClass string) string {
+func checkTransitive(class, depRel, depClass string) string {
 	switch class {
 	case "domain":
 		if depClass == "app" || depClass == "httpapi" || depClass == "usecase" ||
@@ -354,7 +354,7 @@ func checkTransitive(rel, class, depRel, depClass string) string {
 	return ""
 }
 
-func inspectFile(path, rel, class string) (int, []string) {
+func inspectFile(path, rel string) (int, []string) {
 	source, err := os.ReadFile(path)
 	if err != nil {
 		return 0, []string{fmt.Sprintf("%s: %v", path, err)}

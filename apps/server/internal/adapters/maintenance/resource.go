@@ -190,8 +190,7 @@ func (p *Port) prepareGitResource(ctx context.Context, url, branch, stagingParen
 	}
 	args = append(args, "--", url, workDir)
 	command := exec.CommandContext(ctx, "git", args...)
-	if output, cloneErr := command.CombinedOutput(); cloneErr != nil {
-		_ = output
+	if _, cloneErr := command.CombinedOutput(); cloneErr != nil {
 		return "", "", "", errors.New("资源 Git 同步失败")
 	}
 	stagedDir, sha, err := prepareFromDirectory(ctx, workDir, stagingParent)

@@ -303,10 +303,6 @@ func profileNameForID(snapshot RunInputSnapshot, profileID string) string {
 	return ""
 }
 
-func stepLogFields(snapshot RunInputSnapshot, index int, fields map[string]any) map[string]any {
-	return stepLogFieldsForProfile(snapshot, profileIDForStep(snapshot, index), fields)
-}
-
 func stepLogFieldsForStep(snapshot RunInputSnapshot, step run.Step, index int, fields map[string]any) map[string]any {
 	return stepLogFieldsForProfile(snapshot, stepProfileID(snapshot, step, index), fields)
 }

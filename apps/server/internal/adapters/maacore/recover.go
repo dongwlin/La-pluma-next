@@ -26,7 +26,7 @@ func (c *Core) recoverSessionAfterFault(faulted *maa.Session) {
 	c.connected = false
 	c.mu.Unlock()
 
-	_ = closeSessionWithBudget(faulted, sessionDestroyBudget)
+	_ = closeSessionWithBudget(faulted)
 	next, err := nativeCore.NewSession(maa.SessionOptions{Options: options})
 	if err != nil {
 		return
@@ -34,7 +34,7 @@ func (c *Core) recoverSessionAfterFault(faulted *maa.Session) {
 	c.mu.Lock()
 	if c.closing || c.native != nativeCore {
 		c.mu.Unlock()
-		_ = closeSessionWithBudget(next, sessionDestroyBudget)
+		_ = closeSessionWithBudget(next)
 		return
 	}
 	c.session = next

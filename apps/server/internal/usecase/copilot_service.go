@@ -3,7 +3,6 @@ package usecase
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -181,7 +180,7 @@ type CopilotStageCatalogEntry struct {
 	Zone     string `json:"zone"`
 }
 
-func copilotUpstreamError(action string, err error) *fault.Error {
+func copilotUpstreamError(action string) *fault.Error {
 	failure := fault.New(502, "upstream.prts_unavailable", "作业站暂不可用", action+"失败")
 	failure.Retryable = true
 	return failure
@@ -284,7 +283,7 @@ func (s *CopilotService) resolveSearchStage(ctx context.Context, input string) (
 
 func (s *CopilotService) Search(ctx context.Context, query CopilotSearchQuery) (CopilotSearchResult, *fault.Error) {
 	if s.prts == nil {
-		return CopilotSearchResult{}, copilotUpstreamError("查询作业", errors.New("prts unavailable"))
+		return CopilotSearchResult{}, copilotUpstreamError("查询作业")
 	}
 	if query.Page <= 0 {
 		query.Page = 1
@@ -300,9 +299,10 @@ func (s *CopilotService) Search(ctx context.Context, query CopilotSearchQuery) (
 		orderBy = "hot"
 	}
 	upstreamOrderBy := "hot"
-	if orderBy == "latest" {
+	switch orderBy {
+	case "latest":
 		upstreamOrderBy = "id"
-	} else if orderBy == "views" {
+	case "views":
 		upstreamOrderBy = "views"
 	}
 	stageID, stageErr := s.resolveSearchStage(ctx, query.Stage)
@@ -323,11 +323,11 @@ func (s *CopilotService) Search(ctx context.Context, query CopilotSearchQuery) (
 	}
 	payload, err := s.prts.Query(ctx, params)
 	if err != nil {
-		return CopilotSearchResult{}, copilotUpstreamError("查询作业", err)
+		return CopilotSearchResult{}, copilotUpstreamError("查询作业")
 	}
-	data, statusCode, message := copilotUpstreamData(payload)
+	data, statusCode, _ := copilotUpstreamData(payload)
 	if statusCode != 200 {
-		return CopilotSearchResult{}, copilotUpstreamError("查询作业", errors.New(message))
+		return CopilotSearchResult{}, copilotUpstreamError("查询作业")
 	}
 	record, _ := data.(map[string]any)
 	items, _ := record["data"].([]any)
@@ -345,7 +345,7 @@ func (s *CopilotService) Search(ctx context.Context, query CopilotSearchQuery) (
 		}
 		content := parseCopilotContent(itemRecord)
 		parsed := parseCopilotContentFields(content)
-		stageCode, resolvedStageID, apCost := resolveContentStage(parsed, stages)
+		stageCode, resolvedStageID, _ := resolveContentStage(parsed, stages)
 		item := CopilotSearchItem{
 			ID: id, URI: "prts://" + id,
 			Views: intFieldDefault(itemRecord, "views"), HotScore: floatFieldDefault(itemRecord, "hot_score"),
@@ -357,7 +357,6 @@ func (s *CopilotService) Search(ctx context.Context, query CopilotSearchQuery) (
 		if hasOwned {
 			item.Match = resolveCopilotMatch(content, owned)
 		}
-		_ = apCost
 		if item.Title == "" {
 			item.Title = "作业 " + id
 		}
@@ -409,7 +408,7 @@ func boolFieldDefault(fields map[string]any, key string) bool {
 
 func (s *CopilotService) Get(ctx context.Context, rawID, profileID string) (CopilotDetailView, *fault.Error) {
 	if s.prts == nil {
-		return CopilotDetailView{}, copilotUpstreamError("读取作业", errors.New("prts unavailable"))
+		return CopilotDetailView{}, copilotUpstreamError("读取作业")
 	}
 	id, idErr := parseCopilotID(rawID)
 	if idErr != nil {
@@ -417,7 +416,7 @@ func (s *CopilotService) Get(ctx context.Context, rawID, profileID string) (Copi
 	}
 	payload, err := s.prts.Copilot(ctx, id)
 	if err != nil {
-		return CopilotDetailView{}, copilotUpstreamError("读取作业", err)
+		return CopilotDetailView{}, copilotUpstreamError("读取作业")
 	}
 	data, statusCode, message := copilotUpstreamData(payload)
 	if statusCode != 200 {

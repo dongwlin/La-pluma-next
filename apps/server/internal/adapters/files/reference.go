@@ -58,7 +58,7 @@ func (s *ReferenceStore) resourceDirs() []string {
 	return dirs
 }
 
-func (s *ReferenceStore) readFirst(candidates []string) ([]byte, string, int64, bool, error) {
+func (s *ReferenceStore) readFirst(candidates []string) ([]byte, int64, bool, error) {
 	for _, path := range candidates {
 		if strings.TrimSpace(path) == "" {
 			continue
@@ -68,18 +68,18 @@ func (s *ReferenceStore) readFirst(candidates []string) ([]byte, string, int64, 
 			continue
 		}
 		if err != nil {
-			return nil, "", 0, false, err
+			return nil, 0, false, err
 		}
 		if info.IsDir() {
 			continue
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return nil, "", 0, false, err
+			return nil, 0, false, err
 		}
-		return data, path, info.ModTime().UnixMilli(), true, nil
+		return data, info.ModTime().UnixMilli(), true, nil
 	}
-	return nil, "", 0, false, nil
+	return nil, 0, false, nil
 }
 
 func (s *ReferenceStore) resourceCandidates(rel ...string) []string {
@@ -109,7 +109,7 @@ func (s *ReferenceStore) dataCandidates(name string) []string {
 func (s *ReferenceStore) ItemCatalog(ctx context.Context) (map[string]usecase.GameDataItem, error) {
 	_ = ctx
 	result := map[string]usecase.GameDataItem{}
-	indexData, _, _, foundIndex, err := s.readFirst(s.resourceCandidates("item_index.json"))
+	indexData, _, foundIndex, err := s.readFirst(s.resourceCandidates("item_index.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +140,7 @@ func (s *ReferenceStore) ItemCatalog(ctx context.Context) (map[string]usecase.Ga
 			}
 		}
 	}
-	tableData, _, _, foundTable, err := s.readFirst(s.resourceCandidates(
+	tableData, _, foundTable, err := s.readFirst(s.resourceCandidates(
 		filepath.Join("gamedata", "excel", "item_table.json"), "item_table.json",
 	))
 	if err != nil {
@@ -186,7 +186,7 @@ func (s *ReferenceStore) ItemCatalog(ctx context.Context) (map[string]usecase.Ga
 
 func (s *ReferenceStore) StageCatalog(ctx context.Context) ([]usecase.GameDataStage, error) {
 	_ = ctx
-	data, _, _, found, err := s.readFirst(s.resourceCandidates("stages.json"))
+	data, _, found, err := s.readFirst(s.resourceCandidates("stages.json"))
 	if err != nil || !found {
 		return []usecase.GameDataStage{}, err
 	}
@@ -213,7 +213,7 @@ func (s *ReferenceStore) StageCatalog(ctx context.Context) ([]usecase.GameDataSt
 
 func (s *ReferenceStore) readReferenceJSON(ctx context.Context, name string) ([]byte, bool, error) {
 	_ = ctx
-	data, _, _, found, err := s.readFirst(s.dataCandidates(name))
+	data, _, found, err := s.readFirst(s.dataCandidates(name))
 	if err != nil || !found {
 		return nil, found, err
 	}

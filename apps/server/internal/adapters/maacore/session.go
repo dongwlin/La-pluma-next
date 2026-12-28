@@ -94,7 +94,7 @@ func (c *Core) EnsureConnection(ctx context.Context, conn usecase.CoreConnection
 	if target == nil {
 		if session != nil {
 			c.detachSession(session)
-			_ = closeSessionWithBudget(session, sessionDestroyBudget)
+			_ = closeSessionWithBudget(session)
 		}
 		next, err := nativeCore.NewSession(maa.SessionOptions{Options: options})
 		if err != nil {
@@ -106,7 +106,7 @@ func (c *Core) EnsureConnection(ctx context.Context, conn usecase.CoreConnection
 		c.mu.Lock()
 		if c.closing || c.native != nativeCore {
 			c.mu.Unlock()
-			_ = closeSessionWithBudget(next, sessionDestroyBudget)
+			_ = closeSessionWithBudget(next)
 			return usecase.ErrCoreUnavailable
 		}
 		c.session = next
@@ -122,7 +122,7 @@ func (c *Core) EnsureConnection(ctx context.Context, conn usecase.CoreConnection
 	})
 	if err != nil {
 		c.detachSession(target)
-		_ = closeSessionWithBudget(target, sessionDestroyBudget)
+		_ = closeSessionWithBudget(target)
 		if errors.Is(err, maa.ErrClosed) || errors.Is(err, maa.ErrUnavailable) {
 			return fmt.Errorf("%w: %v", usecase.ErrCoreUnavailable, err)
 		}
@@ -135,7 +135,7 @@ func (c *Core) EnsureConnection(ctx context.Context, conn usecase.CoreConnection
 			cause = fmt.Errorf("maacore: connect rejected: %w", maa.ErrRejected)
 		}
 		c.detachSession(target)
-		_ = closeSessionWithBudget(target, sessionDestroyBudget)
+		_ = closeSessionWithBudget(target)
 		if errors.Is(cause, maa.ErrClosed) || errors.Is(cause, maa.ErrUnavailable) {
 			return fmt.Errorf("%w: %v", usecase.ErrCoreUnavailable, cause)
 		}

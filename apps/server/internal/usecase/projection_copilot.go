@@ -278,10 +278,6 @@ func (p *copilotProjector) finalize(state run.StepState, errInfo *run.ErrorInfo)
 	}
 }
 
-func (p *copilotProjector) markStopped(state run.StepState) {
-	p.finalize(state, nil)
-}
-
 func (p *copilotProjector) progress() run.CopilotProgress {
 	items := make([]run.CopilotItemProgress, 0, len(p.items))
 	for _, item := range p.items {

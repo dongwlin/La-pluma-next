@@ -28,8 +28,3 @@ func mergeTrainingSettings(current map[string]any, patch map[string]any) (map[st
 	}
 	return normalizeTrainingSettings(merged), nil
 }
-
-func validateTrainingSettingsPatch(patch map[string]any) *fault.Error {
-	_, err := mergeTrainingSettings(defaultTrainingSettings(), patch)
-	return err
-}

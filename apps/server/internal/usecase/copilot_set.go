@@ -3,7 +3,6 @@ package usecase
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
@@ -11,7 +10,7 @@ import (
 
 func (s *CopilotService) GetSet(ctx context.Context, rawID, raidInput, profileIDInput string) (CopilotSetView, *fault.Error) {
 	if s.prts == nil {
-		return CopilotSetView{}, copilotUpstreamError("读取作业集", errors.New("prts unavailable"))
+		return CopilotSetView{}, copilotUpstreamError("读取作业集")
 	}
 	setID, idErr := parseCopilotID(rawID)
 	if idErr != nil {
@@ -38,7 +37,7 @@ func (s *CopilotService) GetSet(ctx context.Context, rawID, raidInput, profileID
 	}
 	payload, err := s.prts.Set(ctx, setID)
 	if err != nil {
-		return CopilotSetView{}, copilotUpstreamError("读取作业集", err)
+		return CopilotSetView{}, copilotUpstreamError("读取作业集")
 	}
 	data, statusCode, message := copilotUpstreamData(payload)
 	if statusCode != 200 {
@@ -54,7 +53,6 @@ func (s *CopilotService) GetSet(ctx context.Context, rawID, raidInput, profileID
 		name = "作业集 " + setID
 	}
 	items := make([]CopilotSetItem, 0, len(rawIDs))
-	contents := make([]parsedCopilotContent, 0, len(rawIDs))
 	stages := s.loadStages(ctx)
 	owned, hasOwned := s.ownedOperators(ctx, profileID)
 	for _, raw := range rawIDs {
@@ -65,7 +63,7 @@ func (s *CopilotService) GetSet(ctx context.Context, rawID, raidInput, profileID
 		}
 		copilotPayload, copilotErr := s.prts.Copilot(ctx, copilotIDText)
 		if copilotErr != nil {
-			return CopilotSetView{}, copilotUpstreamError("读取作业集条目", copilotErr)
+			return CopilotSetView{}, copilotUpstreamError("读取作业集条目")
 		}
 		itemData, itemCode, itemMessage := copilotUpstreamData(copilotPayload)
 		if itemCode != 200 {
@@ -92,7 +90,6 @@ func (s *CopilotService) GetSet(ctx context.Context, rawID, raidInput, profileID
 			item.Match = resolveCopilotMatch(content, owned)
 		}
 		items = append(items, item)
-		contents = append(contents, parsed)
 	}
 	progressMap := map[string]int64{}
 	if profileID != "" && s.progress != nil {
@@ -133,7 +130,6 @@ func (s *CopilotService) GetSet(ctx context.Context, rawID, raidInput, profileID
 			}
 			items[itemIndex].CompletedModes = modes
 		}
-		_ = contents
 	}
 	view := CopilotSetView{
 		SetID: setID, Name: name, Raid: raid, Items: items, Entries: entries,

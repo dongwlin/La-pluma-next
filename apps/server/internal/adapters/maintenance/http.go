@@ -92,14 +92,12 @@ func (p *Port) DownloadCoreArchive(ctx context.Context, release usecase.CoreRele
 	if len(urls) == 0 {
 		return "", errors.New("core release has no download URL")
 	}
-	var lastErr error
 	for _, candidate := range urls {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
 		sha, err := p.downloadToFile(ctx, candidate, destFile, progress)
 		if err != nil {
-			lastErr = err
 			if ctx.Err() != nil {
 				return "", err
 			}
@@ -110,9 +108,6 @@ func (p *Port) DownloadCoreArchive(ctx context.Context, release usecase.CoreRele
 			return "", errors.New("core archive sha256 mismatch")
 		}
 		return sha, nil
-	}
-	if lastErr == nil {
-		lastErr = errors.New("core download failed")
 	}
 	return "", errors.New("Core 安装包下载失败")
 }

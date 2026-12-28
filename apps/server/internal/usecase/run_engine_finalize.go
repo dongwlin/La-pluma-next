@@ -209,7 +209,7 @@ func (s *RunService) finishByOutcome(ctx context.Context, item run.Run, snapshot
 	s.finalizeRun(ctx, item, snapshot, steps, state, completion, errInfo, recovery, now)
 }
 
-func (s *RunService) finishFailedStep(ctx context.Context, runID string, snapshot RunInputSnapshot, steps []run.Step, index int, info *run.ErrorInfo, stopMode string, now int64, startedAt *int64) bool {
+func (s *RunService) finishFailedStep(ctx context.Context, runID string, snapshot RunInputSnapshot, steps []run.Step, index int, info *run.ErrorInfo, now int64, startedAt *int64) bool {
 	step := &steps[index]
 	if startedAt != nil {
 		step.StartedAtMs = startedAt

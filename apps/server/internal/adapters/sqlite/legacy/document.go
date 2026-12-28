@@ -49,7 +49,7 @@ func (im *Importer) loadLegacyDocument() (*legacyDocument, error) {
 		version, hasVersion := finiteInt(obj["version"])
 		if !hasVersion || version == 1 {
 			im.Report.Warn("execution-profiles.json version missing/1; legacy automation synthesis used")
-			doc, err := im.synthesizeLegacyDocument(automationOnlyFor{includeExisting: false})
+			doc, err := im.synthesizeLegacyDocument()
 			if err != nil {
 				return nil, err
 			}
@@ -68,14 +68,10 @@ func (im *Importer) loadLegacyDocument() (*legacyDocument, error) {
 		}
 		return doc, nil
 	}
-	return im.synthesizeLegacyDocument(automationOnlyFor{includeExisting: true})
+	return im.synthesizeLegacyDocument()
 }
 
-type automationOnlyFor struct {
-	includeExisting bool
-}
-
-func (im *Importer) synthesizeLegacyDocument(opts automationOnlyFor) (*legacyDocument, error) {
+func (im *Importer) synthesizeLegacyDocument() (*legacyDocument, error) {
 	markerPath := filepath.Join(im.userConfigsDir(), ".execution-profiles-migration.json")
 	automationPath := filepath.Join(im.userConfigsDir(), "automation-tasks.json")
 	profileID := legacySyntheticID("profile")

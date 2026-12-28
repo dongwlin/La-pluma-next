@@ -352,11 +352,12 @@ func (s *Scheduler) appendScheduleLog(level, planID, timePoint, message string, 
 		})
 	}
 	if s.logger != nil {
-		if level == "error" {
+		switch level {
+		case "error":
 			s.logger.Error(message, "planId", planID, "time", timePoint, "fields", merged)
-		} else if level == "warn" {
+		case "warn":
 			s.logger.Warn(message, "planId", planID, "time", timePoint, "fields", merged)
-		} else {
+		default:
 			s.logger.Info(message, "planId", planID, "time", timePoint, "fields", merged)
 		}
 	}

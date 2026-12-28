@@ -227,17 +227,6 @@ func (p *stepProjector) Artifact() *stepArtifact {
 	return &copied
 }
 
-func (p *stepProjector) markStopped(state run.StepState) {
-	if p == nil {
-		return
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.copilot != nil {
-		p.copilot.markStopped(state)
-	}
-}
-
 func parseDetails(raw json.RawMessage) map[string]any {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil

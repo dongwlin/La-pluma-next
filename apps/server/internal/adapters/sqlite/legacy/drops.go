@@ -201,7 +201,6 @@ func (im *Importer) ImportDropRecords(ctx context.Context, tx *sql.Tx) error {
 	for _, key := range keys {
 		im.Report.AddFile(4, fileReports[key])
 	}
-	_ = quarantinedAny
 	if inserted == 0 && len(candidates) > 0 && !quarantinedAny {
 		im.Report.Warn("drop-record inputs produced zero rows")
 	}

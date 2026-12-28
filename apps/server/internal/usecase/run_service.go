@@ -96,10 +96,8 @@ type RunService struct {
 	handleMu sync.Mutex
 	handles  map[string]*runHandle
 
-	evalMu   sync.Mutex
-	waiter   *coreWaiter
-	waiterID string
-	waiterAt int
+	evalMu sync.Mutex
+	waiter *coreWaiter
 
 	createMu sync.Mutex
 

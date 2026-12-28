@@ -75,7 +75,7 @@ func (c *Core) Reload(ctx context.Context, opts Options) error {
 	}()
 
 	if session != nil {
-		if err := closeSessionWithBudgetContext(ctx, session, sessionDestroyBudget); err != nil {
+		if err := closeSessionWithBudgetContext(ctx, session); err != nil {
 			c.mu.Lock()
 			c.poisoned = true
 			c.faultCause = err.Error()

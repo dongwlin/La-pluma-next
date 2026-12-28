@@ -77,7 +77,7 @@ func (s *TrainingService) GeneratePlan(ctx context.Context, profileID, mode, cli
 			warnings = append(warnings, "干员 "+operatorID+" 缺少材料数据，已跳过")
 			continue
 		}
-		calc := calculateOperatorMaterials(operatorID, opData, currentElite, targetElite, depotCounts)
+		calc := calculateOperatorMaterials(opData, currentElite, targetElite, depotCounts)
 		totalLMDNeeded += calc.LMD.Needed
 		if calc.IsComplete {
 			continue
@@ -114,7 +114,7 @@ func (s *TrainingService) GeneratePlan(ctx context.Context, profileID, mode, cli
 		if len(warnings) == 0 {
 			plan.Warnings = []string{"所有干员的材料已集齐！"}
 		}
-		plan.Summary = s.planSummary(ctx, profileID, clientType, gameDate, len(operators), 0, 0, now)
+		plan.Summary = s.planSummary(ctx, profileID, clientType, gameDate, len(operators), 0, 0)
 		return plan, nil
 	}
 	sort.Strings(materialOrder)
@@ -190,11 +190,6 @@ func (s *TrainingService) GeneratePlan(ctx context.Context, profileID, mode, cli
 		if estimate.ExpectedPerRun > 0 {
 			stage.ExpectedDrops += float64(needed) / estimate.ExpectedPerRun
 		}
-		apCost := estimate.APCost
-		if apCost <= 0 {
-			apCost = trainingFallbackSanityCost
-		}
-		_ = apCost
 	}
 	if len(fallbackNames) > 0 {
 		sort.Strings(fallbackNames)
@@ -245,7 +240,7 @@ func (s *TrainingService) GeneratePlan(ctx context.Context, profileID, mode, cli
 	}
 	plan.Warnings = warnings
 	plan.EstimatedTime = int(math.Ceil(float64(plan.TotalSanity) / 240 * 60))
-	plan.Summary = s.planSummary(ctx, profileItem.ID, clientType, gameDate, len(operators), len(openStages), len(closedStages), now)
+	plan.Summary = s.planSummary(ctx, profileItem.ID, clientType, gameDate, len(operators), len(openStages), len(closedStages))
 	return plan, nil
 }
 
@@ -267,7 +262,7 @@ func flattenRootNeeds(order []string, needs map[string]int, depot map[string]int
 	return out
 }
 
-func (s *TrainingService) planSummary(ctx context.Context, profileID, clientType, gameDate string, backlog, openCount, closedCount int, nowTime timeLike) *TrainingPlanSummary {
+func (s *TrainingService) planSummary(ctx context.Context, profileID, clientType, gameDate string, backlog, openCount, closedCount int) *TrainingPlanSummary {
 	summary := &TrainingPlanSummary{
 		BacklogCount: maxInt(backlog-1, 0), OpenStageCount: openCount, ClosedStageCount: closedCount,
 		GameDate: gameDate, ClientType: clientType,
@@ -290,11 +285,8 @@ func (s *TrainingService) planSummary(ctx context.Context, profileID, clientType
 			"stage": item.Stage, "name": item.Name, "isOpen": false,
 		})
 	}
-	_ = nowTime
 	return summary
 }
-
-type timeLike interface{}
 
 func maxInt(left, right int) int {
 	if left > right {

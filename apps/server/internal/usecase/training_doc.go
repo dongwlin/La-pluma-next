@@ -33,9 +33,8 @@ func normalizeTrainingSettings(input map[string]any) map[string]any {
 		}
 	}
 	for _, key := range []string{"autoSwitch", "notifyOnComplete"} {
-		if value, ok := settings[key].(bool); !ok {
+		if _, ok := settings[key].(bool); !ok {
 			settings[key] = true
-			_ = value
 		}
 	}
 	for _, key := range []string{"useMedicine", "useStone"} {

@@ -47,26 +47,19 @@ func (s *TrainingService) GetQueue(ctx context.Context, profileID string) (Train
 		return TrainingQueueSnapshot{}, fault.Internal("读取训练队列失败")
 	}
 	doc := trainingProfileDoc(root, profileItem.ID, isoMillis(now.UnixMilli()))
-	snapshot, snapshotErr := s.buildQueueSnapshot(ctx, profileItem.ID, profileItem.Name, clientType, day, doc)
-	if snapshotErr != nil {
-		return TrainingQueueSnapshot{}, snapshotErr
-	}
+	snapshot := s.buildQueueSnapshot(ctx, profileItem.ID, profileItem.Name, clientType, day, doc)
 	snapshot.FlowSync = s.computeQueueFlowSync(ctx, profileItem.Name, string(profileItem.TaskFlow), doc)
 	return snapshot, nil
 }
 
-func (s *TrainingService) buildQueueSnapshot(ctx context.Context, profileID, profileName, clientType, day string, doc map[string]any) (TrainingQueueSnapshot, *fault.Error) {
+func (s *TrainingService) buildQueueSnapshot(ctx context.Context, profileID, profileName, clientType, day string, doc map[string]any) TrainingQueueSnapshot {
 	queue := trainingDocQueue(doc)
 	settings := trainingDocSettings(doc)
 	materialsData := s.loadOperatorMaterials(ctx)
 	depotCounts := s.depotCounts(ctx, profileID)
 	views := make([]TrainingQueueItemView, 0, len(queue))
 	for _, item := range queue {
-		view, viewErr := s.enrichQueueItem(ctx, profileID, item, materialsData, depotCounts)
-		if viewErr != nil {
-			return TrainingQueueSnapshot{}, viewErr
-		}
-		views = append(views, view)
+		views = append(views, s.enrichQueueItem(ctx, profileID, item, materialsData, depotCounts))
 	}
 	lastUpdated, _ := stringField(doc, "lastUpdated")
 	if lastUpdated == "" {
@@ -76,10 +69,10 @@ func (s *TrainingService) buildQueueSnapshot(ctx context.Context, profileID, pro
 		ProfileID: profileID, Revision: trainingQueueRevision(queue), Queue: views,
 		Settings: settings, LastUpdated: lastUpdated, GameDate: day, ClientType: clientType,
 		FlowSync: TrainingFlowSync{Status: "not_applied", FlowName: flowNameFor(profileName), TaskName: "理智作战", Mode: "current"},
-	}, nil
+	}
 }
 
-func (s *TrainingService) enrichQueueItem(ctx context.Context, profileID string, item map[string]any, materialsData map[string]OperatorMaterialData, depotCounts map[string]int) (TrainingQueueItemView, *fault.Error) {
+func (s *TrainingService) enrichQueueItem(ctx context.Context, profileID string, item map[string]any, materialsData map[string]OperatorMaterialData, depotCounts map[string]int) TrainingQueueItemView {
 	operatorID, _ := stringField(item, "operatorId")
 	currentElite, _ := intField(item, "currentElite")
 	targetElite, _ := intField(item, "targetElite")
@@ -100,7 +93,7 @@ func (s *TrainingService) enrichQueueItem(ctx context.Context, profileID string,
 		view.Operator = map[string]any{
 			"id": operatorID, "name": opData.Name, "rarity": opData.Rarity, "profession": opData.Profession,
 		}
-		calc := calculateOperatorMaterials(operatorID, opData, currentElite, targetElite, depotCounts)
+		calc := calculateOperatorMaterials(opData, currentElite, targetElite, depotCounts)
 		view.Materials = calc.Materials
 		view.LMD = calc.LMD
 		view.IsComplete = calc.IsComplete
@@ -112,7 +105,7 @@ func (s *TrainingService) enrichQueueItem(ctx context.Context, profileID string,
 			view.Operator = placed
 		}
 	}
-	return view, nil
+	return view
 }
 
 func (s *TrainingService) operatorFallback(ctx context.Context, profileID, operatorID string) map[string]any {

@@ -16,7 +16,7 @@ const (
 
 func (s *CopilotService) Stages(ctx context.Context) ([]CopilotStageCatalogEntry, *fault.Error) {
 	if s.prts == nil {
-		return nil, copilotUpstreamError("读取关卡目录", errors.New("prts unavailable"))
+		return nil, copilotUpstreamError("读取关卡目录")
 	}
 	s.stageMu.Lock()
 	defer s.stageMu.Unlock()
@@ -26,7 +26,7 @@ func (s *CopilotService) Stages(ctx context.Context) ([]CopilotStageCatalogEntry
 	}
 	levels, ok := s.prts.(PRTSLevelsClient)
 	if !ok {
-		return nil, copilotUpstreamError("读取关卡目录", errors.New("prts levels unavailable"))
+		return nil, copilotUpstreamError("读取关卡目录")
 	}
 	payload, err := levels.Levels(ctx)
 	entries := []CopilotStageCatalogEntry{}
@@ -41,7 +41,7 @@ func (s *CopilotService) Stages(ctx context.Context) ([]CopilotStageCatalogEntry
 			s.stageFetchedAt = now.Add(-copilotStageCatalogTTL + copilotStageCatalogRetryDelay)
 			return cloneCopilotStageEntries(s.stageEntries), nil
 		}
-		return nil, copilotUpstreamError("读取关卡目录", err)
+		return nil, copilotUpstreamError("读取关卡目录")
 	}
 	s.stageEntries = entries
 	s.stageFetchedAt = now

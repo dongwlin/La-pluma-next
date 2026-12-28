@@ -72,7 +72,7 @@ func (s *ReferenceStore) readLocalActivity() ([]byte, int64, bool, error) {
 			filepath.Join(s.dataDir, "maa", "cache", "gui", "StageActivityV2.json"),
 		)
 	}
-	data, _, updatedAt, found, err := s.readFirst(candidates)
+	data, updatedAt, found, err := s.readFirst(candidates)
 	if err != nil || !found {
 		return nil, 0, found, err
 	}

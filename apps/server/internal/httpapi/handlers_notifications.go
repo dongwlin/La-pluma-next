@@ -33,7 +33,7 @@ type notificationsPutOutput struct {
 }
 
 func (a *API) handleNotificationsPut(ctx context.Context, in *notificationsPutInput) (*notificationsPutOutput, error) {
-	document := map[string]any{}
+	var document map[string]any
 	var expectedRevision *int64
 	if rawDocument, exists := in.Body["document"]; exists {
 		parsed, ok := rawDocument.(map[string]any)

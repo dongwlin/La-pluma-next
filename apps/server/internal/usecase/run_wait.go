@@ -164,10 +164,11 @@ func (s *RunService) waitTask(ctx context.Context, runID string, snapshot RunInp
 				}
 			case "SubTaskExtraInfo":
 				what := coreEventWhat(event)
-				if what == "StageInfo" {
+				switch what {
+				case "StageInfo":
 					inCombat = true
 					combatEnded = false
-				} else if what == "RoguelikeCombatEnd" {
+				case "RoguelikeCombatEnd":
 					inCombat = false
 					combatEnded = true
 					if afterCombatPending && stopMode == "" {

@@ -82,21 +82,19 @@ func (s *MaintenanceService) persistJob(job MaintenanceJobView) error {
 	})
 }
 
-func (s *MaintenanceService) updateJob(jobID string, mutate func(*MaintenanceJobView)) MaintenanceJobView {
+func (s *MaintenanceService) updateJob(jobID string, mutate func(*MaintenanceJobView)) {
 	s.mu.Lock()
 	if s.active == nil || s.active.job.ID != jobID {
 		s.mu.Unlock()
-		return MaintenanceJobView{}
+		return
 	}
 	if mutate != nil {
 		mutate(&s.active.job)
 	}
 	s.active.job.UpdatedAt = isoMillis(clock.NowMillis(s.clock))
-	view := s.active.job
-	view = *cloneJobView(view)
+	view := *cloneJobView(s.active.job)
 	s.mu.Unlock()
 	_ = s.persistJob(view)
-	return view
 }
 
 func (s *MaintenanceService) updateProgress(jobID string, percent int) {

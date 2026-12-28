@@ -79,7 +79,7 @@ func (s *PlanService) compilePlan(ctx context.Context, item plan.Plan, profileIt
 					skipReason = "daily_once_completed"
 				}
 			}
-			compiled, compileErr := s.compileEntry(ctx, item, profileItem, flowClientType, entry, day, weekToken, marks, skipReason)
+			compiled, compileErr := s.compileEntry(ctx, profileItem, flowClientType, entry, day, weekToken, marks, skipReason)
 			if compileErr != nil {
 				return RunInputSnapshot{}, compileErr
 			}
@@ -142,7 +142,7 @@ func daySkipReason(entry profile.TaskFlowEntry, weekday int) string {
 	return "day_of_week"
 }
 
-func (s *PlanService) compileEntry(ctx context.Context, item plan.Plan, profileItem profile.Profile, clientType string, entry profile.TaskFlowEntry, day, weekToken string, marks map[string]map[string]map[string]bool, skipReason string) ([]RunStepSnapshot, *fault.Error) {
+func (s *PlanService) compileEntry(ctx context.Context, profileItem profile.Profile, clientType string, entry profile.TaskFlowEntry, day, weekToken string, marks map[string]map[string]map[string]bool, skipReason string) ([]RunStepSnapshot, *fault.Error) {
 	switch task.Type(entry.Type) {
 	case task.PseudoUserDataUpdate:
 		return s.expandUserDataUpdate(profileItem, entry, day, weekToken, marks, skipReason)
@@ -258,19 +258,6 @@ func boolParam(params map[string]any, key string, defaultValue bool, entryID str
 		return defaultValue
 	}
 	return b
-}
-
-func intParam(params map[string]any, key string, defaultValue int, entryID string, errOut **fault.Error) int {
-	value, exists := params[key]
-	if !exists || value == nil {
-		return defaultValue
-	}
-	number, ok := jsonInt(value)
-	if !ok {
-		*errOut = pseudoParamError(entryID, key, key+" 必须是整数")
-		return defaultValue
-	}
-	return int(number)
 }
 
 func (s *PlanService) expandUserDataUpdate(profileItem profile.Profile, entry profile.TaskFlowEntry, day, weekToken string, marks map[string]map[string]map[string]bool, skipReason string) ([]RunStepSnapshot, *fault.Error) {

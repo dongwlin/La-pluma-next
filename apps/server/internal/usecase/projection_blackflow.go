@@ -259,10 +259,6 @@ func (s *blackFlowState) applyMapSummary(details map[string]any, atMs int64) boo
 		value := *mapRevision
 		s.mapRevision = &value
 	}
-	if observation != nil {
-		value := *observation
-		_ = value
-	}
 	if sequence != nil {
 		s.lastObservationSeq = sequence
 	}

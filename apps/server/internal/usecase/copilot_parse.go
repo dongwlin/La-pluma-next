@@ -242,7 +242,6 @@ func matchLocalStage(stages []GameDataStage, input string) (GameDataStage, strin
 	if raw == "" {
 		return GameDataStage{}, "missing"
 	}
-	upper := strings.ToUpper(raw)
 	for _, stage := range stages {
 		if strings.EqualFold(stage.StageID, raw) {
 			return stage, "matched"
@@ -264,7 +263,6 @@ func matchLocalStage(stages []GameDataStage, input string) (GameDataStage, strin
 	if copilotInternalStagePattern.MatchString(raw) {
 		return GameDataStage{StageID: normalizeCopilotStageID(raw)}, "matched"
 	}
-	_ = upper
 	return GameDataStage{}, "missing"
 }
 

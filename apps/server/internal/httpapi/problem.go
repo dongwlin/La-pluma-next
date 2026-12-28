@@ -237,18 +237,6 @@ func installProblemFactory() {
 	}
 }
 
-func problemFromError(err error) *Problem {
-	var problem *Problem
-	if errors.As(err, &problem) {
-		return problem
-	}
-	var faultErr *fault.Error
-	if errors.As(err, &faultErr) {
-		return ProblemFromFault(faultErr)
-	}
-	return newProblem(nil, http.StatusInternalServerError, "", nil)
-}
-
 func requestIDFromContext(ctx context.Context) string {
 	value, _ := ctx.Value(requestIDKey).(string)
 	return value

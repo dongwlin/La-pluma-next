@@ -1,8 +1,6 @@
 package legacy
 
 import (
-	"encoding/json"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -80,10 +78,6 @@ func (im *Importer) rootOperBoxPath() string {
 	return filepath.Join(im.rootTrainingDir(), "operbox.json")
 }
 
-func (im *Importer) maaConfigDir() string {
-	return im.Config.MAAConfigDir
-}
-
 func (im *Importer) maaProfilesDir() string {
 	if im.Config.MAAConfigDir == "" {
 		return ""
@@ -125,30 +119,10 @@ func isUUIDv4(value string) bool {
 	return uuidPattern.MatchString(value)
 }
 
-func writeJSONFile(path string, value any) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	data, err := canonicalBytes(value)
-	if err != nil {
-		return err
-	}
-	data = append(data, '\n')
-	return os.WriteFile(path, data, 0o600)
-}
-
 func canonicalObject(value map[string]any) (string, error) {
 	data, err := canonicalBytes(value)
 	if err != nil {
 		return "", err
 	}
 	return string(data), nil
-}
-
-func jsonString(value any) string {
-	data, err := json.Marshal(value)
-	if err != nil {
-		return "null"
-	}
-	return string(data)
 }

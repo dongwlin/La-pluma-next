@@ -42,7 +42,6 @@ func (im *Importer) ImportSnapshots(ctx context.Context, tx *sql.Tx) error {
 		return snapshots[i].Kind < snapshots[j].Kind
 	})
 	seen := map[string]snapshotRow{}
-	inserted := 0
 	for _, row := range snapshots {
 		key := row.ProfileID + "\x00" + row.Kind
 		if previous, ok := seen[key]; ok {
@@ -70,12 +69,10 @@ func (im *Importer) ImportSnapshots(ctx context.Context, tx *sql.Tx) error {
 			row.ProfileID, row.Kind, row.CapturedAtMs, row.PayloadJSON, row.SHA256); err != nil {
 			return err
 		}
-		inserted++
 	}
 	if err := im.importCopilotProgress(ctx, tx, activeID); err != nil {
 		return err
 	}
-	_ = inserted
 	return nil
 }
 

@@ -3,7 +3,6 @@ package usecase
 import (
 	"context"
 	"encoding/json"
-	"sort"
 )
 
 func (s *TrainingService) loadOperatorMaterials(ctx context.Context) map[string]OperatorMaterialData {
@@ -87,7 +86,7 @@ func parseTrainingMaterialRequirements(value any) []TrainingMaterialRequirement 
 	return requirements
 }
 
-func calculateOperatorMaterials(operatorID string, opData OperatorMaterialData, currentElite, targetElite int, depot map[string]int) TrainingMaterialCalculation {
+func calculateOperatorMaterials(opData OperatorMaterialData, currentElite, targetElite int, depot map[string]int) TrainingMaterialCalculation {
 	if targetElite < 1 || targetElite > 2 {
 		targetElite = 2
 	}
@@ -150,7 +149,6 @@ func calculateOperatorMaterials(operatorID string, opData OperatorMaterialData, 
 			break
 		}
 	}
-	_ = operatorID
 	return TrainingMaterialCalculation{Materials: materials, LMD: lmd, IsComplete: complete}
 }
 
@@ -363,13 +361,4 @@ func floatField(fields map[string]any, key string) (float64, bool) {
 		return parsed, err == nil
 	}
 	return 0, false
-}
-
-func sortedMapKeys(values map[string]int) []string {
-	keys := make([]string, 0, len(values))
-	for key := range values {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
 }

@@ -2,7 +2,6 @@ package legacy
 
 import (
 	"encoding/json"
-	"math"
 	"strconv"
 	"strings"
 
@@ -42,11 +41,6 @@ var stringParamKeys = map[string]struct{}{
 
 var commaArrayKeys = map[string]struct{}{
 	"buy_first": {}, "blacklist": {}, "first_tags": {}, "preserve_tags": {},
-}
-
-var emptyArrayKept = map[string]map[string]struct{}{
-	"Infrast": {"facility": {}}, "OperProgress": {"plans": {}}, "Recruit": {"confirm": {}, "select": {}},
-	"SwitchTheme": {"themes": {}}, "DepotMaintain": {"planList": {}},
 }
 
 func (im *Importer) normalizeTaskFlow(raw []any, profileID, clientType string) []map[string]any {
@@ -154,34 +148,6 @@ func resolveEntryType(entry map[string]any) string {
 		commandID = parts[0]
 	}
 	return commandToType[strings.ToLower(commandID)]
-}
-
-func normalizeLegacyTimes(value any) string {
-	text := ""
-	switch typed := value.(type) {
-	case string:
-		text = strings.TrimSpace(typed)
-	case json.Number:
-		text = typed.String()
-	case float64:
-		if math.Trunc(typed) == typed {
-			text = strconv.FormatInt(int64(typed), 10)
-		} else {
-			text = strconv.FormatFloat(typed, 'f', -1, 64)
-		}
-	case int:
-		text = strconv.Itoa(typed)
-	case int64:
-		text = strconv.FormatInt(typed, 10)
-	}
-	if text == "" {
-		return ""
-	}
-	parsed, err := strconv.ParseFloat(text, 64)
-	if err != nil || parsed <= 0 {
-		return ""
-	}
-	return text
 }
 
 func (im *Importer) normalizeTaskFlowEntry(entry map[string]any, profileID, clientType string) map[string]any {

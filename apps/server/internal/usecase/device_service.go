@@ -283,10 +283,7 @@ func (s *DeviceService) buildView(conn profile.Connection, state, deviceKey stri
 		DeviceKey: deviceKey, State: state,
 		Address: conn.Address, ADBPath: conn.ADBPath, Config: conn.Config, ClientType: conn.ClientType,
 		Connected: coreState.Connected,
-		Core: DeviceCoreView{
-			Available: coreState.Available, Version: coreState.Version,
-			Connected: coreState.Connected, Poisoned: coreState.Poisoned,
-		},
+		Core:      DeviceCoreView(coreState),
 		LastError: lastError,
 	}
 	if deviceKey == "" {

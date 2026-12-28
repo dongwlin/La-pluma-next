@@ -39,7 +39,7 @@ func (c *Core) Close(ctx context.Context) error {
 
 	var causes []error
 	if session != nil {
-		if err := closeSessionWithBudgetContext(ctx, session, sessionDestroyBudget); err != nil {
+		if err := closeSessionWithBudgetContext(ctx, session); err != nil {
 			causes = append(causes, err)
 		}
 	}
@@ -83,15 +83,15 @@ func callWithBudget(ctx context.Context, budget time.Duration, label string, cal
 	}
 }
 
-func closeSessionWithBudget(sess *maa.Session, budget time.Duration) error {
-	return closeSessionWithBudgetContext(context.Background(), sess, budget)
+func closeSessionWithBudget(sess *maa.Session) error {
+	return closeSessionWithBudgetContext(context.Background(), sess)
 }
 
-func closeSessionWithBudgetContext(ctx context.Context, sess *maa.Session, budget time.Duration) error {
+func closeSessionWithBudgetContext(ctx context.Context, sess *maa.Session) error {
 	if sess == nil {
 		return nil
 	}
-	err := callWithBudget(ctx, budget, "session close", sess.Close)
+	err := callWithBudget(ctx, sessionDestroyBudget, "session close", sess.Close)
 	if errors.Is(err, maa.ErrClosed) {
 		return nil
 	}

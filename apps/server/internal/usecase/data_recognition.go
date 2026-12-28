@@ -149,10 +149,7 @@ func (s *DataService) recordDepotArtifact(ctx context.Context, profileID string,
 	if capturedAt <= 0 {
 		capturedAt = nowMs
 	}
-	items, err := s.depotItemsForCounts(ctx, document.Counts)
-	if err != nil {
-		return err
-	}
+	items := s.depotItemsForCounts(ctx, document.Counts)
 	depot := map[string]any{
 		"timestamp": isoAt(capturedAt), "itemCount": len(items), "items": items,
 	}
@@ -167,7 +164,7 @@ func (s *DataService) recordDepotArtifact(ctx context.Context, profileID string,
 	})
 }
 
-func (s *DataService) depotItemsForCounts(ctx context.Context, counts map[string]int) ([]DepotItemView, error) {
+func (s *DataService) depotItemsForCounts(ctx context.Context, counts map[string]int) []DepotItemView {
 	catalog := map[string]GameDataItem{}
 	if s.catalog != nil {
 		loaded, err := s.catalog.ItemCatalog(ctx)
@@ -203,7 +200,7 @@ func (s *DataService) depotItemsForCounts(ctx context.Context, counts map[string
 		}
 		return items[i].ID < items[j].ID
 	})
-	return items, nil
+	return items
 }
 
 func normalizeOperBoxCatalog(raw []map[string]any) []map[string]any {
@@ -327,10 +324,8 @@ func (s *DataService) Depot(ctx context.Context, profileID string) (DepotView, *
 		view.Items = payload.Items
 		view.ItemCount = len(payload.Items)
 	} else if len(payload.Data) > 0 {
-		items, itemErr := s.depotItemsForCounts(ctx, payload.Data)
-		if itemErr == nil {
-			view.Items = items
-		}
+		items := s.depotItemsForCounts(ctx, payload.Data)
+		view.Items = items
 		view.ItemCount = len(items)
 	} else if payload.ItemCount > 0 {
 		view.ItemCount = payload.ItemCount

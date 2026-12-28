@@ -74,11 +74,6 @@ func readJSONObject(path string) (map[string]any, error) {
 	return obj, nil
 }
 
-func isRecord(value any) (map[string]any, bool) {
-	obj, ok := value.(map[string]any)
-	return obj, ok
-}
-
 func canonicalBytes(value any) ([]byte, error) {
 	normalized := normalizeNumbers(value)
 	var buf bytes.Buffer
@@ -88,14 +83,6 @@ func canonicalBytes(value any) ([]byte, error) {
 		return nil, err
 	}
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
-}
-
-func normalizedJSONString(value any) (string, error) {
-	data, err := canonicalBytes(value)
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
 }
 
 func normalizeNumbers(value any) any {
@@ -296,11 +283,6 @@ func fileExists(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-func dirExists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
-}
-
 func copyFile(src, dst string) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
@@ -335,27 +317,6 @@ func quarantineCopy(path, key string, report *Report, warnings ...string) error 
 		report.Warn(warning)
 	}
 	return nil
-}
-
-func uniqueStrings(values []string) []string {
-	seen := make(map[string]struct{}, len(values))
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		if _, ok := seen[value]; ok {
-			continue
-		}
-		seen[value] = struct{}{}
-		out = append(out, value)
-	}
-	return out
-}
-
-type fileSkipError struct {
-	message string
-}
-
-func (e *fileSkipError) Error() string {
-	return e.message
 }
 
 func relativePath(root, target string) string {

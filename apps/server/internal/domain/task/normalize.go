@@ -46,10 +46,6 @@ var infrastFacilities = map[string]struct{}{
 	"Office": {}, "Recycle": {}, "Dorm": {}, "Processing": {}, "Training": {}, "AssistantChange": {},
 }
 
-var commaArrayKeys = map[string]struct{}{
-	"buy_first": {}, "blacklist": {}, "first_tags": {}, "preserve_tags": {},
-}
-
 var emptyArrayKept = map[Type]map[string]struct{}{
 	TypeFight:        {"stages": {}},
 	TypeInfrast:      {"facility": {}},

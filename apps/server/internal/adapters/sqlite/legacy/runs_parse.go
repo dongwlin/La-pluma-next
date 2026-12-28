@@ -89,7 +89,7 @@ func (im *Importer) parseLegacyRun(item map[string]any, index int, lookup profil
 	} else if metadata != nil {
 		return migratedRun{}, "metadata not object"
 	}
-	profileID, planID := extractLegacyRefs(stored, metadata, inputValue, operationID, lookup, runID, im)
+	profileID, planID := extractLegacyRefs(metadata, inputValue, operationID, lookup, runID, im)
 	deviceKey := "unknown-device"
 	refProfile := ""
 	if profileID != nil {
@@ -264,7 +264,7 @@ func runOptionalTimestamp(isoValue, msValue any) (*int64, bool) {
 	return &parsed, true
 }
 
-func extractLegacyRefs(stored map[string]any, metadata, input any, operationID string, lookup profileLookup, runID string, im *Importer) (*string, *string) {
+func extractLegacyRefs(metadata, input any, operationID string, lookup profileLookup, runID string, im *Importer) (*string, *string) {
 	var profileID *string
 	var planID *string
 	metaRecord, _ := metadata.(map[string]any)
@@ -308,6 +308,5 @@ func extractLegacyRefs(stored map[string]any, metadata, input any, operationID s
 	if operationID == "run_daily_chain" && planID == nil {
 		im.Report.Warn("legacy chain run kept NULL plan_id: " + runID)
 	}
-	_ = stored
 	return profileID, planID
 }

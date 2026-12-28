@@ -142,10 +142,8 @@ func (s *NotificationService) Test(ctx context.Context, channelName string, over
 	if raw, ok := channels[name].(map[string]any); ok {
 		base = cloneNotificationMap(raw)
 	}
-	if override != nil {
-		for key, value := range override {
-			base[key] = value
-		}
+	for key, value := range override {
+		base[key] = value
 	}
 	if validateErr := ValidateNotificationChannelForTest(name, base); validateErr != nil {
 		return NotificationTestResult{}, validateErr
@@ -214,7 +212,3 @@ func FormatNotificationText(message NotificationMessage, now time.Time) string {
 	builder.WriteString(now.In(time.FixedZone("UTC+8", 8*3600)).Format("2006/01/02 15:04:05"))
 	return builder.String()
 }
-
-const testNotificationTitle = "测试通知"
-
-const testNotificationContent = "La Pluma Next 通知系统测试成功！"

@@ -44,7 +44,6 @@ func (im *Importer) normalizeMaintenance() (map[string]any, error) {
 
 	coreChannel := "stable"
 	resourceSource := defaultResourceSource()
-	cliUnknown := false
 	cliPath := im.maaCliConfigPath()
 	if cliPath != "" && fileExists(cliPath) {
 		data, err := os.ReadFile(cliPath)
@@ -74,18 +73,16 @@ func (im *Importer) normalizeMaintenance() (map[string]any, error) {
 			im.Report.Drop("maa-config/cli.toml", "cli", "CLI self-update settings removed")
 		}
 		if resource, ok := doc["resource"].(map[string]any); ok {
-			cliUnknown = im.mergeResourceSource(resource, resourceSource, autoUpdate)
+			im.mergeResourceSource(resource, resourceSource, autoUpdate)
 		}
 		for key := range doc {
 			if key != "core" && key != "cli" && key != "resource" {
 				im.Report.Drop("maa-config/cli.toml", key, "unknown section removed")
-				cliUnknown = true
 			}
 		}
 	} else {
 		im.Report.Warn("cli.toml missing; maintenance defaults used")
 	}
-	_ = cliUnknown
 	return map[string]any{
 		"coreChannel":    coreChannel,
 		"resourceSource": resourceSource,
@@ -119,7 +116,7 @@ func normalizeCoreChannel(value string) string {
 	}
 }
 
-func (im *Importer) mergeResourceSource(resource map[string]any, target map[string]any, autoUpdate map[string]any) bool {
+func (im *Importer) mergeResourceSource(resource map[string]any, target map[string]any, autoUpdate map[string]any) {
 	if v, ok := resource["auto_update"].(bool); ok {
 		autoUpdate["updateResource"] = v
 	}
@@ -195,11 +192,9 @@ func (im *Importer) mergeResourceSource(resource map[string]any, target map[stri
 		}
 	}
 	known := map[string]struct{}{"auto_update": {}, "warn_on_update_failure": {}, "source": {}, "remote": {}, "url": {}, "backend": {}, "branch": {}, "cdk": {}, "check_interval": {}}
-	unknown := false
 	for key := range resource {
 		if _, ok := known[key]; !ok {
 			im.Report.Drop("maa-config/cli.toml", "resource."+key, "unknown resource key removed")
-			unknown = true
 		}
 	}
 	for tableName, table := range map[string]map[string]any{"source": sourceTable, "remote": remoteTable} {
@@ -208,11 +203,9 @@ func (im *Importer) mergeResourceSource(resource map[string]any, target map[stri
 			case "type", "url", "backend", "branch", "cdk", "check_interval":
 			default:
 				im.Report.Drop("maa-config/cli.toml", "resource."+tableName+"."+key, "unknown resource key removed")
-				unknown = true
 			}
 		}
 	}
-	return unknown
 }
 
 func normalizeCDK(value any) (any, bool, string) {

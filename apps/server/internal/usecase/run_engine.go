@@ -185,7 +185,7 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 			}
 			info := &run.ErrorInfo{Code: code, Message: message, Retryable: false}
 			s.captureProjection(ctx, runID, snapshot, waiter, steps, nextIndex, run.StepFailed, info, clock.NowMillis(s.clock))
-			if !s.finishFailedStep(ctx, runID, snapshot, steps, nextIndex, info, "", clock.NowMillis(s.clock), startTimeOf(step)) {
+			if !s.finishFailedStep(ctx, runID, snapshot, steps, nextIndex, info, clock.NowMillis(s.clock), startTimeOf(step)) {
 				return
 			}
 			continue
@@ -194,7 +194,7 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 			s.closeWaiter(waiter)
 			info := &run.ErrorInfo{Code: "execution.connect_failed", Message: "Core 未能连接当前设备", Retryable: false}
 			s.captureProjection(ctx, runID, snapshot, waiter, steps, nextIndex, run.StepFailed, info, clock.NowMillis(s.clock))
-			if !s.finishFailedStep(ctx, runID, snapshot, steps, nextIndex, info, "", clock.NowMillis(s.clock), startTimeOf(step)) {
+			if !s.finishFailedStep(ctx, runID, snapshot, steps, nextIndex, info, clock.NowMillis(s.clock), startTimeOf(step)) {
 				return
 			}
 			continue
@@ -213,7 +213,7 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 				s.closeWaiter(waiter)
 				info := &run.ErrorInfo{Code: "execution.task_file_invalid", Message: "任务文件路径不合法", Retryable: false}
 				s.captureProjection(ctx, runID, snapshot, waiter, steps, nextIndex, run.StepFailed, info, clock.NowMillis(s.clock))
-				if !s.finishFailedStep(ctx, runID, snapshot, steps, nextIndex, info, "", clock.NowMillis(s.clock), startTimeOf(step)) {
+				if !s.finishFailedStep(ctx, runID, snapshot, steps, nextIndex, info, clock.NowMillis(s.clock), startTimeOf(step)) {
 					return
 				}
 				continue
@@ -228,7 +228,7 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 			}
 			info := &run.ErrorInfo{Code: code, Message: "Core 拒绝启动任务", Retryable: false}
 			s.captureProjection(ctx, runID, snapshot, waiter, steps, nextIndex, run.StepFailed, info, clock.NowMillis(s.clock))
-			if !s.finishFailedStep(ctx, runID, snapshot, steps, nextIndex, info, "", clock.NowMillis(s.clock), startTimeOf(step)) {
+			if !s.finishFailedStep(ctx, runID, snapshot, steps, nextIndex, info, clock.NowMillis(s.clock), startTimeOf(step)) {
 				return
 			}
 			continue

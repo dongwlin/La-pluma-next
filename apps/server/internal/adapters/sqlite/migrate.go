@@ -169,15 +169,6 @@ func currentDBVersion(ctx context.Context, sqlDB *sql.DB) (int64, error) {
 	return version, nil
 }
 
-func currentDBVersionWithClose(ctx context.Context, path string) (int64, error) {
-	db, err := openRaw(ctx, path)
-	if err != nil {
-		return 0, err
-	}
-	defer db.Close()
-	return currentDBVersion(ctx, db)
-}
-
 func restoreAfterFailure(dbExisted bool, backupDir, statePath string) {
 	_ = os.Remove(statePath + "-wal")
 	_ = os.Remove(statePath + "-shm")

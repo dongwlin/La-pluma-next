@@ -7,7 +7,7 @@ import (
 )
 
 func buildTerminalResult(snapshot RunInputSnapshot, steps []run.Step, completion run.Completion, target run.State, info *run.ErrorInfo, startedAt *int64, finishedAt int64) run.Result {
-	summary := buildRunSummary(snapshot, steps, target, info, startedAt, finishedAt)
+	summary := buildRunSummary(snapshot, steps, target, startedAt, finishedAt)
 	result := run.Result{
 		Completion: completion,
 		Steps:      buildStepResults(steps),
@@ -19,7 +19,7 @@ func buildTerminalResult(snapshot RunInputSnapshot, steps []run.Step, completion
 	return result
 }
 
-func buildRunSummary(snapshot RunInputSnapshot, steps []run.Step, target run.State, info *run.ErrorInfo, startedAt *int64, finishedAt int64) run.Summary {
+func buildRunSummary(snapshot RunInputSnapshot, steps []run.Step, target run.State, startedAt *int64, finishedAt int64) run.Summary {
 	counts := run.Summarize(steps)
 	execution := summarizeSteps(steps)
 	execution.DurationMs = terminalDuration(steps, startedAt, finishedAt)
