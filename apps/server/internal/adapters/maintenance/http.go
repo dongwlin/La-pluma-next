@@ -48,7 +48,37 @@ func New(opts Options) *Port {
 	}
 }
 
-func (p *Port) DownloadCoreArchive(ctx context.Context, release usecase.CoreRelease, destFile, expectedSHA256 string) (string, error) {
+func reportProgress(progress usecase.MaintenanceProgressFunc, percent int) {
+	if progress != nil {
+		progress(percent)
+	}
+}
+
+type downloadProgressWriter struct {
+	writer   io.Writer
+	total    int64
+	written  int64
+	last     int
+	progress usecase.MaintenanceProgressFunc
+}
+
+func (w *downloadProgressWriter) Write(data []byte) (int, error) {
+	n, err := w.writer.Write(data)
+	w.written += int64(n)
+	if w.progress != nil && w.total > 0 {
+		percent := int(w.written * 100 / w.total)
+		if percent > 100 {
+			percent = 100
+		}
+		if percent != w.last {
+			w.last = percent
+			w.progress(percent)
+		}
+	}
+	return n, err
+}
+
+func (p *Port) DownloadCoreArchive(ctx context.Context, release usecase.CoreRelease, destFile, expectedSHA256 string, progress usecase.MaintenanceProgressFunc) (string, error) {
 	urls := make([]string, 0, len(release.Mirrors)+1)
 	if release.URL != "" {
 		urls = append(urls, release.URL)
@@ -64,9 +94,15 @@ func (p *Port) DownloadCoreArchive(ctx context.Context, release usecase.CoreRele
 	}
 	var lastErr error
 	for _, candidate := range urls {
-		sha, err := p.downloadToFile(ctx, candidate, destFile)
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		sha, err := p.downloadToFile(ctx, candidate, destFile, progress)
 		if err != nil {
 			lastErr = err
+			if ctx.Err() != nil {
+				return "", err
+			}
 			continue
 		}
 		if expectedSHA256 != "" && !strings.EqualFold(expectedSHA256, sha) {
@@ -81,7 +117,8 @@ func (p *Port) DownloadCoreArchive(ctx context.Context, release usecase.CoreRele
 	return "", errors.New("Core 安装包下载失败")
 }
 
-func (p *Port) downloadToFile(ctx context.Context, url, destFile string) (string, error) {
+func (p *Port) downloadToFile(ctx context.Context, url, destFile string, progress usecase.MaintenanceProgressFunc) (string, error) {
+	reportProgress(progress, 0)
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", errors.New("构造下载请求失败")
@@ -105,8 +142,11 @@ func (p *Port) downloadToFile(ctx context.Context, url, destFile string) (string
 	tempPath := tempFile.Name()
 	defer func() { _ = os.Remove(tempPath) }()
 	hasher := sha256.New()
-	limited := io.LimitReader(response.Body, maxMaintenanceDownloadBytes+1)
-	written, err := io.Copy(io.MultiWriter(tempFile, hasher), limited)
+	limited := io.LimitReader(contextReader{ctx: ctx, reader: response.Body}, maxMaintenanceDownloadBytes+1)
+	writer := &downloadProgressWriter{
+		writer: io.MultiWriter(tempFile, hasher), total: response.ContentLength, progress: progress,
+	}
+	written, err := io.Copy(writer, limited)
 	if err != nil {
 		_ = tempFile.Close()
 		return "", errors.New("下载文件写入失败")

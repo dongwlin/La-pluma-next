@@ -25,6 +25,7 @@ func (s *MaintenanceService) runJob(state *maintenanceJobState) {
 
 func (s *MaintenanceService) setStage(jobID, stage string, mutate func(*MaintenanceJobView)) {
 	s.updateJob(jobID, func(job *MaintenanceJobView) {
+		job.ProgressPercent = 0
 		job.Stage = stage
 		if mutate != nil {
 			mutate(job)
@@ -37,6 +38,14 @@ func (s *MaintenanceService) failJob(jobID, code, message string) {
 		s.logger.Warn("maintenance job failed", "jobId", jobID, "code", code)
 	}
 	s.finishJob(jobID, MaintenanceStageFailed, &MaintenanceJobError{Code: code, Message: message})
+}
+
+func (s *MaintenanceService) failJobUnlessCanceled(ctx context.Context, jobID, code, message string) {
+	if ctx.Err() != nil {
+		s.finishJob(jobID, MaintenanceStageCanceled, nil)
+		return
+	}
+	s.failJob(jobID, code, message)
 }
 
 func safeMaintenanceComponent(value, fallback string) string {
@@ -110,20 +119,27 @@ func (s *MaintenanceService) reload(ctx context.Context, coreDir, resourceRoot s
 }
 
 func (s *MaintenanceService) runCoreJob(state *maintenanceJobState) {
-	ctx := s.serviceContext()
+	ctx := state.ctx
+	if ctx == nil {
+		ctx = s.serviceContext()
+	}
 	jobID := state.job.ID
+	if ctx.Err() != nil {
+		s.finishJob(jobID, MaintenanceStageCanceled, nil)
+		return
+	}
 	channel := state.coreInput.Channel
 	if channel == "" {
 		channel = "stable"
 	}
 	tempRoot := filepath.Join(s.dataDir, "maintenance-tmp")
 	if err := os.MkdirAll(tempRoot, 0o755); err != nil {
-		s.failJob(jobID, "maintenance.core_update_failed", "无法创建维护临时目录")
+		s.failJobUnlessCanceled(ctx, jobID, "maintenance.core_update_failed", "无法创建维护临时目录")
 		return
 	}
 	tempDir, err := os.MkdirTemp(tempRoot, "core-"+jobID+"-")
 	if err != nil {
-		s.failJob(jobID, "maintenance.core_update_failed", "无法创建维护临时目录")
+		s.failJobUnlessCanceled(ctx, jobID, "maintenance.core_update_failed", "无法创建维护临时目录")
 		return
 	}
 	defer func() { _ = os.RemoveAll(tempDir) }()
@@ -131,28 +147,37 @@ func (s *MaintenanceService) runCoreJob(state *maintenanceJobState) {
 	s.setStage(jobID, MaintenanceStageDownloading, func(job *MaintenanceJobView) {
 		job.Channel = channel
 	})
+	if ctx.Err() != nil {
+		s.finishJob(jobID, MaintenanceStageCanceled, nil)
+		return
+	}
 	release, releaseErr := s.port.ResolveCoreRelease(ctx, channel, state.coreInput.Version)
 	if releaseErr != nil {
-		s.failJob(jobID, "maintenance.core_download_failed", "Core 版本清单获取失败")
+		s.failJobUnlessCanceled(ctx, jobID, "maintenance.core_download_failed", "Core 版本清单获取失败")
 		return
 	}
 	release.Version = strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(release.Version), "v"), "V")
 	s.updateJob(jobID, func(job *MaintenanceJobView) { job.Version = release.Version })
 	archivePath := filepath.Join(tempDir, "core-archive")
-	sha, downloadErr := s.port.DownloadCoreArchive(ctx, release, archivePath, state.coreInput.SHA256)
+	progress := func(percent int) { s.updateProgress(jobID, percent) }
+	sha, downloadErr := s.port.DownloadCoreArchive(ctx, release, archivePath, state.coreInput.SHA256, progress)
 	if downloadErr != nil {
-		s.failJob(jobID, "maintenance.core_download_failed", "Core 安装包下载或校验失败")
+		s.failJobUnlessCanceled(ctx, jobID, "maintenance.core_download_failed", "Core 安装包下载或校验失败")
 		return
 	}
 	s.setStage(jobID, MaintenanceStageVerifying, func(job *MaintenanceJobView) { job.SHA256 = sha })
 	if state.coreInput.SHA256 != "" && !strings.EqualFold(state.coreInput.SHA256, sha) {
-		s.failJob(jobID, "maintenance.core_verify_failed", "Core 安装包 SHA-256 不匹配")
+		s.failJobUnlessCanceled(ctx, jobID, "maintenance.core_verify_failed", "Core 安装包 SHA-256 不匹配")
 		return
 	}
 	s.setStage(jobID, MaintenanceStageExtracting, nil)
+	if ctx.Err() != nil {
+		s.finishJob(jobID, MaintenanceStageCanceled, nil)
+		return
+	}
 	stagingDir := filepath.Join(tempDir, "core-staging")
 	if extractErr := s.port.ExtractCoreArchive(ctx, archivePath, stagingDir); extractErr != nil {
-		s.failJob(jobID, "maintenance.core_extract_failed", "Core 安装包解压失败")
+		s.failJobUnlessCanceled(ctx, jobID, "maintenance.core_extract_failed", "Core 安装包解压失败")
 		return
 	}
 
@@ -165,13 +190,13 @@ func (s *MaintenanceService) runCoreJob(state *maintenanceJobState) {
 
 	coreTarget, targetErr := s.versionTarget("core", release.Version, sha, jobID)
 	if targetErr != nil {
-		s.failJob(jobID, "maintenance.core_switch_failed", "Core 版本目录发布失败")
+		s.failJobUnlessCanceled(ctx, jobID, "maintenance.core_switch_failed", "Core 版本目录发布失败")
 		return
 	}
 
-	resourcePlan, planErr := s.planCoreResource(ctx, stagingDir, coreTarget, release.Version, tempDir)
+	resourcePlan, planErr := s.planCoreResource(ctx, stagingDir, coreTarget, release.Version, tempDir, progress)
 	if planErr != nil {
-		s.failJob(jobID, "maintenance.core_verify_failed", planErr.Error())
+		s.failJobUnlessCanceled(ctx, jobID, "maintenance.core_verify_failed", planErr.Error())
 		return
 	}
 	runtimeVersion, verifyErr := s.verifyCoreCandidate(ctx, stagingDir, resourcePlan.verifyRoot)
@@ -179,12 +204,15 @@ func (s *MaintenanceService) runCoreJob(state *maintenanceJobState) {
 		if s.logger != nil {
 			s.logger.Warn("core candidate verify failed", "coreDir", stagingDir, "resourceRoot", resourcePlan.verifyRoot, "error", verifyErr.Error())
 		}
-		s.failJob(jobID, "maintenance.core_verify_failed", "Core 必需符号、版本或资源验证失败")
+		s.failJobUnlessCanceled(ctx, jobID, "maintenance.core_verify_failed", "Core 必需符号、版本或资源验证失败")
 		return
 	}
 	s.updateJob(jobID, func(job *MaintenanceJobView) { job.RuntimeVersion = strings.TrimSpace(runtimeVersion) })
 
-	s.setStage(jobID, MaintenanceStageSwitching, nil)
+	if !s.beginSwitch(jobID) {
+		s.finishJob(jobID, MaintenanceStageCanceled, nil)
+		return
+	}
 	if resourcePlan.resourceStaging != "" {
 		resourceTarget, targetErr := s.versionTarget("resource", resourcePlan.resourceVersion, resourcePlan.resourceSHA, jobID)
 		if targetErr != nil {
@@ -263,7 +291,7 @@ type coreResourcePlan struct {
 	resourceSHA     string
 }
 
-func (s *MaintenanceService) planCoreResource(ctx context.Context, coreStaging, coreTarget, coreVersion, tempDir string) (coreResourcePlan, error) {
+func (s *MaintenanceService) planCoreResource(ctx context.Context, coreStaging, coreTarget, coreVersion, tempDir string, progress MaintenanceProgressFunc) (coreResourcePlan, error) {
 	_, _, baseResourceDir, resourceExplicit := s.runtimeDirs()
 	if _, ok := readActivePointer(s.dataDir, resourceActivePointerFile); ok {
 		document, _, _, docErr := s.maintenanceDocument(ctx)
@@ -271,11 +299,11 @@ func (s *MaintenanceService) planCoreResource(ctx context.Context, coreStaging, 
 			return coreResourcePlan{}, errors.New(docErr.Detail)
 		}
 		sourceConfig, _ := document["resourceSource"].(map[string]any)
-		prepared, prepareErr := s.port.PrepareResource(ctx, sourceConfig, filepath.Join(tempDir, "resource-staging"), "")
+		prepared, prepareErr := s.port.PrepareResource(ctx, sourceConfig, filepath.Join(tempDir, "resource-staging"), "", progress)
 		if prepareErr != nil {
 			return coreResourcePlan{}, errors.New("无法基于新 Core 重建资源版本")
 		}
-		if mergeErr := MergeResourceBase(prepared.StagedDir, true, true, coreStaging, baseResourceDir); mergeErr != nil {
+		if mergeErr := MergeResourceBase(ctx, prepared.StagedDir, true, true, coreStaging, baseResourceDir); mergeErr != nil {
 			_ = os.RemoveAll(prepared.StagedDir)
 			return coreResourcePlan{}, mergeErr
 		}
@@ -299,16 +327,33 @@ func (s *MaintenanceService) planCoreResource(ctx context.Context, coreStaging, 
 }
 
 func (s *MaintenanceService) runResourceJob(state *maintenanceJobState) {
-	ctx := s.serviceContext()
+	ctx := state.ctx
+	if ctx == nil {
+		ctx = s.serviceContext()
+	}
 	jobID := state.job.ID
+	if ctx.Err() != nil {
+		s.finishJob(jobID, MaintenanceStageCanceled, nil)
+		return
+	}
 	s.setStage(jobID, MaintenanceStageDownloading, nil)
-	prepared, prepareErr := s.port.PrepareResource(ctx, state.resourceConfig, filepath.Join(s.dataDir, "resource-versions"), state.job.SHA256)
+	if ctx.Err() != nil {
+		s.finishJob(jobID, MaintenanceStageCanceled, nil)
+		return
+	}
+	progress := func(percent int) { s.updateProgress(jobID, percent) }
+	prepared, prepareErr := s.port.PrepareResource(ctx, state.resourceConfig, filepath.Join(s.dataDir, "resource-versions"), state.job.SHA256, progress)
 	if prepareErr != nil {
-		s.failJob(jobID, "maintenance.resource_update_failed", "资源同步下载或结构校验失败")
+		s.failJobUnlessCanceled(ctx, jobID, "maintenance.resource_update_failed", "资源同步下载或结构校验失败")
+		return
+	}
+	if ctx.Err() != nil {
+		_ = os.RemoveAll(prepared.StagedDir)
+		s.finishJob(jobID, MaintenanceStageCanceled, nil)
 		return
 	}
 	if strings.TrimSpace(prepared.StagedDir) == "" {
-		s.failJob(jobID, "maintenance.resource_update_failed", "资源同步未生成有效目录")
+		s.failJobUnlessCanceled(ctx, jobID, "maintenance.resource_update_failed", "资源同步未生成有效目录")
 		return
 	}
 	version := strings.TrimSpace(prepared.Version)
@@ -322,7 +367,7 @@ func (s *MaintenanceService) runResourceJob(state *maintenanceJobState) {
 	sha := prepared.SHA256
 	if state.job.SHA256 != "" && !strings.EqualFold(state.job.SHA256, sha) {
 		_ = os.RemoveAll(prepared.StagedDir)
-		s.failJob(jobID, "maintenance.resource_verify_failed", "资源 SHA-256 不匹配")
+		s.failJobUnlessCanceled(ctx, jobID, "maintenance.resource_verify_failed", "资源 SHA-256 不匹配")
 		return
 	}
 	s.setStage(jobID, MaintenanceStageVerifying, func(job *MaintenanceJobView) {
@@ -343,9 +388,14 @@ func (s *MaintenanceService) runResourceJob(state *maintenanceJobState) {
 	}
 
 	s.setStage(jobID, MaintenanceStageExtracting, nil)
-	if mergeErr := MergeResourceBase(prepared.StagedDir, true, false, coreDir, baseResourceDir); mergeErr != nil {
+	if ctx.Err() != nil {
 		_ = os.RemoveAll(prepared.StagedDir)
-		s.failJob(jobID, "maintenance.resource_update_failed", "资源基础目录合并失败")
+		s.finishJob(jobID, MaintenanceStageCanceled, nil)
+		return
+	}
+	if mergeErr := MergeResourceBase(ctx, prepared.StagedDir, true, false, coreDir, baseResourceDir); mergeErr != nil {
+		_ = os.RemoveAll(prepared.StagedDir)
+		s.failJobUnlessCanceled(ctx, jobID, "maintenance.resource_update_failed", "资源基础目录合并失败")
 		return
 	}
 	manifest := ResourceVersionManifest{
@@ -354,12 +404,17 @@ func (s *MaintenanceService) runResourceJob(state *maintenanceJobState) {
 	}
 	if manifestErr := writeResourceManifest(prepared.StagedDir, manifest); manifestErr != nil {
 		_ = os.RemoveAll(prepared.StagedDir)
-		s.failJob(jobID, "maintenance.resource_update_failed", "资源版本信息写入失败")
+		s.failJobUnlessCanceled(ctx, jobID, "maintenance.resource_update_failed", "资源版本信息写入失败")
 		return
 	}
 	if _, verifyErr := s.verifyCoreCandidate(ctx, coreDir, prepared.StagedDir); verifyErr != nil {
 		_ = os.RemoveAll(prepared.StagedDir)
-		s.failJob(jobID, "maintenance.resource_verify_failed", "资源无法由当前 Core 加载")
+		s.failJobUnlessCanceled(ctx, jobID, "maintenance.resource_verify_failed", "资源无法由当前 Core 加载")
+		return
+	}
+	if !s.beginSwitch(jobID) {
+		_ = os.RemoveAll(prepared.StagedDir)
+		s.finishJob(jobID, MaintenanceStageCanceled, nil)
 		return
 	}
 	target, publishErr := s.versionTarget("resource", version, sha, jobID)

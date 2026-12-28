@@ -171,6 +171,7 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 		usecase.MaintenanceOptions{
 			DataDir: p.DataDir, CoreDir: cfg.CoreDir, ResourceDir: resourceRoot,
 			BaseResourceDir: configuredResourceRoot, ResourceExplicit: cfg.ResourceDirExplicit,
+			CoreVersion: func() string { return core.State().Version },
 		},
 	)
 	maintenanceService.SetRunRepository(store)

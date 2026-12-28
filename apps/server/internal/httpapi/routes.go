@@ -446,6 +446,21 @@ func (a *API) registerOperations() error {
 	}, a.handleMaintenanceResourceUpdate); err != nil {
 		return err
 	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "maintenance-update-check", Method: http.MethodPost, Path: "/api/maintenance/check-update",
+		Summary: "检查 MaaCore 与游戏资源更新", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		DefaultStatus: http.StatusOK,
+	}, a.handleMaintenanceCheckUpdate); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "maintenance-update-cancel", Method: http.MethodPost, Path: "/api/maintenance/cancel",
+		Summary: "取消进行中的维护任务", Role: config.RoleAdmin, Safety: "admin", Idempotency: "idempotent",
+		DefaultStatus: http.StatusAccepted,
+		Errors:        []int{http.StatusConflict},
+	}, a.handleMaintenanceCancel); err != nil {
+		return err
+	}
 	return nil
 }
 

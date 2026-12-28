@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,7 +20,22 @@ type ResourceVersionManifest struct {
 	SourceSHA256    string `json:"sourceSha256"`
 }
 
-func MergeResourceBase(stagedDir string, requireBase, baseFirst bool, baseRoots ...string) error {
+type mergeContextReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r mergeContextReader) Read(data []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.reader.Read(data)
+}
+
+func MergeResourceBase(ctx context.Context, stagedDir string, requireBase, baseFirst bool, baseRoots ...string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if strings.TrimSpace(stagedDir) == "" {
 		return errors.New("resource staging directory is required")
 	}
@@ -39,7 +55,7 @@ func MergeResourceBase(stagedDir string, requireBase, baseFirst bool, baseRoots 
 		if cleaned == filepath.Clean(stagedDir) {
 			continue
 		}
-		_, found, err := mergeResourceTree(cleaned, stagedDir, overwrite)
+		_, found, err := mergeResourceTree(ctx, cleaned, stagedDir, overwrite)
 		if err != nil {
 			return fmt.Errorf("merge resource base %q: %w", cleaned, err)
 		}
@@ -54,7 +70,10 @@ func MergeResourceBase(stagedDir string, requireBase, baseFirst bool, baseRoots 
 	return nil
 }
 
-func mergeResourceTree(baseRoot, stagedDir string, overwrite bool) (int, bool, error) {
+func mergeResourceTree(ctx context.Context, baseRoot, stagedDir string, overwrite bool) (int, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, false, err
+	}
 	baseResource := filepath.Join(baseRoot, "resource")
 	info, err := os.Stat(baseResource)
 	if err != nil || !info.IsDir() {
@@ -65,6 +84,9 @@ func mergeResourceTree(baseRoot, stagedDir string, overwrite bool) (int, bool, e
 	walkErr := filepath.WalkDir(baseResource, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		if entry.Type()&os.ModeSymlink != 0 {
 			return nil
@@ -107,7 +129,7 @@ func mergeResourceTree(baseRoot, stagedDir string, overwrite bool) (int, bool, e
 			_ = temp.Close()
 			return openErr
 		}
-		_, copyErr := io.Copy(temp, source)
+		_, copyErr := io.Copy(temp, mergeContextReader{ctx: ctx, reader: source})
 		closeSourceErr := source.Close()
 		chmodErr := temp.Chmod(0o644)
 		closeTempErr := temp.Close()

@@ -16,7 +16,11 @@ import (
 )
 
 func readResourceVersion(root string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(root, "resource", "version.json"))
+	return readResourceVersionFile(filepath.Join(root, "resource", "version.json"))
+}
+
+func readResourceVersionFile(path string) (string, error) {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", errors.New("资源缺少 version.json")
 	}
@@ -63,13 +67,17 @@ func validateTaskFile(path string) bool {
 	return true
 }
 
-func validateTaskTree(directory string) (int, bool) {
+func validateTaskTree(ctx context.Context, directory string) (int, bool) {
 	count := 0
 	valid := true
 	_ = filepath.WalkDir(directory, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			valid = false
 			return fs.SkipDir
+		}
+		if ctx.Err() != nil {
+			valid = false
+			return filepath.SkipAll
 		}
 		if entry.IsDir() {
 			return nil
@@ -88,11 +96,14 @@ func validateTaskTree(directory string) (int, bool) {
 	return count, true
 }
 
-func hasTemplatePNG(directory string) bool {
+func hasTemplatePNG(ctx context.Context, directory string) bool {
 	found := false
 	_ = filepath.WalkDir(directory, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
 			return fs.SkipDir
+		}
+		if ctx.Err() != nil {
+			return filepath.SkipAll
 		}
 		if entry.IsDir() {
 			return nil
@@ -120,9 +131,15 @@ func validateResourceStages(path string) bool {
 	return true
 }
 
-func validateResourceRoot(stagedDir string) error {
+func validateResourceRoot(ctx context.Context, stagedDir string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	resourceDir := filepath.Join(stagedDir, "resource")
 	if _, err := readResourceVersion(stagedDir); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	tasksPath := filepath.Join(resourceDir, "tasks.json")
@@ -131,12 +148,18 @@ func validateResourceRoot(stagedDir string) error {
 			return errors.New("资源 tasks.json 无效")
 		}
 	} else {
-		count, ok := validateTaskTree(filepath.Join(resourceDir, "tasks"))
+		count, ok := validateTaskTree(ctx, filepath.Join(resourceDir, "tasks"))
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if !ok || count == 0 {
 			return errors.New("资源 tasks 目录无效")
 		}
 	}
-	if !hasTemplatePNG(filepath.Join(resourceDir, "template")) {
+	if !hasTemplatePNG(ctx, filepath.Join(resourceDir, "template")) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		return errors.New("资源 template 目录缺少有效 PNG")
 	}
 	if !validateResourceStages(filepath.Join(resourceDir, "stages.json")) {
@@ -150,11 +173,17 @@ func validateResourceRoot(stagedDir string) error {
 	return nil
 }
 
-func treeSHA(root string) (string, error) {
+func treeSHA(ctx context.Context, root string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	paths := make([]string, 0)
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		if entry.IsDir() {
 			if entry.Name() == ".git" {
@@ -180,6 +209,9 @@ func treeSHA(root string) (string, error) {
 	sort.Strings(paths)
 	hasher := sha256.New()
 	for _, relative := range paths {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		info, statErr := os.Stat(filepath.Join(root, filepath.FromSlash(relative)))
 		if statErr != nil {
 			return "", statErr
@@ -192,7 +224,7 @@ func treeSHA(root string) (string, error) {
 		if openErr != nil {
 			return "", openErr
 		}
-		_, copyErr := io.Copy(hasher, file)
+		_, copyErr := io.Copy(hasher, contextReader{ctx: ctx, reader: file})
 		_ = file.Close()
 		if copyErr != nil {
 			return "", copyErr
@@ -201,13 +233,19 @@ func treeSHA(root string) (string, error) {
 	return hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
-func copyResourceTree(source, targetResourceDir string) error {
+func copyResourceTree(ctx context.Context, source, targetResourceDir string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(targetResourceDir, 0o755); err != nil {
 		return err
 	}
 	return filepath.WalkDir(source, func(path string, entry os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		if entry.IsDir() {
 			if entry.Name() == ".git" {
@@ -244,7 +282,7 @@ func copyResourceTree(source, targetResourceDir string) error {
 			_ = input.Close()
 			return err
 		}
-		_, copyErr := io.Copy(output, input)
+		_, copyErr := io.Copy(output, contextReader{ctx: ctx, reader: input})
 		closeErr := output.Close()
 		_ = input.Close()
 		if copyErr != nil {
@@ -280,7 +318,9 @@ func findResourceSourceDir(root string) (string, error) {
 }
 
 func prepareFromDirectory(ctx context.Context, sourceDir, stagingParent string) (string, string, error) {
-	_ = ctx
+	if err := ctx.Err(); err != nil {
+		return "", "", errors.New("资源同步已取消")
+	}
 	resourceSource, err := findResourceSourceDir(sourceDir)
 	if err != nil {
 		return "", "", err
@@ -289,17 +329,26 @@ func prepareFromDirectory(ctx context.Context, sourceDir, stagingParent string) 
 	if err != nil {
 		return "", "", err
 	}
-	if copyErr := copyResourceTree(resourceSource, filepath.Join(stagedDir, "resource")); copyErr != nil {
+	if copyErr := copyResourceTree(ctx, resourceSource, filepath.Join(stagedDir, "resource")); copyErr != nil {
 		_ = os.RemoveAll(stagedDir)
+		if ctx.Err() != nil {
+			return "", "", errors.New("资源同步已取消")
+		}
 		return "", "", copyErr
 	}
-	if validateErr := validateResourceRoot(stagedDir); validateErr != nil {
+	if validateErr := validateResourceRoot(ctx, stagedDir); validateErr != nil {
 		_ = os.RemoveAll(stagedDir)
+		if ctx.Err() != nil {
+			return "", "", errors.New("资源同步已取消")
+		}
 		return "", "", validateErr
 	}
-	sha, shaErr := treeSHA(stagedDir)
+	sha, shaErr := treeSHA(ctx, stagedDir)
 	if shaErr != nil {
 		_ = os.RemoveAll(stagedDir)
+		if ctx.Err() != nil {
+			return "", "", errors.New("资源同步已取消")
+		}
 		return "", "", shaErr
 	}
 	return stagedDir, sha, nil

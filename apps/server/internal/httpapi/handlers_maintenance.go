@@ -69,3 +69,33 @@ func (a *API) handleMaintenanceResourceUpdate(ctx context.Context, in *maintenan
 	}
 	return &maintenanceUpdateOutput{Location: "/api/maintenance/diagnostics", Body: job}, nil
 }
+
+type maintenanceCheckUpdateInput struct{}
+
+type maintenanceCheckUpdateOutput struct {
+	Body usecase.MaintenanceUpdateCheck
+}
+
+func (a *API) handleMaintenanceCheckUpdate(ctx context.Context, _ *maintenanceCheckUpdateInput) (*maintenanceCheckUpdateOutput, error) {
+	return &maintenanceCheckUpdateOutput{Body: a.deps.MaintenanceService.CheckUpdate(ctx)}, nil
+}
+
+type MaintenanceCancelBody struct {
+	JobID string `json:"jobId,omitempty"`
+}
+
+type maintenanceCancelInput struct {
+	Body *MaintenanceCancelBody `required:"false"`
+}
+
+func (a *API) handleMaintenanceCancel(_ context.Context, in *maintenanceCancelInput) (*maintenanceUpdateOutput, error) {
+	jobID := ""
+	if in.Body != nil {
+		jobID = strings.TrimSpace(in.Body.JobID)
+	}
+	job, err := a.deps.MaintenanceService.CancelJob(jobID)
+	if err != nil {
+		return nil, ProblemFromFault(err)
+	}
+	return &maintenanceUpdateOutput{Location: "/api/maintenance/diagnostics", Body: job}, nil
+}

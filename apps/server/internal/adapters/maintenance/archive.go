@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -44,6 +45,18 @@ func cleanArchiveName(name string) (string, bool) {
 	return cleaned, true
 }
 
+type contextReader struct {
+	ctx    context.Context
+	reader io.Reader
+}
+
+func (r contextReader) Read(data []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return r.reader.Read(data)
+}
+
 func mapCoreArchivePath(name string) (string, string, bool) {
 	clean, ok := cleanArchiveName(name)
 	if !ok {
@@ -80,7 +93,10 @@ func isCoreLibrary(name string) bool {
 	return strings.HasSuffix(name, ".dll")
 }
 
-func safeWriteFile(destRoot, relative string, reader io.Reader, mode os.FileMode) error {
+func safeWriteFile(ctx context.Context, destRoot, relative string, reader io.Reader, mode os.FileMode) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	candidate := filepath.Join(destRoot, filepath.FromSlash(relative))
 	rootAbs, err := filepath.Abs(destRoot)
 	if err != nil {
@@ -109,7 +125,7 @@ func safeWriteFile(destRoot, relative string, reader io.Reader, mode os.FileMode
 	if err != nil {
 		return err
 	}
-	_, copyErr := io.Copy(file, io.LimitReader(reader, maxArchiveEntryBytes+1))
+	_, copyErr := io.Copy(file, io.LimitReader(contextReader{ctx: ctx, reader: reader}, maxArchiveEntryBytes+1))
 	closeErr := file.Close()
 	if copyErr != nil {
 		return copyErr
@@ -124,7 +140,7 @@ func safeWriteFile(destRoot, relative string, reader io.Reader, mode os.FileMode
 	return nil
 }
 
-func extractCoreTarGz(archivePath, destDir string) error {
+func extractCoreTarGz(ctx context.Context, archivePath, destDir string) error {
 	file, err := os.Open(archivePath)
 	if err != nil {
 		return err
@@ -138,6 +154,9 @@ func extractCoreTarGz(archivePath, destDir string) error {
 	tarReader := tar.NewReader(gzipReader)
 	var total int64
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		header, nextErr := tarReader.Next()
 		if errors.Is(nextErr, io.EOF) {
 			break
@@ -170,7 +189,7 @@ func extractCoreTarGz(archivePath, destDir string) error {
 			}
 			continue
 		case tar.TypeReg, tar.TypeRegA:
-			if err := safeWriteFile(destDir, relative, tarReader, os.FileMode(header.Mode)); err != nil {
+			if err := safeWriteFile(ctx, destDir, relative, tarReader, os.FileMode(header.Mode)); err != nil {
 				return err
 			}
 		default:
@@ -180,7 +199,7 @@ func extractCoreTarGz(archivePath, destDir string) error {
 	return nil
 }
 
-func extractCoreZip(archivePath, destDir string) error {
+func extractCoreZip(ctx context.Context, archivePath, destDir string) error {
 	reader, err := zip.OpenReader(archivePath)
 	if err != nil {
 		return err
@@ -188,6 +207,9 @@ func extractCoreZip(archivePath, destDir string) error {
 	defer reader.Close()
 	var total int64
 	for _, entry := range reader.File {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		total += int64(entry.UncompressedSize64)
 		if total > maxArchiveTotalBytes || int64(entry.UncompressedSize64) > maxArchiveEntryBytes {
 			return errors.New("archive too large")
@@ -206,7 +228,7 @@ func extractCoreZip(archivePath, destDir string) error {
 		if err != nil {
 			return err
 		}
-		writeErr := safeWriteFile(destDir, relative, file, entry.Mode())
+		writeErr := safeWriteFile(ctx, destDir, relative, contextReader{ctx: ctx, reader: file}, entry.Mode())
 		_ = file.Close()
 		if writeErr != nil {
 			return writeErr

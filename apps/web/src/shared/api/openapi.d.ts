@@ -375,6 +375,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/maintenance/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 取消进行中的维护任务 */
+        post: operations["maintenance-update-cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/maintenance/check-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 检查 MaaCore 与游戏资源更新 */
+        post: operations["maintenance-update-check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/maintenance/core-update": {
         parameters: {
             query?: never;
@@ -1456,6 +1490,15 @@ export interface components {
             sha256?: string;
             version: string;
         };
+        MaintenanceCancelBody: {
+            jobId?: string;
+        };
+        MaintenanceComponentCheck: {
+            available: boolean;
+            currentVersion?: string;
+            error?: string;
+            latestVersion?: string;
+        };
         MaintenanceCoreUpdateBody: {
             channel?: string;
             sha256?: string;
@@ -1478,6 +1521,8 @@ export interface components {
             id: string;
             kind: string;
             previousVersion?: string;
+            /** Format: int64 */
+            progressPercent?: number;
             runtimeVersion?: string;
             sha256?: string;
             stage: string;
@@ -1488,6 +1533,10 @@ export interface components {
         };
         MaintenanceResourceUpdateBody: {
             sha256?: string;
+        };
+        MaintenanceUpdateCheck: {
+            core: components["schemas"]["MaintenanceComponentCheck"];
+            resource: components["schemas"]["MaintenanceComponentCheck"];
         };
         NotificationsTestBody: {
             channel: string;
@@ -3618,6 +3667,87 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "maintenance-update-cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MaintenanceCancelBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceJobView"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "maintenance-update-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceUpdateCheck"];
                 };
             };
             /** @description Error */

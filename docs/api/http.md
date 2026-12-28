@@ -25,7 +25,7 @@
 }
 ```
 
-稳定错误码按命名空间区分，例如 `auth.unauthorized`、`auth.forbidden`、`auth.signaling_forbidden`、`validation.invalid_argument`、`config.revision_conflict`、`training.revision_conflict`、`training.plan_stale`、`run.not_found`、`run.state_conflict`、`execution.busy`、`execution.requires_resource_consent`、`maintenance.update_in_progress`、`maintenance.active_run`、`maintenance.reload_failed`。旧 `/api/agent/*` 已删除，未定义路径返回 `request.not_found`。
+稳定错误码按命名空间区分，例如 `auth.unauthorized`、`auth.forbidden`、`auth.signaling_forbidden`、`validation.invalid_argument`、`config.revision_conflict`、`training.revision_conflict`、`training.plan_stale`、`run.not_found`、`run.state_conflict`、`execution.busy`、`execution.requires_resource_consent`、`maintenance.update_in_progress`、`maintenance.active_run`、`maintenance.reload_failed`、`maintenance.no_active_job`、`maintenance.job_mismatch`。旧 `/api/agent/*` 已删除，未定义路径返回 `request.not_found`。
 
 ## 接口分组
 
@@ -77,7 +77,7 @@ Run `progress` 按步骤投影 `steps[]`、`currentStep`（1 基）、`totalStep
 - **日志**：`GET /api/logs?runId=&level=&taskchain=&subtask=&profileId=&from=&to=&keyword=&cursor=&limit=`；有 `runId` 且有 JSONL 文件时读 `<LA_PLUMA_DATA_DIR>/logs/<runId>.jsonl`，否则查有界内存 ring；日志保留 7 天/500 MB。
 - **基建排班**：`GET /api/infrast/schedules`、`GET /api/infrast/schedules/{name}`、`PUT /api/infrast/schedules/{name}`；名称相对 `MAA_CONFIG_DIR/infrast/`，路径逃逸/符号链接拒绝。
 - **通知**：`GET/PUT /api/notifications`、`POST /api/notifications/test`；渠道注册顺序 `feishu` → `telegram`，扩展字段原样往返，凭据不回显。
-- **维护**：`GET /api/maintenance/diagnostics`、`POST /api/maintenance/core-update`、`POST /api/maintenance/resource-update`；单飞 409、阶段与 `lastJob` 见维护说明，成功后在服务进程内重载 Core/资源，失败保留旧版本或进入 Core 不可用降级态，不退出进程。
+- **维护**：`GET /api/maintenance/diagnostics`、`POST /api/maintenance/check-update`、`POST /api/maintenance/core-update`、`POST /api/maintenance/resource-update`、`POST /api/maintenance/cancel`；单飞 409、阶段含终态 `canceled` 与 `lastJob` 见维护说明。`check-update` 返回 Core/资源 `{currentVersion,latestVersion,available,error?}` 且单侧失败仍 200；`cancel` 请求体可选 `{jobId}`，无活动 Job 返回 409 `maintenance.no_active_job`、Job ID 不匹配返回 409 `maintenance.job_mismatch`，仅 `switching`/`reloading` 之前的阶段真正取消，之后只记录；Job 下载阶段可带 `progressPercent`（0–100）。成功后在服务进程内重载 Core/资源，失败保留旧版本或进入 Core 不可用降级态，不退出进程。
 
 ## 使用示例
 

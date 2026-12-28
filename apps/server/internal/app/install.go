@@ -88,7 +88,7 @@ func runCoreInstallCommand(ctx context.Context, args []string) error {
 	archivePath := archiveFile.Name()
 	_ = archiveFile.Close()
 	defer func() { _ = os.Remove(archivePath) }()
-	actualSHA, err := port.DownloadCoreArchive(ctx, release, archivePath, strings.TrimSpace(*sha))
+	actualSHA, err := port.DownloadCoreArchive(ctx, release, archivePath, strings.TrimSpace(*sha), nil)
 	if err != nil {
 		return fmt.Errorf("core install: %w", err)
 	}
@@ -143,7 +143,7 @@ func runResourceInstallCommand(ctx context.Context, args []string) error {
 	}
 	sourceConfig := resourceSourceConfig(strings.TrimSpace(*source), strings.TrimSpace(*url), strings.TrimSpace(*branch), strings.TrimSpace(*localPath), strings.TrimSpace(*cdk), strings.TrimSpace(*cdkEnv))
 	port := maintenanceadapter.New(maintenanceadapter.Options{})
-	prepared, err := port.PrepareResource(ctx, sourceConfig, filepath.Dir(target), strings.TrimSpace(*sha))
+	prepared, err := port.PrepareResource(ctx, sourceConfig, filepath.Dir(target), strings.TrimSpace(*sha), nil)
 	if err != nil {
 		return fmt.Errorf("resource install: %w", err)
 	}
@@ -156,7 +156,7 @@ func runResourceInstallCommand(ctx context.Context, args []string) error {
 	if info, statErr := os.Stat(resourceTarget); statErr == nil && info.IsDir() {
 		requireBase = true
 	}
-	if mergeErr := usecase.MergeResourceBase(prepared.StagedDir, requireBase, false, target); mergeErr != nil {
+	if mergeErr := usecase.MergeResourceBase(ctx, prepared.StagedDir, requireBase, false, target); mergeErr != nil {
 		return fmt.Errorf("resource install: %w", mergeErr)
 	}
 	if _, verifyErr := VerifyCore(target, prepared.StagedDir); verifyErr != nil {

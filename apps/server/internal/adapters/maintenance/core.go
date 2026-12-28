@@ -116,17 +116,16 @@ func (p *Port) ResolveCoreRelease(ctx context.Context, channel, version string) 
 }
 
 func (p *Port) ExtractCoreArchive(ctx context.Context, archivePath, destDir string) error {
-	_ = ctx
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return errors.New("创建解压目录失败")
 	}
 	switch archiveKind(archivePath) {
 	case "tar.gz":
-		if err := extractCoreTarGz(archivePath, destDir); err != nil {
+		if err := extractCoreTarGz(ctx, archivePath, destDir); err != nil {
 			return errors.New("Core 归档解压失败")
 		}
 	case "zip":
-		if err := extractCoreZip(archivePath, destDir); err != nil {
+		if err := extractCoreZip(ctx, archivePath, destDir); err != nil {
 			return errors.New("Core 归档解压失败")
 		}
 	default:

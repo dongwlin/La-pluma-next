@@ -16,9 +16,13 @@ import (
 	"strings"
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/config"
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/usecase"
 )
 
-func (p *Port) prepareMirrorChyan(ctx context.Context, sourceConfig map[string]any, stagingParent string) (string, string, string, error) {
+func (p *Port) prepareMirrorChyan(ctx context.Context, sourceConfig map[string]any, stagingParent string, progress usecase.MaintenanceProgressFunc) (string, string, string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", "", "", errors.New("资源同步已取消")
+	}
 	mirror, _ := sourceConfig["mirrorchyan"].(map[string]any)
 	cdk, err := resolveMirrorChyanCDK(ctx, mirror["cdk"])
 	if err != nil {
@@ -37,19 +41,20 @@ func (p *Port) prepareMirrorChyan(ctx context.Context, sourceConfig map[string]a
 	}
 	defer func() { _ = os.RemoveAll(workDir) }()
 	archivePath := filepath.Join(workDir, "resource.zip")
-	sha, err := p.downloadToFile(ctx, downloadURL, archivePath)
+	sha, err := p.downloadToFile(ctx, downloadURL, archivePath, progress)
 	if err != nil {
 		return "", "", "", errors.New("MirrorChyan 资源下载失败")
 	}
+	reportProgress(progress, 0)
 	stagedDir, err := createResourceStaging(stagingParent)
 	if err != nil {
 		return "", "", "", err
 	}
-	if err := extractResourceZip(archivePath, stagedDir); err != nil {
+	if err := extractResourceZip(ctx, archivePath, stagedDir); err != nil {
 		_ = os.RemoveAll(stagedDir)
 		return "", "", "", err
 	}
-	if err := validateResourceRoot(stagedDir); err != nil {
+	if err := validateResourceRoot(ctx, stagedDir); err != nil {
 		_ = os.RemoveAll(stagedDir)
 		return "", "", "", err
 	}
@@ -169,7 +174,7 @@ func (p *Port) mirrorChyanLatest(ctx context.Context, cdk string) (string, strin
 	return versionName, downloadURL, nil
 }
 
-func extractResourceZip(archivePath, stagedDir string) error {
+func extractResourceZip(ctx context.Context, archivePath, stagedDir string) error {
 	reader, err := zip.OpenReader(archivePath)
 	if err != nil {
 		return errors.New("资源归档不是有效 zip")
@@ -178,6 +183,9 @@ func extractResourceZip(archivePath, stagedDir string) error {
 	var total int64
 	extracted := 0
 	for _, entry := range reader.File {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if strings.Contains(entry.Name, "\\") {
 			return errors.New("资源归档包含不安全路径")
 		}
@@ -205,7 +213,7 @@ func extractResourceZip(archivePath, stagedDir string) error {
 		if err != nil {
 			return errors.New("读取资源归档失败")
 		}
-		writeErr := safeWriteFile(stagedDir, clean, file, entry.Mode())
+		writeErr := safeWriteFile(ctx, stagedDir, clean, contextReader{ctx: ctx, reader: file}, entry.Mode())
 		_ = file.Close()
 		if writeErr != nil {
 			return errors.New("解压资源归档失败")
