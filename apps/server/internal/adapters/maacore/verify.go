@@ -2,6 +2,7 @@ package maacore
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/dongwlin/La-pluma-next/packages/maa-go"
@@ -15,7 +16,7 @@ func VerifyLibrary(libraryPath, userDir, resourceRoot string) (string, error) {
 		LibraryPath: libraryPath, UserDir: userDir, ResourceRoot: resourceRoot,
 	})
 	if err != nil {
-		return "", errors.New("Core 必需符号或版本验证失败")
+		return "", fmt.Errorf("Core 必需符号或版本验证失败: %w", err)
 	}
 	version := core.Version()
 	if strings.TrimSpace(version) == "" {
@@ -23,7 +24,7 @@ func VerifyLibrary(libraryPath, userDir, resourceRoot string) (string, error) {
 		return "", errors.New("Core 版本字符串为空")
 	}
 	if err := core.Close(); err != nil {
-		return "", errors.New("Core 释放失败")
+		return "", fmt.Errorf("Core 释放失败: %w", err)
 	}
 	return version, nil
 }

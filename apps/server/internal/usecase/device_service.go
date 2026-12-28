@@ -66,6 +66,9 @@ type DeviceService struct {
 	lastError    *DeviceErrorView
 	coreState    CoreState
 	started      bool
+	maintenance  bool
+	autoMu       sync.Mutex
+	autoRunning  bool
 }
 
 func NewDeviceService(core CorePort, probe DeviceProbePort, profiles ProfileRepository, c clock.Clock, logger *slog.Logger, defaults profile.Connection) *DeviceService {
@@ -157,7 +160,25 @@ func (s *DeviceService) handleCoreFault(item CoreFault) {
 func (s *DeviceService) Reconciled() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.state == DeviceStateIdle
+	return s.state == DeviceStateIdle && !s.maintenance
+}
+
+func (s *DeviceService) BeginMaintenance() {
+	s.mu.Lock()
+	s.maintenance = true
+	s.state = DeviceStateUnknown
+	s.reconciledAt = nil
+	s.mu.Unlock()
+}
+
+func (s *DeviceService) EndMaintenance(ctx context.Context) {
+	s.mu.Lock()
+	s.maintenance = false
+	s.mu.Unlock()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	s.StartAutoReconcile(ctx)
 }
 
 func (s *DeviceService) profileFor(ctx context.Context, profileID string, required bool) (*profile.Profile, *fault.Error) {
@@ -278,187 +299,6 @@ func (s *DeviceService) View(ctx context.Context) (DeviceView, *fault.Error) {
 	s.coreState = currentCore
 	s.mu.Unlock()
 	return s.buildView(conn, state, deviceKey, reconciled, lastErr, currentCore), nil
-}
-
-func (s *DeviceService) StartAutoReconcile(ctx context.Context) {
-	go func() {
-		for {
-			if s.Reconciled() {
-				return
-			}
-			if _, itemErr := s.reconcile(ctx, "", nil, true); itemErr == nil {
-				return
-			}
-			if ctx.Err() != nil {
-				return
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(5 * time.Second):
-			}
-		}
-	}()
-}
-
-func (s *DeviceService) Reconcile(ctx context.Context, profileID string, confirm *bool) (DeviceView, *fault.Error) {
-	return s.reconcile(ctx, profileID, confirm, false)
-}
-
-func (s *DeviceService) reconcile(ctx context.Context, profileID string, confirm *bool, quiet bool) (DeviceView, *fault.Error) {
-	if confirm != nil && !*confirm {
-		return DeviceView{}, fault.Validation("/confirm", "validation.invalid_argument", "设备对账需要用户确认")
-	}
-	item, profileErr := s.profileFor(ctx, profileID, strings.TrimSpace(profileID) != "")
-	if profileErr != nil {
-		return DeviceView{}, profileErr
-	}
-	conn, _ := effectiveProfile(item, s.defaults)
-	preset := profile.RuntimePreset(conn.Preset)
-	if preset == profile.PresetPlayCover {
-		status, ok := s.runtimeStatus(ctx, conn)
-		if !ok || !status.Running {
-			s.recordLastError("device.reconcile_failed", "PlayCover 运行时未就绪")
-			if !quiet && s.logger != nil {
-				s.logger.Warn("device reconcile playcover runtime not ready", "address", conn.Address)
-			}
-			return DeviceView{}, fault.Unavailable("device.reconcile_failed", "设备对账失败", "PlayCover 运行时未就绪")
-		}
-		if status.Address != "" {
-			conn.Address = status.Address
-		}
-	} else {
-		if preset == profile.PresetWaydroid {
-			if status, ok := s.runtimeStatus(ctx, conn); ok && status.Running && status.Address != "" {
-				conn.Address = status.Address
-			}
-		}
-		probe, probeErr := s.probe.Probe(ctx, conn.ADBPath, conn.Address)
-		if probeErr != nil || probe.State != "device" {
-			s.recordLastError("device.reconcile_failed", "ADB 探活未发现可执行设备")
-			if !quiet && s.logger != nil {
-				s.logger.Warn("device reconcile probe failed", "state", probe.State, "address", conn.Address)
-			}
-			return DeviceView{}, fault.Unavailable("device.reconcile_failed", "设备对账失败", "ADB 探活未发现可执行设备")
-		}
-		if _, shotErr := s.probe.Screenshot(ctx, conn.ADBPath, conn.Address); shotErr != nil {
-			s.recordLastError("device.reconcile_failed", "设备截图失败")
-			if !quiet && s.logger != nil {
-				s.logger.Warn("device reconcile screenshot failed", "state", probe.State, "address", conn.Address)
-			}
-			return DeviceView{}, fault.Unavailable("device.reconcile_failed", "设备对账失败", "设备截图失败")
-		}
-	}
-	now := clock.NowMillis(s.clock)
-	deviceKey := connectionDeviceKey(conn, s.defaults)
-	s.mu.Lock()
-	s.address = conn.Address
-	s.adbPath = conn.ADBPath
-	s.config = conn.Config
-	s.clientType = conn.ClientType
-	s.deviceKey = deviceKey
-	if item != nil {
-		s.profileID = item.ID
-	}
-	s.state = DeviceStateIdle
-	s.reconciledAt = &now
-	s.lastError = nil
-	cachedCore := s.coreState
-	s.mu.Unlock()
-	if s.logger != nil {
-		s.logger.Info("device reconciled", "deviceKey", deviceKey, "address", conn.Address)
-	}
-	s.notifyReady()
-	return s.buildView(conn, DeviceStateIdle, deviceKey, now, nil, cachedCore), nil
-}
-
-func (s *DeviceService) recordLastError(code, message string) {
-	s.mu.Lock()
-	s.lastError = &DeviceErrorView{Code: code, Message: message}
-	s.mu.Unlock()
-}
-
-func (s *DeviceService) Connect(ctx context.Context, profileID string) (DeviceView, *fault.Error) {
-	item, profileErr := s.profileFor(ctx, profileID, strings.TrimSpace(profileID) != "")
-	if profileErr != nil {
-		return DeviceView{}, profileErr
-	}
-	conn, options := effectiveProfile(item, s.defaults)
-	if status, ok := s.runtimeStatus(ctx, conn); ok && status.Address != "" {
-		conn.Address = status.Address
-	}
-	if err := s.core.EnsureConnection(ctx, coreConnectionFor(conn, options)); err != nil {
-		s.recordLastError("device.connect_failed", "Core 未能连接当前设备")
-		if s.logger != nil {
-			s.logger.Warn("device connect failed", "address", conn.Address)
-		}
-		return DeviceView{}, fault.Unavailable("device.connect_failed", "设备连接失败", "Core 未能连接当前设备")
-	}
-	now := clock.NowMillis(s.clock)
-	deviceKey := connectionDeviceKey(conn, s.defaults)
-	s.mu.Lock()
-	s.address = conn.Address
-	s.adbPath = conn.ADBPath
-	s.config = conn.Config
-	s.clientType = conn.ClientType
-	s.deviceKey = deviceKey
-	if item != nil {
-		s.profileID = item.ID
-	}
-	s.state = DeviceStateIdle
-	s.reconciledAt = &now
-	s.lastError = nil
-	coreState := s.core.State()
-	s.coreState = coreState
-	s.mu.Unlock()
-	s.notifyReady()
-	return s.buildView(conn, DeviceStateIdle, deviceKey, now, nil, coreState), nil
-}
-
-func (s *DeviceService) PreviewConnection(ctx context.Context, profileID string) (string, string, *fault.Error) {
-	item, profileErr := s.profileFor(ctx, profileID, strings.TrimSpace(profileID) != "")
-	if profileErr != nil {
-		return "", "", profileErr
-	}
-	conn, _ := effectiveProfile(item, s.defaults)
-	if profile.RuntimePreset(conn.Preset) == profile.PresetPlayCover {
-		return "", "", fault.Unavailable("device.preview_unsupported", "设备预览不可用", "PlayCover 预设不支持 ADB 设备预览")
-	}
-	if profile.RuntimePreset(conn.Preset) == profile.PresetWaydroid {
-		if status, ok := s.runtimeStatus(ctx, conn); ok && status.Running && status.Address != "" {
-			conn.Address = status.Address
-		}
-	}
-	adbPath := strings.TrimSpace(conn.ADBPath)
-	address := strings.TrimSpace(conn.Address)
-	if adbPath == "" || address == "" {
-		return "", "", fault.Unavailable("device.connection_missing", "缺少设备连接信息", "请先在执行配置中填写 ADB 路径与设备地址")
-	}
-	return adbPath, address, nil
-}
-
-func (s *DeviceService) Screenshot(ctx context.Context, profileID string) ([]byte, *fault.Error) {
-	item, profileErr := s.profileFor(ctx, profileID, strings.TrimSpace(profileID) != "")
-	if profileErr != nil {
-		return nil, profileErr
-	}
-	conn, _ := effectiveProfile(item, s.defaults)
-	if profile.RuntimePreset(conn.Preset) == profile.PresetPlayCover {
-		return nil, fault.Unavailable("device.screenshot_failed", "设备截图失败", "PlayCover 预设不支持 ADB 截图")
-	}
-	if profile.RuntimePreset(conn.Preset) == profile.PresetWaydroid {
-		if status, ok := s.runtimeStatus(ctx, conn); ok && status.Running && status.Address != "" {
-			conn.Address = status.Address
-		}
-	}
-	data, err := s.probe.Screenshot(ctx, conn.ADBPath, conn.Address)
-	if err != nil {
-		if s.logger != nil {
-			s.logger.Warn("device screenshot failed", "address", conn.Address)
-		}
-		return nil, fault.Unavailable("device.screenshot_failed", "设备截图失败", "ADB 未能返回有效截图")
-	}
-	return data, nil
 }
 
 func (s *RunService) rawConnectionFor(ctx context.Context, snapshot RunInputSnapshot, targetProfileID string) (profile.Connection, map[string]any) {

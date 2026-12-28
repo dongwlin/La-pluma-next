@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -25,9 +24,6 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := app.Run(ctx, app.Options{Recover: *recoverMode, AllowLocalAdmin: *allowLocalAdmin, Build: build}); err != nil {
-		if errors.Is(err, app.ErrRestartRequired) {
-			os.Exit(75)
-		}
 		fmt.Fprintln(os.Stderr, "server error:", err)
 		os.Exit(1)
 	}

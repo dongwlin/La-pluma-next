@@ -8,6 +8,7 @@ const (
 	MaintenanceStageVerifying   = "verifying"
 	MaintenanceStageExtracting  = "extracting"
 	MaintenanceStageSwitching   = "switching"
+	MaintenanceStageReloading   = "reloading"
 	MaintenanceStageRestarting  = "restarting"
 	MaintenanceStageSucceeded   = "succeeded"
 	MaintenanceStageFailed      = "failed"
@@ -16,7 +17,7 @@ const (
 func maintenanceStageInProgress(stage string) bool {
 	switch stage {
 	case MaintenanceStageQueued, MaintenanceStageDownloading, MaintenanceStageVerifying,
-		MaintenanceStageExtracting, MaintenanceStageSwitching:
+		MaintenanceStageExtracting, MaintenanceStageSwitching, MaintenanceStageReloading:
 		return true
 	}
 	return false
@@ -87,4 +88,13 @@ type MaintenancePort interface {
 	ExtractCoreArchive(ctx context.Context, archivePath, destDir string) error
 	VerifyCore(ctx context.Context, coreDir, resourceDir string) (string, error)
 	PrepareResource(ctx context.Context, sourceConfig map[string]any, stagingParent, expectedSHA256 string) (ResourcePrepared, error)
+}
+
+type MaintenanceReloadRequest struct {
+	CoreDir      string
+	ResourceRoot string
+}
+
+type MaintenanceReloader interface {
+	Reload(ctx context.Context, request MaintenanceReloadRequest) error
 }

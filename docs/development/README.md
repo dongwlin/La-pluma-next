@@ -6,7 +6,7 @@ Node.js 24+、pnpm 12+、Go 1.26.10+；本地构建与浏览器检查不要求 M
 
 ## 多 worktree 开发
 
-每个 worktree 在自己的仓库根目录安装依赖、运行检查。默认 `pnpm dev` 同时启动 Go 服务端（`go run ./apps/server/cmd/server`，默认端口 3000）与 Vite 前端（5173）；`scripts/dev.mjs` 把默认 `LA_PLUMA_DATA_DIR` 设为当前 worktree 的 `apps/server/data`，可用环境变量覆盖。同时启动另一个 worktree 时指定不同端口：
+每个 worktree 在自己的仓库根目录安装依赖、运行检查。默认 `pnpm dev` 同时启动 Go 服务端（`scripts/dev.mjs` 临时编译并运行 `./apps/server/cmd/server`，默认端口 3000）与 Vite 前端（5173）；`scripts/dev.mjs` 把默认 `LA_PLUMA_DATA_DIR` 设为当前 worktree 的 `apps/server/data`，可用环境变量覆盖。同时启动另一个 worktree 时指定不同端口：
 
 ```sh
 PORT=3100 LA_PLUMA_DEV_PORT=5273 pnpm dev

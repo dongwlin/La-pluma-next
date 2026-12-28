@@ -16,6 +16,14 @@ func (dlopenPrimitives) lookup(handle uintptr, name string) (uintptr, error) {
 	return purego.Dlsym(handle, name)
 }
 
+func (dlopenPrimitives) close(handle uintptr) error {
+	return purego.Dlclose(handle)
+}
+
+func (dlopenPrimitives) preload(string) []uintptr {
+	return nil
+}
+
 func NewLoader() *Loader {
 	return newLoader(dlopenPrimitives{})
 }

@@ -47,8 +47,10 @@ for event := range session.Events() {
 
 - 任务参数按原文字节透传给 MaaCore，不做 per-task 类型校验；嵌套类型
   错误可能让上游 C++ 异常穿过 ABI 终止进程。
-- `Session.Close` 可能被卡住的 `Destroy` 阻塞；binding 不伪造超时，由外部
-  监督者在期限到达时终止进程。
+- `Session.Close` 可能被卡住的 `Destroy` 阻塞；binding 不伪造超时。外部监督者
+  超时后必须停止后续重载，不能在 `Destroy` 未确认时卸载动态库。
+- `Core.Unload` 只在 Session 关闭后调用；成功后可重新 `Open`，失败则保留
+  Core 和动态库 handle，不得清空函数表。
 
 ## 原生依赖与部署
 

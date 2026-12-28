@@ -53,7 +53,7 @@ docker run --rm \
   lpn-server core verify --dir /app/data/maa --resource /app/data/maa
 ```
 
-`--source local` 的 `--path` 必须是容器内可见路径，先挂载到容器；`--source mirrorchyan` 用 `--cdk` 或 `--cdk-env NAME` 传入凭据。Core/资源更新在服务运行中可通过“配置 → 组件更新”或 `POST /api/maintenance/core-update`、`/api/maintenance/resource-update` 触发；成功写入版本目录与 active 指针后进程以退出码 **75** 退出，部署侧必须配置重启策略（Docker `restart: unless-stopped/on-failure` 或 systemd `Restart=on-failure`）拉起并加载新版本。失败保留旧版本与旧指针，不退出。
+`--source local` 的 `--path` 必须是容器内可见路径，先挂载到容器；`--source mirrorchyan` 用 `--cdk` 或 `--cdk-env NAME` 传入凭据。Core/资源更新在服务运行中可通过“配置 → 组件更新”或 `POST /api/maintenance/core-update`、`/api/maintenance/resource-update` 触发；成功写入版本目录与 active 指针后在进程内卸载旧库并加载新版本，失败保留旧版本与旧指针或进入 Core 不可用降级态，不退出进程。
 
 ### 运行身份与挂载点
 
@@ -63,9 +63,9 @@ docker run --rm \
 
 | 用途 | 容器内路径 | 说明 |
 | --- | --- | --- |
-| 应用数据 | `/app/server/data` | `state.db`、迁移备份/报告、配置、identify、训练与参考数据、日志 JSONL、Run 结果外置文件 |
+| 应用数据 | `/app/server/data` | `state.db`、迁移备份/报告、配置、identify、训练与参考数据、日志 JSONL、Run 结果外置文件；在线更新的 `core-versions/`、`resource-versions/` 与 `core-active.json`/`resource-active.json` 也在此目录 |
 | MAA 配置 | `/app/config/maa` | 旧 profile TOML（只读迁移输入）、基建排班 JSON、任务文件 |
-| MAA 文件 | `/app/data/maa` | MaaCore 动态库、`resource/`、`core-active.json`/`resource-active.json` 与版本目录；默认 `LA_PLUMA_CORE_DIR`/`LA_PLUMA_RESOURCE_DIR` |
+| MAA 文件 | `/app/data/maa` | MaaCore 动态库与基础 `resource/`；默认 `LA_PLUMA_CORE_DIR`/`LA_PLUMA_RESOURCE_DIR` |
 | MAA 状态 | `/app/state/maa` | 预留状态目录 |
 | 预览运行时 | `/app/data/webrtc` | ScrcpyOverWebRTC 工作目录、日志与可选信令服务 |
 
@@ -177,7 +177,7 @@ docker compose up -d
 docker compose logs -f
 ```
 
-Compose 默认只绑定 `127.0.0.1:3055`，容器内设置 `LA_PLUMA_HOST=0.0.0.0` 并强制要求 `LA_PLUMA_TOKEN`；`restart: unless-stopped` 覆盖维护更新后的退出码 75 重启，`stop_grace_period: 45s` 留给 Run 落盘。持久化 bind mount 为 `./docker-data/server`、`./docker-data/maa-config`、`./docker-data/maa-core`、`./docker-data/maa-state`、`./docker-data/webrtc`。
+Compose 默认只绑定 `127.0.0.1:3055`，容器内设置 `LA_PLUMA_HOST=0.0.0.0` 并强制要求 `LA_PLUMA_TOKEN`；`restart: unless-stopped` 用于进程异常退出，`stop_grace_period: 45s` 留给 Run 落盘；Core/资源维护更新在进程内重载，不依赖容器重启。持久化 bind mount 为 `./docker-data/server`、`./docker-data/maa-config`、`./docker-data/maa-core`、`./docker-data/maa-state`、`./docker-data/webrtc`。
 
 本地构建镜像时注释 compose 的 `image:`、取消 `build:`，执行 `docker compose up -d --build`；国内网络可传 `--build-arg NPM_REGISTRY=https://registry.npmmirror.com`。`NPM_REGISTRY` 只影响构建时依赖下载，不写入运行环境。ADB 连接在 WebUI 的“配置 → 连接”中填写地址后执行设备对账与连接。
 

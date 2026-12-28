@@ -88,10 +88,18 @@ func ResolveActiveMaintenanceDirs(dataDir, coreFallback, resourceFallback string
 		}
 	}
 	resourcePointer, hasResource := readActivePointer(dataDir, resourceActivePointerFile)
-	if hasResource {
+	if hasResource && resourceBuiltForCore(dataDir, resourcePointer, coreDir) {
 		resourceDir = activePointerPath(dataDir, resourcePointer)
 	}
 	return coreDir, resourceDir
+}
+
+func resourceBuiltForCore(dataDir string, pointer MaintenanceActivePointer, coreDir string) bool {
+	manifest, ok := readResourceManifest(activePointerPath(dataDir, pointer))
+	if !ok || strings.TrimSpace(manifest.BaseCorePath) == "" {
+		return true
+	}
+	return filepath.Clean(manifest.BaseCorePath) == filepath.Clean(coreDir)
 }
 
 func publishVersionedDir(stagingDir, targetDir string) error {

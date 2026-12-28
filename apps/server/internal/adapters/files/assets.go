@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/operator"
 )
@@ -14,10 +15,23 @@ import (
 type AssetStore struct {
 	resourceRoot string
 	gameAssetDir string
+	mu           sync.RWMutex
 }
 
 func NewAssetStore(resourceRoot, gameAssetDir string) *AssetStore {
 	return &AssetStore{resourceRoot: strings.TrimSpace(resourceRoot), gameAssetDir: strings.TrimSpace(gameAssetDir)}
+}
+
+func (s *AssetStore) SetResourceRoot(root string) {
+	s.mu.Lock()
+	s.resourceRoot = strings.TrimSpace(root)
+	s.mu.Unlock()
+}
+
+func (s *AssetStore) currentRoot() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.resourceRoot
 }
 
 type battleDataCharacter struct {
@@ -29,9 +43,10 @@ type battleDataCharacter struct {
 
 func (s *AssetStore) LoadOperators(ctx context.Context) ([]operator.Entry, error) {
 	_ = ctx
+	root := s.currentRoot()
 	paths := []string{}
-	if s.resourceRoot != "" {
-		paths = append(paths, filepath.Join(s.resourceRoot, "resource", "battle_data.json"), filepath.Join(s.resourceRoot, "battle_data.json"))
+	if root != "" {
+		paths = append(paths, filepath.Join(root, "resource", "battle_data.json"), filepath.Join(root, "battle_data.json"))
 	}
 	for _, path := range paths {
 		data, err := os.ReadFile(path)
@@ -103,7 +118,8 @@ func (s *AssetStore) assetDirs(kind string) []string {
 	if s.gameAssetDir != "" {
 		return []string{filepath.Join(s.gameAssetDir, kind)}
 	}
-	if s.resourceRoot == "" {
+	root := s.currentRoot()
+	if root == "" {
 		return nil
 	}
 	sub := kind
@@ -111,8 +127,8 @@ func (s *AssetStore) assetDirs(kind string) []string {
 		sub = "items"
 	}
 	return []string{
-		filepath.Join(s.resourceRoot, "resource", "template", sub),
-		filepath.Join(s.resourceRoot, "template", sub),
+		filepath.Join(root, "resource", "template", sub),
+		filepath.Join(root, "template", sub),
 	}
 }
 

@@ -18,12 +18,13 @@ import (
 var maintenanceVersionPattern = regexp.MustCompile(`^[vV]?[0-9A-Za-z][0-9A-Za-z._+-]*$`)
 
 type MaintenanceOptions struct {
-	DataDir         string
-	CoreDir         string
-	ResourceDir     string
-	BaseResourceDir string
-	UpdateInterval  time.Duration
-	Defaults        map[string]string
+	DataDir          string
+	CoreDir          string
+	ResourceDir      string
+	BaseResourceDir  string
+	ResourceExplicit bool
+	UpdateInterval   time.Duration
+	Defaults         map[string]string
 }
 
 type maintenanceJobState struct {
@@ -34,20 +35,21 @@ type maintenanceJobState struct {
 }
 
 type MaintenanceService struct {
-	store           SettingsRepository
-	runs            RunRepository
-	port            MaintenancePort
-	clock           clock.Clock
-	logger          *slog.Logger
-	dataDir         string
-	coreDir         string
-	resourceDir     string
-	baseResourceDir string
-	updateInterval  time.Duration
+	store            SettingsRepository
+	runs             RunRepository
+	port             MaintenancePort
+	clock            clock.Clock
+	logger           *slog.Logger
+	dataDir          string
+	coreDir          string
+	resourceDir      string
+	baseResourceDir  string
+	resourceExplicit bool
+	updateInterval   time.Duration
+	reloader         MaintenanceReloader
 
 	mu          sync.Mutex
 	active      *maintenanceJobState
-	restartHook func()
 	ctx         context.Context
 	cancel      context.CancelFunc
 	wg          sync.WaitGroup
@@ -62,14 +64,27 @@ func NewMaintenanceService(store SettingsRepository, port MaintenancePort, c clo
 	return &MaintenanceService{
 		store: store, port: port, clock: c, logger: logger,
 		dataDir: opts.DataDir, coreDir: opts.CoreDir, resourceDir: opts.ResourceDir,
-		baseResourceDir: opts.BaseResourceDir, updateInterval: interval,
+		baseResourceDir: opts.BaseResourceDir, resourceExplicit: opts.ResourceExplicit, updateInterval: interval,
 	}
 }
 
-func (s *MaintenanceService) SetRestartHook(hook func()) {
+func (s *MaintenanceService) SetReloader(reloader MaintenanceReloader) {
 	s.mu.Lock()
-	s.restartHook = hook
+	s.reloader = reloader
 	s.mu.Unlock()
+}
+
+func (s *MaintenanceService) SetRuntimeDirs(coreDir, resourceDir string) {
+	s.mu.Lock()
+	s.coreDir = coreDir
+	s.resourceDir = resourceDir
+	s.mu.Unlock()
+}
+
+func (s *MaintenanceService) runtimeDirs() (string, string, string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.coreDir, s.resourceDir, s.baseResourceDir, s.resourceExplicit
 }
 
 func (s *MaintenanceService) SetRunRepository(runs RunRepository) {
@@ -133,6 +148,26 @@ func (s *MaintenanceService) recoverStartup(ctx context.Context) {
 	}
 	now := clock.NowMillis(s.clock)
 	switch {
+	case job.Stage == MaintenanceStageReloading:
+		if s.reloadCommitted(job) {
+			job.Stage = MaintenanceStageSucceeded
+			job.Error = nil
+			job.UpdatedAt = isoMillis(now)
+			job.FinishedAt = isoMillis(now)
+			document["lastJob"] = jobMap(job)
+			if s.writeMaintenanceDocument(ctx, document, revision, found) && s.logger != nil {
+				s.logger.Info("maintenance job completed after reload", "jobId", job.ID, "version", job.Version)
+			}
+			break
+		}
+		job.Stage = MaintenanceStageFailed
+		job.Error = &MaintenanceJobError{Code: "maintenance.interrupted", Message: "更新任务在完成前被中断，未自动重试"}
+		job.UpdatedAt = isoMillis(now)
+		job.FinishedAt = isoMillis(now)
+		document["lastJob"] = jobMap(job)
+		if s.writeMaintenanceDocument(ctx, document, revision, found) && s.logger != nil {
+			s.logger.Warn("recovered interrupted maintenance job as failed", "jobId", job.ID, "previousStage", job.Stage)
+		}
 	case maintenanceStageInProgress(job.Stage):
 		job.Stage = MaintenanceStageFailed
 		job.Error = &MaintenanceJobError{Code: "maintenance.interrupted", Message: "更新任务在完成前被中断，未自动重试"}
@@ -152,6 +187,17 @@ func (s *MaintenanceService) recoverStartup(ctx context.Context) {
 			s.logger.Info("maintenance job completed after restart", "jobId", job.ID, "version", job.Version)
 		}
 	}
+}
+
+func (s *MaintenanceService) reloadCommitted(job MaintenanceJobView) bool {
+	if strings.TrimSpace(job.Version) == "" {
+		return false
+	}
+	pointer, ok := readActivePointer(s.dataDir, pointerFileForKind(job.Kind))
+	if !ok || pointer.Version != job.Version {
+		return false
+	}
+	return job.SHA256 == "" || strings.EqualFold(pointer.SHA256, job.SHA256)
 }
 
 func (s *MaintenanceService) maintenanceDocument(ctx context.Context) (map[string]any, int64, bool, *fault.Error) {
@@ -308,6 +354,14 @@ func validateMaintenanceSHA(value string) (string, *fault.Error) {
 }
 
 func (s *MaintenanceService) startJob(kind, trigger, channel, version, sha string, coreInput CoreUpdateInput, resourceConfig map[string]any) (MaintenanceJobView, *fault.Error) {
+	if trigger != "auto" && s.runs != nil {
+		items, _, runErr := s.runs.ListRuns(context.Background(), RunListFilter{Active: true, Limit: 1})
+		if runErr == nil && len(items) > 0 {
+			conflict := fault.Conflict("maintenance.active_run", "存在活动 Run", "请先停止或等待活动 Run 结束后再更新")
+			conflict.Retryable = true
+			return MaintenanceJobView{}, conflict
+		}
+	}
 	s.mu.Lock()
 	if s.active != nil {
 		s.mu.Unlock()
@@ -413,36 +467,6 @@ func (s *MaintenanceService) finishJob(jobID string, stage string, jobErr *Maint
 			s.logger.Info("maintenance job finished", "jobId", jobID, "kind", view.Kind, "stage", stage)
 		}
 	}
-}
-
-func (s *MaintenanceService) markRestarting(jobID string, mutate func(*MaintenanceJobView)) bool {
-	s.mu.Lock()
-	if s.active == nil || s.active.job.ID != jobID {
-		s.mu.Unlock()
-		return false
-	}
-	if mutate != nil {
-		mutate(&s.active.job)
-	}
-	now := isoMillis(clock.NowMillis(s.clock))
-	s.active.job.Stage = MaintenanceStageRestarting
-	s.active.job.UpdatedAt = now
-	state := s.active
-	s.active = nil
-	hook := s.restartHook
-	view := *cloneJobView(state.job)
-	s.mu.Unlock()
-	_ = s.persistJob(view)
-	if hook == nil {
-		finished := isoMillis(clock.NowMillis(s.clock))
-		view.Stage = MaintenanceStageSucceeded
-		view.FinishedAt = finished
-		view.UpdatedAt = finished
-		_ = s.persistJob(view)
-		return true
-	}
-	hook()
-	return true
 }
 
 func cloneJobView(job MaintenanceJobView) *MaintenanceJobView {

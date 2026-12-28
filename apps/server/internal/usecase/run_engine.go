@@ -25,7 +25,9 @@ func (s *RunService) worker() {
 			return
 		default:
 		}
-		if s.core == nil || !s.core.Available() {
+		s.mu.Lock()
+		if s.maintenance || s.core == nil || !s.core.Available() {
+			s.mu.Unlock()
 			select {
 			case <-ctx.Done():
 				return
@@ -33,7 +35,11 @@ func (s *RunService) worker() {
 				continue
 			}
 		}
-		entry, ok := s.popQueue()
+		entry, ok := s.popQueueLocked()
+		if ok {
+			s.executing++
+		}
+		s.mu.Unlock()
 		if !ok {
 			select {
 			case <-ctx.Done():
@@ -42,13 +48,18 @@ func (s *RunService) worker() {
 				continue
 			}
 		}
-		s.executeQueued(ctx, entry.runID)
+		func() {
+			defer func() {
+				s.mu.Lock()
+				s.executing--
+				s.mu.Unlock()
+			}()
+			s.executeQueued(ctx, entry.runID)
+		}()
 	}
 }
 
-func (s *RunService) popQueue() (queueEntry, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *RunService) popQueueLocked() (queueEntry, bool) {
 	if len(s.queue) == 0 {
 		return queueEntry{}, false
 	}

@@ -39,8 +39,6 @@ type Options struct {
 	Build           string
 }
 
-var ErrRestartRequired = errors.New("maintenance restart required")
-
 type recoveryState struct {
 	ErrorCode  string `json:"errorCode"`
 	FailedStep string `json:"failedStep"`
@@ -94,7 +92,7 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 		return runRecoveryInfo(ctx, cfg, logger, state)
 	}
 	defer func() {
-		if runErr != nil && !errors.Is(runErr, ErrRestartRequired) {
+		if runErr != nil {
 			recordStartupFailure(cfg.DataDir, runErr)
 		}
 	}()
@@ -159,7 +157,8 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	profileService.SetLegacyProfileSource(files.NewLegacyProfileSource(cfg.ResolvedMAAConfigDir()))
 	planService := usecase.NewPlanService(store, store, runService, store, store, c, logger, cfg.ClientType)
 	configService := usecase.NewConfigService(store)
-	assetService := usecase.NewAssetService(files.NewAssetStore(resourceRoot, cfg.GameAssetDir))
+	assetStore := files.NewAssetStore(resourceRoot, cfg.GameAssetDir)
+	assetService := usecase.NewAssetService(assetStore)
 	configService.SetOperatorDirectory(assetService)
 	trainingService := usecase.NewTrainingService(store, store, dataService, assetService, referenceStore, c, cfg.ClientType)
 	copilotService := usecase.NewCopilotService(prts.NewClient(cfg.PRTSBaseURL), referenceStore, store, store, files.NewCopilotFileStore(cfg.DataDir))
@@ -171,17 +170,16 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 		store, maintenanceadapter.New(maintenanceadapter.Options{}), c, logger,
 		usecase.MaintenanceOptions{
 			DataDir: p.DataDir, CoreDir: cfg.CoreDir, ResourceDir: resourceRoot,
-			BaseResourceDir: configuredResourceRoot,
+			BaseResourceDir: configuredResourceRoot, ResourceExplicit: cfg.ResourceDirExplicit,
 		},
 	)
 	maintenanceService.SetRunRepository(store)
-	restartSignals := make(chan struct{}, 1)
-	maintenanceService.SetRestartHook(func() {
-		select {
-		case restartSignals <- struct{}{}:
-		default:
-		}
-	})
+	reloader := &maintenanceReloader{
+		core: core, runs: runService, device: deviceService,
+		references: referenceStore, assets: assetStore,
+		userDir: filepath.Join(p.DataDir, "maa"), logger: logger,
+	}
+	maintenanceService.SetReloader(reloader)
 	if initErr := maintenanceService.Init(ctx); initErr != nil {
 		return errors.New(initErr.Detail)
 	}
@@ -222,12 +220,7 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	}
 	stopReset := scheduleStartupReset(cfg.DataDir)
 	defer stopReset()
-	restartRequested := false
-	select {
-	case <-ctx.Done():
-	case <-restartSignals:
-		restartRequested = true
-	}
+	<-ctx.Done()
 	maintenanceCtx, maintenanceCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	maintenanceService.Shutdown(maintenanceCtx)
 	maintenanceCancel()
@@ -248,39 +241,26 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	defer coreCancel()
 	if closeErr := core.Close(coreCtx); closeErr != nil {
 		logger.Error("core close failed", "error", closeErr.Error())
-		if restartRequested {
-			return ErrRestartRequired
-		}
 		return closeErr
 	}
 	clearStartupState(cfg.DataDir)
-	if restartRequested {
-		return ErrRestartRequired
-	}
 	return nil
 }
 
-func openCore(cfg config.Config, dataDir string, logger *slog.Logger) usecase.CorePort {
+func openCore(cfg config.Config, dataDir string, logger *slog.Logger) *maacore.Core {
 	userDir := filepath.Join(dataDir, "maa")
 	if err := os.MkdirAll(userDir, 0o755); err != nil {
 		logger.Warn("prepare maa user dir failed", "error", err.Error())
-		return maacore.NewUnavailable()
 	}
 	libraryPath := resolveCoreLibrary(cfg.CoreDir)
 	resourceRoot := resolveResourceRoot(cfg.ResourceDir, cfg.CoreDir)
-	if libraryPath == "" || resourceRoot == "" {
-		logger.Warn("maa core paths are not configured; core unavailable",
-			"hint", "install Core and resources: lpn-server core install --version <version> --dir <core-dir> && lpn-server resource install --dir <resource-dir>",
-			"coreDir", cfg.CoreDir, "resourceDir", cfg.ResourceDir)
-		return maacore.NewUnavailable()
-	}
-	core, err := maacore.Open(maacore.Options{
+	core := maacore.NewManager(maacore.Options{
 		LibraryPath: libraryPath, UserDir: userDir, ResourceRoot: resourceRoot,
 	})
-	if err != nil {
-		logger.Warn("open maa core failed; core unavailable", "error", err.Error(),
+	if loadErr := core.LoadError(); loadErr != nil {
+		logger.Warn("open maa core failed; core unavailable", "error", loadErr.Error(),
 			"hint", "verify or reinstall Core/resources with lpn-server core install and resource install")
-		return maacore.NewUnavailable()
+		return core
 	}
 	logger.Info("maa core loaded", "version", core.Version())
 	return core

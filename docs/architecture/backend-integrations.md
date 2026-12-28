@@ -26,10 +26,10 @@
 
 ## 在线更新与限制
 
-- 维护 Job 由 `usecase.MaintenanceService` 单飞（并发 409 `maintenance.update_in_progress`），阶段依次为 `queued|downloading|verifying|extracting|switching|restarting|succeeded|failed`；最近结果持久化在 `settings.maintenance.lastJob`，进程启动时把遗留进行中阶段标为 `failed`（`restarting` 视为 `succeeded`），不自动重试。
-- `adapters/maintenance` 从版本源/显式版本下载 Core 归档（按平台选择资产、可选 SHA-256、tar.gz/zip 安全检查）；资源源支持 `git`（系统 `git`，含本地路径/`file://`）、`local` 与 `mirrorchyan`（CDK 支持 `false`/明文/`{env}`/`{cmd}`，错误不回显凭据）。资源发布目录含基础资源合并/结构校验，版本目录与 `core-active.json`/`resource-active.json` 原子切换；失败保留旧指针。
-- Core 更新后用 `lpn-server core verify` 子进程验证符号、版本与资源；成功后重启约定退出码 **75**，由部署侧拉起。自动更新（`autoUpdate.enabled`）调度器每 6 小时在没有活动 Run/租约/维护 Job 时触发同一 Job，失败写 `lastError` 不重试、不阻断启动。
-- 首装/手动恢复使用 CLI：`lpn-server core install --version --sha256 --dir`、`lpn-server core verify --dir --resource`、`lpn-server resource install --dir [--source --url --branch --path --cdk --cdk-env --sha256 --force]`。`core install` 要求目标目录空或不存在、校验归档并验证加载；`resource install` 默认拒绝非空 `<dir>/resource`，需 `--force` 替换。
+- 维护 Job 由 `usecase.MaintenanceService` 单飞（并发 409 `maintenance.update_in_progress`），阶段依次为 `queued|downloading|verifying|extracting|switching|reloading|succeeded|failed`；最近结果持久化在 `settings.maintenance.lastJob`，进程启动时遗留 `reloading` 若对应 active 指针已提交则记为 `succeeded`，否则标为 `failed`；旧数据 `restarting` 视为 `succeeded`，不自动重试。
+- `adapters/maintenance` 从版本源/显式版本下载 Core 归档（按平台选择资产、可选 SHA-256、tar.gz/zip 安全检查）；资源源支持 `git`（系统 `git`，含本地路径/`file://`）、`local` 与 `mirrorchyan`（CDK 支持 `false`/明文/`{env}`/`{cmd}`，错误不回显凭据）。资源发布目录含基础资源合并、结构校验与 Core 实际加载校验；资源更新以资源源优先，Core 更新以新 Core 自带资源优先并重建已激活的资源版本；版本目录与 `core-active.json`/`resource-active.json` 原子切换；失败保留旧指针。启动时若资源指针的 manifest 与当前 Core 不一致，则忽略该资源指针，回退到 Core 自带或配置的资源目录，待下一次资源任务重建。
+- Core 更新后用 `lpn-server core verify` 子进程验证符号、版本与资源；验证通过后由维护 Job 在进程内卸载旧库（超过预算即判失败并标记 Core 不可用）并打开新 Core，成功直接 `succeeded`，失败回滚旧版本或保持 HTTP 在线并标记 Core 不可用，不退出 75。自动更新（`autoUpdate.enabled`）调度器每 6 小时在没有活动 Run/租约/维护 Job 时触发同一 Job，失败写 `lastError` 不重试、不阻断启动。
+- 首装/手动恢复使用 CLI：`lpn-server core install --version --sha256 --dir`、`lpn-server core verify --dir --resource`、`lpn-server resource install --dir [--source --url --branch --path --cdk --cdk-env --sha256 --force]`。`core install` 要求目标目录空或不存在、校验归档并验证加载；`resource install` 会合并现有基础资源并用 Core 验证，默认拒绝非空 `<dir>/resource`，需 `--force` 替换。
 
 ## 通知与预览上游
 

@@ -9,7 +9,7 @@ func (c *Core) recoverSessionAfterFault(faulted *maa.Session) {
 	defer c.opMu.Unlock()
 
 	c.mu.Lock()
-	if c.closing || c.native == nil || c.session != faulted || !c.lastConnSet {
+	if c.closing || c.reloading || c.native == nil || c.session != faulted || !c.lastConnSet {
 		c.mu.Unlock()
 		return
 	}

@@ -216,7 +216,7 @@ export default function ComponentUpdatePanel() {
         </Button>
       </div>
       <p className="text-xs leading-5 text-tertiary">
-        更新任务成功后会以退出码 75 退出由部署侧重启加载新版本；Web 不提供取消在线更新任务。
+        更新任务会在服务进程内重载 Core 与资源；失败时保留旧版本或进入 Core 不可用降级态。Web 不提供取消在线更新任务。
       </p>
     </>
   )

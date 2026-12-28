@@ -52,9 +52,13 @@ func (s *RunService) createFromSnapshot(ctx context.Context, params createParams
 	}
 	s.mu.Lock()
 	draining := s.draining
+	maintenance := s.maintenance
 	s.mu.Unlock()
 	if draining {
 		return CreateRunResult{}, fault.Unavailable("run.shutting_down", "服务正在关闭", "当前不接受新的 Run")
+	}
+	if maintenance {
+		return CreateRunResult{}, fault.Unavailable("maintenance.update_in_progress", "组件更新中", "当前不接受新的 Run")
 	}
 	busy, busyErr := s.repo.DeviceBusy(ctx, params.deviceKey)
 	if busyErr != nil {

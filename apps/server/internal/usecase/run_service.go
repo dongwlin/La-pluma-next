@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/profile"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/run"
@@ -73,16 +74,18 @@ type RunService struct {
 	params   TaskParamResolver
 	data     *DataService
 
-	mu       sync.Mutex
-	queue    []queueEntry
-	admitSeq int64
-	wake     chan struct{}
-	closed   bool
-	draining bool
-	ctx      context.Context
-	cancel   context.CancelFunc
-	wg       sync.WaitGroup
-	started  bool
+	mu          sync.Mutex
+	queue       []queueEntry
+	admitSeq    int64
+	wake        chan struct{}
+	closed      bool
+	draining    bool
+	maintenance bool
+	executing   int
+	ctx         context.Context
+	cancel      context.CancelFunc
+	wg          sync.WaitGroup
+	started     bool
 
 	handleMu sync.Mutex
 	handles  map[string]*runHandle
@@ -186,6 +189,36 @@ func (s *RunService) notify() {
 	select {
 	case s.wake <- struct{}{}:
 	default:
+	}
+}
+
+func (s *RunService) BeginMaintenance(ctx context.Context) (func(), error) {
+	s.createMu.Lock()
+	s.mu.Lock()
+	s.maintenance = true
+	s.mu.Unlock()
+	s.createMu.Unlock()
+	release := func() {
+		s.mu.Lock()
+		s.maintenance = false
+		s.mu.Unlock()
+		s.notify()
+	}
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		s.mu.Lock()
+		executing := s.executing
+		s.mu.Unlock()
+		if executing == 0 {
+			return release, nil
+		}
+		select {
+		case <-ctx.Done():
+			release()
+			return nil, ctx.Err()
+		case <-ticker.C:
+		}
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/usecase"
 )
@@ -14,6 +15,7 @@ import (
 type ReferenceStore struct {
 	dataDir      string
 	resourceRoot string
+	mu           sync.RWMutex
 }
 
 func NewReferenceStore(dataDir, resourceRoot string) *ReferenceStore {
@@ -22,15 +24,28 @@ func NewReferenceStore(dataDir, resourceRoot string) *ReferenceStore {
 	}
 }
 
+func (s *ReferenceStore) SetResourceRoot(root string) {
+	s.mu.Lock()
+	s.resourceRoot = strings.TrimSpace(root)
+	s.mu.Unlock()
+}
+
+func (s *ReferenceStore) currentRoot() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.resourceRoot
+}
+
 func (s *ReferenceStore) resourceDirs() []string {
-	if s.resourceRoot == "" {
+	root := s.currentRoot()
+	if root == "" {
 		return nil
 	}
 	dirs := []string{}
-	if info, err := os.Stat(filepath.Join(s.resourceRoot, "resource")); err == nil && info.IsDir() {
-		dirs = append(dirs, filepath.Join(s.resourceRoot, "resource"))
+	if info, err := os.Stat(filepath.Join(root, "resource")); err == nil && info.IsDir() {
+		dirs = append(dirs, filepath.Join(root, "resource"))
 	}
-	dirs = append(dirs, s.resourceRoot)
+	dirs = append(dirs, root)
 	return dirs
 }
 

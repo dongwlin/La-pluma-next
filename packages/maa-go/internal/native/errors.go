@@ -8,6 +8,7 @@ const (
 	LoadOpen LoadOp = iota + 1
 	LoadLookup
 	LoadRegister
+	LoadCleanup
 )
 
 func (op LoadOp) String() string {
@@ -18,6 +19,8 @@ func (op LoadOp) String() string {
 		return "lookup"
 	case LoadRegister:
 		return "register"
+	case LoadCleanup:
+		return "cleanup"
 	default:
 		return fmt.Sprintf("LoadOp(%d)", uint8(op))
 	}

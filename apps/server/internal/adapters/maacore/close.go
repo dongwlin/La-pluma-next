@@ -22,6 +22,13 @@ func (c *Core) Close(ctx context.Context) error {
 		return nil
 	}
 	c.closing = true
+	c.mu.Unlock()
+	if err := acquireReload(ctx, c.reloadMu.TryLock); err != nil {
+		return fmt.Errorf("maacore: close wait: %w", err)
+	}
+	defer c.reloadMu.Unlock()
+
+	c.mu.Lock()
 	nativeCore := c.native
 	session := c.session
 	c.session = nil
@@ -48,23 +55,8 @@ func (c *Core) Close(ctx context.Context) error {
 		causes = append(causes, ctx.Err())
 	}
 	if nativeCore != nil {
-		done := make(chan error, 1)
-		go func() { done <- nativeCore.Close() }()
-		budget := sessionDestroyBudget
-		if deadline, ok := ctx.Deadline(); ok {
-			if remaining := time.Until(deadline); remaining > 0 && remaining < budget {
-				budget = remaining
-			}
-		}
-		timer := time.NewTimer(budget)
-		select {
-		case err := <-done:
-			timer.Stop()
-			if err != nil && !errors.Is(err, maa.ErrClosed) {
-				causes = append(causes, err)
-			}
-		case <-timer.C:
-			causes = append(causes, fmt.Errorf("maacore: core close exceeded %s", budget))
+		if err := callWithBudget(ctx, sessionDestroyBudget, "core close", nativeCore.Close); err != nil && !errors.Is(err, maa.ErrClosed) {
+			causes = append(causes, err)
 		}
 	}
 	c.mu.Lock()
@@ -73,14 +65,35 @@ func (c *Core) Close(ctx context.Context) error {
 	return errors.Join(causes...)
 }
 
-func closeSessionWithBudgetContext(ctx context.Context, sess *maa.Session, budget time.Duration) error {
-	if sess == nil {
-		return nil
-	}
+func callWithBudget(ctx context.Context, budget time.Duration, label string, call func() error) error {
 	if deadline, ok := ctx.Deadline(); ok {
 		if remaining := time.Until(deadline); remaining > 0 && remaining < budget {
 			budget = remaining
 		}
 	}
-	return closeSessionWithBudget(sess, budget)
+	done := make(chan error, 1)
+	go func() { done <- call() }()
+	timer := time.NewTimer(budget)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-timer.C:
+		return fmt.Errorf("maacore: %s exceeded %s", label, budget)
+	}
+}
+
+func closeSessionWithBudget(sess *maa.Session, budget time.Duration) error {
+	return closeSessionWithBudgetContext(context.Background(), sess, budget)
+}
+
+func closeSessionWithBudgetContext(ctx context.Context, sess *maa.Session, budget time.Duration) error {
+	if sess == nil {
+		return nil
+	}
+	err := callWithBudget(ctx, budget, "session close", sess.Close)
+	if errors.Is(err, maa.ErrClosed) {
+		return nil
+	}
+	return err
 }

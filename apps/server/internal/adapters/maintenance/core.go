@@ -157,6 +157,9 @@ func (p *Port) VerifyCore(ctx context.Context, coreDir, resourceDir string) (str
 	command := exec.CommandContext(ctx, executable, args...)
 	output, err := command.Output()
 	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok && len(exitErr.Stderr) > 0 {
+			return "", fmt.Errorf("core verify 子进程失败: %s", strings.TrimSpace(string(exitErr.Stderr)))
+		}
 		return "", errors.New("core verify 子进程失败")
 	}
 	return strings.TrimSpace(string(output)), nil

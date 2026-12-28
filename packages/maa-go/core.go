@@ -38,6 +38,7 @@ type coreState uint8
 
 const (
 	coreOpen coreState = iota
+	coreClosing
 	coreClosed
 )
 
@@ -57,7 +58,8 @@ type Core struct {
 
 // Open loads MaaCore from cfg.LibraryPath and initializes process-global state.
 // Invalid configuration returns ErrInvalidInput without consuming the process.
-// A failed dlopen can be retried; any later failure makes this process
+// A failed library load can be retried once the loader has unloaded the
+// library; a failed unload cleanup or any later failure makes this process
 // permanently unavailable.
 func Open(cfg Config) (*Core, error) {
 	limits, err := resolveLimits(cfg.Limits)
@@ -85,15 +87,15 @@ func Open(cfg Config) (*Core, error) {
 	table, loadErr := native.Load(cfg.LibraryPath)
 	if loadErr != nil {
 		mapped := convertLoadError(loadErr)
-		if loadErr.Op == native.LoadOpen {
-			gate.mu.Lock()
-			if gate.phase == processOpening {
-				gate.phase = processUnused
-			}
-			gate.mu.Unlock()
-			return nil, mapped
+		if loadErr.Op == native.LoadCleanup {
+			return nil, failCommitted(gate, mapped)
 		}
-		return nil, failCommitted(gate, mapped)
+		gate.mu.Lock()
+		if gate.phase == processOpening {
+			gate.phase = processUnused
+		}
+		gate.mu.Unlock()
+		return nil, mapped
 	}
 
 	funcs := table.Functions()
@@ -197,7 +199,7 @@ func (c *Core) Capabilities() Capabilities {
 	return c.caps
 }
 
-// Done is closed after Close has finished all cleanup.
+// Done is closed after Close or Unload has finished all cleanup.
 func (c *Core) Done() <-chan struct{} {
 	if c == nil || c.done == nil {
 		return closedSignal
@@ -205,32 +207,76 @@ func (c *Core) Done() <-chan struct{} {
 	return c.done
 }
 
-// Close closes the active Session, marks the process unavailable and returns
-// the Session final error or nil. It is idempotent and safe for concurrent use.
+// Unload closes the native library after the active Session has been closed.
+// It returns ErrBusy while a Session is still live. A failed unload leaves the
+// Core open and reusable; a successful unload makes this process available for
+// another Open, and a repeated Unload returns nil.
+func (c *Core) Unload() error {
+	if c == nil || c.done == nil {
+		return ErrClosed
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.state == coreClosed {
+		return nil
+	}
+	if c.session != nil && !c.session.isClosed() {
+		return ErrBusy
+	}
+	if err := c.table.Unload(); err != nil {
+		return fmt.Errorf("%w: %v", ErrUnloadFailed, err)
+	}
+	c.state = coreClosed
+	c.table = nil
+	close(c.done)
+	gate := processGateGlobal
+	gate.mu.Lock()
+	if gate.phase == processOpen {
+		gate.phase = processUnused
+		gate.initErr = nil
+	}
+	gate.mu.Unlock()
+	return nil
+}
+
+// Close closes the active Session, unloads the native library and returns the
+// Session final error or nil. It is idempotent and safe for concurrent use.
+// While Close is in progress NewSession, LoadResource and queries return
+// ErrClosed; a failed unload leaves the Core open and reusable.
 func (c *Core) Close() error {
 	if c == nil || c.done == nil {
 		return ErrClosed
 	}
-	gate := processGateGlobal
-	gate.mu.Lock()
-	if gate.phase == processOpen {
-		gate.phase = processUsed
-	}
-	gate.mu.Unlock()
-
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.state == coreClosed {
-		return c.finalErr
+		err := c.finalErr
+		c.mu.Unlock()
+		return err
 	}
-	if c.session != nil {
-		c.finalErr = c.session.Close()
-	} else {
-		c.finalErr = nil
+	if c.state == coreOpen {
+		c.state = coreClosing
 	}
-	c.state = coreClosed
-	close(c.done)
-	return c.finalErr
+	session := c.session
+	c.mu.Unlock()
+
+	var sessionErr error
+	if session != nil {
+		sessionErr = session.Close()
+	}
+	c.mu.Lock()
+	c.finalErr = sessionErr
+	c.mu.Unlock()
+
+	unloadErr := c.Unload()
+	if unloadErr != nil {
+		c.mu.Lock()
+		if c.state == coreClosing {
+			c.state = coreOpen
+		}
+		c.mu.Unlock()
+		return errors.Join(sessionErr, unloadErr)
+	}
+	return sessionErr
 }
 
 // NewSession creates the Session for this Core. The previous Session must be

@@ -20,6 +20,7 @@ const (
 var controlUnitDLLs = []string{"MaaWin32ControlUnit.dll", "MaaAdbControlUnit.dll"}
 
 var loadLibraryExW = syscall.NewLazyDLL("kernel32.dll").NewProc("LoadLibraryExW")
+var freeLibrary = syscall.NewLazyDLL("kernel32.dll").NewProc("FreeLibrary")
 
 type windowsPrimitives struct{}
 
@@ -35,27 +36,37 @@ func (windowsPrimitives) open(path string) (uintptr, error) {
 		}
 		return 0, errNullHandle
 	}
-	preloadControlUnits(filepath.Dir(path))
 	return handle, nil
 }
 
-// preloadControlUnits lets MaaCore's later bare-name plugin loads hit the
-// modules that are already loaded: LOAD_LIBRARY_SEARCH_* only applies to the
-// dependency resolution of the current load and does not persist. A missing
-// plugin only affects AttachWindow and TouchMode=MaaFwAdb, so failures are
-// ignored silently and the process-wide search path is left untouched.
-func preloadControlUnits(dir string) {
+func (windowsPrimitives) close(handle uintptr) error {
+	result, _, callErr := freeLibrary.Call(handle)
+	if result == 0 {
+		if callErr != syscall.Errno(0) {
+			return callErr
+		}
+		return errNullHandle
+	}
+	return nil
+}
+
+func (windowsPrimitives) lookup(handle uintptr, name string) (uintptr, error) {
+	return syscall.GetProcAddress(syscall.Handle(handle), name)
+}
+
+func (windowsPrimitives) preload(dir string) []uintptr {
+	handles := make([]uintptr, 0, len(controlUnitDLLs))
 	for _, name := range controlUnitDLLs {
 		pathUTF16, err := syscall.UTF16PtrFromString(filepath.Join(dir, name))
 		if err != nil {
 			continue
 		}
-		loadLibraryExW.Call(uintptr(unsafe.Pointer(pathUTF16)), 0, windowsLoadFlags)
+		handle, _, _ := loadLibraryExW.Call(uintptr(unsafe.Pointer(pathUTF16)), 0, windowsLoadFlags)
+		if handle != 0 {
+			handles = append(handles, handle)
+		}
 	}
-}
-
-func (windowsPrimitives) lookup(handle uintptr, name string) (uintptr, error) {
-	return syscall.GetProcAddress(syscall.Handle(handle), name)
+	return handles
 }
 
 func NewLoader() *Loader {

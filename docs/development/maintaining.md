@@ -50,7 +50,7 @@ La Pluma Next 是 [mps233/La-pluma](https://github.com/mps233/La-pluma) 的社�
 
 ## 外部运行时依赖
 
-- MaaCore 与游戏资源不随镜像发布：首装使用 `lpn-server core install --dir ...` / `lpn-server resource install --dir ...`，或挂载预置目录；在线 Core 更新从 MAA 发布源下载归档并校验可选 SHA-256，资源源支持 Git 仓库、本地目录与 MirrorChyan。部署侧必须为维护更新成功后的退出码 75 配置重启策略。
+- MaaCore 与游戏资源不随镜像发布：首装使用 `lpn-server core install --dir ...` / `lpn-server resource install --dir ...`，或挂载预置目录；在线 Core 更新从 MAA 发布源下载归档并校验可选 SHA-256，资源源支持 Git 仓库、本地目录与 MirrorChyan。维护更新成功后在服务进程内重载，不要求部署侧重启策略。
 - 实时预览为可选外部/预装 ScrcpyOverWebRTC 信令服务与设备端 Agent；服务端不下载、不安装预览组件，票据签发时通过活动配置的 ADB 与预装 `agentd/run.sh` 启动设备端 Agent；默认弱口令只在状态与启动日志提示迁移，默认使用快照模式。
 - 参考数据（materials/operator-materials/material-formulas/penguin-drop-data/StageActivityV2）由部署侧准备与挂载，仓库不提供抓取脚本，镜像不自动联网生成。
 

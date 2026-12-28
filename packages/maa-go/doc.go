@@ -4,18 +4,27 @@
 //
 // # Lifecycle
 //
-// One process may hold one Core, created by Open. Open may be retried only
-// when the library itself could not be loaded; any later failure, or Core
-// Close, makes the process permanently unavailable (ErrUnavailable). A Core
+// One process may hold one Core at a time, created by Open. Open may be
+// retried after a failed library load; a failed unload cleanup or any later
+// failure makes the process permanently unavailable (ErrUnavailable). A Core
 // holds one Session at a time. Session Close destroys the native instance but
 // does not close the Core, so a later NewSession may follow on the same Core.
-// Open loads Config.ResourceRoot; Core.LoadResource loads an additional
-// resource root, such as platform_diff/iOS, into the same open Core.
+// Core Unload releases the native library after the Session is closed; after a
+// successful Unload the process may Open another Core. A failed Unload leaves
+// the Core open and reusable. Open loads Config.ResourceRoot; Core.LoadResource
+// loads an additional resource root, such as platform_diff/iOS, into the same
+// open Core.
 //
 // Session.Close is idempotent and never calls Stop. Fault is closed on the
 // first binding fault, before cleanup. Done is closed only after Destroy
 // returned, callbacks drained, pending Operations settled and Events closed.
 // Err is frozen in the same critical section that closes Done.
+//
+// Core.Close closes the active Session and unloads the library; while it is in
+// progress the Core rejects new Sessions and resource loads. Core.Done is
+// closed after Unload or Close finished all cleanup. A caller that observes a
+// Close timeout must treat the process as unavailable rather than opening
+// another Core.
 //
 // # Events
 //
@@ -44,5 +53,8 @@
 // Linux and macOS load the library with dlopen/dlsym. Windows uses
 // LoadLibraryExW and preloads MaaWin32ControlUnit.dll and MaaAdbControlUnit.dll
 // from the library directory when present; it never changes process-wide DLL
-// search paths.
+// search paths. On Linux amd64 and arm64 the binding saves the host signal
+// handlers before loading MaaCore and restores them after a successful Unload;
+// other platforms rely on the caller to keep the process alive or restart
+// after unload.
 package maa

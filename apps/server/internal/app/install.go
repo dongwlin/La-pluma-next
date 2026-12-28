@@ -152,13 +152,32 @@ func runResourceInstallCommand(ctx context.Context, args []string) error {
 	if info, statErr := os.Stat(stagedResource); statErr != nil || !info.IsDir() {
 		return errors.New("resource install: staged resource missing")
 	}
-	if *force {
-		if err := os.RemoveAll(resourceTarget); err != nil {
-			return errors.New("resource install: replace existing resource failed")
+	requireBase := false
+	if info, statErr := os.Stat(resourceTarget); statErr == nil && info.IsDir() {
+		requireBase = true
+	}
+	if mergeErr := usecase.MergeResourceBase(prepared.StagedDir, requireBase, false, target); mergeErr != nil {
+		return fmt.Errorf("resource install: %w", mergeErr)
+	}
+	if _, verifyErr := VerifyCore(target, prepared.StagedDir); verifyErr != nil {
+		return fmt.Errorf("resource install: %w", verifyErr)
+	}
+	backup := ""
+	if info, statErr := os.Stat(resourceTarget); statErr == nil && info.IsDir() {
+		backup = resourceTarget + ".previous"
+		_ = os.RemoveAll(backup)
+		if renameErr := os.Rename(resourceTarget, backup); renameErr != nil {
+			return errors.New("resource install: move existing resource aside failed")
 		}
 	}
-	if err := os.Rename(stagedResource, resourceTarget); err != nil {
+	if renameErr := os.Rename(stagedResource, resourceTarget); renameErr != nil {
+		if backup != "" {
+			_ = os.Rename(backup, resourceTarget)
+		}
 		return errors.New("resource install: move resource into place failed")
+	}
+	if backup != "" {
+		_ = os.RemoveAll(backup)
 	}
 	fmt.Printf("resource installed version=%s sha256=%s dir=%s\n", prepared.Version, prepared.SHA256, resourceTarget)
 	return nil

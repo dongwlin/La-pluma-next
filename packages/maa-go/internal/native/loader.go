@@ -15,6 +15,8 @@ var errSymbolNullAddress = errors.New("symbol resolved to a null address")
 type loaderPrimitives interface {
 	open(path string) (uintptr, error)
 	lookup(handle uintptr, name string) (uintptr, error)
+	close(handle uintptr) error
+	preload(dir string) []uintptr
 }
 
 type Loader struct {
@@ -38,6 +40,14 @@ func (l *Loader) lookup(handle uintptr, name string) (uintptr, error) {
 		return 0, errSymbolNullAddress
 	}
 	return addr, nil
+}
+
+func (l *Loader) close(handle uintptr) error {
+	return l.prims.close(handle)
+}
+
+func (l *Loader) preload(dir string) []uintptr {
+	return l.prims.preload(dir)
 }
 
 func normalizeLibraryPath(path string) (string, error) {

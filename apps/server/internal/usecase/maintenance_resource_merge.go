@@ -1,35 +1,72 @@
 package usecase
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
-func (s *MaintenanceService) mergeResourceBase(stagedDir string) {
-	if stagedDir == "" {
-		return
-	}
-	seen := map[string]bool{}
-	for _, root := range []string{s.baseResourceDir, s.resourceDir, s.coreDir} {
-		root = filepath.Clean(root)
-		if root == "" || root == "." || seen[root] {
-			continue
-		}
-		seen[root] = true
-		s.mergeResourceTree(root, stagedDir)
-	}
+const resourceManifestFile = "resource-manifest.json"
+
+type ResourceVersionManifest struct {
+	BaseCoreVersion string `json:"baseCoreVersion"`
+	BaseCorePath    string `json:"baseCorePath"`
+	SourceVersion   string `json:"sourceVersion"`
+	SourceSHA256    string `json:"sourceSha256"`
 }
 
-func (s *MaintenanceService) mergeResourceTree(baseRoot, stagedDir string) {
+func MergeResourceBase(stagedDir string, requireBase, baseFirst bool, baseRoots ...string) error {
+	if strings.TrimSpace(stagedDir) == "" {
+		return errors.New("resource staging directory is required")
+	}
+	targetResource := filepath.Join(stagedDir, "resource")
+	if info, err := os.Stat(targetResource); err != nil || !info.IsDir() {
+		return errors.New("resource staging directory has no resource root")
+	}
+	seen := map[string]bool{}
+	baseFound := false
+	overwrite := baseFirst
+	for _, root := range baseRoots {
+		cleaned := filepath.Clean(strings.TrimSpace(root))
+		if cleaned == "" || cleaned == "." || seen[cleaned] {
+			continue
+		}
+		seen[cleaned] = true
+		if cleaned == filepath.Clean(stagedDir) {
+			continue
+		}
+		_, found, err := mergeResourceTree(cleaned, stagedDir, overwrite)
+		if err != nil {
+			return fmt.Errorf("merge resource base %q: %w", cleaned, err)
+		}
+		if found {
+			baseFound = true
+			overwrite = false
+		}
+	}
+	if requireBase && !baseFound {
+		return errors.New("no base resource directory was merged")
+	}
+	return nil
+}
+
+func mergeResourceTree(baseRoot, stagedDir string, overwrite bool) (int, bool, error) {
 	baseResource := filepath.Join(baseRoot, "resource")
 	info, err := os.Stat(baseResource)
 	if err != nil || !info.IsDir() {
-		return
+		return 0, false, nil
 	}
 	targetResource := filepath.Join(stagedDir, "resource")
-	_ = filepath.WalkDir(baseResource, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil || entry.Type()&os.ModeSymlink != 0 {
+	copied := 0
+	walkErr := filepath.WalkDir(baseResource, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
 			return nil
 		}
 		relative, relErr := filepath.Rel(baseResource, path)
@@ -38,30 +75,80 @@ func (s *MaintenanceService) mergeResourceTree(baseRoot, stagedDir string) {
 		}
 		target := filepath.Join(targetResource, relative)
 		if entry.IsDir() {
-			_ = os.MkdirAll(target, 0o755)
-			return nil
+			return os.MkdirAll(target, 0o755)
 		}
 		if !entry.Type().IsRegular() {
 			return nil
 		}
 		if _, statErr := os.Stat(target); statErr == nil {
-			return nil
+			if !overwrite {
+				return nil
+			}
+			if removeErr := os.RemoveAll(target); removeErr != nil {
+				return removeErr
+			}
 		}
 		if mkErr := os.MkdirAll(filepath.Dir(target), 0o755); mkErr != nil {
-			return nil
+			return mkErr
 		}
+		temp, tempErr := os.CreateTemp(filepath.Dir(target), ".resource-merge-*")
+		if tempErr != nil {
+			return tempErr
+		}
+		tempPath := temp.Name()
+		removeTemp := true
+		defer func() {
+			if removeTemp {
+				_ = os.Remove(tempPath)
+			}
+		}()
 		source, openErr := os.Open(path)
 		if openErr != nil {
-			return nil
+			_ = temp.Close()
+			return openErr
 		}
-		output, createErr := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
-		if createErr != nil {
-			_ = source.Close()
-			return nil
+		_, copyErr := io.Copy(temp, source)
+		closeSourceErr := source.Close()
+		chmodErr := temp.Chmod(0o644)
+		closeTempErr := temp.Close()
+		if copyErr != nil {
+			return copyErr
 		}
-		_, _ = io.Copy(output, source)
-		_ = output.Close()
-		_ = source.Close()
+		if closeSourceErr != nil {
+			return closeSourceErr
+		}
+		if chmodErr != nil {
+			return chmodErr
+		}
+		if closeTempErr != nil {
+			return closeTempErr
+		}
+		if renameErr := os.Rename(tempPath, target); renameErr != nil {
+			return renameErr
+		}
+		removeTemp = false
+		copied++
 		return nil
 	})
+	return copied, true, walkErr
+}
+
+func writeResourceManifest(dir string, manifest ResourceVersionManifest) error {
+	data, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, resourceManifestFile), append(data, '\n'), 0o644)
+}
+
+func readResourceManifest(dir string) (ResourceVersionManifest, bool) {
+	data, err := os.ReadFile(filepath.Join(dir, resourceManifestFile))
+	if err != nil {
+		return ResourceVersionManifest{}, false
+	}
+	var manifest ResourceVersionManifest
+	if json.Unmarshal(data, &manifest) != nil {
+		return ResourceVersionManifest{}, false
+	}
+	return manifest, true
 }

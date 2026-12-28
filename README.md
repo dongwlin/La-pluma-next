@@ -57,7 +57,7 @@ docker run --rm \
   lpn-server resource install --dir /app/data/maa --force
 ```
 
-Core 与资源也可在服务启动后通过“配置 → 组件更新”的维护任务在线更新；成功后进程以退出码 75 退出，由 Docker/systemd 重启加载新版本。浏览器打开 [http://localhost:3055](http://localhost:3055)。
+Core 与资源也可在服务启动后通过“配置 → 组件更新”的维护任务在线更新；成功后服务在进程内重载 Core/资源，失败保留旧版本或进入 Core 不可用降级态，不重启进程。浏览器打开 [http://localhost:3055](http://localhost:3055)。
 
 本地开发需要 Node.js 24+、pnpm 12+、Go 1.26.10+ 与 ADB；真实任务还需要可用的 MaaCore 与资源目录（`LA_PLUMA_CORE_DIR`、`LA_PLUMA_RESOURCE_DIR`，或 `MAA_DATA_DIR` 下的默认位置）。安装依赖后在仓库根目录运行：
 

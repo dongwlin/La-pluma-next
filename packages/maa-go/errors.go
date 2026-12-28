@@ -21,6 +21,10 @@ var (
 	// operation; a new process is required.
 	ErrUnavailable = errors.New("maa: operation is unavailable in this process")
 
+	// ErrUnloadFailed reports that the native library could not be unloaded;
+	// the Core remains unusable for reload.
+	ErrUnloadFailed = errors.New("maa: native library unload failed")
+
 	// ErrUnsupported reports a missing platform or native capability.
 	ErrUnsupported = errors.New("maa: not supported")
 
@@ -56,6 +60,7 @@ const (
 	LoadOpen LoadOp = iota + 1
 	LoadLookup
 	LoadRegister
+	LoadCleanup
 )
 
 func (op LoadOp) String() string {
@@ -66,6 +71,8 @@ func (op LoadOp) String() string {
 		return "lookup"
 	case LoadRegister:
 		return "register"
+	case LoadCleanup:
+		return "cleanup"
 	default:
 		return fmt.Sprintf("LoadOp(%d)", uint8(op))
 	}

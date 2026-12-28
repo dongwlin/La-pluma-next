@@ -14,7 +14,7 @@
 
 - 连接/实例 PUT `/api/profiles/{id}` 合并 `connection`/`instanceOptions`，失败返回 problem+json；资源/维护配置 PUT `/api/config/maintenance` 使用 revision 乐观并发，遇 `config.revision_conflict` 自动重读重试（最多 3 次），凭据字段保存后只回显状态不回显明文。
 - 连接草稿保存失败在卡片内 `InlineAlert` + 带重试 action 的 error toast；自动保存成功与 superseded 静默；个人名片自动保存失败页内示错并提供重试，保存成功静默；预览保存失败提示 error 不改变已保存状态。
-- Core/资源更新并发返回 409 `maintenance.update_in_progress`；Job 失败显示错误并保留旧 active 指针；成功提示需由部署侧重启（退出码 75），诊断卡显示最近 Job 阶段/版本/时间。Core 渠道保存与组件更新互不假设同步完成。
+- Core/资源更新并发返回 409 `maintenance.update_in_progress`；Job 失败显示错误并保留旧 active 指针；成功提示在服务进程内完成重载，诊断卡显示最近 Job 阶段/版本/时间。Core 渠道保存与组件更新互不假设同步完成。
 - 设置页只提示预览状态，不在浏览器安装/启动/停止预览服务或 Agent；默认弱口令仍可签发实时票据，仅在服务端状态与启动日志中提示迁移。
 
 ## 验证边界
