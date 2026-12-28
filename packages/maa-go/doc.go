@@ -40,7 +40,9 @@
 // ID only proves that the submission was accepted. Operation.Wait associates
 // the completion by async_call_id; what is diagnostic only. Wait may be
 // repeated and called concurrently, and cancelling its context ends only that
-// wait.
+// wait. Connect requires an absolute ADBPath unless the Session was created
+// with TouchMode MacPlayTools or PlayTools, which ignores the ADB path and
+// accepts an empty value.
 //
 // # Errors
 //

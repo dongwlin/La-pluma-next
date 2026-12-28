@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/dongwlin/La-pluma-next/packages/maa-go/internal/validate"
 )
@@ -193,6 +194,17 @@ func validateConfig(cfg Config, limits Limits) error {
 		}
 	}
 	return nil
+}
+
+func sessionAllowsEmptyADBPath(opts SessionOptions) bool {
+	for _, opt := range opts.Options {
+		if opt.Key != InstanceOptionTouchMode {
+			continue
+		}
+		mode := strings.TrimSpace(opt.Value)
+		return strings.EqualFold(mode, "MacPlayTools") || strings.EqualFold(mode, "PlayTools")
+	}
+	return false
 }
 
 func validateSessionOptions(opts SessionOptions, limits Limits) error {

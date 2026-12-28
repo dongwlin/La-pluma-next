@@ -57,7 +57,8 @@ for event := range session.Events() {
 `CGO_ENABLED=0` 只描述 Go 构建方式，不表示 MaaCore 没有原生依赖：
 
 - 需要可用的 MaaCore 动态库绝对路径、一个包含 `resource/` 的安装根、
-  可写用户目录与 ADB 可执行文件。
+  可写用户目录与 ADB 可执行文件；`TouchMode=MacPlayTools`（PlayTools）
+  忽略 ADB 路径，`Session.Connect` 在该模式下接受空 `ADBPath`。
 - 发行包的依赖要与主库一起按原目录布局部署，只复制主库可能加载失败；
   Linux/macOS 的依赖按库内 `$ORIGIN`、`@loader_path`/`@rpath` 解析。
 - Linux 需要与发行包兼容的 glibc，不保证 musl；原生库与资源不由本仓库

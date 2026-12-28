@@ -297,7 +297,7 @@ func (c *Core) NewSession(opts SessionOptions) (*Session, error) {
 		return nil, err
 	}
 
-	s := newSession(c.table, c.limits)
+	s := newSession(c.table, c.limits, sessionAllowsEmptyADBPath(opts))
 	gen := native.InstallCallback(s.deliver)
 	s.gen = gen
 	funcs := c.table.Functions()

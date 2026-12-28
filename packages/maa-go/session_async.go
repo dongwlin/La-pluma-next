@@ -13,15 +13,23 @@ import (
 )
 
 // ConnectConfig is the input of Session.Connect. ADBPath must be an absolute
-// path; Address must be non-empty; an empty Config lets Core choose General.
+// path, except when the Session was created with TouchMode MacPlayTools (or
+// PlayTools), where Core ignores it and any string including empty is accepted;
+// Address must be non-empty; an empty Config lets Core choose General.
 type ConnectConfig struct {
 	ADBPath string
 	Address string
 	Config  string
 }
 
-func validateConnectConfig(cfg ConnectConfig, limits Limits) error {
-	if err := validate.Path("ConnectConfig.ADBPath", cfg.ADBPath, limits.MaxInputBytes); err != nil {
+func validateConnectConfig(cfg ConnectConfig, limits Limits, playTools bool) error {
+	var err error
+	if playTools {
+		err = validate.String("ConnectConfig.ADBPath", cfg.ADBPath, true, limits.MaxInputBytes)
+	} else {
+		err = validate.Path("ConnectConfig.ADBPath", cfg.ADBPath, limits.MaxInputBytes)
+	}
+	if err != nil {
 		return err
 	}
 	if err := validate.String("ConnectConfig.Address", cfg.Address, false, limits.MaxInputBytes); err != nil {
@@ -210,7 +218,7 @@ func (s *Session) submit(what string, check func() error, call func(handle uintp
 // Connect submits an asynchronous device connection.
 func (s *Session) Connect(cfg ConnectConfig) (*Operation, error) {
 	return s.submit("Connect", func() error {
-		return validateConnectConfig(cfg, s.limit)
+		return validateConnectConfig(cfg, s.limit, s.playTools)
 	}, func(handle uintptr) int32 {
 		adb, adbBuf := native.CString(cfg.ADBPath)
 		address, addressBuf := native.CString(cfg.Address)

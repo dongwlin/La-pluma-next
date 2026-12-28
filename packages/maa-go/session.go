@@ -44,13 +44,14 @@ type Session struct {
 	submitting bool
 
 	callbackGate bool
+	playTools    bool
 	callbackWG   sync.WaitGroup
 
 	seq  atomic.Uint64
 	lost atomic.Uint64
 }
 
-func newSession(table *native.APITable, limits Limits) *Session {
+func newSession(table *native.APITable, limits Limits, playTools bool) *Session {
 	events := make(chan Event, limits.MaxEventCount)
 	return &Session{
 		table:        table,
@@ -63,6 +64,7 @@ func newSession(table *native.APITable, limits Limits) *Session {
 		events:       events,
 		eventCh:      events,
 		pending:      make(map[AsyncID]*Operation),
+		playTools:    playTools,
 		callbackGate: true,
 	}
 }
