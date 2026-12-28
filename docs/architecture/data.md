@@ -29,7 +29,7 @@
 
 wire 内容未变的 `setDraft` 会被跳过（默认对 `encodeDraft` 结果做 JSON 比较）；页面从表单派生草稿不会造成重复提交。
 
-`commitDelayMs` 与 `localWriteDelayMs` 是两个独立时机：`commitDelayMs=0` 表示每次编辑立即入队，大于 0 表示提交去抖（三域均为 300ms，只提交最后一次）；`localWriteDelayMs` 默认 0，大于 0 时只写最后一次草稿（automation 为 250ms），协调器在提交、`flush`、`dispose` 或页面卸载前强制落盘。同一 key 的提交始终在一条 Promise 队列中串行；队列中迟到的旧快照在发起请求前即被丢弃，只有最新 revision 会真正写入。
+`commitDelayMs` 与 `localWriteDelayMs` 是两个独立时机：`commitDelayMs=0` 表示每次编辑立即入队，大于 0 表示提交去抖（各配置均为 300ms，只提交最后一次）；`localWriteDelayMs` 默认 0，大于 0 时只写最后一次草稿（automation 为 250ms），协调器在提交、`flush`、`dispose` 或页面卸载前强制落盘。同一 key 的提交始终在一条 Promise 队列中串行；队列中迟到的旧快照在发起请求前即被丢弃，只有最新 revision 会真正写入。
 
 ### 1.3 状态与 hooks
 
@@ -81,7 +81,7 @@ wire 内容未变的 `setDraft` 会被跳过（默认对 `encodeDraft` 结果做
 - **读取状态可观察**：`loadState` 从 `loading` 到 `ready`/`failed`；已有内存草稿时强制重读失败仍保持 `ready`。日常页只在 `ready` 渲染编辑器，`failed` 的重新加载走 `reload({ force: true })`。
 - 页面隐藏或卸载只清理 UI Effects，不取消协调器已接受的串行提交。
 
-### 1.6 三域适配边界
+### 1.6 配置适配边界
 
 更改加载、保存或重试行为时必须保持既有 key、格式与用户数据。
 
@@ -94,11 +94,12 @@ wire 内容未变的 `setDraft` 会被跳过（默认对 `encodeDraft` 结果做
 | 加载迁移 | `app`→`cli`；copilot raid `1`/`2`→`raid`/`both` | `advancedParams.reclamation.mode` 缺失或空值按当前主题补合法首项（沙洲遗闻 `1`、重启锚点 `16`），不单独触发保存 | 旧 task flow 参数补齐；旧本地键与旧 pending 标记迁入当前 profile |
 | 完整提交 | `saveUserConfig` | `saveUserConfig` | `PUT /execution-profiles`（带 `expectedRevision`，冲突时重读后重试一次） |
 
+- 通知配置同样使用该协调器：配置 key `notifications`、本地草稿 `notificationConfigDraft`、pending 键 `notificationConfigSyncPending`、300ms 提交去抖；`fetch` 为 `GET /api/notifications`，`commit` 为 `PUT /api/notifications`，wire 为完整配置并保留未知扩展字段。开关与选择等离散变更立即 `flush()`，文本输入去抖并在失焦、页面隐藏或卸载时冲刷；保存失败 toast 提供重试入口，保存成功静默，加载失败 toast 提供重新加载入口并在卡片内显示不可用提示。
 - wire 形状：combat 为 `{taskInputs, advancedParams, autoFormation, copilotSetExecutionMode, copilotSetSelections}`；roguelike 为 `{taskInputs, advancedParams}`；automation 为当前配置的 `taskFlow` 数组（去掉 `icon`/`paramFields`，保留旧字段），作为执行配置文档的一部分提交。
 - 服务端载荷只有不可恢复形状（非对象、task flow 非数组、条目缺 `id`、字段存在但类型不合法）才整份回退本地草稿；单条任务的可恢复字段缺失由归一化补齐，显式值与未知扩展字段原样保留。
 - automation 的 `fingerprint` 只比较 task flow；`commit` 读取最新执行配置文档，替换当前 profile 的 `taskFlow` 后按 `expectedRevision` 保存，保存成功用响应文档写回 `execution-profiles` Query。
 - 计划应用前 training 用当前 profile 调用 `settle([executionProfileTaskFlowConfigKey(profileId)])`（附带旧 `automation-tasks` pending 检查），仍有 pending 时拒绝覆盖；`automation-config` 失效到达后，页面先 `flush()` 再 `reload({force:true})`，`loaded` 采用服务端副本，`local-draft`/`stale` 保留本地并提示。
-- 通知由页面通过固定 id 的 `notify` 发送：automation 使用 `automation-config-save`，成功清除错误后关闭同 id toast；roguelike 使用 `roguelike-config-save`；combat 保留页内 `role="alert"`。协调器不直接写 `statusStore` 或通知器。
+- 通知由页面通过固定 id 的 `notify` 发送：automation 使用 `automation-config-save`，通知设置使用 `automation-notification-load`/`automation-notification-save`/`automation-notification-test`，成功清除错误后关闭同 id toast；roguelike 使用 `roguelike-config-save`；combat 保留页内 `role="alert"`。协调器不直接写 `statusStore` 或通知器。
 - 设置页 MAA connection 不属于该协调器；其读取令牌与草稿语义见[设置配置编辑与保存](../specs/domain/settings.md#配置编辑与保存)，自动保存由 `useAutoSave` 在 `ConfigDraftOwner` 上防抖与冲刷，不建立第二份草稿、revision 或保存队列。
 
 ## 2. Query 缓存
@@ -188,7 +189,6 @@ key 只放服务端资源身份：筛选/排序等影响响应的输入放 `para
 | 作业搜索 / 关卡目录 / 悖论搜索 | `['combat','copilot-search',...]`、`['combat','copilot-stages']`、`['combat','paradox-search',name]` | 显式搜索 `staleTime:0`；目录 30 分钟新鲜期，打开发现时按需读取 |
 | 单作业 / 作业集 / 作业集计划 | `['combat','copilot',id]`、`['combat','copilot-set',id]`、`['combat','copilot-set-plan',id,raid,profileId]` | 强制预览读 `staleTime:0`；计划读取带当前 profileId，进度按 profile/set 存服务端；重置进度后按 id 前缀失效 |
 | 活动 / schedule 投影 | `['automation','activity',profileId,clientType ?? 'profile']`、`['automation','schedule-execution',profileId]` | 活动不硬编码 `Official`，目前只由总览快照消费；活动载荷不含完成进度字段 |
-| 通知配置 | `['automation','notification-config']` | 30s 新鲜期，`retry:false`；保存成功用 `setQueryData` 写回 |
 | 完整快照 | `['dashboard','snapshot',profileId]` | `staleTime:0`、`gcTime:0`、`retry:false`；五路领域读取同样强制新鲜且不重试；持久化缓存记录 profileId，切换时清空 |
 | 预览服务状态 | `['device-mirror','webrtc-status']` | 保留 key，当前无独立观察者 |
 
@@ -370,4 +370,4 @@ Activity 隐藏会清理订阅 Effect，恢复时补发一次合成事件；真�
 
 ## 5. 改动核对
 
-配置通道、三域页面接线、Query 默认策略、Provider 重建、Activity 生命周期、失效映射与识别/队列/计划命令均在浏览器与真实链路中人工核对；传输层目前没有自动测试。完整检查使用仓库根目录的 `pnpm verify`。
+配置通道、各域页面接线、Query 默认策略、Provider 重建、Activity 生命周期、失效映射与识别/队列/计划命令均在浏览器与真实链路中人工核对；传输层目前没有自动测试。完整检查使用仓库根目录的 `pnpm verify`。

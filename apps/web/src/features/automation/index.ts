@@ -13,7 +13,6 @@ export {
 export { AUTOMATION_DOMAIN, automationKeys } from './model/queryKeys'
 export {
   activityQueryOptions,
-  notificationConfigQueryOptions,
   scheduleExecutionQueryOptions,
 } from './model/queries'
 export {

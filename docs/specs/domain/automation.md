@@ -14,7 +14,7 @@
 - `useAutomationExecution` 提交当前任务流执行：通过 `execution-profiles` 的 `executeProfileTaskFlow` 把任务流保存到当前 profile，查找/创建匹配的单 profile 计划并执行计划 Run（服务端编译周计划/每日一次/伪任务与 Fight 多关卡）；manual/其他入口仍经 `submitRunSteps` 提交 Step 列表。提交使用稳定幂等键防重复；活动 Run 身份由 `task-execution` 控制器持有，页面刷新/隐藏只恢复观察，不把 HTTP 返回或页面卸载当终态。
 - 计划卡显示 profile 对应的计划与定时（`GET /api/plans`、`PUT /api/plans/{id}/schedule`），活动状态来自 `GET /api/runs?state=active|terminal` 投影与 `task-execution` 快照；计划执行卡展示链 `profiles[]` 进度与终态 summary。调度触发与 cron 注册失败写 `lastError`，由计划/调度 API 读取；页面不直接注册 cron。
 - 执行结果卡按 Run 终态/step 结果生成 activities、errors、taskResults 与摘要；失败/跳过/停止分开计数，警告不当作失败；Run 终态是唯一完成信号。Run 终态成功/失败/中断由服务端按已启用通知渠道自动发送（停止不发送，计划链使用链摘要，终态去重一次），页面结果卡独立展示，不修改 Run 记录。
-- 通知配置页（`NotificationSettings`）读写 `/api/notifications`：渠道顺序固定 Feishu（`appId`/`appSecret`/`chatId` 或 `openId`/`msgType`/开关）在前、Telegram（`botToken`/`chatId`/开关）在后，保存完整配置并可对单渠道发送测试消息；未知扩展字段保留，凭据只存服务端且不日志回显。顶层与渠道开关同时启用时，Run 终态与计划链摘要自动发送通知；用户停止不发送，测试按钮仍可验证渠道配置。
+- 通知配置页（`NotificationSettings`）读写 `/api/notifications`：渠道顺序固定 Feishu（`appId`/`appSecret`/`chatId` 或 `openId`/`msgType`/开关）在前、Telegram（`botToken`/`chatId`/开关）在后，通过 `user-config` 协调器自动保存完整配置（开关与选择立即提交，文本输入 300ms 去抖并在失焦/页面隐藏时冲刷），无手动保存按钮与保存状态，卡片不保留启用顺序说明；保存失败 toast 提供重试入口，保存成功静默，加载失败 toast 提供重新加载入口。可对单渠道发送测试消息；未知扩展字段保留，凭据只存服务端且不日志回显。顶层与渠道开关同时启用时，Run 终态与计划链摘要自动发送通知；用户停止不发送，测试按钮仍可验证渠道配置。
 
 ## 活动与基建排班
 

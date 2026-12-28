@@ -32,7 +32,7 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 | 资源源（Git/本地/MirrorChyan、CDK、检查间隔） | 是 | 维护 `config/maintenance/document.resourceSource`；Git 固定使用系统 `git`，不再保留 `backend`/libgit2 字段（旧数据读取归一化移除），本地源路径须在服务端可见；CDK 支持明文/`{env}`/`{cmd}`/关闭，凭据只存服务端，不回显于日志/错误；MirrorChyan `checkInterval` 默认 600 秒，0 表示每次检查都执行 |
 | Core 更新渠道与组件更新 | 是 | `stable`/`beta`/`alpha` 或显式版本；支持手动检查更新与切换前取消；维护任务成功后在服务进程内重载 Core/资源；失败保留旧版本或进入 Core 不可用降级态 |
 | 自动更新 | 是 | 维护文档 `autoUpdate.enabled`、`updateCore`、`updateResource`、`warnOnFailure`；旧 `resourceSource.autoUpdate`/`warnOnUpdateFailure` 归一化迁移到前两项并移除旧字段；默认关闭；开启后调度器每 6 小时在无活动 Run/无维护任务时触发维护 Job：`updateCore=true` 更新 Core 并同步资源（与资源同时启用时只跑 Core，单飞不并发），仅 `updateResource=true` 时更新资源；MirrorChyan 资源源按 `checkInterval` 新鲜度跳过自动检查，手动检查/更新不受间隔限制；失败写 `lastError` 不重试，手动更新在存在活动 Run 时同样拒绝；`warnOnFailure=true` 时组件更新失败向已启用通知渠道发送失败通知（取消不算失败） |
-| 通知渠道 | 是 | 飞书（`feishu`）在前、Telegram（`telegram`）在后；可保存配置并向渠道发送测试消息；只做出站通知，不提供 Telegram Bot 入站命令；顶层与渠道开关同时启用时自动发送 Run 终态（成功/失败/中断，停止不发送）与计划链摘要通知，组件更新失败按 `autoUpdate.warnOnFailure` 发送 |
+| 通知渠道 | 是 | 飞书（`feishu`）在前、Telegram（`telegram`）在后；配置更改自动保存并可向渠道发送测试消息；只做出站通知，不提供 Telegram Bot 入站命令；顶层与渠道开关同时启用时自动发送 Run 终态（成功/失败/中断，停止不发送）与计划链摘要通知，组件更新失败按 `autoUpdate.warnOnFailure` 发送 |
 | 个人名片 | 是 | `/config/ui` 保存 `displayName`（默认空，空白时显示所选干员名称）、`operatorId`（默认 `char_002_amiya`，干员目录可用时校验存在，目录缺失/损坏时仅校验非空）与 `signature`（空白时回退默认台词“今天也请多指教”）；自动保存后侧栏名片立即刷新 |
 | 预览默认模式 | 是 | `/config/preview` 保存 `defaultMode`（`off`/`snapshot`/`live`，默认 `snapshot`）与 `snapshotIntervalSeconds`（1–60，默认 10）；浏览器本地 `preview-storage` 偏好优先 |
 
