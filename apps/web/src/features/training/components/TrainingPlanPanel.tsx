@@ -246,10 +246,16 @@ export default function TrainingPlanPanel({
             />
           </div>
         )}
-        <div className={`training-sync-status ${flowSync.status === 'failed' ? 'status-warning' : ''}`} role="status">
-          <div>{flowSync.status === 'failed' ? <><strong>队列已更新，任务流程同步失败</strong><p>{flowSync.error || '请重试同步，避免流程使用旧关卡。'}</p></> : flowSync.status === 'synced' ? <><strong>已同步到{flowSync.flowName}</strong><p>队列变更会自动同步智能养成关卡，删空后清理。</p></> : <p>尚未应用到{flowSync.flowName}。添加干员与预览不会修改流程。</p>}</div>
-          {flowSync.status === 'failed' && <Button variant="secondary" onClick={() => void onRetrySync()} disabled={busy || syncing} aria-busy={syncing || undefined}>{syncing ? <><LoaderCircle className="animate-spin" aria-hidden="true" />同步中</> : '重试同步'}</Button>}
-        </div>
+        {flowSync.status !== 'not_applied' && (
+          <div className={`training-sync-status ${flowSync.status === 'failed' ? 'status-warning' : ''}`} role="status">
+            <div>
+              {flowSync.status === 'failed'
+                ? <><strong>队列已更新，任务流程同步失败</strong><p>{flowSync.error || '请重试同步，避免流程使用旧关卡。'}</p></>
+                : <><strong>已同步到{flowSync.flowName}</strong><p>队列变更会自动同步智能养成关卡，删空后清理。</p></>}
+            </div>
+            {flowSync.status === 'failed' && <Button variant="secondary" onClick={() => void onRetrySync()} disabled={busy || syncing} aria-busy={syncing || undefined}>{syncing ? <><LoaderCircle className="animate-spin" aria-hidden="true" />同步中</> : '重试同步'}</Button>}
+          </div>
+        )}
       </CardContent>
     </Card>
   )
