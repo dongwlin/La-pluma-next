@@ -62,10 +62,6 @@ func loadWebBundle() *webBundle {
 
 func buildWebCSP(index []byte) string {
 	var scriptHashes, styleHashes []string
-	styleHashes = append(styleHashes,
-		"'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='",
-		"'sha256-StEaX+se6YS7pqjzrzMIA0KaX9zF/8zAhvQXZAe5epY='",
-	)
 	for _, match := range webInlineStylePattern.FindAllSubmatch(index, -1) {
 		styleHashes = append(styleHashes, cspHash(match[1]))
 	}
