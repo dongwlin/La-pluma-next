@@ -13,9 +13,9 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 | 状态 `MAA_STATE_DIR` | 同配置目录 | `$XDG_STATE_HOME/maa/`，缺省 `~/.local/state/maa/` | 同 Windows 数据目录 |
 
 - `LA_PLUMA_CORE_DIR` 指定 Core 动态库目录或文件；未设置时取 `MAA_DATA_DIR`；`LA_PLUMA_RESOURCE_DIR` 指定含 `resource/` 的资源根，未设置时跟随 Core 目录。在线更新使用 `<LA_PLUMA_DATA_DIR>/core-active.json` 与 `resource-active.json` 指向版本目录，显式环境变量作为无 active 指针时的回退。
-- 应用状态根目录 `LA_PLUMA_DATA_DIR` 默认相对当前工作目录的 `data/`（容器为 `/app/server/data`），包含 `state.db`、迁移备份/报告、日志、结果外置文件、配置与 reference 文件。运行期不再生成或写入 maa-cli `profiles/<uuid>.toml`；旧 TOML 仅作为迁移/导入的只读输入。
+- 应用状态根目录 `LA_PLUMA_DATA_DIR` 默认相对当前工作目录的 `data/`（容器为 `/app/server/data`），包含 `state.db`、迁移备份/报告、日志、结果外置文件、配置与 reference 文件。运行期不再生成或写入 maa-cli `profiles/<uuid>.toml`；旧 TOML 仅作为迁移/导入的只读输入（显式删除 profile 且 `deleteData=true` 时清理该 profile 的旧 TOML）。
 - 参考数据（`materials.json`、`material-formulas.json`、`operator-materials.json`、`penguin-drop-data.json`，以及可选 `StageActivityV2.json`）由部署侧放到 `LA_PLUMA_DATA_DIR`、其 `reference/` 或资源目录；镜像不内置、仓库不提供抓取脚本。缺失时养成与掉落相关页面为空或显示警告。
-- 图标与头像通过同源 `/game-assets/{kind}/{file}` 提供；显式 `LA_PLUMA_GAME_ASSET_DIR` 时读其 `item/`、`avatar/`（头像变体 `<id>_1.png`、`<id>_2.png`），否则读资源 `template/items` 与 `template/avatar`，并用资源 `item_table.json`/`item_index.json` 解析图标键。阿米娅升变形态 `char_1001_amiya2`、`char_1037_amiya3` 缺少独立头像文件时回退到 `char_002_amiya.png`。`/game-assets` 声明同源资源策略。
+- 图标与头像通过同源 `/game-assets/{kind}/{file}` 提供；显式 `LA_PLUMA_GAME_ASSET_DIR` 时读其 `item/`、`avatar/`（头像变体 `<id>_1.png`、`<id>_2.png`），否则读资源 `template/items` 与 `template/avatar`；两种来源都按资源 `gamedata/excel/item_table.json`（缺失或不可解析时回退 `item_index.json` 的 `icon`）双向解析 itemId 与 iconId 别名，未命中别名时仍按请求文件名直连。阿米娅升变形态 `char_1001_amiya2`、`char_1037_amiya3` 缺少独立头像文件时回退到 `char_002_amiya.png`，带 `_1`/`_2` 变体时保留变体后缀回退到对应 `char_002_amiya_1.png`/`char_002_amiya_2.png` 并最终回退基础头像；缺少变体文件时也可回退同 id 基础头像。`/game-assets` 声明同源资源策略。
 - 配置目录、Core/资源/资源资产/预览目录与 HTTPS 路径的相对值按服务端工作目录解析为绝对路径；`lpn-server core verify --dir/--resource`、`core install --dir` 与 `resource install --dir/--path` 的相对参数同样先归一为绝对路径。
 
 ## 执行配置与连接
@@ -33,7 +33,7 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 | Core 更新渠道与组件更新 | 是 | `stable`/`beta`/`alpha` 或显式版本；支持手动检查更新与切换前取消；维护任务成功后在服务进程内重载 Core/资源；失败保留旧版本或进入 Core 不可用降级态 |
 | 自动更新 | 是 | 维护文档 `autoUpdate.enabled`、`updateCore`、`updateResource`、`warnOnFailure`；旧 `resourceSource.autoUpdate`/`warnOnUpdateFailure` 归一化迁移到前两项并移除旧字段；默认关闭；开启后调度器每 6 小时在无活动 Run/无维护任务时触发维护 Job：`updateCore=true` 更新 Core 并同步资源（与资源同时启用时只跑 Core，单飞不并发），仅 `updateResource=true` 时更新资源；MirrorChyan 资源源按 `checkInterval` 新鲜度跳过自动检查，手动检查/更新不受间隔限制；失败写 `lastError` 不重试，手动更新在存在活动 Run 时同样拒绝；`warnOnFailure=true` 时组件更新失败向已启用通知渠道发送失败通知（取消不算失败） |
 | 通知渠道 | 是 | 飞书（`feishu`）在前、Telegram（`telegram`）在后；可保存配置并向渠道发送测试消息；只做出站通知，不提供 Telegram Bot 入站命令；顶层与渠道开关同时启用时自动发送 Run 终态（成功/失败/中断，停止不发送）与计划链摘要通知，组件更新失败按 `autoUpdate.warnOnFailure` 发送 |
-| 个人名片 | 是 | `/config/ui` 保存 `displayName`（默认空，空白时显示所选干员名称）、`operatorId`（默认 `char_002_amiya`，校验在只读干员目录）与 `signature`（空白时回退默认台词“今天也请多指教”）；自动保存后侧栏名片立即刷新 |
+| 个人名片 | 是 | `/config/ui` 保存 `displayName`（默认空，空白时显示所选干员名称）、`operatorId`（默认 `char_002_amiya`，干员目录可用时校验存在，目录缺失/损坏时仅校验非空）与 `signature`（空白时回退默认台词“今天也请多指教”）；自动保存后侧栏名片立即刷新 |
 | 预览默认模式 | 是 | `/config/preview` 保存 `defaultMode`（`off`/`snapshot`/`live`，默认 `snapshot`）与 `snapshotIntervalSeconds`（1–60，默认 10）；浏览器本地 `preview-storage` 偏好优先 |
 
 ## ADB 设备操作

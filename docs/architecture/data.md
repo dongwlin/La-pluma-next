@@ -175,7 +175,7 @@ key 只放服务端资源身份：筛选/排序等影响响应的输入放 `para
 | 执行配置文档 `executionProfilesQueryOptions()` | `['execution-profiles','document']` | 全局唯一，顶栏切换器、自动化与设置页共用；写成功后 `setQueryData` 权威文档 |
 | 仓库 `depotQueryOptions(profileId)` | `['game-data','depot',profileId]` | 默认；保留 `null` 空快照；无当前配置时不启用 |
 | 持有干员 `operBoxQueryOptions(profileId)` | `['game-data','operbox',profileId]` | 默认；保留 `null`；可带识别目录与 `recognition` 概要 |
-| 干员目录 `operatorCatalogQueryOptions(profileId)` / `...WithSourceQueryOptions(profileId)` | `['game-data','catalog',profileId]` | 共用 key，值为 `{operators,source}`；远端失败或为空回退同一 profile 的 operbox 快照 `allOpers`，快照未命中才单次 `fetchQuery`（`retry:false`） |
+| 干员目录 `operatorCatalogQueryOptions(profileId)` / `...WithSourceQueryOptions(profileId)` | `['game-data','catalog',profileId]` | 共用 key，值为 `{operators,source}`；远端失败或为空回退同一 profile 的 operbox 快照 `allOpers`，快照未命中才单次 `fetchQuery`（`retry:false`）；服务端目录来自资源 `battle_data.json`，缺失/损坏时不伪造内置目录，资源重载后缓存失效 |
 | 掉落 `dropStatisticsQueryOptions(profileId, days)` | `['statistics','drops',profileId,days]` | `placeholderData` 只复用同一 profile 的旧值；切换 profile 立即回到加载态 |
 | 今日掉落 / 今日开放关卡 | `['statistics','today-drops',profileId]`、`['statistics','open-stages',profileId]` | 默认；总览协调读取时强制新鲜且不重试 |
 | 队列 `trainingQueueQueryOptions(profileId)` | `['training','queue',profileId]` | 默认；计划所有者的权威重读用 `staleTime:0` |
@@ -187,7 +187,7 @@ key 只放服务端资源身份：筛选/排序等影响响应的输入放 `para
 | 版本 | `['settings','version']` | 默认 |
 | 作业搜索 / 关卡目录 / 悖论搜索 | `['combat','copilot-search',...]`、`['combat','copilot-stages']`、`['combat','paradox-search',name]` | 显式搜索 `staleTime:0`；目录 30 分钟新鲜期，打开发现时按需读取 |
 | 单作业 / 作业集 / 作业集计划 | `['combat','copilot',id]`、`['combat','copilot-set',id]`、`['combat','copilot-set-plan',id,raid,profileId]` | 强制预览读 `staleTime:0`；计划读取带当前 profileId，进度按 profile/set 存服务端；重置进度后按 id 前缀失效 |
-| 活动 / schedule 投影 | `['automation','activity',profileId,clientType ?? 'profile']`、`['automation','schedule-execution',profileId]` | 活动不硬编码 `Official`，目前只由总览快照消费 |
+| 活动 / schedule 投影 | `['automation','activity',profileId,clientType ?? 'profile']`、`['automation','schedule-execution',profileId]` | 活动不硬编码 `Official`，目前只由总览快照消费；活动载荷不含完成进度字段 |
 | 通知配置 | `['automation','notification-config']` | 30s 新鲜期，`retry:false`；保存成功用 `setQueryData` 写回 |
 | 完整快照 | `['dashboard','snapshot',profileId]` | `staleTime:0`、`gcTime:0`、`retry:false`；五路领域读取同样强制新鲜且不重试；持久化缓存记录 profileId，切换时清空 |
 | 预览服务状态 | `['device-mirror','webrtc-status']` | 保留 key，当前无独立观察者 |
@@ -271,7 +271,7 @@ const resourceQueryOptions = (profileId: string) => queryOptions({
 
 | 域 | 端点 | 载荷校验要点 |
 | --- | --- | --- |
-| game-data | `GET /api/data/depot?profileId=`、`/operbox?profileId=`、`/operators` | 快照在无数据时适配为 `null` 或 `items`/`data` 对象；`allOpers`、`operTotal`、`recognition` 可选；目录为数组且全局 |
+| game-data | `GET /api/data/depot?profileId=`、`/operbox?profileId=`、`/operators` | 快照在无数据时适配为 `null` 或 `items`/`data` 对象；`allOpers`、`operTotal`、`recognition` 可选；目录为数组且全局，缺失/损坏时为空数组并回退 OperBox 快照或空态 |
 | statistics | `GET /api/data/drops?profileId=&from=&to=`、`/drops/stats?groupBy=&from=&to=&profileId=`、`/stages/open?profileId=` | 今日按开放关卡返回的 gameDate 查询；统计适配 `total` 四数值、`items`/`stages`、`dailyTrend`；开放关卡为 `open`/`closed` 数组 |
 | training | `GET /api/training/operators?status=&profileId=`、`/training/queue?profileId=` | 前者为 `operators` 数组与 `recognition`；后者为 `queue` 数组与 `revision`/`flowSync` |
 | automation | `GET /api/data/activity?profileId=`、`/api/runs?state=active|terminal` | 活动适配 `status`/`clientType`/`available`/`message`/`stages`/`failure`；调度执行投影由活动/终态 Run 派生 |

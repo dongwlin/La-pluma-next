@@ -19,10 +19,10 @@
 
 ## 文件、参考数据与资产
 
-- `adapters/files.ReferenceStore` 按 `LA_PLUMA_DATA_DIR`（含 `reference/`）与资源目录（`resource/` 与其根）的顺序读取 `materials.json`、`material-formulas.json`、`operator-materials.json`、`penguin-drop-data.json`、`StageActivityV2.json`；资源读取同时使用 `item_index.json`、`item_table.json`、`stages.json` 与服务端资源覆盖顺序。缺失不报错到阻断服务，对应页面显示空/不可用。
+- `adapters/files.ReferenceStore` 按 `LA_PLUMA_DATA_DIR`（含 `reference/`）与资源目录（`resource/` 与其根）的顺序读取 `materials.json`、`material-formulas.json`、`operator-materials.json`、`penguin-drop-data.json`、`StageActivityV2.json`；资源读取同时使用 `item_index.json`、`item_table.json`、`stages.json`、`battle_data.json` 与服务端资源覆盖顺序。缺失不报错到阻断服务，对应页面显示空/不可用；干员目录缺失/损坏时不返回内置伪目录，资源重载后 `AssetService` 目录缓存失效。
 - Copilot 作业文件经 `POST /api/copilots/import` 写入受管目录（2 MiB 上限，解析非空 `stage_name`），导入文件与内部错误不回显敏感路径；取消、清空不会删除磁盘导入文件。
-- 基建排班 JSON 位于 `MAA_CONFIG_DIR/infrast/`，路径解析用 `realpath` + 目录边界，拒绝 `..`、非 `.json` 与符号链接逃逸；保存走临时文件原子替换，未知扩展字段保留。
-- `LA_PLUMA_GAME_ASSET_DIR` 或资源 `template/` 提供 `/game-assets/item/*`、`/game-assets/avatar/*` 只读同源资产，声明 `Cross-Origin-Resource-Policy: same-origin`。
+- 基建排班 JSON 位于 `MAA_CONFIG_DIR/infrast/`，路径解析用 `realpath` + 目录边界（`infrast` 根目录 realpath 也须位于 MAA 配置目录内），拒绝 `..`、非 `.json` 与符号链接逃逸；保存走临时文件原子替换，未知扩展字段保留。
+- `LA_PLUMA_GAME_ASSET_DIR` 或资源 `template/` 提供 `/game-assets/item/*`、`/game-assets/avatar/*` 只读同源资产，声明 `Cross-Origin-Resource-Policy: same-origin`；物品图标按 `item_table.json`（回退 `item_index.json`）在 itemId/iconId 间双向解析别名，头像支持升变形态与 `_1`/`_2` 变体回退。
 
 ## PRTS 作业站
 

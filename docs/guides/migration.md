@@ -31,7 +31,7 @@
 | 旧 `agent-runs.json` 活动/终态 Run | 迁入 `state.db` 的 `runs`/`run_events`；活动 Run 在迁移/恢复时转 `interrupted`，不自动续跑；旧 `(operationId, idempotencyKey)` 仅保留审计用途，新幂等作用域不复用旧键 |
 | `user-configs/execution-profiles.json` / 旧 `automation-tasks.json` | profiles/plans/plan_profiles/plan_schedules 行；taskFlow 归一；`automation-tasks.json` 仅在无 execution-profiles 文档时生成合成 profile/plan；非 UUID 的旧 MAA profile 需经 `POST /api/profiles/import` 显式导入 |
 | `user-configs/notification.json`、`auto-update.json`、`cli.toml` 维护设置、`combat-tasks.json`、`roguelike-tasks.json`、`ui` | 分别迁入 settings 的 notifications/maintenance/ui；旧凭据保留在设置文档中，日志/诊断不回显 |
-| `user-configs/training-queue.json` 与旧 `depot.json`/`operbox.json`/掉落记录等账户数据 | 养成队列迁入 settings `training`，识别快照与掉落迁入 `recognition_snapshots`、`drop_records`；旧文件只读保留，损坏逐条 quarantined/recovery |
+| `user-configs/training-queue.json` 与旧 `depot.json`/`operbox.json`/掉落记录等账户数据 | 养成队列迁入 settings `training`，识别快照与掉落迁入 `recognition_snapshots`、`drop_records`；旧文件只读保留，损坏逐条 quarantined/recovery；旧 `activity-copilot-progress.json` 不迁移、不导入 `copilot_progress`，只随旧文件只读归档 |
 | `execution-profiles.json` 的 profile 数据目录 `/app/server/data/profiles/<uuid>/` | 保留为账户文件与迁移输入；旧 maa-cli profile TOML 只读迁移输入，新运行期不再生成/写入 TOML |
 | 参考数据（materials/operator-materials/material-formulas/penguin-drop-data） | 不随镜像发布；由部署侧放入数据目录或资源目录，缺失只警告 |
 | 旧日志与预览缓存 | 诊断/可重建数据；新服务日志写 `<LA_PLUMA_DATA_DIR>/logs`，旧日志不自动迁移 |
