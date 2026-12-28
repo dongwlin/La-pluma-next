@@ -12,14 +12,10 @@ import { setupAutoUpdate } from '../api'
 import type { AutoUpdateConfig } from '../types'
 import {
   DEFAULT_AUTO_UPDATE_CONFIG,
-  isValidUpdateTime,
   normalizeAutoUpdateConfig,
 } from './configNormalization'
 
 export const AUTO_UPDATE_STORAGE_KEY = 'autoUpdateConfig'
-
-export const INVALID_UPDATE_TIME_MESSAGE =
-  '更新时间格式无效，请输入 00:00 到 23:59 之间的时间'
 
 export interface AutoUpdateFeedback {
   readonly type: 'success' | 'error' | 'warning'
@@ -44,7 +40,6 @@ export type AutoUpdateSaveStatus =
   | 'saved'
   | 'superseded'
   | 'failed'
-  | 'invalid'
   | 'ignored'
 
 export interface AutoUpdateSaveOutcome {
@@ -193,9 +188,9 @@ export class AutoUpdateConfigOwner {
     const next = { ...this.state.draft, ...patch }
     if (
       next.enabled === this.state.draft.enabled
-      && next.time === this.state.draft.time
       && next.updateCore === this.state.draft.updateCore
-      && next.updateCli === this.state.draft.updateCli
+      && next.updateResource === this.state.draft.updateResource
+      && next.warnOnFailure === this.state.draft.warnOnFailure
     ) return
     this.touched = true
     this.revision += 1
@@ -221,9 +216,6 @@ export class AutoUpdateConfigOwner {
     }
 
     const config = { ...this.state.draft }
-    if (config.enabled && !isValidUpdateTime(config.time)) {
-      return this.finish('invalid', { type: 'error', message: INVALID_UPDATE_TIME_MESSAGE })
-    }
 
     const savedRevision = this.revision
     this.state = {
@@ -250,7 +242,7 @@ export class AutoUpdateConfigOwner {
       if (schedulerSucceeded) {
         if (savedRevision === this.revision) {
           const message = config.enabled
-            ? `自动更新已启用，每天 ${config.time} 执行`
+            ? '自动更新已启用（每 6 小时检查一次）'
             : '自动更新已禁用'
           this.writeLocal(JSON.stringify(config))
           // 已确认的保存使此前的读取令牌失效，并允许下一次显式读取采用

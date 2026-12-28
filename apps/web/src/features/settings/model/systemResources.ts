@@ -4,7 +4,7 @@ import {
   isRecord,
   unwrapApiResponse,
 } from '@/shared/api'
-import { getConfigDir, getVersion } from '../api'
+import { getVersion } from '../api'
 import { settingsKeys } from './queryKeys'
 import {
   CLI_UPDATE_CHANNELS,
@@ -29,6 +29,7 @@ export interface MaaVersionInfo {
   core: string
   raw: string
   resource?: MaaResourceInfo
+  resourceActive?: { version: string }
   updateChannels?: UpdateChannels
 }
 
@@ -57,6 +58,11 @@ const normalizeResourceInfo = (value: unknown): MaaResourceInfo | undefined => {
   }
 }
 
+const normalizeResourceActive = (value: unknown): { version: string } | undefined => {
+  if (!isRecord(value) || typeof value.version !== 'string' || !value.version.trim()) return undefined
+  return { version: value.version }
+}
+
 const normalizeUpdateChannels = (value: unknown): UpdateChannels | undefined => {
   if (!isRecord(value)) return undefined
   const core = typeof value.core === 'string'
@@ -79,27 +85,16 @@ export const normalizeMaaVersionInfo = (value: unknown): MaaVersionInfo | null =
   }
 
   const resource = normalizeResourceInfo(value.resource)
+  const resourceActive = normalizeResourceActive(value.resourceActive)
   const updateChannels = normalizeUpdateChannels(value.updateChannels)
   return {
     cli: value.cli,
     core: value.core,
     raw: value.raw,
     ...(resource ? { resource } : {}),
+    ...(resourceActive ? { resourceActive } : {}),
     ...(updateChannels ? { updateChannels } : {}),
   }
-}
-
-/**
- * 兼容服务端当前的 `{ path }` 与旧的纯字符串；空白路径视为不可用。
- */
-export const normalizeConfigDirectoryPath = (value: unknown): string | null => {
-  if (typeof value === 'string') {
-    return value.trim() ? value : null
-  }
-  if (isRecord(value) && typeof value.path === 'string' && value.path.trim()) {
-    return value.path
-  }
-  return null
 }
 
 export const versionQueryOptions = () => queryOptions({
@@ -108,14 +103,5 @@ export const versionQueryOptions = () => queryOptions({
     const info = normalizeMaaVersionInfo(unwrapApiResponse(await getVersion(signal)))
     if (!info) throw describeContractFailure('版本信息格式不正确')
     return info
-  },
-})
-
-export const configDirectoryQueryOptions = () => queryOptions({
-  queryKey: settingsKeys.query('config-directory'),
-  queryFn: async ({ signal }): Promise<string> => {
-    const path = normalizeConfigDirectoryPath(unwrapApiResponse(await getConfigDir(signal)))
-    if (!path) throw describeContractFailure('配置目录格式不正确')
-    return path
   },
 })

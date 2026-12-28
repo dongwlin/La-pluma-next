@@ -1,6 +1,7 @@
 import type { AgentRun, RunState } from '@/features/task-execution'
 import { isActiveRunState } from '@/features/task-execution'
 import type { CopilotRaid } from '../types'
+import { readCopilotRunMeta, type CopilotRunMeta } from './runMetadata'
 
 export type CopilotSetItemStatus = 'pending' | 'running' | 'success' | 'failed' | 'skipped' | 'stopped'
 
@@ -162,8 +163,105 @@ function traceStatuses(entries: CopilotSetEntryProjection[], status: CopilotSetI
  * 活动期读 `progress`，终态读 `result.summary`；两者缺失时返回结构完整但为空的结果，
  * 不把“看不到进度”解释成完成。
  */
+
+function mapNewItemStatus(status: unknown): CopilotSetItemStatus {
+  switch (status) {
+    case 'observed': return 'success'
+    case 'unverified': return 'success'
+    case 'loaded': return 'running'
+    case 'failed': return 'failed'
+    case 'stopped': return 'stopped'
+    case 'not_started': return 'pending'
+    default: return 'pending'
+  }
+}
+
+function mapStepTaskStatus(status: unknown): CopilotSetItemStatus {
+  switch (status) {
+    case 'success': return 'success'
+    case 'failed': return 'failed'
+    case 'skipped': return 'skipped'
+    case 'stopped': return 'stopped'
+    case 'running': return 'running'
+    default: return 'pending'
+  }
+}
+
+function readNewSetProjection(run: AgentRun, meta: CopilotRunMeta & { kind: 'set' }): CopilotSetRunProjection {
+  const progress = asRecord(run.progress)
+  const result = asRecord(run.result)
+  const summary = asRecord(result?.summary)
+  const copilot = asRecord(progress?.copilot)
+  const items = Array.isArray(copilot?.items)
+    ? copilot!.items.filter((item): item is Record<string, unknown> => asRecord(item) !== null)
+    : []
+  const stepResults = Array.isArray(progress?.taskResults) ? progress!.taskResults : []
+  const metaEntries = Array.isArray(meta.entries) ? meta.entries : []
+  const entries: CopilotSetEntryProjection[] = metaEntries.map((metaEntry, position) => {
+    const item = items.find(entry => (asNumber(entry.stepIndex) ?? position) === position) ?? null
+    const stepResult = asRecord(stepResults[position]) ?? null
+    const status = item
+      ? mapNewItemStatus(item.status)
+      : mapStepTaskStatus(stepResult?.status)
+    return {
+      key: metaEntry.key ?? null,
+      itemIndex: metaEntry.itemIndex ?? null,
+      copilotId: metaEntry.copilotId ?? null,
+      stage: asText(item?.stage) ?? metaEntry.stage ?? null,
+      mode: metaEntry.mode ?? null,
+      status,
+      ...(asText(item?.error) ? { error: asText(item?.error) as string } : {}),
+    }
+  })
+  const itemStatuses = foldItemStatuses(entries)
+  const currentRaw = copilot && asNumber(copilot.currentItem)
+  const currentRawRecord = currentRaw !== null && items[currentRaw] ? items[currentRaw] : null
+  const currentIndex = currentRawRecord ? asNumber(currentRawRecord.stepIndex) : null
+  const runningEntry = entries.find(entry => entry.status === 'running') ?? null
+  const currentEntry = currentIndex !== null
+    ? entries.find((_, position) => position === currentIndex) ?? null
+    : runningEntry
+  const isWaiting = run.state === 'waiting'
+  const nextMeta = isWaiting ? entries.find(entry => entry.status === 'pending') ?? null : null
+  const isActive = isActiveRunState(run.state)
+  const failures = entries
+    .filter(entry => entry.status === 'failed')
+    .map(entry => ({ itemIndex: entry.itemIndex, stage: entry.stage, error: entry.error || '未知错误' }))
+  const counts = (status: CopilotSetItemStatus) => entries.filter(entry => entry.status === status).length
+  return {
+    runId: run.runId,
+    state: run.state,
+    isActive,
+    setId: meta.setId ?? null,
+    name: meta.name ?? null,
+    mode: meta.mode ?? null,
+    raid: normalizeRaid(meta.raid ?? null),
+    phase: isWaiting ? 'waiting_for_next' : 'running',
+    isWaiting,
+    waitingForNext: isWaiting || nextMeta !== null,
+    currentItemIndex: currentEntry?.itemIndex ?? null,
+    nextEntry: nextMeta,
+    entries,
+    itemStatuses,
+    itemCount: new Set(entries.map(entry => entry.itemIndex).filter((index): index is number => index !== null)).size,
+    totalCount: entries.length,
+    queuedCount: entries.length,
+    attemptedCount: entries.filter(entry => entry.status !== 'pending' && entry.status !== 'skipped').length,
+    successCount: counts('success'),
+    failedCount: counts('failed'),
+    skippedCount: counts('skipped'),
+    stoppedCount: counts('stopped'),
+    pendingCount: counts('pending'),
+    failures,
+    summaryErrors: readSummaryErrors(summary?.errors),
+  }
+}
+
 export function readCopilotSetRunProjection(run: AgentRun | null): CopilotSetRunProjection | null {
-  if (!run || run.operationId !== 'run_copilot_set') return null
+  if (!run) return null
+  const meta = readCopilotRunMeta(run.runId)
+  if (meta && meta.kind === 'set') return readNewSetProjection(run, meta as CopilotRunMeta & { kind: 'set' })
+  if (run.operationId !== 'run_copilot_set') return null
 
   const progress = asRecord(run.progress)
   const result = asRecord(run.result)

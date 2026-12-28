@@ -43,6 +43,7 @@ export interface ConfigFieldSelectProps {
   items: ReadonlyArray<{ value: string; label: string }>
   value: string
   hint?: string
+  ariaLabel?: string
   disabled?: boolean
   className?: string
   onValueChange: (value: string) => void
@@ -54,6 +55,7 @@ export function ConfigFieldSelect({
   items,
   value,
   hint,
+  ariaLabel,
   disabled,
   className,
   onValueChange,
@@ -71,7 +73,7 @@ export function ConfigFieldSelect({
         onValueChange={(next, details) => { if (details.reason === 'none' || next === null) return; onValueChange(next) }}
         disabled={disabled}
       >
-        <SelectTrigger id={id} aria-describedby={hint ? hintId : undefined} className={controlClassName}>
+        <SelectTrigger id={id} aria-label={ariaLabel} aria-describedby={hint ? hintId : undefined} className={controlClassName}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

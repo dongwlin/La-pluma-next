@@ -3,7 +3,6 @@ import type { ApiResponse } from './types/api'
 
 export { parseJsonResponse } from './apiResponse'
 
-/** 始终使用当前页面同源地址：开发由 Vite proxy 转发 /api，生产由 Express 同源服务前端和 API。 */
 const getApiBaseUrl = (): string => {
   return `${window.location.origin}/api`
 }
@@ -71,11 +70,12 @@ if (typeof window !== 'undefined') {
 
 const getAuthHeaders = (): Record<string, string> => {
   const token = getAuthToken()
-  return token ? { Authorization: `Bearer ${token}`, 'X-La-Pluma-Token': token } : {}
+  return token ? { Authorization: `Bearer ${token}` } : {}
 }
 
 export const fetchWithAuth = async (input: RequestInfo | URL, init: RequestInit = {}) => {
-  const headers = new Headers(init.headers || {})
+  const headers = new Headers(input instanceof Request ? input.headers : undefined)
+  new Headers(init.headers || {}).forEach((value, key) => headers.set(key, value))
   Object.entries(getAuthHeaders()).forEach(([key, value]) => headers.set(key, value))
 
   try {

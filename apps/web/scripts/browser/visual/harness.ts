@@ -5,6 +5,7 @@ import {
   apiFixtures,
   FIXED_NOW,
   installPlaceholderAssetRoutes,
+  PLACEHOLDER_PNG_BASE64,
   type ApiFixture,
 } from './fixtures'
 
@@ -77,9 +78,11 @@ const MOTION_FREEZE_SCRIPT = `
   })()
 `
 
-function matchFixture(method: string, pathname: string, fixtures: ApiFixture[]): ApiFixture['payload'] | undefined {
+function matchFixture(method: string, url: URL, fixtures: ApiFixture[]): ApiFixture['payload'] | undefined {
+  const pathname = url.pathname.replace(/^\/api/, '') || '/'
   for (const fixture of fixtures) {
     if ((fixture.method ?? 'GET') !== method) continue
+    if (fixture.query && Object.entries(fixture.query).some(([key, value]) => url.searchParams.get(key) !== value)) continue
     const pattern = fixture.path.split('/').filter(Boolean)
     const actual = pathname.split('/').filter(Boolean)
     if (pattern.length !== actual.length) continue
@@ -106,25 +109,23 @@ export async function installDeterministicEnvironment(
 
   await installPlaceholderAssetRoutes(page)
 
-  let deviceStatsCalls = 0
   await page.route('**/api/**', async (route: Route) => {
     const request = route.request()
     const url = new URL(request.url())
     const pathname = url.pathname.replace(/^\/api/, '') || '/'
-    const payload = matchFixture(request.method(), pathname, fixtures)
-    if (payload === undefined) {
-      unmatchedApiCalls.push(`${request.method()} /api${pathname}`)
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true }) })
+    if (pathname === '/device/screenshot') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'image/png',
+        body: Buffer.from(PLACEHOLDER_PNG_BASE64, 'base64'),
+      })
       return
     }
-    // 温度历史随每次轮询累积（5s 间隔）：只应答挂载后的首次请求，
-    // 后续请求 abort（组件 catch 后保留既有样本），截图不受真实耗时影响。
-    if (pathname === '/agent/device-stats') {
-      deviceStatsCalls += 1
-      if (deviceStatsCalls > 1) {
-        await route.abort()
-        return
-      }
+    const payload = matchFixture(request.method(), url, fixtures)
+    if (payload === undefined) {
+      unmatchedApiCalls.push(`${request.method()} /api${pathname}${url.search}`)
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) })
+      return
     }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload) })
   })

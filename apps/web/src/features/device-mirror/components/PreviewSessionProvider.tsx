@@ -4,6 +4,7 @@ import { PreviewSessionContext } from '../hooks/previewSessionContext'
 import { usePreviewSessionOwner } from '../hooks/usePreviewSessionOwner'
 import { usePreviewSnapshotOwner } from '../hooks/usePreviewSnapshotOwner'
 import { usePreviewInfrastructure } from '../hooks/usePreviewInfrastructure'
+import { usePreviewStore } from '../store/previewStore'
 
 /** Keeps media and snapshot sampling alive while workspace views change. */
 export function PreviewSessionProvider({ children }: { children: ReactNode }) {
@@ -22,7 +23,20 @@ export function PreviewSessionProvider({ children }: { children: ReactNode }) {
     startInfrastructure: infrastructure.start,
     cancelInfrastructure: infrastructure.cancel,
   })
-  const snapshot = usePreviewSnapshotOwner(isAvailable)
+  const snapshotIntervalSeconds = infrastructure.view.infrastructureStatus?.snapshotIntervalSeconds ?? 10
+  const snapshot = usePreviewSnapshotOwner(isAvailable, snapshotIntervalSeconds)
+
+  useEffect(() => {
+    const status = infrastructure.view.infrastructureStatus
+    if (!status) return
+    let hasLocal = false
+    try { hasLocal = window.localStorage.getItem('preview-storage') !== null } catch { hasLocal = false }
+    if (hasLocal) return
+    const mode = status.defaultMode
+    if (mode === 'off' || mode === 'snapshot' || mode === 'live') {
+      usePreviewStore.getState().setMode(mode)
+    }
+  }, [infrastructure.view.infrastructureStatus])
   const mediaStream = session.mediaStream
 
   useEffect(() => {

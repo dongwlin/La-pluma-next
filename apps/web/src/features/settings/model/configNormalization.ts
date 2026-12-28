@@ -4,12 +4,20 @@
 import { isRecord } from '@/shared/api'
 import {
   MAA_CONNECTION_PRESETS,
+  MAA_RUNTIME_STOPS,
+  MAA_RUNTIME_STARTS,
   MAA_TOUCH_MODES,
+  PREVIEW_MODES,
   type AutoUpdateConfig,
   type MaaConnectionConfig,
   type MaaConnectionPreset,
   type MaaInstanceOptions,
+  type MaaRuntimeStart,
+  type MaaRuntimeStop,
   type MaaTouchMode,
+  type OperatorIdentityDraft,
+  type PreviewConfigDraft,
+  type PreviewMode,
 } from '../types'
 
 export const DEFAULT_CONNECTION_CONFIG: MaaConnectionConfig = {
@@ -17,6 +25,8 @@ export const DEFAULT_CONNECTION_CONFIG: MaaConnectionConfig = {
   address: '127.0.0.1:16384',
   config: 'CompatMac',
   preset: 'ADB',
+  runtime_stop: 'never',
+  runtime_start: 'auto',
   auto_reconnect: true,
 }
 
@@ -29,9 +39,20 @@ export const DEFAULT_INSTANCE_OPTIONS: MaaInstanceOptions = {
 
 export const DEFAULT_AUTO_UPDATE_CONFIG: AutoUpdateConfig = {
   enabled: false,
-  time: '04:00',
   updateCore: true,
-  updateCli: true,
+  updateResource: false,
+  warnOnFailure: false,
+}
+
+export const DEFAULT_OPERATOR_IDENTITY: OperatorIdentityDraft = {
+  displayName: '',
+  operatorId: 'char_002_amiya',
+  signature: '',
+}
+
+export const DEFAULT_PREVIEW_CONFIG: PreviewConfigDraft = {
+  defaultMode: 'snapshot',
+  snapshotIntervalSeconds: 10,
 }
 
 export const isMaaConnectionPreset = (value: unknown): value is MaaConnectionPreset => (
@@ -40,6 +61,18 @@ export const isMaaConnectionPreset = (value: unknown): value is MaaConnectionPre
 
 export const isMaaTouchMode = (value: unknown): value is MaaTouchMode => (
   typeof value === 'string' && (MAA_TOUCH_MODES as readonly string[]).includes(value)
+)
+
+export const isMaaRuntimeStop = (value: unknown): value is MaaRuntimeStop => (
+  typeof value === 'string' && (MAA_RUNTIME_STOPS as readonly string[]).includes(value)
+)
+
+export const isMaaRuntimeStart = (value: unknown): value is MaaRuntimeStart => (
+  typeof value === 'string' && (MAA_RUNTIME_STARTS as readonly string[]).includes(value)
+)
+
+export const isPreviewMode = (value: unknown): value is PreviewMode => (
+  typeof value === 'string' && (PREVIEW_MODES as readonly string[]).includes(value)
 )
 
 /**
@@ -58,6 +91,12 @@ export const normalizeConnectionConfig = (value: unknown): MaaConnectionConfig |
     address: typeof value.address === 'string' ? value.address : DEFAULT_CONNECTION_CONFIG.address,
     config: typeof value.config === 'string' ? value.config : DEFAULT_CONNECTION_CONFIG.config,
     preset: isMaaConnectionPreset(value.preset) ? value.preset : DEFAULT_CONNECTION_CONFIG.preset,
+    runtime_stop: isMaaRuntimeStop(value.runtime_stop)
+      ? value.runtime_stop
+      : DEFAULT_CONNECTION_CONFIG.runtime_stop,
+    runtime_start: isMaaRuntimeStart(value.runtime_start)
+      ? value.runtime_start
+      : DEFAULT_CONNECTION_CONFIG.runtime_start,
     auto_reconnect: typeof value.auto_reconnect === 'boolean'
       ? value.auto_reconnect
       : DEFAULT_CONNECTION_CONFIG.auto_reconnect,
@@ -95,15 +134,47 @@ export const normalizeAutoUpdateConfig = (value: unknown): AutoUpdateConfig | nu
 
   return {
     enabled: typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_AUTO_UPDATE_CONFIG.enabled,
-    time: typeof value.time === 'string' ? value.time : DEFAULT_AUTO_UPDATE_CONFIG.time,
     updateCore: typeof value.updateCore === 'boolean' ? value.updateCore : DEFAULT_AUTO_UPDATE_CONFIG.updateCore,
-    updateCli: typeof value.updateCli === 'boolean' ? value.updateCli : DEFAULT_AUTO_UPDATE_CONFIG.updateCli,
+    updateResource: typeof value.updateResource === 'boolean'
+      ? value.updateResource
+      : DEFAULT_AUTO_UPDATE_CONFIG.updateResource,
+    warnOnFailure: typeof value.warnOnFailure === 'boolean'
+      ? value.warnOnFailure
+      : DEFAULT_AUTO_UPDATE_CONFIG.warnOnFailure,
   }
 }
 
-/** 校验自动更新时间是否为 00:00–23:59 的 `HH:MM`。 */
-export const isValidUpdateTime = (value: string): boolean => {
-  const match = /^(\d{2}):(\d{2})$/.exec(value)
-  if (!match) return false
-  return Number(match[1]) <= 23 && Number(match[2]) <= 59
+/**
+ * 归一化 `/config/ui` 中个人名片使用的字段；缺失或类型不合法的字段使用默认值。
+ */
+export const normalizeOperatorIdentityDraft = (value: unknown): OperatorIdentityDraft | null => {
+  if (!isRecord(value)) return null
+
+  return {
+    displayName: typeof value.displayName === 'string'
+      ? value.displayName
+      : DEFAULT_OPERATOR_IDENTITY.displayName,
+    operatorId: typeof value.operatorId === 'string' && value.operatorId.trim()
+      ? value.operatorId
+      : DEFAULT_OPERATOR_IDENTITY.operatorId,
+    signature: typeof value.signature === 'string'
+      ? value.signature
+      : DEFAULT_OPERATOR_IDENTITY.signature,
+  }
+}
+
+export const normalizePreviewSnapshotInterval = (value: number): number => {
+  if (!value) return DEFAULT_PREVIEW_CONFIG.snapshotIntervalSeconds
+  return Math.min(60, Math.max(1, Math.trunc(value)))
+}
+
+export const normalizePreviewConfigDraft = (value: unknown): PreviewConfigDraft | null => {
+  if (!isRecord(value)) return null
+
+  return {
+    defaultMode: isPreviewMode(value.defaultMode) ? value.defaultMode : DEFAULT_PREVIEW_CONFIG.defaultMode,
+    snapshotIntervalSeconds: typeof value.snapshotIntervalSeconds === 'number'
+      ? normalizePreviewSnapshotInterval(value.snapshotIntervalSeconds)
+      : DEFAULT_PREVIEW_CONFIG.snapshotIntervalSeconds,
+  }
 }

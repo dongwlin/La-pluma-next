@@ -5,7 +5,7 @@ import { captureScreen } from '../api'
 import { usePreviewStore } from '../store/previewStore'
 import { usePageVisible } from '@/shared/hooks/usePageVisible'
 
-export function usePreviewSnapshotOwner(available = true) {
+export function usePreviewSnapshotOwner(available = true, intervalSeconds = 10) {
   const mode = usePreviewStore(state => state.mode)
   const visible = usePageVisible()
   const profileId = useCurrentExecutionProfileId()
@@ -45,7 +45,7 @@ export function usePreviewSnapshotOwner(available = true) {
       } finally {
         clearTimeout(deadline)
         request = undefined
-        if (!controller.signal.aborted) timer = setTimeout(capture, 10000)
+        if (!controller.signal.aborted) timer = setTimeout(capture, Math.max(1, intervalSeconds) * 1000)
       }
     }
     void capture()
@@ -55,7 +55,7 @@ export function usePreviewSnapshotOwner(available = true) {
       clearTimeout(deadline)
       clearTimeout(timer)
     }
-  }, [mode, visible, available, attempt, profileId])
+  }, [mode, visible, available, attempt, profileId, intervalSeconds])
 
   const retry = useCallback(() => setAttempt(value => value + 1), [])
 

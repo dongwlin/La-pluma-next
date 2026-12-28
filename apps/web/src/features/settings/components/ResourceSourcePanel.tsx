@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { ConfigFieldCheckbox, ConfigFieldInput, ConfigFieldSelect } from './ConfigFieldControls'
-import SwitchSettingRow from './SwitchSettingRow'
 import { SETTINGS_CONFIG_RESOURCE_SOURCE_NOTICE_ID } from '@/shared/notifications'
 import { isRunStatusBusy, useStatusStore } from '@/features/runtime-status'
 import { useAutoSave } from '../hooks/useAutoSave'
@@ -8,9 +7,8 @@ import { useConfigDraftPanel } from '../hooks/useConfigDraftPanel'
 import { useSettingsResourceSource } from '../hooks/useSettingsResourceSource'
 import ConfigEditorCard from './ConfigEditorCard'
 import { DEFAULT_MIRRORCHYAN_CHECK_INTERVAL } from '../model/resourceSource'
-import { GIT_BACKENDS, RESOURCE_SOURCE_TYPES } from '../types'
+import { RESOURCE_SOURCE_TYPES } from '../types'
 import type {
-  GitBackend,
   ResourceSecretKind,
   ResourceSourceDraft,
   ResourceSourceType,
@@ -18,22 +16,13 @@ import type {
 
 const SOURCE_LABELS: Record<ResourceSourceType, string> = {
   git: 'Git 仓库',
+  local: '本地目录',
   mirrorchyan: 'MirrorChyan',
 }
 
 const SOURCE_OPTIONS = RESOURCE_SOURCE_TYPES.map(source => ({
   value: source,
   label: SOURCE_LABELS[source],
-}))
-
-const BACKEND_LABELS: Record<GitBackend, string> = {
-  git: 'git（系统命令）',
-  libgit2: 'libgit2（内置）',
-}
-
-const BACKEND_OPTIONS = GIT_BACKENDS.map(backend => ({
-  value: backend,
-  label: BACKEND_LABELS[backend],
 }))
 
 const describeCdk = (kind: ResourceSecretKind): string => {
@@ -143,15 +132,40 @@ export default function ResourceSourcePanel() {
       />
 
       {draft.source === 'git' && (
-        <ConfigFieldSelect
-          id="resource-git-backend"
-          label="Git 后端"
-          value={draft.git.backend}
-          onValueChange={(value) => {
-            updateNow({ git: { backend: value as GitBackend } })
+        <>
+          <ConfigFieldInput
+            id="resource-git-url"
+            label="Git 地址"
+            value={draft.git.url}
+            onChange={(event) => {
+              updateNow({ git: { ...draft.git, url: event.target.value } })
+            }}
+            disabled={!loaded || runBusy}
+            placeholder="https://github.com/MaaAssistantArknights/MaaResource.git"
+          />
+          <ConfigFieldInput
+            id="resource-git-branch"
+            label="Git 分支（可选）"
+            value={draft.git.branch}
+            onChange={(event) => {
+              updateNow({ git: { ...draft.git, branch: event.target.value } })
+            }}
+            disabled={!loaded || runBusy}
+            placeholder="留空使用默认分支"
+          />
+        </>
+      )}
+
+      {draft.source === 'local' && (
+        <ConfigFieldInput
+          id="resource-local-path"
+          label="本地资源目录"
+          value={draft.local.path}
+          onChange={(event) => {
+            updateNow({ local: { path: event.target.value } })
           }}
           disabled={!loaded || runBusy}
-          items={BACKEND_OPTIONS}
+          placeholder="/path/to/resource-or-root"
         />
       )}
 
@@ -192,25 +206,6 @@ export default function ResourceSourcePanel() {
           />
         </>
       )}
-
-      <SwitchSettingRow
-        id="resource-auto-update"
-        label="自动更新资源"
-        checked={draft.autoUpdate}
-        onCheckedChange={(checked: boolean) => {
-          updateNow({ autoUpdate: checked })
-        }}
-        disabled={!loaded || runBusy}
-      />
-      <SwitchSettingRow
-        id="resource-warn-on-update-failure"
-        label="更新失败时告警"
-        checked={draft.warnOnUpdateFailure}
-        onCheckedChange={(checked: boolean) => {
-          updateNow({ warnOnUpdateFailure: checked })
-        }}
-        disabled={!loaded || runBusy}
-      />
     </ConfigEditorCard>
   )
 }

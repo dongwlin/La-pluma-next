@@ -1,4 +1,4 @@
-// 设置与队列共享服务端文件，但没有独立端点 revision：`PUT /agent/training/settings`
+// 设置与队列共享 `PUT /api/training/queue` 文档，设置变更随队列写入提交
 // 返回归一化后的设置，队列快照的 `revision` 只覆盖队列成员与精英目标；设置版本
 // 由本所有者单独维护。
 

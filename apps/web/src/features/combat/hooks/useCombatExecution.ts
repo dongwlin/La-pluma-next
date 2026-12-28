@@ -6,7 +6,6 @@ import {
 } from '@/shared/notifications'
 import {
   executionController as defaultExecutionController,
-  executePredefinedTaskArgs,
   isActiveRunState,
   isTerminalRunState,
   isTrackedProfileMatch,
@@ -22,6 +21,7 @@ import {
   continueCopilotSet,
   executeCopilotQueue,
   executeCopilotSetPlan,
+  executePredefinedTaskArgs,
   skipCopilotQueueEntry,
   type CopilotQueueFailurePolicy,
   type CopilotQueueRunEntry,
@@ -166,7 +166,7 @@ export function useCombatExecution({
   // 因同一份服务端快照的引用变化而重复执行。
   const setRun = useMemo(() => readCopilotSetRunProjection(trackedRun), [trackedRun])
   const queueRun = useMemo(() => readCopilotQueueRunProjection(trackedRun), [trackedRun])
-  const isWaitingForNext = Boolean(setRun?.isWaiting)
+  const isWaitingForNext = Boolean(setRun?.isWaiting || queueRun?.isWaiting)
   const isSubmitting = execution.submission === 'pending'
 
   const [stopRequestPending, setStopRequestPending] = useState(false)
@@ -442,11 +442,11 @@ export function useCombatExecution({
       const result = await continueCopilotSet(state.trackedRunId, { waitForCompletion: false })
       if (!result.success) {
         const code = result.errorInfo?.code
-        if (code === 'MAA_EXECUTION_BUSY') {
+        if (code === 'execution.busy' || code === 'MAA_EXECUTION_BUSY') {
           notify('设备正被其他任务占用，请稍后重试', 'warning', { id: EXECUTION_NOTICE_ID })
-        } else if (code === 'AGENT_COPILOT_SET_SESSION_LOST') {
+        } else if (code === 'run.not_found' || code === 'AGENT_COPILOT_SET_SESSION_LOST') {
           notify('作业集会话已失效，无法继续下一关，请重新提交作业集', 'error', { id: EXECUTION_NOTICE_ID })
-        } else if (code === 'AGENT_COPILOT_SET_NOT_WAITING') {
+        } else if (code === 'run.state_conflict' || code === 'AGENT_COPILOT_SET_NOT_WAITING') {
           notify('作业集已不在等待下一关状态，正在重新确认', 'warning', { id: EXECUTION_NOTICE_ID })
         } else {
           notify(`继续执行失败: ${getErrorMessage(result)}`, 'error', { id: EXECUTION_NOTICE_ID })
@@ -480,11 +480,11 @@ export function useCombatExecution({
       const result = await continueCopilotQueue(state.trackedRunId, false)
       if (!result.success) {
         const code = result.errorInfo?.code
-        if (code === 'MAA_EXECUTION_BUSY') {
+        if (code === 'execution.busy' || code === 'MAA_EXECUTION_BUSY') {
           notify('设备正被其他任务占用，请稍后重试', 'warning', { id: EXECUTION_NOTICE_ID })
-        } else if (code === 'AGENT_COPILOT_QUEUE_SESSION_LOST') {
+        } else if (code === 'run.not_found' || code === 'AGENT_COPILOT_QUEUE_SESSION_LOST') {
           notify('队列会话已失效，无法继续下一项，请重新提交队列', 'error', { id: EXECUTION_NOTICE_ID })
-        } else if (code === 'AGENT_COPILOT_QUEUE_NOT_WAITING') {
+        } else if (code === 'run.state_conflict' || code === 'AGENT_COPILOT_QUEUE_NOT_WAITING') {
           notify('队列已不在等待下一项状态，正在重新确认', 'warning', { id: EXECUTION_NOTICE_ID })
         } else {
           notify(`继续执行失败: ${getErrorMessage(result)}`, 'error', { id: EXECUTION_NOTICE_ID })
@@ -518,9 +518,9 @@ export function useCombatExecution({
       const result = await skipCopilotQueueEntry(state.trackedRunId)
       if (!result.success) {
         const code = result.errorInfo?.code
-        if (code === 'AGENT_COPILOT_QUEUE_NOT_WAITING') {
+        if (code === 'run.state_conflict' || code === 'AGENT_COPILOT_QUEUE_NOT_WAITING') {
           notify('队列已不在等待下一项状态，正在重新确认', 'warning', { id: EXECUTION_NOTICE_ID })
-        } else if (code === 'AGENT_COPILOT_QUEUE_SESSION_LOST') {
+        } else if (code === 'run.not_found' || code === 'AGENT_COPILOT_QUEUE_SESSION_LOST') {
           notify('队列会话已失效，无法跳过当前项，请重新提交队列', 'error', { id: EXECUTION_NOTICE_ID })
         } else {
           notify(`跳过失败: ${getErrorMessage(result)}`, 'error', { id: EXECUTION_NOTICE_ID })

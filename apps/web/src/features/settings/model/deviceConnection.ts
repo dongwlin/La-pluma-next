@@ -23,7 +23,7 @@ export const DISCOVERED_DEVICE_STATES = [
 
 export type DiscoveredDeviceState = (typeof DISCOVERED_DEVICE_STATES)[number]
 
-export const DISCOVERED_DEVICE_SOURCES = ['adb', 'local-port', 'emulator-adb'] as const
+export const DISCOVERED_DEVICE_SOURCES = ['adb', 'local-port', 'emulator-adb', 'waydroid', 'playcover'] as const
 
 export type DiscoveredDeviceSource = (typeof DISCOVERED_DEVICE_SOURCES)[number]
 
@@ -83,8 +83,15 @@ export interface ConnectionTestOutcome {
   readonly superseded: boolean
 }
 
+export interface DeviceDiscoveryQuery {
+  readonly adbPath: string
+  readonly address: string
+  readonly preset: string
+  readonly clientType: string
+}
+
 type DiscoverRequest = (
-  adbPath: string,
+  query: DeviceDiscoveryQuery,
   signal?: AbortSignal,
 ) => Promise<ApiResponse<unknown>>
 
@@ -249,7 +256,13 @@ export class DeviceConnectionOwner {
 
     let response: ApiResponse<unknown>
     try {
-      response = await this.discoverRequest(adbPath, controller.signal)
+      const draft = this.connection.getState().draft
+      response = await this.discoverRequest({
+        adbPath,
+        address: typeof draft.address === 'string' ? draft.address : '',
+        preset: typeof draft.preset === 'string' ? draft.preset : '',
+        clientType: typeof draft.client_type === 'string' ? draft.client_type : '',
+      }, controller.signal)
     } catch (error) {
       if (controller.signal.aborted || isAbortError(error)) {
         return this.finishCancelledDiscovery(controller)

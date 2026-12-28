@@ -33,9 +33,9 @@ export const TRAINING_QUEUE_MUTATION_SCOPES = [
 /**
  * 队列写入同步任务流程后只声明 automation 配置变化。
  *
- * 自动同步路径不会重新注册已存在的定时任务（见 docs/api/agent.md）；cron 仍持有
- * 旧 taskFlow，因此不能把 `automation-schedule` 说成已变化。该作用域只由显式
- * 应用计划的路径发布。
+ * 自动同步路径改写 profile taskFlow，但不触发计划定时对账；服务端触发时读取
+ * 最新 taskFlow 编译，因此不发布 `automation-schedule`。该作用域只由显式应用
+ * 计划（服务端对账并返回 `scheduleSync`）发布。
  */
 export const TRAINING_QUEUE_FLOW_SYNC_SCOPES = [
   'automation-config',

@@ -1,6 +1,9 @@
 node_modules
 .pnpm-store/
 dist
+!apps/server/internal/httpapi/web/dist/
+apps/server/internal/httpapi/web/dist/*
+!apps/server/internal/httpapi/web/dist/.keep
 coverage
 .DS_Store
 *.log
@@ -17,6 +20,8 @@ coverage
 # 升级旧版源码工作区时可能遗留的运行数据
 /server/data/
 /server/debug/
+/apps/server/data/
+/data/
 
 # Docker 数据目录
 docker-data/
@@ -29,3 +34,4 @@ study/
 
 # Local browser/agent verification artifacts
 .playwright-mcp/
+

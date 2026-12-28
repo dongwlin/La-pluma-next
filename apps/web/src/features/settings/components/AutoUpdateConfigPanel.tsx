@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { ConfigFieldCheckbox, ConfigFieldInput } from './ConfigFieldControls'
+import { ConfigFieldCheckbox } from './ConfigFieldControls'
 import SwitchSettingRow from './SwitchSettingRow'
 import { notify } from '@/shared/notifications'
 import { useSettingsAutoUpdate } from '../hooks/useSettingsAutoUpdate'
@@ -36,14 +36,6 @@ export default function AutoUpdateConfigPanel() {
             transition={{ duration: shouldReduceMotion ? 0.12 : 0.2 }}
           >
             <div className="mt-3.5 flex flex-col gap-3.5">
-              <ConfigFieldInput
-                id="auto-update-time"
-                type="text"
-                label="更新时间"
-                value={autoUpdate.time}
-                onChange={event => updateAutoUpdate({ time: event.target.value })}
-                placeholder="HH:MM"
-              />
               <ConfigFieldCheckbox
                 id="auto-update-core"
                 checked={autoUpdate.updateCore}
@@ -51,11 +43,20 @@ export default function AutoUpdateConfigPanel() {
                 label="更新 MaaCore"
               />
               <ConfigFieldCheckbox
-                id="auto-update-cli"
-                checked={autoUpdate.updateCli}
-                onCheckedChange={(checked: boolean) => applyUpdate({ updateCli: checked })}
-                label="更新 MAA CLI"
+                id="auto-update-resource"
+                checked={autoUpdate.updateResource}
+                onCheckedChange={(checked: boolean) => applyUpdate({ updateResource: checked })}
+                label="更新游戏资源"
               />
+              <SwitchSettingRow
+                id="auto-update-warn-on-failure"
+                label="更新失败时通知"
+                checked={autoUpdate.warnOnFailure}
+                onCheckedChange={(checked: boolean) => applyUpdate({ warnOnFailure: checked })}
+              />
+              <p className="text-xs leading-5 text-tertiary">
+                自动更新由服务端每 6 小时检查一次，仅在设备空闲且没有活动 Run 时触发；更新 MaaCore 时会同步更新游戏资源。组件更新失败时，若开启“更新失败时通知”，会向已启用的通知渠道发送提醒。
+              </p>
             </div>
           </motion.div>
         )}

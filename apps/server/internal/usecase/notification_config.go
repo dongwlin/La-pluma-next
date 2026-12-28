@@ -1,0 +1,168 @@
+package usecase
+
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
+)
+
+var notificationChannelNames = []string{"feishu", "telegram"}
+
+func DefaultNotificationDocument() map[string]any {
+	return map[string]any{
+		"enabled": false,
+		"channels": map[string]any{
+			"feishu": map[string]any{
+				"enabled": false, "appId": "", "appSecret": "", "chatId": "", "openId": "", "msgType": "text",
+			},
+			"telegram": map[string]any{
+				"enabled": false, "botToken": "", "chatId": "",
+			},
+		},
+	}
+}
+
+func cloneNotificationMap(source map[string]any) map[string]any {
+	out := make(map[string]any, len(source))
+	for key, value := range source {
+		if nested, ok := value.(map[string]any); ok {
+			out[key] = cloneNotificationMap(nested)
+			continue
+		}
+		out[key] = value
+	}
+	return out
+}
+
+func NormalizeNotificationDocument(raw map[string]any) (map[string]any, *fault.Error) {
+	document := cloneNotificationMap(raw)
+	if value, exists := document["enabled"]; !exists || value == nil {
+		document["enabled"] = false
+	} else if _, ok := value.(bool); !ok {
+		return nil, fault.Validation("/enabled", "validation.invalid_argument", "enabled 必须是布尔值")
+	}
+	channels := map[string]any{}
+	if value, exists := document["channels"]; exists && value != nil {
+		parsed, ok := value.(map[string]any)
+		if !ok {
+			return nil, fault.Validation("/channels", "validation.invalid_argument", "channels 必须是对象")
+		}
+		channels = cloneNotificationMap(parsed)
+	}
+	for name, rawChannel := range channels {
+		channel, ok := rawChannel.(map[string]any)
+		if !ok {
+			return nil, fault.Validation("/channels/"+name, "validation.invalid_argument", "通知渠道必须是对象")
+		}
+		if enabled, exists := channel["enabled"]; !exists || enabled == nil {
+			channel["enabled"] = false
+		} else if _, ok := enabled.(bool); !ok {
+			return nil, fault.Validation("/channels/"+name+"/enabled", "validation.invalid_argument", "enabled 必须是布尔值")
+		}
+		if name == "feishu" {
+			if err := normalizeFeishuChannel(channel, "/channels/feishu"); err != nil {
+				return nil, err
+			}
+		}
+		if name == "telegram" {
+			if err := normalizeTelegramChannel(channel, "/channels/telegram"); err != nil {
+				return nil, err
+			}
+		}
+		channels[name] = channel
+	}
+	if _, exists := channels["feishu"]; !exists {
+		channel := map[string]any{
+			"enabled": false, "appId": "", "appSecret": "", "chatId": "", "openId": "", "msgType": "text",
+		}
+		channels["feishu"] = channel
+	}
+	if _, exists := channels["telegram"]; !exists {
+		channels["telegram"] = map[string]any{"enabled": false, "botToken": "", "chatId": ""}
+	}
+	document["channels"] = channels
+	return document, nil
+}
+
+func normalizeFeishuChannel(channel map[string]any, basePath string) *fault.Error {
+	for _, key := range []string{"appId", "appSecret", "chatId", "openId"} {
+		value, exists := channel[key]
+		if !exists || value == nil {
+			channel[key] = ""
+			continue
+		}
+		if _, ok := value.(string); !ok {
+			return fault.Validation(basePath+"/"+key, "validation.invalid_argument", key+" 必须是字符串")
+		}
+	}
+	if value, exists := channel["msgType"]; !exists || value == nil || value == "" {
+		channel["msgType"] = "text"
+	} else if text, ok := value.(string); !ok {
+		return fault.Validation(basePath+"/msgType", "validation.invalid_argument", "msgType 必须是字符串")
+	} else if text != "text" && text != "interactive" && text != "image" {
+		return fault.Validation(basePath+"/msgType", "validation.invalid_argument", "msgType 必须是 text、interactive 或 image")
+	}
+	return nil
+}
+
+func normalizeTelegramChannel(channel map[string]any, basePath string) *fault.Error {
+	for _, key := range []string{"botToken", "chatId"} {
+		value, exists := channel[key]
+		if !exists || value == nil {
+			channel[key] = ""
+			continue
+		}
+		if _, ok := value.(string); !ok {
+			return fault.Validation(basePath+"/"+key, "validation.invalid_argument", key+" 必须是字符串")
+		}
+	}
+	return nil
+}
+
+func ValidateNotificationChannelForTest(name string, config map[string]any) *fault.Error {
+	if name == "feishu" {
+		if value, ok := config["authMode"]; ok && value != nil {
+			if text, ok := value.(string); ok && strings.TrimSpace(text) != "" && text != "app" && text != "tenant" {
+				return fault.Validation("/config/authMode", "validation.invalid_argument", "飞书仅支持企业自建应用，不支持 webhook")
+			}
+		}
+		for _, key := range []string{"appId", "appSecret"} {
+			text, _ := config[key].(string)
+			if strings.TrimSpace(text) == "" {
+				return fault.Validation("/config/"+key, "validation.invalid_argument", "缺少飞书 "+key)
+			}
+		}
+		chatID, _ := config["chatId"].(string)
+		openID, _ := config["openId"].(string)
+		if strings.TrimSpace(chatID) == "" && strings.TrimSpace(openID) == "" {
+			return fault.Validation("/config/chatId", "validation.invalid_argument", "缺少飞书 chatId 或 openId")
+		}
+		msgType, _ := config["msgType"].(string)
+		if msgType != "" && msgType != "text" && msgType != "interactive" && msgType != "image" {
+			return fault.Validation("/config/msgType", "validation.invalid_argument", "msgType 必须是 text、interactive 或 image")
+		}
+		return nil
+	}
+	if name == "telegram" {
+		for _, key := range []string{"botToken", "chatId"} {
+			text, _ := config[key].(string)
+			if strings.TrimSpace(text) == "" {
+				return fault.Validation("/config/"+key, "validation.invalid_argument", "缺少 Telegram "+key)
+			}
+		}
+		return nil
+	}
+	return fault.Validation("/channel", "validation.invalid_argument", "未知的通知渠道")
+}
+
+func decodeNotificationDocument(record SettingRecord) (map[string]any, bool) {
+	if len(strings.TrimSpace(string(record.DocumentJSON))) == 0 {
+		return DefaultNotificationDocument(), true
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(record.DocumentJSON, &raw); err != nil || raw == nil {
+		return nil, false
+	}
+	return raw, true
+}

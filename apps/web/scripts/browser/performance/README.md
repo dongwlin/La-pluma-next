@@ -18,11 +18,11 @@ PERFORMANCE_SKIP_BUILD=1 node apps/web/scripts/performance-docker.ts
 
 | 场景 | 固定输入 | 完成断言 |
 | --- | --- | --- |
-| automation-drag | 3 项流程，首项「启动游戏」拖过第三项中心，12 步 pointer move 后释放 | 真实 down/up；必须完成指定顺序、POST 配置中的 taskIds 正确、本地顺序一致、schedule 提交完成、pending 清除 |
+| automation-drag | 3 项流程，首项「启动游戏」拖过第三项中心，12 步 pointer move 后释放 | 真实 down/up；必须完成指定顺序、PUT profile 配置中的 taskIds 正确、本地顺序一致、plans 刷新完成、pending 清除 |
 | copilot-search | 冷 context，普通作业输入 `1-7` 后 Enter，5 条响应，无 recommended | 第 5 条可见、搜索按钮可用、只发 1 个 search GET |
-| log-append | 180 行，下一次自然 1250ms 轮询取得 200 行快照 | 200 行与追加第 20 条可见，只发 1 个日志 GET |
+| log-append | 180 行，下一次自然 1250ms 轮询取得 200 行快照 | 计数徽标从 180 条变为 200 条、追加第 1 条在虚拟化窗口内可见，只发 1 个日志 GET |
 | training-reorder | 2 项队列，下移艾雅法拉 | PUT IDs 为塞雷娅、艾雅法拉，再 GET 权威队列；最终顺序正确、按钮可用 |
-| automation-keyboard | 同一 3 项流程，首项手柄 ArrowDown 一次 | 两侧均成功到第二位，配置/本地顺序、schedule 完成与 pending 清除都成立 |
+| automation-keyboard | 同一 3 项流程，首项手柄 ArrowDown 一次 | 两侧均成功到第二位，配置/本地顺序、plans 刷新与 pending 清除都成立 |
 
 setup 与 measurement 的 pageerror、console.error 均必须为零。页面和字体就绪后稳定 400ms，测量前完成滚动与起点定位；测量含输入、请求、完成断言及末尾两个 animation frame。所有测量窗口内请求必须已结束、HTTP 200 且无失败。初始化请求另记。
 

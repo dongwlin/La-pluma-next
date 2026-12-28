@@ -591,7 +591,7 @@ export class StatisticsCommandOwner {
           if (isTerminalRunState(result.data.state)) {
             return this.finishFailure(kind, describeRunFailure(result.data), null, options)
           }
-        } else if (result.errorInfo?.code === 'AGENT_RUN_NOT_FOUND') {
+        } else if (result.errorInfo?.code === 'run.not_found' || result.errorInfo?.code === 'AGENT_RUN_NOT_FOUND') {
           return this.finishFailure(kind, '无法确认识别命令的执行结果', null, options)
         }
       } catch (error) {

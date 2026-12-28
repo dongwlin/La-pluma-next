@@ -3,9 +3,10 @@ import { useSettingsSectionNavigation } from '../hooks/useSettingsSectionNavigat
 import { useDeviceConnectionActivityCleanup } from '../hooks/useSettingsDeviceConnection'
 import { useSettingsOwnerCleanup } from '../hooks/useSettingsOwnerCleanup'
 import AppearanceCard from './AppearanceCard'
-import ConfigDirectoryPanel from './ConfigDirectoryPanel'
 import ConnectionConfigPanel from './ConnectionConfigPanel'
 import InstanceOptionsPanel from './InstanceOptionsPanel'
+import OperatorIdentityPanel from './OperatorIdentityPanel'
+import PreviewConfigPanel from './PreviewConfigPanel'
 import ResourceSourcePanel from './ResourceSourcePanel'
 import SettingsSection from './SettingsSection'
 import SettingsSectionNav from './SettingsSectionNav'
@@ -29,11 +30,14 @@ export default function SettingsWorkspace() {
         <SettingsSection id="instance">
           <InstanceOptionsPanel />
         </SettingsSection>
-        <SettingsSection id="config-directory">
-          <ConfigDirectoryPanel />
-        </SettingsSection>
         <SettingsSection id="appearance">
           <AppearanceCard />
+        </SettingsSection>
+        <SettingsSection id="identity">
+          <OperatorIdentityPanel />
+        </SettingsSection>
+        <SettingsSection id="preview">
+          <PreviewConfigPanel />
         </SettingsSection>
         <SettingsSection id="updates">
           <SettingsUpdatesPanel />

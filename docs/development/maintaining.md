@@ -34,25 +34,41 @@ La Pluma Next 是 [mps233/La-pluma](https://github.com/mps233/La-pluma) 的社�
 
 ## 容器镜像
 
-- 镜像地址：`ghcr.io/dongwlin/la-pluma-next`。
+- 镜像地址：`ghcr.io/dongwlin/la-pluma-next`；镜像内为 `lpn-server` Go 二进制（内嵌前端）与 Debian slim 运行库/ADB/git，不包含 Node.js、maa-cli 或 MaaCore。
 - 首次发布后，在 GitHub Package settings 把镜像可见性设为 `Public`；私有镜像拉取前需要 `docker login ghcr.io`。
+- 支持 `linux/amd64` 与 `linux/arm64`。发布前本地/CI 构建根路径与 `VITE_BASE_PATH=/la-pluma-next/` 子路径变体，并运行 `node scripts/ci/smoke-image.mjs` 核对非 root 运行、探针、鉴权、静态资源/CSP、HTTPS、旧数据迁移、恢复模式与 crash-loop；容器 smoke 不替代真机矩阵。
+- 镜像发布与回滚：旧版本镜像 tag/digest 至少保留一个发布周期；升级流程与数据备份/回滚见[迁移、回滚与恢复](../guides/migration.md)。
 
 ## 兼容性标识
 
-项目名称已改为 La Pluma Next，但以下内部标识保持不变，避免破坏已有部署和配置：
+项目名称已改为 La Pluma Next，但既有部署与前端标识前缀保持不变，避免破坏已有配置和浏览器状态：
 
-- 环境变量前缀 `LA_PLUMA_*`
-- CSS 类名 `la-pluma-*`、localStorage key `la-pluma-*`
-- HTTP 头 `x-la-pluma-*`
-- Agent API 标识 `la-pluma-agent-api`
+- 环境变量前缀 `LA_PLUMA_*`、`MAA_*`、`ADB_*`
+- CSS 类名与 localStorage key `la-pluma-*`、`laPlumaToken`、`lpn-ui`、`preview-storage`
+- HTTP 头 `x-request-id` 等请求/安全头约定；`Authorization: Bearer` 鉴权方案
+- 旧 `/api/agent/*` 兼容层已按新 Go API 方案删除；需要迁移的调用方见 [HTTP API 与 OpenAPI](../api/http.md)
 
 ## 外部运行时依赖
 
-WebRTC 安装会从 `hqw700/ScrcpyOverWebRTC` 的 GitHub Release 下载 `cloudphone-v0.4.3.zip`，并校验固定 SHA-256。为保证长期可安装，建议把该压缩包镜像到本仓库 Release，并在上游资产失效时更新 `apps/server/src/services/webrtcRuntime.ts` 中的 `RELEASE_URL`。
+- MaaCore 与游戏资源不随镜像发布：首装使用 `lpn-server core install --dir ...` / `lpn-server resource install --dir ...`，或挂载预置目录；在线 Core 更新从 MAA 发布源下载归档并校验可选 SHA-256，资源源支持 Git 仓库、本地目录与 MirrorChyan。维护更新成功后在服务进程内重载，不要求部署侧重启策略。
+- 实时预览为可选外部/预装 ScrcpyOverWebRTC 信令服务与设备端 Agent；服务端不下载、不安装预览组件，票据签发时通过活动配置的 ADB 与预装 `agentd/run.sh` 启动设备端 Agent；默认弱口令只在状态与启动日志提示迁移，默认使用快照模式。
+- 参考数据（materials/operator-materials/material-formulas/penguin-drop-data）由部署侧准备与挂载，仓库不提供抓取脚本，镜像不自动联网生成；活动表 `StageActivityV2.json` 由服务端从 MAA 活动表地址拉取并缓存，本地预置文件仍可覆盖，在线来源可用 `LA_PLUMA_ACTIVITY_URL` 改写。
+
+## 发布前验收与 soak
+
+正式发布前由发布负责人确认：
+
+1. `pnpm verify`、Go 命令（`gofmt -l packages/maa-go apps/server`、`golangci-lint run ./apps/server/... ./packages/maa-go/...`、binding/server build & vet、`go run ./apps/server/cmd/archcheck`）全通过；工作树干净，无 `_test.go`/临时脚本入库。
+2. 浏览器人工走查全部页面（概览/日常/作业/肉鸽/养成/数据/日志/配置）与主题/断点，覆盖快照预览、设置保存、通知测试、队列/计划与导出；确认无 CSP/console 错误。
+3. 真机矩阵按当前发布范围执行并留存证据：连接/截图、StartUp、Fight、日常流程、立即停止与 `afterCombat`、断连重连、Core 崩溃/重启、预览并发、Core/资源在线更新成功/失败/并发拒绝、旧数据迁移与回滚演练；真实设备链路不能由浏览器或临时脚本替代。
+4. 72 小时 soak：使用真实 Core/资源与目标设备，启动 Go 服务（容器或二进制）连续运行 72 小时，开启代表性日常/定时/计划链与周期截图/日志读取，并每小时记录 `/health`、`/readiness`、进程内存/文件描述符、数据目录与日志体积、活动 Run 状态；过程中按计划做一次 kill/重启恢复演练、一次备份恢复与一次在线资源更新（如适用）。soak 期间不得用加速时钟/缩短 sleep 冒充时长；记录实际起止时间、镜像 digest、Core 版本、资源 SHA、设备/模拟器与发现的缺陷。失败/重启须保留日志与恢复结论。
+5. 迁移/回滚演练真实数据副本，确认旧镜像可读旧数据、pre-migration 备份可用、RPO/回滚窗口写入发布说明；恢复模式（`--recover` 与 crash-loop 3 次）可用。
+
+soak 与真机证据属于发布记录，不放仓库 `testdata/`；仓库文档只描述可复现步骤与当前约束。无法完成真实设备/外部凭据链路时在发布说明中明确未验证项，不声称已通过。
 
 ## 运行数据与回滚
 
 - 性能采样结果默认写入 Git 忽略的 `apps/web/test-results/performance/`；长期文档只描述采样方法与指标限制，不能把某次基准数据当作未来版本的持续保证。
-- 回滚服务端前必须确认目标版本能读取当前 Run 文件格式；不支持的格式保持 fail-closed，不得删除 Run 文件绕过准入关闭。
-- 回滚前端前应确认正在执行的 Run、持久化身份与外部设备占用，并检查目标版本对 `waiting`、幂等键与按身份停止的支持；不得清空服务端记录或因为旧页面没有新字段就重提执行。
-- 真实设备联调依赖 `maa` CLI、MaaCore 及资源、ADB；临时复现与浏览器核对不能证明设备侧可用。
+- 回滚服务端前必须确认目标版本能读取当前数据格式；新 Go 服务使用 `<LA_PLUMA_DATA_DIR>/state.db` 与只读旧 JSON，回滚到旧 Node 镜像需停新服务并按[迁移手册](../guides/migration.md)恢复 pre-migration 备份；不可回滚点与 RPO 写入发布说明。
+- 回滚前端前应确认正在执行的 Run、持久化身份与外部设备占用；不得清空服务端 Run 记录或因为旧页面没有新字段就重提执行。
+- 真实设备联调依赖 MaaCore 及资源、ADB；临时复现与浏览器核对不能证明设备侧可用。

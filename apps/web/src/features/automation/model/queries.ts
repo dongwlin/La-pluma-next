@@ -98,6 +98,7 @@ export const infrastScheduleListQueryOptions = () => queryOptions({
         && typeof item.name === 'string'
         && (item.title === null || typeof item.title === 'string')
         && typeof item.planCount === 'number'
+        && typeof item.size === 'number'
         && typeof item.valid === 'boolean'
         && (item.updatedAt === null || typeof item.updatedAt === 'string')
       )),

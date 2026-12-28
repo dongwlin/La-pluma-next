@@ -335,6 +335,26 @@ export default function AutomationWorkspace() {
     exitTaskSelection()
   }
 
+  const updateTaskMeta = (
+    index: number,
+    patch: { daysOfWeek?: number[]; dailyOnce?: boolean; required?: boolean },
+  ) => {
+    if (isFlowEditingLocked) return
+    const current = currentDraft()
+    if (!current.taskFlow[index]) return
+    updateConfig({
+      ...current,
+      taskFlow: current.taskFlow.map((task, taskIndex) => {
+        if (taskIndex !== index) return task
+        const next = { ...task, ...patch }
+        if ('daysOfWeek' in patch && patch.daysOfWeek === undefined) delete next.daysOfWeek
+        if ('required' in patch && patch.required === undefined) delete next.required
+        if ('dailyOnce' in patch && patch.dailyOnce !== true) delete next.dailyOnce
+        return next
+      }),
+    })
+  }
+
   const updateTaskParam = (index: number, key: TaskParamKey, value: TaskParamValue) => {
     if (isFlowEditingLocked) return
     const current = currentDraft()
@@ -591,6 +611,7 @@ export default function AutomationWorkspace() {
             testingConnectionTaskId={testingConnectionTaskId}
             containerRef={editorColumnRef}
             onToggleEnabled={toggleTaskEnabled}
+            onUpdateTaskMeta={updateTaskMeta}
             onUpdateParam={updateTaskParam}
             onTestConnection={testConnection}
             onSuccess={showSuccess}

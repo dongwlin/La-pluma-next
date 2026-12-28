@@ -338,14 +338,18 @@ export default function CombatWorkspace() {
       if (!result.success) {
         throw new Error(getErrorMessage(result))
       }
+      const resetPreview: CopilotSetInfo = {
+        ...preview,
+        copilots: preview.copilots.map(item => ({ ...item, completedModes: undefined })),
+      }
+      resetCopilotProgressView(preview.id)
       const selected = syncQueueSet(
         preview.id,
-        buildCopilotQueueEntries(preview),
-        preview.copilots.map((_, index) => index),
+        buildCopilotQueueEntries(resetPreview),
+        resetPreview.copilots?.map((_, index) => index) ?? [],
         'reset',
       )
       saveSelectedCopilotIndexes(selected, preview.id)
-      resetCopilotProgressView(preview.id)
       // 服务端进度已改变：下次预览必须重新读取计划，不能复用旧的 completedModes。
       void invalidateCopilotSetPlan(queryClient, preview.id)
       if (setRun) setDismissedRunId(setRun.runId)

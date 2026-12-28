@@ -36,7 +36,7 @@ export function normalizeCopilotUri(uri: string): string {
     const isSet = /set|collection|合集|作业集/i.test(url.pathname + url.search)
     if (idMatch) return `prts://${isSet || idMatch[2] === 's' ? 's' : ''}${idMatch[1]}`
   } catch {
-    // 保留无法解析的输入，交给 maa-cli 报错。
+    // 保留无法解析的输入，交给服务端校验拒绝。
   }
   return uri
 }

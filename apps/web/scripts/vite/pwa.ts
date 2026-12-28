@@ -39,7 +39,7 @@ export const createWorkboxConfig = (basePath: string): WorkboxConfig => ({
 export const createWebManifest = (basePath: string): Partial<ManifestOptions> => ({
   name: 'La Pluma Next - MAA WebUI',
   short_name: 'La Pluma Next',
-  description: 'MAA CLI 的现代化 Web 界面',
+  description: 'MAA 自动化 Web 控制台',
   lang: 'zh-CN',
   theme_color: BOOT_THEME_COLORS.dark.themeColor,
   // 启动画面底色，与浏览器 chrome 的 theme-color 是两种语义，保持独立。

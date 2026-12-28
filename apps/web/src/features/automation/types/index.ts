@@ -1,4 +1,4 @@
-export type TaskCommandId = 'startup' | 'fight' | 'infrast' | 'recruit' | 'mall' | 'award' | 'operprogress' | 'switchtheme' | 'closedown'
+export type TaskCommandId = 'startup' | 'fight' | 'infrast' | 'recruit' | 'mall' | 'award' | 'operprogress' | 'switchtheme' | 'closedown' | 'userdataupdate' | 'depotmaintain'
 
 export type TaskParamFieldType =
   | 'text'
@@ -11,6 +11,8 @@ export type TaskParamFieldType =
   | 'infrast-schedule'
   | 'oper-progress-plans'
   | 'theme-list'
+  | 'depot-plan-list'
+  | 'json'
 
 export interface OperProgressPlan {
   role?: string
@@ -110,6 +112,28 @@ export interface TaskParams {
   credit_fight?: boolean
   formation_index?: number | string
 
+  updateOperBox?: boolean
+  updateDepot?: boolean
+  triggerInterval?: string
+  skipDuringActivity?: boolean
+  skipDuringResourceCollection?: boolean
+  onlyFirstInsufficientPlan?: boolean
+  sortByProgress?: boolean
+  countDualChipAsChipPack?: boolean
+  useAutoSeries?: boolean
+  useMedicine?: boolean
+  useStone?: boolean
+  useExpiringMedicine?: boolean
+  planList?: Array<{
+    stage: string
+    dropId: string
+    dropCount: number
+    useMedicine?: boolean
+    medicineCount?: number
+    useStone?: boolean
+    stoneCount?: number
+  }>
+
   award?: boolean
   mail?: boolean
   recruit?: boolean
@@ -129,6 +153,9 @@ export interface TaskFlowWireItem {
   taskType?: string
   params: TaskParams
   enabled: boolean
+  required?: boolean
+  daysOfWeek?: number[]
+  dailyOnce?: boolean
   description?: string
   defaultParams?: TaskParams
 }
@@ -153,6 +180,9 @@ export interface TaskFlowItem {
   commandId: TaskCommandId
   params: TaskParams
   enabled: boolean
+  required?: boolean
+  daysOfWeek?: number[]
+  dailyOnce?: boolean
 }
 
 export interface ConnectionTestStatus {

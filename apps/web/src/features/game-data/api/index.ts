@@ -1,22 +1,21 @@
 import {
-  API_BASE_URL,
+  apiClient,
+  apiFailureResponse,
+  ApiRequestError,
+  isAbortError,
   isRecord,
-  readApiResponse,
   type ApiResponse,
+  type components,
 } from '@/shared/api'
 import { getItemIconCacheVersion } from '../model/itemIconCache'
+
+type Schemas = components['schemas']
 
 const GAME_ASSET_PATH = '/game-assets'
 
 const getGameAssetBaseUrl = (): string =>
   typeof window === 'undefined' ? GAME_ASSET_PATH : `${window.location.origin}${GAME_ASSET_PATH}`
 
-/**
- * 本地图标与头像由服务端同源资源路由提供；函数只生成 URL，不发起请求。
- * 物品图标以 MAA 资源的物品 id 为文件名，服务端同时接受 item_table 的 iconId
- * 并解析到物品 id。图片由浏览器 HTTP 缓存，不进入 Query 缓存。`?v=` 使用资源
- * 更新成功后推进的 epoch，避免同一路径的新图继续命中旧缓存。
- */
 export const getItemIconUrl = (
   key: string | number,
   version: number = getItemIconCacheVersion(),
@@ -38,34 +37,134 @@ export const getOperatorAvatarUrl = (
 ): string =>
   `${getGameAssetBaseUrl()}/avatar/${encodeURIComponent(operatorId)}${OPERATOR_AVATAR_SUFFIXES[variant]}.png?v=${version}`
 
-const isDepotPayload = (payload: unknown): boolean =>
-  payload === null || (isRecord(payload) && Array.isArray(payload.items))
-
-const isOperBoxPayload = (payload: unknown): boolean =>
-  payload === null || (isRecord(payload) && Array.isArray(payload.data))
-
-const isAllOperatorsPayload = (payload: unknown): boolean => Array.isArray(payload)
-
 export async function getDepotData(profileId: string, signal?: AbortSignal): Promise<ApiResponse> {
-  return readApiResponse(`${API_BASE_URL}/agent/data/depot?profileId=${encodeURIComponent(profileId)}`, {
-    signal,
-    validate: isDepotPayload,
-    invalidPayloadMessage: '仓库数据格式不正确',
-  })
+  try {
+    const parsed = await apiClient.GET('/api/data/depot', {
+      params: { query: { profileId } },
+      signal,
+    })
+    if (!parsed.success) return parsed
+    const data: Partial<Schemas['DepotView']> = isRecord(parsed.data) ? parsed.data : {}
+    const items = Array.isArray(data.items)
+      ? data.items.flatMap(item => {
+          if (!isRecord(item) || typeof item.id !== 'string') return []
+          return [{
+            id: item.id,
+            name: typeof item.name === 'string' ? item.name : item.id,
+            iconId: typeof item.iconId === 'string' && item.iconId ? item.iconId : item.id,
+            count: typeof item.count === 'number' ? item.count : 0,
+            classifyType: typeof item.classifyType === 'string' ? item.classifyType : '',
+          }]
+        })
+      : []
+    const itemCount = typeof data.itemCount === 'number' ? data.itemCount : items.length
+    if (itemCount === 0 && items.length === 0) {
+      return { success: true, data: null, meta: parsed.meta }
+    }
+    return {
+      success: true,
+      data: {
+        itemCount,
+        items,
+        timestamp: typeof data.timestamp === 'string' ? data.timestamp : typeof data.capturedAt === 'string' ? data.capturedAt : '',
+      },
+      meta: parsed.meta,
+    }
+  } catch (error) {
+    if (isAbortError(error)) throw error
+    return apiFailureResponse(new ApiRequestError({
+      kind: 'transport', code: 'NETWORK_ERROR', message: error instanceof Error ? error.message : '仓库数据读取失败', retryable: true,
+    }))
+  }
 }
 
 export async function getOperBoxData(profileId: string, signal?: AbortSignal): Promise<ApiResponse> {
-  return readApiResponse(`${API_BASE_URL}/agent/data/operbox?profileId=${encodeURIComponent(profileId)}`, {
-    signal,
-    validate: isOperBoxPayload,
-    invalidPayloadMessage: '干员识别结果格式不正确',
-  })
+  try {
+    const parsed = await apiClient.GET('/api/data/operbox', {
+      params: { query: { profileId } },
+      signal,
+    })
+    if (!parsed.success) return parsed
+    const data: Partial<Schemas['OperBoxView']> = isRecord(parsed.data) ? parsed.data : {}
+    const recognition: Partial<Schemas['RecognitionSummary']> | null = isRecord(data.recognition) ? data.recognition : null
+    const owned = Array.isArray(data.data) ? data.data : []
+    const allOpers = Array.isArray(data.allOpers) ? data.allOpers : []
+    const operCount = typeof data.operCount === 'number' ? data.operCount : owned.length
+    if (operCount === 0 && owned.length === 0 && !recognition) {
+      return { success: true, data: null, meta: parsed.meta }
+    }
+    return {
+      success: true,
+      data: {
+        operCount,
+        data: owned.map(entry => {
+          const record = isRecord(entry) ? entry : {}
+          return {
+            id: typeof record.id === 'string' ? record.id : '',
+            name: typeof record.name === 'string' ? record.name : '',
+            rarity: typeof record.rarity === 'number' ? record.rarity : 0,
+            profession: typeof record.profession === 'string' ? record.profession : '',
+            position: typeof record.position === 'string' ? record.position : undefined,
+            level: typeof record.level === 'number' ? record.level : 0,
+            elite: typeof record.elite === 'number' ? record.elite : 0,
+            potential: typeof record.potential === 'number' ? record.potential : 0,
+            currentElite: typeof record.currentElite === 'number' ? record.currentElite : typeof record.elite === 'number' ? record.elite : 0,
+          }
+        }),
+        allOpers: allOpers.map(entry => {
+          const record = isRecord(entry) ? entry : {}
+          return {
+            id: typeof record.id === 'string' ? record.id : '',
+            name: typeof record.name === 'string' ? record.name : '',
+            owned: record.owned === true || record.own === true,
+            ...(isRecord(record.names) ? { names: record.names as Record<string, string> } : {}),
+            ...(typeof record.rarity === 'number' ? { rarity: record.rarity } : {}),
+          }
+        }),
+        operTotal: typeof data.operTotal === 'number' ? data.operTotal : allOpers.length,
+        ...(recognition ? {
+          recognition: {
+            status: recognition.status === 'complete' ? 'complete' : 'partial',
+            total: typeof recognition.total === 'number' ? recognition.total : allOpers.length,
+            owned: typeof recognition.owned === 'number' ? recognition.owned : owned.length,
+          },
+        } : {}),
+        timestamp: typeof data.timestamp === 'string' ? data.timestamp : typeof data.capturedAt === 'string' ? data.capturedAt : '',
+      },
+      meta: parsed.meta,
+    }
+  } catch (error) {
+    if (isAbortError(error)) throw error
+    return apiFailureResponse(new ApiRequestError({
+      kind: 'transport', code: 'NETWORK_ERROR', message: error instanceof Error ? error.message : '干员数据读取失败', retryable: true,
+    }))
+  }
 }
 
 export async function getAllOperators(signal?: AbortSignal): Promise<ApiResponse> {
-  return readApiResponse(`${API_BASE_URL}/agent/data/operators`, {
-    signal,
-    validate: isAllOperatorsPayload,
-    invalidPayloadMessage: '全量干员列表格式不正确',
-  })
+  try {
+    const parsed = await apiClient.GET('/api/data/operators', { signal })
+    if (!parsed.success) return parsed
+    const data: Partial<Schemas['OperatorListBody']> = isRecord(parsed.data) ? parsed.data : {}
+    const items = Array.isArray(data.items) ? data.items : []
+    const operators = items.flatMap(entry => {
+      if (!isRecord(entry) || typeof entry.id !== 'string') return []
+      return [{
+        id: entry.id,
+        name: typeof entry.name === 'string' ? entry.name : entry.id,
+        rarity: typeof entry.rarity === 'number' ? entry.rarity : 0,
+        profession: typeof entry.profession === 'string' ? entry.profession : '',
+        position: typeof entry.position === 'string' ? entry.position : undefined,
+        level: 0,
+        elite: 0,
+        potential: 0,
+      }]
+    })
+    return { success: true, data: operators, meta: parsed.meta }
+  } catch (error) {
+    if (isAbortError(error)) throw error
+    return apiFailureResponse(new ApiRequestError({
+      kind: 'transport', code: 'NETWORK_ERROR', message: error instanceof Error ? error.message : '干员目录读取失败', retryable: true,
+    }))
+  }
 }

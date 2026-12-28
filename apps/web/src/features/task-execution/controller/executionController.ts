@@ -482,7 +482,7 @@ export class ExecutionController {
       : await this.api.stopRun(runId)
     if (result.success && result.data?.run && typeof result.data.run.runId === 'string') {
       this.applyRun(result.data.run)
-    } else if (result.errorInfo?.code === 'AGENT_RUN_NOT_FOUND') {
+    } else if ((result.errorInfo?.code === 'run.not_found' || result.errorInfo?.code === 'AGENT_RUN_NOT_FOUND')) {
       this.markIdentityUnknown()
     } else if (!result.success) {
       this.lastError = getErrorMessage(result)
@@ -639,7 +639,7 @@ export class ExecutionController {
       return
     }
 
-    if (result.errorInfo?.code === 'AGENT_RUN_NOT_FOUND') {
+    if ((result.errorInfo?.code === 'run.not_found' || result.errorInfo?.code === 'AGENT_RUN_NOT_FOUND')) {
       this.markIdentityUnknown()
       return
     }

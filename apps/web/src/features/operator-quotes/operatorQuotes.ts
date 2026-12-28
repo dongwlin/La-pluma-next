@@ -1,4 +1,7 @@
-import { API_BASE_URL, fetchWithAuth, parseJsonResponse } from '@/shared/api'
+import {
+  apiClient,
+  isRecord,
+} from '@/shared/api'
 
 export interface OperatorQuote {
   operatorId: string
@@ -15,33 +18,42 @@ export const DEFAULT_OPERATOR_QUOTE: OperatorQuote = {
 let cachedDailyQuote: OperatorQuote | null = null
 let dailyQuoteRequest: Promise<OperatorQuote> | null = null
 
-const asOperatorQuote = (value: unknown): OperatorQuote | null => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-
-  const payload = value as Record<string, unknown>
-  const candidate = payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
-    ? payload.data as Record<string, unknown>
-    : payload
-  const operatorId = String(candidate.operatorId || '').trim()
-  const operator = String(candidate.operator || '').trim()
-  const quote = String(candidate.quote || '').trim()
-
-  if (!operator || !quote || !operatorId) return null
+async function loadOperatorIdentityQuote(): Promise<OperatorQuote> {
+  const [configParsed, operatorsParsed] = await Promise.all([
+    apiClient.GET('/api/config/{namespace}', { params: { path: { namespace: 'ui' } } }),
+    apiClient.GET('/api/data/operators'),
+  ])
+  if (!configParsed.success || !operatorsParsed.success) return DEFAULT_OPERATOR_QUOTE
+  const document = isRecord(configParsed.data?.document) ? configParsed.data.document : {}
+  const operatorId = typeof document.operatorId === 'string' && document.operatorId.trim()
+    ? document.operatorId.trim()
+    : DEFAULT_OPERATOR_QUOTE.operatorId
+  const signature = typeof document.signature === 'string' ? document.signature.trim() : ''
+  const displayName = typeof document.displayName === 'string' ? document.displayName.trim() : ''
+  const items = Array.isArray(operatorsParsed.data?.items) ? operatorsParsed.data.items : []
+  const matched = items.find(item => isRecord(item) && item.id === operatorId)
+  if (!isRecord(matched)) return DEFAULT_OPERATOR_QUOTE
+  const operatorName = typeof matched.name === 'string' && matched.name.trim() ? matched.name.trim() : operatorId
+  const operator = displayName || operatorName
+  const quote = signature || (typeof matched.quote === 'string' && matched.quote.trim() ? matched.quote.trim() : DEFAULT_OPERATOR_QUOTE.quote)
   return { operatorId, operator, quote }
 }
 
 export { getOperatorAvatarUrl } from '@/features/game-data'
 
+export function invalidateDailyOperatorQuote(): void {
+  cachedDailyQuote = null
+  dailyQuoteRequest = null
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('lpn-operator-quote-updated'))
+  }
+}
+
 export function loadDailyOperatorQuote(): Promise<OperatorQuote> {
   if (cachedDailyQuote) return Promise.resolve(cachedDailyQuote)
   if (dailyQuoteRequest) return dailyQuoteRequest
 
-  const request = fetchWithAuth(`${API_BASE_URL}/operator-quotes/daily`)
-    .then(response => {
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      return parseJsonResponse<unknown>(response)
-    })
-    .then(payload => asOperatorQuote(payload) ?? DEFAULT_OPERATOR_QUOTE)
+  const request = loadOperatorIdentityQuote()
     .catch(() => DEFAULT_OPERATOR_QUOTE)
     .then((quote) => {
       cachedDailyQuote = quote

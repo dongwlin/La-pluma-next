@@ -44,6 +44,21 @@ const deviceStateClass = (device: DiscoveredDevice): string => {
   }
 }
 
+const deviceSourceLabel = (device: DiscoveredDevice): string => {
+  switch (device.source) {
+    case 'adb':
+      return 'ADB 已识别设备'
+    case 'emulator-adb':
+      return '模拟器内置 ADB'
+    case 'waydroid':
+      return 'Waydroid 运行时'
+    case 'playcover':
+      return 'PlayCover 运行时'
+    default:
+      return '本机端口'
+  }
+}
+
 export default function DeviceConnectionDialog({
   open,
   onOpenChange,
@@ -103,11 +118,7 @@ export default function DeviceConnectionDialog({
                   <ItemContent className="min-w-0">
                     <ItemTitle className="block w-full truncate">{device.address}</ItemTitle>
                     <ItemDescription className="line-clamp-1 text-xs">
-                      {device.details || (device.source === 'adb'
-                        ? 'ADB 已识别设备'
-                        : device.source === 'emulator-adb'
-                          ? '模拟器内置 ADB'
-                          : '本机端口')}
+                      {device.details || deviceSourceLabel(device)}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>

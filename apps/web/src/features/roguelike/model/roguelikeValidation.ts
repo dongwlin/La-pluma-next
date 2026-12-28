@@ -87,13 +87,13 @@ export function validateRoguelikeTaskInputError(
     if (!pickOptionValue('reclamation', theme, advanced, 'toolsToCraft')) {
       return {
         key: 'toolsToCraft',
-        message: '请填写「制作工具名称」：留空时 maa-cli 会默认制作 16 批荧光棒',
+        message: '请填写「制作工具名称」：该模式必填，不能留空',
       }
     }
     if (!pickOptionValue('reclamation', theme, advanced, 'numBatches')) {
       return {
         key: 'numBatches',
-        message: '请填写「批次数」：留空时 maa-cli 会默认制作 16 批',
+        message: '请填写「批次数」：该模式必填，不能留空',
       }
     }
     return null

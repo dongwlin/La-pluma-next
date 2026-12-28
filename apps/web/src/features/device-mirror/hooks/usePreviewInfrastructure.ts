@@ -35,7 +35,7 @@ export function usePreviewInfrastructure() {
   const refreshWebrtcStatus = useCallback(async () => {
     const revision = ++statusRequestRevisionRef.current
     try {
-      const result = await getWebrtcStatus()
+      const result = await getWebrtcStatus(profileId || undefined)
       if (!result.success || !result.data) throw new Error(getErrorMessage(result))
       if (!mountedRef.current || revision !== statusRequestRevisionRef.current) return false
       setWebrtcStatus(result.data)
@@ -48,7 +48,7 @@ export function usePreviewInfrastructure() {
       setWebrtcStatusError(error instanceof Error ? error.message : '无法读取预览服务状态')
       return false
     }
-  }, [])
+  }, [profileId])
 
   useEffect(() => {
     mountedRef.current = true

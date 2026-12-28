@@ -11,7 +11,7 @@ import {
   ROGUELIKE_TASKS,
   normalizeRoguelikeModeForKnownTheme,
 } from '../model/roguelikeTasks'
-import { buildRoguelikeExecutionPlan } from '../model/roguelikeExecution'
+import { buildRoguelikeDynamicTaskConfig } from '../model/roguelikeExecution'
 import {
   validateRoguelikeTaskInputError,
   type RoguelikeFieldError,
@@ -165,11 +165,11 @@ export default function RoguelikeWorkspace() {
       updateConfig({ taskInputs, advancedParams: normalizedAdvanced })
     }
 
-    const plan = buildRoguelikeExecutionPlan(activeTask.id, taskInputs, normalizedAdvanced)
+    const taskConfig = buildRoguelikeDynamicTaskConfig(activeTask.id, taskInputs, normalizedAdvanced)
     await execute({
-      command: plan.command,
-      params: plan.params,
-      taskConfig: plan.taskConfig,
+      command: activeTask.command,
+      params: activeTask.id,
+      taskConfig,
       taskName: activeTask.name,
     })
   }

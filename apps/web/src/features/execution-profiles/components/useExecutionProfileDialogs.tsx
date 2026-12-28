@@ -210,7 +210,7 @@ export function useExecutionProfileDialogs({
             <span>
               同时删除连接 TOML 与账户数据
               <span className="block text-xs text-muted-foreground">
-                包括 data/profiles/&lt;id&gt;/ 下的仓库、干员、训练队列与掉落记录，无法撤销。
+                包括仓库、干员、掉落、训练队列、每日标记、识别与作业进度及 data/profiles/&lt;id&gt;/ 旧文件，无法撤销。
               </span>
             </span>
           </label>

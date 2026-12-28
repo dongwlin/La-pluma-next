@@ -175,23 +175,24 @@ key 只放服务端资源身份：筛选/排序等影响响应的输入放 `para
 | 执行配置文档 `executionProfilesQueryOptions()` | `['execution-profiles','document']` | 全局唯一，顶栏切换器、自动化与设置页共用；写成功后 `setQueryData` 权威文档 |
 | 仓库 `depotQueryOptions(profileId)` | `['game-data','depot',profileId]` | 默认；保留 `null` 空快照；无当前配置时不启用 |
 | 持有干员 `operBoxQueryOptions(profileId)` | `['game-data','operbox',profileId]` | 默认；保留 `null`；可带识别目录与 `recognition` 概要 |
-| 干员目录 `operatorCatalogQueryOptions(profileId)` / `...WithSourceQueryOptions(profileId)` | `['game-data','catalog',profileId]` | 共用 key，值为 `{operators,source}`；远端失败或为空回退同一 profile 的 operbox 快照 `allOpers`，快照未命中才单次 `fetchQuery`（`retry:false`） |
+| 干员目录 `operatorCatalogQueryOptions(profileId)` / `...WithSourceQueryOptions(profileId)` | `['game-data','catalog',profileId]` | 共用 key，值为 `{operators,source}`；远端失败或为空回退同一 profile 的 operbox 快照 `allOpers`，快照未命中才单次 `fetchQuery`（`retry:false`）；服务端目录来自资源 `battle_data.json`，缺失/损坏时不伪造内置目录，资源重载后缓存失效 |
 | 掉落 `dropStatisticsQueryOptions(profileId, days)` | `['statistics','drops',profileId,days]` | `placeholderData` 只复用同一 profile 的旧值；切换 profile 立即回到加载态 |
 | 今日掉落 / 今日开放关卡 | `['statistics','today-drops',profileId]`、`['statistics','open-stages',profileId]` | 默认；总览协调读取时强制新鲜且不重试 |
 | 队列 `trainingQueueQueryOptions(profileId)` | `['training','queue',profileId]` | 默认；计划所有者的权威重读用 `staleTime:0` |
 | 候选 `trainingCandidatesQueryOptions(profileId, filters)` | `['training','candidates',profileId,status,rarity,needsElite2]` | `rarity` 缺省 `null`、`needsElite2` 缺省 `false`；`recognition` 不进 key |
 | 计数 `trainingStatusCountsQueryOptions(profileId, filters)` | `['training','counts',profileId,rarity,needsElite2]` | 同上；`placeholderData` 只复用同一 profile 的旧值 + 结构共享 |
 | connection / 实例选项 / 资源源 | `['settings','maa-config',profile]`、`['settings','maa-instance-options',profile]`、`['settings','resource-source']` | 面板不可见时 `enabled:false`；资源源保存成功后主动重取 |
-| 版本 / 配置目录 | `['settings','version']`、`['settings','config-directory']` | 默认；目录卡片是唯一观察者 |
+| 个人名片 | `['settings','identity']` | 默认；自动保存成功后刷新侧栏名片 |
+| 实时预览默认配置 | `['settings','preview']` | 默认；自动保存 |
+| 版本 | `['settings','version']` | 默认 |
 | 作业搜索 / 关卡目录 / 悖论搜索 | `['combat','copilot-search',...]`、`['combat','copilot-stages']`、`['combat','paradox-search',name]` | 显式搜索 `staleTime:0`；目录 30 分钟新鲜期，打开发现时按需读取 |
-| 单作业 / 作业集 / 作业集计划 | `['combat','copilot',id]`、`['combat','copilot-set',id]`、`['combat','copilot-set-plan',id,raid,profileId]` | 强制预览读 `staleTime:0`；计划读取带当前 profileId，进度文件本身仍全局共享；重置进度后按 id 前缀失效 |
-| 活动 / schedule 投影 | `['automation','activity',profileId,clientType ?? 'profile']`、`['automation','schedule-execution',profileId]` | 活动不硬编码 `Official`，目前只由总览快照消费 |
+| 单作业 / 作业集 / 作业集计划 | `['combat','copilot',id]`、`['combat','copilot-set',id]`、`['combat','copilot-set-plan',id,raid,profileId]` | 强制预览读 `staleTime:0`；计划读取带当前 profileId，进度按 profile/set 存服务端；重置进度后按 id 前缀失效 |
+| 活动 / schedule 投影 | `['automation','activity',profileId,clientType ?? 'profile']`、`['automation','schedule-execution',profileId]` | 活动不硬编码 `Official`，目前只由总览快照消费；活动载荷不含完成进度字段 |
 | 通知配置 | `['automation','notification-config']` | 30s 新鲜期，`retry:false`；保存成功用 `setQueryData` 写回 |
 | 完整快照 | `['dashboard','snapshot',profileId]` | `staleTime:0`、`gcTime:0`、`retry:false`；五路领域读取同样强制新鲜且不重试；持久化缓存记录 profileId，切换时清空 |
-| 设备采样 | `['device-mirror','device-stats']` | 5s `refetchInterval`、`staleTime:0`、`retry:false`、`refetchOnMount:'always'` |
 | 预览服务状态 | `['device-mirror','webrtc-status']` | 保留 key，当前无独立观察者 |
 
-实时/历史日志不建 Query key；WebRTC 信令、设备发现/连接测试、打开目录、配置草稿与执行命令同样不进入 Query。
+实时/历史日志不建 Query key；WebRTC 信令、设备发现/连接测试、配置草稿与执行命令同样不进入 Query。
 
 ### 2.4 失效
 
@@ -205,7 +206,7 @@ await queryClient.invalidateQueries({ queryKey: statisticsKeys.resource('drops')
 2. **写成功后失效**：失败保留旧缓存；部分成功的域只失效已确认资源并保留 pending 草稿。
 3. **跨域影响走领域端口**：识别、应用计划、资源更新由 `resource-invalidation` 协调，Query 层不加全局失效总线或页面间轮询。
 4. **失效失败不阻塞写入**：重取失败保留旧数据，页面需区分“旧数据 + 重取失败”和“从未加载”。
-5. **不写入部分快照**：只有权威完整资源才允许 `setQueryData`；唯一例外是养成队列命令在写入成功、写后刷新失败时写入的本地 fallback，必须带 `uncertain` 标记与已知 revision，下次权威读取清除（见[养成队列命令](../specs/domain/training.md#队列命令)）。
+5. **不写入部分快照**：只有权威完整资源才允许 `setQueryData`；唯一例外是养成队列命令在写入成功、写后刷新失败时写入的本地 fallback，必须带 `uncertain` 标记与已知 revision，下次权威读取清除（见[养成队列命令](../specs/domain/training.md#队列命令)）。计划应用返回的 `scheduleSync`/同步失败诊断由服务端真实状态决定，客户端不把 HTTP 成功当成已同步。
 
 ### 2.5 Activity 与重连
 
@@ -222,7 +223,10 @@ await queryClient.invalidateQueries({ queryKey: statisticsKeys.resource('drops')
 ### 2.6 新增资源
 
 ```ts
-const result = await readApiData<DepotPayload>('/api/agent/data/depot', { signal, validate: isDepotPayload })
+const resourceQueryOptions = (profileId: string) => queryOptions({
+  queryKey: keys.query('resource', profileId),
+  queryFn: async ({ signal }) => unwrapApiResponse<Payload>(await getResource(profileId, signal)),
+})
 ```
 
 - `queryFn` 必须把 Query 的 `signal` 传到 `fetch`；接入后由 Query 的 signal、取消与 revert 裁决竞态，不在页面另建 request id/generation guard。
@@ -232,55 +236,56 @@ const result = await readApiData<DepotPayload>('/api/agent/data/depot', { signal
 
 ## 3. 只读请求与取消
 
-`shared/api/readApi.ts` 负责把 `AbortSignal` 传到 `fetch`、分类失败并校验领域载荷；端点路径与载荷结构归各域 `features/<domain>/api/`；信封解析与旧格式兼容归 `shared/api/apiResponse.ts`。
+`shared/api/apiClient.ts` 的 `apiClient` 基于 `openapi-fetch` 与生成契约 `shared/api/openapi.d.ts`，提供 `GET`/`POST`/`PUT`/`DELETE`：路径、路径/查询参数、请求体与成功载荷类型受 OpenAPI 约束，并沿用 `fetchWithAuth` 的鉴权与取消语义。响应统一包装为 `{success:true,data,meta}`（空响应体为 `data:null`），非 2xx 的 RFC 9457 problem+json 与坏 JSON 包装为带 `errorInfo` 的失败结果；`shared/api/readApi.ts` 的 `ApiRequestError`、`apiFailureResponse` 与 `unwrapApiResponse` 供领域适配器和 Query 统一失败形状。`shared/api` 不承载业务端点，端点选择、wire 载荷解析与领域校验归各域 `features/<domain>/api/`；`pnpm generate:api` 从运行中的 `GET /api/openapi.json` 重新生成契约。截图二进制与 WebRTC 信令等不在 OpenAPI JSON 契约内的请求保留 `fetchWithAuth` 原始调用。
 
 本契约只覆盖只读资源读取（`GET` 与返回资源快照的读取函数）。执行命令、停止、配置提交、通知保存、截图等写操作不在范围内；运行快照由执行控制器观察，`tasks/status` 由健康探针读取。
 
 | 入口 | 成功 | 失败 | 取消 |
 | --- | --- | --- | --- |
-| `readApiData` | `{data,message?,meta?}` | 抛出 `ApiRequestError`（`kind`/`code`/`status`/`retryable`） | 抛出原始 `AbortError` |
-| `readApiResponse` | `{success:true,data,...}` | `{success:false,message,errorInfo}` | 抛出原始 `AbortError` |
-| `unwrapApiResponse` | 返回 `data` | 抛出 `ApiRequestError` | 不适用 |
+| `apiClient` | 2xx 包装为 `{success:true,data,meta}` | 非 2xx/坏 JSON 包装为 `{success:false,error,message,errorInfo}` | 抛出原始 `AbortError` |
+| `parseJsonResponse` | 原始响应解析为 `{success:true,data,meta}` | 非 2xx/坏 JSON 解析为 `{success:false,error,message,errorInfo}` | 响应体读取错误原样抛出 |
+| `apiFailureResponse` | 不适用 | 由 `ApiRequestError` 构造 `{success:false,errorInfo}` | 不适用 |
+| `unwrapApiResponse` | 返回 `data` | 抛出 `ApiRequestError`（`kind`/`code`/`status`/`retryable`） | 不适用 |
 
 失败分类：
 
 | `kind` | 触发 | `code` | `retryable` |
 | --- | --- | --- | --- |
-| `api` | 非 2xx；或 2xx 且信封 `success=false` | 服务端 `error.code`，否则 `HTTP_<status>` | 服务端 `retryable`；非 2xx 缺省按 `status>=500` |
-| `contract` | 2xx 但不是 JSON 信封、空响应、坏 JSON，或领域校验拒绝 | `INVALID_API_RESPONSE` / `EMPTY_API_RESPONSE` / `INVALID_DOMAIN_PAYLOAD` | `false` |
+| `api` | 非 2xx problem+json；或领域适配器识别的 API 失败 | 服务端 `code`，否则 `HTTP_<status>` | 服务端 `retryable`；非 2xx 缺省按 `status>=500` |
+| `contract` | 2xx 坏 JSON 或领域载荷校验拒绝 | `INVALID_API_RESPONSE` / `INVALID_DOMAIN_PAYLOAD` | `false` |
 | `transport` | 没拿到 HTTP 响应（断网、连接失败、响应体读取失败） | `NETWORK_ERROR` | `true` |
 | 取消 | `signal.aborted` 或 `fetch` 抛 `AbortError` | 不产生 `errorInfo` | 不适用 |
 
 规则：
 
-- 错误响应当失败，不当成功数据；2xx 且 `success=false` 不进入 `data`。
-- `success=true` 但 HTTP 非 2xx 仍是失败，HTTP 状态优先。
-- 载荷校验属于领域：只校验本域必需字段，允许既有空值和旧形状（仓库/设备状态 `null`、配置目录字符串或 `{path}`、旧版掉落记录数组、缺少 `dailyTrend` 的统计），但不接受明显错误类型。
+- 错误响应当失败，不当成功数据；2xx 合法的裸资源统一包装为成功结果，不再按旧 `{success,data}` 信封解包。
+- 非 2xx 一律按 problem+json 失败处理，HTTP 状态优先；空 2xx 响应体成功且 `data` 为 `null`。
+- 载荷校验属于领域：只校验本域必需字段，允许既有空值和旧形状（仓库/设备状态 `null`、旧版掉落记录数组、缺少 `dailyTrend` 的统计），但不接受明显错误类型。
 - 取消不展示为失败；`fetchWithAuth` 也不能把取消改写成“无法连接后端服务”。
 
 取消读取、停止后台运行、取消本地观察、撤销 mutation 是四件事：读取 `signal` 不得接到停止端点，也不用于判断服务端是否仍在执行；页面隐藏只取消本地读取；提交的 `AbortSignal` 只表示不再等待响应，不表示撤销已发出的写入；当前协议没有 mutation 撤销。
 
 ### 3.1 只读端点与校验
 
-所有函数保留原位置参数，只在末尾追加 `signal?: AbortSignal`。账户级读取在既有筛选参数之后、`signal` 之前接收 `profileId`，并以查询参数传给服务端；省略时服务端回退 `activeProfileId`。游戏级读取（`/agent/data/operators`、材料与掉落基准）不接收 `profileId`。
+所有函数保留原位置参数，只在末尾追加 `signal?: AbortSignal`。账户级读取在既有筛选参数之后、`signal` 之前接收 `profileId`，并以查询参数 `profileId=` 传给 Go API；省略时服务端解析 active profile。游戏级读取（`/api/data/operators`、`/api/training/operators`）不接收 `profileId`。
 
 | 域 | 端点 | 载荷校验要点 |
 | --- | --- | --- |
-| game-data | `GET /agent/data/depot?profileId=`、`/operbox?profileId=`、`/operators` | `null` 或 `items`/`data` 数组；`allOpers`、`operTotal`、`recognition` 可选；目录为数组且保持全局 |
-| statistics | `GET /agent/drops/today?profileId=`、`/drops/statistics?days=&profileId=`、`/stages/open-today?profileId=` | 今日为日记录对象或旧版数组；统计要求 `total` 四数值、`items`/`stages` 对象，`dailyTrend` 可选；开放关卡为 `open`/`closed` 数组 |
-| training | `GET /agent/training/operators?profileId=`、`/training/queue?profileId=` | 前者为 `operators` 数组或旧版顶层数组；后者为 `queue` 数组 |
-| automation | `GET /agent/activity?profileId=`、`/schedules/execution` | 活动 DTO 的 `status`/`clientType`/`available`/`message`、可空字段、`stages`、`failure`、可选 `completion`；schedule 为对象 |
-| settings | `GET /agent/version`、`/config-directory`、`/config/maa/:profileName`、`/config/resource-source` | 版本三字符串（`updateChannels` 可缺失）；目录为非空字符串或 `{path}`；配置兼容旧版扁平 connection，`preset` 由服务端归一；资源源为两个布尔、`source` 与两个来源对象 |
-| logs | `GET /agent/logs/recent`、`/logs/files`、`/logs/files/:path` | 数组；历史读取 `content` 为字符串 |
-| combat | `GET /agent/copilot/search`、`/copilot/stages`、`/paradox/search`、`/copilots/:id`、`/copilot-sets/:id`、`/copilot-sets/:id/plan` | `copilots`/`data`/`items`/`entries` 数组；单作业与作业集为 PRTS 代理对象 |
-| device-mirror | `GET /agent/webrtc/status`、`/device-stats` | 对象；设备采样为 `null` 或对象 |
+| game-data | `GET /api/data/depot?profileId=`、`/operbox?profileId=`、`/operators` | 快照在无数据时适配为 `null` 或 `items`/`data` 对象；`allOpers`、`operTotal`、`recognition` 可选；目录为数组且全局，缺失/损坏时为空数组并回退 OperBox 快照或空态 |
+| statistics | `GET /api/data/drops?profileId=&from=&to=`、`/drops/stats?groupBy=&from=&to=&profileId=`、`/stages/open?profileId=` | 今日按开放关卡返回的 gameDate 查询；统计适配 `total` 四数值、`items`/`stages`、`dailyTrend`；开放关卡为 `open`/`closed` 数组 |
+| training | `GET /api/training/operators?status=&profileId=`、`/training/queue?profileId=`、`POST /training/sync?profileId=` | 前者为 `operators` 数组与 `recognition`；队列为 `queue` 数组与 `revision`/`flowSync`（按绑定任务真实计算）；`sync` 返回同步结果并更新 `flowSync` |
+| automation | `GET /api/data/activity?profileId=`、`/api/runs?state=active|terminal` | 活动适配 `status`/`clientType`/`available`/`message`/`stages`/`failure`；调度执行投影由活动/终态 Run 派生 |
+| settings | `GET /api/version`、`/api/device`、`/api/maintenance/diagnostics`、`/api/config/maintenance`、`/api/profiles` | 版本/设备/诊断组合为版本与核心状态；连接与实例来自 active profile；资源源来自维护文档 |
+| logs | `GET /api/logs?limit=&runId=`、`/api/runs?limit=50` | 实时/历史均为 `{items,nextCursor}`；历史文件列表由 Run 列表合成，内容按 runId 读日志 |
+| combat | `GET /api/copilots?document=&level=&operator=&orderBy=&page=&limit=`、`/api/copilots/:id`、`/api/copilots/stages`、`/api/copilot-sets/:id?raid=&profileId=`、`POST /api/copilot-sets/:id/reset-progress?profileId=`、`POST /api/copilots/import` | `copilots`/内容/`items`/`entries` 对象；关卡目录为数组；导入返回受管路径；重置返回 `{setId, profileId}` |
+| device-mirror | `GET /api/device/preview`、`/api/device/screenshot?source=preview`、`POST /api/device/preview/ticket` | 对象 |
 
-设备发现、连接测试、打开目录、`fetch-training-materials` 与截图是有副作用的显式命令，不建立 Query，也不自动重试。图标与头像 helper 只构造同源 `/game-assets` URL，带 `?v=<epoch>`，由浏览器缓存，不进入 Query；epoch 存 `laPlumaItemIconVersion`，资源更新成功后推进。
+设备对账/连接测试、识别命令与截图是显式命令或动作，不建立 Query，也不自动重试；识别结果读取才进入只读 Query。图标与头像 helper 只构造同源 `/game-assets` URL，带 `?v=<epoch>`，由浏览器缓存，不进入 Query；epoch 存 `laPlumaItemIconVersion`，资源更新成功后推进。
 
-### 3.2 旧消费者兼容
+### 3.2 兼容边界
 
-- `parseJsonResponse` 保持宽松：合法 JSON 即使不是 Agent 信封也原样返回，operator-quotes、PRTS 代理等旧消费者不受影响；严格判断只在新只读入口做。
-- 端点函数名、位置参数与 `ApiResponse` 形状不变；`errorInfo.kind`/`status` 是新增字段。
+- `parseJsonResponse` 只处理 2xx 裸资源与 RFC 9457 problem+json，不再解包旧 `{success,data}` 信封。
+- `ApiResponse` 形状、领域端点函数名与位置参数不变；`errorInfo.kind`/`status` 由解析层和领域适配器填充。
 - `game-data` 迁域后函数签名、端点与校验不变，statistics/training 不再转发共享读取。
 - `fetchWithAuth` 按结构判断 `AbortError`，不要求 `instanceof Error`，避免 `DOMException` 被改写成连接失败。
 - 配置 key/格式、执行协议与存储保持兼容；取消与领域校验是读取端要求。
@@ -294,7 +299,7 @@ const result = await readApiData<DepotPayload>('/api/agent/data/depot', { signal
 | 跨域失效发布/订阅 | `resource-invalidation` | 只传作用域，不持有资源数据 |
 | 养成队列、设置、计划 | `training` | 写入与领域语义归 training；材料刷新命令编排归 statistics |
 | 掉落、今日掉落、开放关卡、识别/材料命令 | `statistics` | 只读掉落/关卡供 Dashboard 使用 |
-| 设备采样、预览会话与基础设施 | `device-mirror` | 采样为只读轮询；预览会话在 Activity 之外，不进 Query |
+| 预览会话、截图快照与基础设施 | `device-mirror` | 快照轮询与预览会话在 Activity 之外，不进 Query |
 | Query 客户端与默认策略 | `shared/query` | 见第 2 节 |
 
 关键约束：
@@ -343,9 +348,9 @@ publishResourceInvalidation({
 | 仓库识别成功并解析完成 | `depot`、`materials`、`training-queue`、`dashboard-snapshot` | statistics 识别命令 |
 | 干员识别成功并解析完成 | `operbox`、`catalog`、`materials`、`training-queue`、`dashboard-snapshot` | statistics 识别命令 |
 | 材料刷新成功 | `materials`、`training-queue`、`dashboard-snapshot` | statistics 材料命令 |
-| 队列增删/排序/撤销成功 | `training-queue`、`materials`、`training-plan`、`dashboard-snapshot`；任务流程确认 synced 时加 `automation-config`（不发布 `automation-schedule`） | 养成队列命令 |
+| 队列增删/排序/撤销成功 | `training-queue`、`materials`、`training-plan`、`dashboard-snapshot`；任务流程确认 synced 时加 `automation-config`（自动同步不改写计划定时，不发布 `automation-schedule`） | 养成队列命令 |
 | 养成设置保存成功 | `training-plan` | training 设置所有者 |
-| 应用养成计划成功 | `automation-config`、`automation-schedule`、`dashboard-snapshot` | training 计划所有者 |
+| 应用养成计划成功 | `automation-config`、`automation-schedule`、`dashboard-snapshot` | training 计划所有者（服务端返回 `scheduleSync` 并做计划定时对账） |
 | 资源/热更新成功 | `catalog`、`materials`、`training-plan`、`dashboard-snapshot` | settings 更新所有者 |
 | 切换当前执行配置成功 | `profile` | execution-profiles 命令（带 `cause:'profile-switch'` 与 `detail.profileId`） |
 
@@ -359,7 +364,7 @@ publishResourceInvalidation({
 | 自动化 | `automation-config`、`automation-schedule` | 等通道空闲后 `reload({force:true})`；pending 失败草稿保留本地并提示；采用服务端副本时保留本设备独有的禁用时间点 |
 | 总览 | `dashboard-snapshot` | 完整快照刷新（`force`），五项全部有效才提交，单路失败保留旧快照与 `lastUpdate`；当前配置变化时先清空旧 profile 的持久化快照 |
 | 统计 | `depot`、`operbox`、`catalog`、`drops` | 按作用域失效对应资源；识别快照由命令所有者写入发起命令时冻结的 profile 的 Query key 并发布，“继续解析”沿用同一 profile |
-| 设置 | `profile` | 连接/实例选项按当前 profile UUID 读取 `<uuid>.toml`；切换后重建对应草稿所有者 |
+| 设置 | `profile` | 连接/实例选项读取 `/api/profiles` 的 active/指定 profile，写入 `PUT /api/profiles/{id}`；资源源从维护配置文档读取；切换后重建草稿所有者 |
 
 Activity 隐藏会清理订阅 Effect，恢复时补发一次合成事件；真正卸载后重挂载由首屏读取负责，不重放历史事件。
 
