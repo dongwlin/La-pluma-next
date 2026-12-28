@@ -76,7 +76,6 @@ export function PreviewSettingsDialog({
   const {
     automationAvailable,
     automationUnavailableMessage,
-    infrastructureStatus,
     infrastructureLoading,
     infrastructureError,
     onRefreshInfrastructure,
@@ -158,13 +157,6 @@ export function PreviewSettingsDialog({
                 </Button>
               </div>
             </Alert>
-          )}
-          {infrastructureStatus && (
-            <p className="text-xs leading-5 text-muted-foreground">
-              快照模式始终可用；实时模式按需使用预装/外部 ScrcpyOverWebRTC 信令服务
-              {infrastructureStatus.serverRunning ? '（当前已就绪）' : '（当前未运行）'}。
-              默认模式：{infrastructureStatus.defaultMode ?? 'snapshot'}，快照间隔 {infrastructureStatus.snapshotIntervalSeconds ?? 10} 秒。
-            </p>
           )}
           <div className="grid grid-cols-2 gap-2">
             <Tooltip>
