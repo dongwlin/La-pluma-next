@@ -24,7 +24,7 @@
 ## 结果与通知
 
 - 模板/结果摘要归 Run 层：`result.summary` 含计数、`actions`、`errors`、`taskResults` 与链 profile 摘要；错误的步骤失败不会因 HTTP 或页面状态被当成成功。
-- 通知渠道只提供出站 Feishu/Telegram 配置与测试发送；自动流程结束事件目前不自动触发通知，需要外部调用测试端点或后续接入。养成计划回写由训练页显式应用（见[养成](training.md)）。
+- Run 终态持久化成功后由 RunService 通过 `NotificationService.Send` 异步通知已启用的出站渠道（Feishu/Telegram，顶层与渠道开关同时启用）；成功/失败/中断会发送，用户停止（`stopped`）不发送，终态按 Run ID 去重一次。`run_daily_chain`/计划终态使用 `result.summary` 的 `planName`/`profiles[]` 生成链摘要，包含各 profile 结果与失败信息；定时与手动触发共用同一终态通知，不重复发送。调度触发失败只写日志/`lastError`。养成计划回写由训练页显式应用（见[养成](training.md)），训练 `notifyOnComplete` 仅保存设置未触发通知。
 
 ## 验证边界
 

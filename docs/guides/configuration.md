@@ -27,10 +27,10 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 | 运行时停止时机 | 是 | `connection.runtimeStop`：`never`（默认，不主动停止）或 `onCloseDown`（CloseDown 步骤结束后停止）；仅在连接预设为 Waydroid/PlayCover 时显示并生效 |
 | 自动重连 | 是 | `connection.autoReconnect` |
 | 实例选项 | 是 | 触控模式、部署暂停、ADB Lite、退出时结束 ADB 等，保存在 `instanceOptions`；未知字段保留 |
-| 资源源（Git/本地/MirrorChyan、自动更新、失败告警、CDK、检查间隔） | 是 | 维护 `config/maintenance/document.resourceSource`；Git 需系统 `git`，本地源路径须在服务端可见；CDK 支持明文/`{env}`/`{cmd}`/关闭，凭据只存服务端，不回显于日志/错误 |
+| 资源源（Git/本地/MirrorChyan、CDK、检查间隔） | 是 | 维护 `config/maintenance/document.resourceSource`；Git 固定使用系统 `git`，不再保留 `backend`/libgit2 字段（旧数据读取归一化移除），本地源路径须在服务端可见；CDK 支持明文/`{env}`/`{cmd}`/关闭，凭据只存服务端，不回显于日志/错误；MirrorChyan `checkInterval` 默认 600 秒，0 表示每次检查都执行 |
 | Core 更新渠道与组件更新 | 是 | `stable`/`beta`/`alpha` 或显式版本；支持手动检查更新与切换前取消；维护任务成功后在服务进程内重载 Core/资源；失败保留旧版本或进入 Core 不可用降级态 |
-| 自动更新 | 是 | 维护文档 `autoUpdate.enabled` 与是否同步更新 Core；默认关闭；开启后调度器每 6 小时在无活动 Run/无维护任务时检查并触发同一 Job，失败写 `lastError` 不重试；手动更新在存在活动 Run 时同样拒绝 |
-| 通知渠道 | 是 | 飞书（`feishu`）在前、Telegram（`telegram`）在后；可保存配置并向渠道发送测试消息；只做出站通知，不提供 Telegram Bot 入站命令 |
+| 自动更新 | 是 | 维护文档 `autoUpdate.enabled`、`updateCore`、`updateResource`、`warnOnFailure`；旧 `resourceSource.autoUpdate`/`warnOnUpdateFailure` 归一化迁移到前两项并移除旧字段；默认关闭；开启后调度器每 6 小时在无活动 Run/无维护任务时触发维护 Job：`updateCore=true` 更新 Core 并同步资源（与资源同时启用时只跑 Core，单飞不并发），仅 `updateResource=true` 时更新资源；MirrorChyan 资源源按 `checkInterval` 新鲜度跳过自动检查，手动检查/更新不受间隔限制；失败写 `lastError` 不重试，手动更新在存在活动 Run 时同样拒绝；`warnOnFailure=true` 时组件更新失败向已启用通知渠道发送失败通知（取消不算失败） |
+| 通知渠道 | 是 | 飞书（`feishu`）在前、Telegram（`telegram`）在后；可保存配置并向渠道发送测试消息；只做出站通知，不提供 Telegram Bot 入站命令；顶层与渠道开关同时启用时自动发送 Run 终态（成功/失败/中断，停止不发送）与计划链摘要通知，组件更新失败按 `autoUpdate.warnOnFailure` 发送 |
 | 个人名片 | 是 | `/config/ui` 保存 `displayName`（默认空，空白时显示所选干员名称）、`operatorId`（默认 `char_002_amiya`，校验在只读干员目录）与 `signature`（空白时回退默认台词“今天也请多指教”）；自动保存后侧栏名片立即刷新 |
 | 预览默认模式 | 是 | `/config/preview` 保存 `defaultMode`（`off`/`snapshot`/`live`，默认 `snapshot`）与 `snapshotIntervalSeconds`（1–60，默认 10）；浏览器本地 `preview-storage` 偏好优先 |
 
@@ -49,4 +49,4 @@ Go 服务端直接向长期存活的 MaaCore 会话追加任务，不使用 maa-
 
 Core 与资源在线更新通过“配置 → 组件更新”或 API 触发维护 Job（`queued`→`downloading`→`verifying`→`extracting`→`switching`→`reloading`→`succeeded`/`failed`/`canceled`）；同一时刻只允许一个 Job，下载阶段可返回 `progressPercent`（0–100），手动检查更新不下载，取消仅在 `switching`/`reloading` 之前生效并保留旧 active 指针；成功后在进程内重载 Core/资源，失败保留旧 active 指针或进入 Core 不可用降级态。资源 Git 同步与 Core 下载使用服务端 `git` 与 HTTP 客户端，在容器内执行时需保证网络与目录可写。
 
-通知只做出站：飞书渠道使用企业自建应用（`appId`/`appSecret`，目标 `chatId` 或 `openId`，`msgType` 支持 `text`/`interactive`/`image`）；Telegram 使用 `botToken`/`chatId`。渠道开关关闭时不发送；设置页/API 可发测试通知，自动事件触发未在本版本接入，需外部调用或测试入口验证配置。
+通知只做出站：飞书渠道使用企业自建应用（`appId`/`appSecret`，目标 `chatId` 或 `openId`，`msgType` 支持 `text`/`interactive`/`image`）；Telegram 使用 `botToken`/`chatId`。仅当通知文档顶层 `enabled=true` 且对应渠道 `enabled=true` 时发送，发送失败只记日志不回滚业务终态；自动事件包括 Run 终态成功/失败/中断（用户停止不通知）、计划链汇总摘要（含逐 profile 结果）与 `autoUpdate.warnOnFailure` 开启时的组件更新失败；终态 Run 与同一维护 Job 去重只通知一次。训练队列的 `notifyOnComplete` 当前仅保存设置，未触发通知。设置页/API 可发测试通知。
