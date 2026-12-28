@@ -122,7 +122,7 @@ export default function TrainingPlanPanel({
           >
             {generating
               ? <><LoaderCircle className="animate-spin" aria-hidden="true" />计算中</>
-              : <><Sparkles size={16} aria-hidden="true" />预览刷图计划</>}
+              : '预览'}
           </Button>
         </FieldGroup>
         {error && <InlineAlert tone="error" className="mx-4 mb-3">{error}</InlineAlert>}
