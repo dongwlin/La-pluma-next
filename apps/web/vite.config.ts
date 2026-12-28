@@ -3,6 +3,7 @@ import type { Plugin, UserConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createBootThemeTags } from './scripts/vite/bootAssets.ts'
@@ -11,6 +12,17 @@ import { normalizeBasePath } from './scripts/vite/env.ts'
 import { createDevPwaMiddleware, createManifestLinkTag, createWebManifest, createWorkboxConfig } from './scripts/vite/pwa.ts'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+const readAppVersion = (): string => {
+  const packageJsonPath = path.resolve(__dirname, '../../package.json')
+  const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf8')) as { version?: unknown }
+  if (typeof packageJson.version !== 'string' || !packageJson.version.trim()) {
+    throw new Error(`package.json version must be a non-empty string: ${packageJsonPath}`)
+  }
+  return packageJson.version.trim()
+}
+
+const APP_VERSION = readAppVersion()
 
 const createDevPwaSupportPlugin = (basePath: string): Plugin => ({
   name: 'la-pluma-dev-pwa-support',
@@ -32,6 +44,9 @@ const createBootAssetsPlugin = (): Plugin => ({
 
 const createViteConfig = (basePath: string, env: Record<string, string | undefined> = {}): UserConfig => ({
   base: basePath,
+  define: {
+    __APP_VERSION__: JSON.stringify(APP_VERSION)
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src')

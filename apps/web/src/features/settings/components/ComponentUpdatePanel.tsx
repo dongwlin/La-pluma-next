@@ -5,6 +5,7 @@ import { Button } from '@/shared/ui/button'
 import { Field, FieldLabel } from '@/shared/ui/field'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import { notify, SETTINGS_UPDATE_NOTICE_ID } from '@/shared/notifications'
+import { LPN_VERSION } from '@/shared/lib/appVersion'
 import {
   cancelMaintenanceUpdate,
   checkMaintenanceUpdate,
@@ -598,6 +599,10 @@ export default function ComponentUpdatePanel() {
           onCancel={() => { void handleCancelUpdate() }}
         />
         <span className="min-w-0 truncate text-sm text-foreground">{resourceVersionText}</span>
+      </UpdateSettingRow>
+
+      <UpdateSettingRow label="LPN 版本">
+        <span className="min-w-0 truncate text-sm text-foreground">{LPN_VERSION}</span>
       </UpdateSettingRow>
     </>
   )
