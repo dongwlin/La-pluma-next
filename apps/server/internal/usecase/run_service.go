@@ -132,26 +132,6 @@ func (s *RunService) saveSetting(ctx context.Context, namespace string, document
 	return s.settings.PutSetting(ctx, namespace, document, nil, now)
 }
 
-func (s *RunService) SetTaskParamResolver(resolver TaskParamResolver) {
-	s.params = resolver
-}
-
-func (s *RunService) SetADBPathResolver(resolver ADBPathResolver) {
-	s.adb = resolver
-}
-
-func (s *RunService) SetDataService(data *DataService) {
-	s.data = data
-}
-
-func (s *RunService) SetCopilotProgress(progress CopilotProgressRepository) {
-	s.progress = progress
-}
-
-func (s *RunService) SetCompletionHook(hook RunCompletionHook) {
-	s.completionHook = hook
-}
-
 func (s *RunService) Start(ctx context.Context) {
 	s.mu.Lock()
 	if s.started {
@@ -217,13 +197,6 @@ func (s *RunService) enqueue(runID string) {
 	s.queue = append(s.queue, queueEntry{runID: runID, admitSeq: s.admitSeq})
 	s.mu.Unlock()
 	s.notify()
-}
-
-func (s *RunService) notify() {
-	select {
-	case s.wake <- struct{}{}:
-	default:
-	}
 }
 
 func (s *RunService) BeginMaintenance(ctx context.Context) (func(), error) {
