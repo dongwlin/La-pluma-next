@@ -44,22 +44,33 @@ type RunProfileSnapshot struct {
 	InstanceOptions map[string]any      `json:"instanceOptions,omitempty"`
 }
 
+type CopilotProgressEntry struct {
+	StepIndex int    `json:"stepIndex"`
+	EntryKey  string `json:"entryKey"`
+}
+
+type CopilotProgressContext struct {
+	SetID   string                 `json:"setId"`
+	Entries []CopilotProgressEntry `json:"entries"`
+}
+
 type RunInputSnapshot struct {
-	ProfileID                string               `json:"profileId,omitempty"`
-	ProfileName              string               `json:"profileName,omitempty"`
-	PlanID                   string               `json:"planId,omitempty"`
-	PlanName                 string               `json:"planName,omitempty"`
-	PlanRevision             string               `json:"planRevision,omitempty"`
-	TokenID                  string               `json:"tokenId,omitempty"`
-	TokenRole                string               `json:"tokenRole,omitempty"`
-	Profiles                 []RunProfileSnapshot `json:"profiles,omitempty"`
-	Steps                    []RunStepSnapshot    `json:"steps"`
-	OnFailure                string               `json:"onFailure"`
-	PauseAfterEach           bool                 `json:"pauseAfterEach"`
-	AllowResourceConsumption bool                 `json:"allowResourceConsumption"`
-	TimezoneClientType       string               `json:"timezoneClientType,omitempty"`
-	Connection               *profile.Connection  `json:"connection,omitempty"`
-	InstanceOptions          map[string]any       `json:"instanceOptions,omitempty"`
+	ProfileID                string                  `json:"profileId,omitempty"`
+	ProfileName              string                  `json:"profileName,omitempty"`
+	PlanID                   string                  `json:"planId,omitempty"`
+	PlanName                 string                  `json:"planName,omitempty"`
+	PlanRevision             string                  `json:"planRevision,omitempty"`
+	TokenID                  string                  `json:"tokenId,omitempty"`
+	TokenRole                string                  `json:"tokenRole,omitempty"`
+	Profiles                 []RunProfileSnapshot    `json:"profiles,omitempty"`
+	Steps                    []RunStepSnapshot       `json:"steps"`
+	OnFailure                string                  `json:"onFailure"`
+	PauseAfterEach           bool                    `json:"pauseAfterEach"`
+	AllowResourceConsumption bool                    `json:"allowResourceConsumption"`
+	TimezoneClientType       string                  `json:"timezoneClientType,omitempty"`
+	Connection               *profile.Connection     `json:"connection,omitempty"`
+	InstanceOptions          map[string]any          `json:"instanceOptions,omitempty"`
+	CopilotProgress          *CopilotProgressContext `json:"copilotProgress,omitempty"`
 }
 
 func (s *RunInputSnapshot) UnmarshalJSON(data []byte) error {
@@ -105,6 +116,7 @@ type CreateRunInput struct {
 	PauseAfterEach           bool
 	AllowResourceConsumption bool
 	DryRun                   bool
+	CopilotProgress          *CopilotProgressContext
 }
 
 type PlanPreviewRequirements struct {

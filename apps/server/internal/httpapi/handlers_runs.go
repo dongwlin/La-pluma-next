@@ -10,12 +10,13 @@ import (
 )
 
 type CreateRunBody struct {
-	ProfileID                string              `json:"profileId,omitempty"`
-	Steps                    []usecase.StepInput `json:"steps"`
-	OnFailure                string              `json:"onFailure,omitempty" enum:"stop,continue"`
-	PauseAfterEach           bool                `json:"pauseAfterEach,omitempty"`
-	AllowResourceConsumption bool                `json:"allowResourceConsumption,omitempty"`
-	DryRun                   bool                `json:"dryRun,omitempty"`
+	ProfileID                string                          `json:"profileId,omitempty"`
+	Steps                    []usecase.StepInput             `json:"steps"`
+	OnFailure                string                          `json:"onFailure,omitempty" enum:"stop,continue"`
+	PauseAfterEach           bool                            `json:"pauseAfterEach,omitempty"`
+	AllowResourceConsumption bool                            `json:"allowResourceConsumption,omitempty"`
+	DryRun                   bool                            `json:"dryRun,omitempty"`
+	CopilotProgress          *usecase.CopilotProgressContext `json:"copilotProgress,omitempty"`
 }
 
 type createRunInput struct {
@@ -38,6 +39,7 @@ func (a *API) handleCreateRun(ctx context.Context, in *createRunInput) (*createR
 		Steps: in.Body.Steps, OnFailure: in.Body.OnFailure,
 		PauseAfterEach:           in.Body.PauseAfterEach,
 		AllowResourceConsumption: in.Body.AllowResourceConsumption, DryRun: in.Body.DryRun,
+		CopilotProgress: in.Body.CopilotProgress,
 	})
 	if serviceErr != nil {
 		return nil, ProblemFromFault(serviceErr)

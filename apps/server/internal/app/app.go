@@ -133,6 +133,7 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	runService.SetDataDir(p.DataDir)
 	runService.SetTaskParamResolver(files.NewTaskResolver(cfg.ResolvedMAAConfigDir()))
 	runService.SetDataService(dataService)
+	runService.SetCopilotProgress(store)
 	if _, recoverErr := runService.RecoverStartup(ctx); recoverErr != nil {
 		return errors.New(recoverErr.Error())
 	}

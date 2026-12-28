@@ -48,8 +48,11 @@ func (s *RunService) handleOutcome(ctx context.Context, runID string, snapshot R
 		Ts: now, Level: level, Source: "app", RunID: runID, StepIndex: &steps[index].Index,
 		Msg: "step finished", Fields: stepLogFieldsForStep(snapshot, steps[index], index, map[string]any{"state": string(outcome.state), "type": steps[index].Type}),
 	})
-	if outcome.state == run.StepSucceeded && len(steps[index].Dynamic) == 0 {
-		s.recordMark(ctx, runID, snapshot, steps, index)
+	if outcome.state == run.StepSucceeded {
+		s.recordCopilotProgress(ctx, runID, snapshot, steps, index, finishedAt)
+		if len(steps[index].Dynamic) == 0 {
+			s.recordMark(ctx, runID, snapshot, steps, index)
+		}
 	}
 }
 

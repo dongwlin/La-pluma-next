@@ -74,6 +74,7 @@ type RunService struct {
 	params   TaskParamResolver
 	data     *DataService
 	dataDir  string
+	progress CopilotProgressRepository
 
 	mu          sync.Mutex
 	queue       []queueEntry
@@ -127,6 +128,10 @@ func (s *RunService) SetTaskParamResolver(resolver TaskParamResolver) {
 
 func (s *RunService) SetDataService(data *DataService) {
 	s.data = data
+}
+
+func (s *RunService) SetCopilotProgress(progress CopilotProgressRepository) {
+	s.progress = progress
 }
 
 func (s *RunService) Start(ctx context.Context) {
@@ -434,6 +439,10 @@ func (s *RunService) CreateRun(ctx context.Context, input CreateRunInput) (Creat
 	if compileErr != nil {
 		return CreateRunResult{}, compileErr
 	}
+	progressContext, progressErr := normalizeCopilotProgressContext(input.CopilotProgress, len(compiled))
+	if progressErr != nil {
+		return CreateRunResult{}, progressErr
+	}
 	if input.DryRun {
 		steps := make([]PlanPreviewStep, 0, len(compiled))
 		for _, step := range compiled {
@@ -458,6 +467,7 @@ func (s *RunService) CreateRun(ctx context.Context, input CreateRunInput) (Creat
 		Steps: compiled, OnFailure: input.OnFailure,
 		PauseAfterEach: input.PauseAfterEach, AllowResourceConsumption: input.AllowResourceConsumption,
 		Connection: &connectionSnapshot, InstanceOptions: optionsSnapshot,
+		CopilotProgress: progressContext,
 	}
 	profileID := activeProfile.ID
 	result, createErr := s.createFromSnapshot(ctx, createParams{
