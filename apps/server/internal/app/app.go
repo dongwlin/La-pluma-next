@@ -164,6 +164,7 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	previewService.SetDevicePort(deviceService)
 	profileService := usecase.NewProfileService(store, c, defaults, p.DataDir, cfg.MAAConfigDir)
 	profileService.SetSettings(store)
+	profileService.SetLogger(logger)
 	profileService.SetLegacyProfileSource(files.NewLegacyProfileSource(cfg.ResolvedMAAConfigDir()))
 	planService := usecase.NewPlanService(store, store, runService, store, store, c, logger, cfg.ClientType)
 	configService := usecase.NewConfigService(store)
@@ -186,7 +187,7 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	maintenanceService.SetNotifier(notificationService)
 	reloader := &maintenanceReloader{
 		core: core, runs: runService, device: deviceService,
-		references: referenceStore, assets: assetStore,
+		references: referenceStore, assets: assetStore, assetService: assetService,
 		userDir: filepath.Join(p.DataDir, "maa"), logger: logger,
 	}
 	maintenanceService.SetReloader(reloader)

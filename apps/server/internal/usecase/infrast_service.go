@@ -15,6 +15,7 @@ type InfrastScheduleFile struct {
 	Name        string
 	Data        []byte
 	UpdatedAtMs int64
+	Size        int64
 }
 
 type InfrastFileStore interface {
@@ -27,6 +28,7 @@ type InfrastScheduleSummary struct {
 	Name      string `json:"name"`
 	Title     string `json:"title,omitempty"`
 	PlanCount int    `json:"planCount"`
+	Size      int64  `json:"size"`
 	UpdatedAt string `json:"updatedAt"`
 	Valid     bool   `json:"valid"`
 }
@@ -61,7 +63,7 @@ func (s *InfrastService) List(ctx context.Context) (InfrastScheduleList, *fault.
 	items := make([]InfrastScheduleSummary, 0, len(files))
 	for _, file := range files {
 		summary := InfrastScheduleSummary{
-			Name: file.Name, UpdatedAt: isoMillis(file.UpdatedAtMs), Valid: false,
+			Name: file.Name, UpdatedAt: isoMillis(file.UpdatedAtMs), Valid: false, Size: file.Size,
 		}
 		var document map[string]any
 		if json.Unmarshal(file.Data, &document) == nil && document != nil {

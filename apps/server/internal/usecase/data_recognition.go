@@ -394,11 +394,9 @@ func (s *DataService) OperBox(ctx context.Context, profileID string) (OperBoxVie
 	if view.OperTotal == 0 {
 		view.OperTotal = view.OperCount
 	}
-	status := "complete"
-	if payload.Recognition != nil && payload.Recognition.Status != "" {
-		status = payload.Recognition.Status
-	} else if len(view.AllOpers) == 0 {
-		status = "partial"
+	status := "partial"
+	if payload.Recognition != nil && payload.Recognition.Status == "complete" && len(view.AllOpers) > 0 {
+		status = "complete"
 	}
 	view.Recognition = RecognitionSummary{Status: status, Total: view.OperTotal, Owned: view.OperCount}
 	return view, nil

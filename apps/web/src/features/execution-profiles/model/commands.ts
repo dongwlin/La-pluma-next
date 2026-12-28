@@ -130,11 +130,13 @@ export async function deleteExecutionProfileForId(
       detail: { profileId },
     })
     const removedPlanCount = readMetaNumber(response, 'removedPlans')
+    const pendingCleanupCount = readMetaNumber(response, 'pendingCleanup')
     return {
       ok: true,
       profileId,
       activated: false,
       ...(removedPlanCount > 0 ? { removedPlanCount } : {}),
+      ...(pendingCleanupCount > 0 ? { pendingCleanupCount } : {}),
     }
   } catch (error) {
     return { ok: false, message: describeError(error) }

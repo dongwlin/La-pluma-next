@@ -2,6 +2,7 @@ package profile
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"time"
 
@@ -21,15 +22,17 @@ const (
 )
 
 type Connection struct {
-	ADBPath       string `json:"adb_path,omitempty"`
-	Address       string `json:"address,omitempty"`
-	Config        string `json:"config,omitempty"`
-	Preset        string `json:"preset,omitempty"`
-	ClientType    string `json:"client_type,omitempty"`
-	AutoReconnect *bool  `json:"auto_reconnect,omitempty"`
-	RuntimeStop   string `json:"runtime_stop,omitempty"`
-	RuntimeStart  string `json:"runtime_start,omitempty"`
-	LegacyPreset  string `json:"legacyPreset,omitempty"`
+	ADBPath       string         `json:"adb_path,omitempty"`
+	Address       string         `json:"address,omitempty"`
+	Config        string         `json:"config,omitempty"`
+	Preset        string         `json:"preset,omitempty"`
+	ClientType    string         `json:"client_type,omitempty"`
+	AutoReconnect *bool          `json:"auto_reconnect,omitempty"`
+	RuntimeStop   string         `json:"runtime_stop,omitempty"`
+	RuntimeStart  string         `json:"runtime_start,omitempty"`
+	LegacyPreset  string         `json:"legacyPreset,omitempty"`
+	Extra         map[string]any `json:"-"`
+}
 }
 
 func NormalizeRuntimeStop(value string) string {

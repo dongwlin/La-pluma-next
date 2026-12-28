@@ -171,8 +171,6 @@ type progressFile struct {
 	Path      string
 	ProfileID string
 	Label     string
-	Activity  bool
-	Root      bool
 }
 
 func (im *Importer) importCopilotProgress(ctx context.Context, tx *sql.Tx, activeID string) error {
@@ -180,11 +178,9 @@ func (im *Importer) importCopilotProgress(ctx context.Context, tx *sql.Tx, activ
 	profileDir := im.profilesDataDir()
 	names := []struct {
 		fileName string
-		activity bool
 		rootPath string
 	}{
-		{"copilot-progress.json", false, im.legacyCopilotProgressPath()},
-		{"activity-copilot-progress.json", true, im.legacyActivityCopilotProgressPath()},
+		{"copilot-progress.json", im.legacyCopilotProgressPath()},
 	}
 	for _, entry := range names {
 		type candidate struct {
@@ -222,7 +218,6 @@ func (im *Importer) importCopilotProgress(ctx context.Context, tx *sql.Tx, activ
 		for _, item := range candidates {
 			files = append(files, progressFile{
 				Path: item.Path, ProfileID: item.ProfileID, Label: relativePath(im.Paths.DataDir, item.Path),
-				Activity: entry.activity,
 			})
 		}
 	}
@@ -248,49 +243,6 @@ func (im *Importer) importCopilotProgress(ctx context.Context, tx *sql.Tx, activ
 		sort.Strings(keys)
 		for _, rawSetID := range keys {
 			value := obj[rawSetID]
-			if file.Activity {
-				setID := "activity:" + strings.ToUpper(strings.TrimSpace(rawSetID))
-				if strings.TrimSpace(rawSetID) == "" {
-					ignored++
-					continue
-				}
-				record, ok := value.(map[string]any)
-				if !ok {
-					ignored++
-					im.Report.Warn("activity copilot progress entry ignored: " + file.Label + "#" + rawSetID)
-					continue
-				}
-				rawStages, ok := record["stages"].([]any)
-				if !ok {
-					ignored++
-					im.Report.Warn("activity copilot progress stages ignored: " + file.Label + "#" + rawSetID)
-					continue
-				}
-				seen := map[string]struct{}{}
-				for _, stageRaw := range rawStages {
-					stage, ok := stageRaw.(string)
-					if !ok || strings.TrimSpace(stage) == "" {
-						ignored++
-						continue
-					}
-					key := strings.ToUpper(strings.TrimSpace(stage))
-					if _, dup := seen[key]; dup {
-						continue
-					}
-					seen[key] = struct{}{}
-					result, err := tx.ExecContext(ctx,
-						`INSERT INTO copilot_progress(profile_id, set_id, entry_key, completed_at_ms)
-						 VALUES (?, ?, ?, ?) ON CONFLICT(profile_id, set_id, entry_key) DO NOTHING`,
-						file.ProfileID, setID, key, completedAt)
-					if err != nil {
-						return err
-					}
-					if affected, _ := result.RowsAffected(); affected > 0 {
-						inserted++
-					}
-				}
-				continue
-			}
 			setID := strings.TrimSpace(rawSetID)
 			if setID == "" {
 				ignored++

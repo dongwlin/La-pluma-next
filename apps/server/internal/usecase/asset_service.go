@@ -37,32 +37,28 @@ func NewAssetService(source AssetSource) *AssetService {
 	return &AssetService{source: source, byID: map[string]operator.Entry{}}
 }
 
-func (s *AssetService) ensureLoaded(ctx context.Context) {
+func (s *AssetService) Invalidate() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loaded = false
+	s.entries = nil
+	s.byID = map[string]operator.Entry{}
+}
+
+func (s *AssetService) loadEntries(ctx context.Context) ([]operator.Entry, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.loaded {
-		return
+		return s.entries, true
 	}
-	var entries []operator.Entry
-	if s.source != nil {
-		loaded, err := s.source.LoadOperators(ctx)
-		if err == nil && len(loaded) > 0 {
-			entries = loaded
-		}
+	if s.source == nil {
+		return nil, false
 	}
-	if len(entries) == 0 {
-		entries = operator.BuiltinEntries()
+	loaded, err := s.source.LoadOperators(ctx)
+	if err != nil || len(loaded) == 0 {
+		return nil, false
 	}
-	hasDefault := false
-	for _, entry := range entries {
-		if entry.ID == operator.DefaultID {
-			hasDefault = true
-			break
-		}
-	}
-	if !hasDefault {
-		entries = append(entries, operator.Entry{ID: operator.DefaultID, Name: operator.DefaultName})
-	}
+	entries := append([]operator.Entry(nil), loaded...)
 	sort.SliceStable(entries, func(i, j int) bool {
 		if entries[i].Rarity != entries[j].Rarity {
 			return entries[i].Rarity > entries[j].Rarity
@@ -78,12 +74,16 @@ func (s *AssetService) ensureLoaded(ctx context.Context) {
 		s.byID[entry.ID] = entry
 	}
 	s.loaded = true
+	return entries, true
 }
 
 func (s *AssetService) ListOperators(ctx context.Context) []OperatorView {
-	s.ensureLoaded(ctx)
-	views := make([]OperatorView, 0, len(s.entries))
-	for _, entry := range s.entries {
+	entries, available := s.loadEntries(ctx)
+	if !available {
+		return []OperatorView{}
+	}
+	views := make([]OperatorView, 0, len(entries))
+	for _, entry := range entries {
 		views = append(views, OperatorView{
 			ID: entry.ID, Name: entry.Name, Rarity: entry.Rarity,
 			Profession: entry.Profession, Position: entry.Position,
@@ -95,9 +95,16 @@ func (s *AssetService) ListOperators(ctx context.Context) []OperatorView {
 }
 
 func (s *AssetService) HasOperator(ctx context.Context, id string) bool {
-	s.ensureLoaded(ctx)
-	_, ok := s.byID[id]
-	return ok
+	entries, available := s.loadEntries(ctx)
+	if !available {
+		return true
+	}
+	for _, entry := range entries {
+		if entry.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *AssetService) ReadGameAsset(ctx context.Context, kind, fileName string) ([]byte, string, bool, *fault.Error) {

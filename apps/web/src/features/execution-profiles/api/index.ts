@@ -441,9 +441,15 @@ export async function deleteExecutionProfile(
   if (!parsed.success) return apiFailureResult<ExecutionProfilesDocument>(parsed)
   const data: Partial<Schemas['DeleteProfileResult']> = isRecord(parsed.data) ? parsed.data : {}
   const removed = Array.isArray(data.removedPlans) ? data.removedPlans : []
+  const pendingCleanup = Array.isArray(data.pendingCleanup)
+    ? data.pendingCleanup.filter((item): item is string => typeof item === 'string')
+    : []
   const document = await getExecutionProfiles()
   if (document.success) {
-    return { ...document, meta: { ...(document.meta ?? {}), removedPlans: removed } }
+    return {
+      ...document,
+      meta: { ...(document.meta ?? {}), removedPlans: removed, pendingCleanup },
+    }
   }
   return document
 }

@@ -1,6 +1,5 @@
 import { create } from 'zustand'
 import {
-  isActivityCompletion,
   isActivityEntry,
   MAX_ACTIVITY_STAGES,
 } from '@/features/automation'
@@ -115,7 +114,7 @@ function isActivitySummary(value: unknown): value is ActivitySummary {
   }
   if (value.stages !== undefined && !isStringArray(value.stages, MAX_ACTIVITY_STAGES)) return false
   if (value.failure !== undefined && !isActivityFailure(value.failure)) return false
-  return value.completion === undefined || isActivityCompletion(value.completion)
+  return true
 }
 
 function isScheduleSummary(value: unknown): value is ScheduleSummary {

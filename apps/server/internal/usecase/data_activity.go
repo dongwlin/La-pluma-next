@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -11,6 +12,8 @@ import (
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/clock"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
 )
+
+var activityRerunPattern = regexp.MustCompile(`(?i)复刻|復刻|reopen|rerun|재개방`)
 
 type ActivityEntry struct {
 	Code      string   `json:"code"`
@@ -102,13 +105,22 @@ func (s *DataService) Activity(ctx context.Context, profileID, clientTypeOverrid
 }
 
 func normalizeActivityClient(clientType string) string {
-	switch clientType {
-	case "Bilibili":
+	trimmed := strings.TrimSpace(clientType)
+	switch strings.ToLower(trimmed) {
+	case "", "official":
 		return "Official"
-	case "":
+	case "bilibili":
 		return "Official"
+	case "txwy":
+		return "Txwy"
+	case "yostaren":
+		return "YoStarEN"
+	case "yostarjp":
+		return "YoStarJP"
+	case "yostarkr":
+		return "YoStarKR"
 	default:
-		return clientType
+		return trimmed
 	}
 }
 
@@ -142,7 +154,7 @@ func (s *DataService) activityForClient(ctx context.Context, clientType string) 
 	}
 	clientData, ok := activityClientData(document, normalized)
 	if !ok {
-		view.Status = "none"
+		view.Failure = &ActivityFailure{Source: "local", Message: "本地活动表缺少该区服数据"}
 		return view, nil
 	}
 	parsed, resourceCollection, parseErr := parseActivityDocument(clientData, nowMs)
@@ -167,15 +179,29 @@ func (s *DataService) activityForClient(ctx context.Context, clientType string) 
 	return view, nil
 }
 
+func activityClientKeys(clientType string) []string {
+	trimmed := strings.TrimSpace(clientType)
+	switch strings.ToLower(trimmed) {
+	case "", "official", "bilibili":
+		return []string{"Official", "CN"}
+	case "txwy":
+		return []string{"txwy", "Txwy"}
+	case "yostaren":
+		return []string{"YoStarEN"}
+	case "yostarjp":
+		return []string{"YoStarJP"}
+	case "yostarkr":
+		return []string{"YoStarKR"}
+	default:
+		if trimmed == "" {
+			return []string{"Official", "CN"}
+		}
+		return []string{trimmed}
+	}
+}
+
 func activityClientData(document map[string]any, clientType string) (map[string]any, bool) {
-	keys := []string{clientType}
-	if clientType == "Official" {
-		keys = append(keys, "CN")
-	}
-	if clientType == "Txwy" {
-		keys = append(keys, "txwy")
-	}
-	for _, key := range keys {
+	for _, key := range activityClientKeys(clientType) {
 		value, ok := document[key]
 		if !ok || value == nil {
 			continue
@@ -184,12 +210,16 @@ func activityClientData(document map[string]any, clientType string) (map[string]
 			return record, true
 		}
 	}
-	for _, key := range []string{"Official", "CN"} {
-		if value, ok := document[key].(map[string]any); ok {
-			return value, true
+	return nil, false
+}
+
+func activityMarksRerun(values ...string) bool {
+	for _, value := range values {
+		if value != "" && activityRerunPattern.MatchString(value) {
+			return true
 		}
 	}
-	return nil, false
+	return false
 }
 
 func parseActivityDocument(clientData map[string]any, nowMs int64) ([]ActivityEntry, ResourceCollectionView, error) {
@@ -226,11 +256,21 @@ func parseActivityDocument(clientData map[string]any, nowMs int64) ([]ActivityEn
 		if name == "" {
 			name = code
 		}
+		stages := parseActivityStages(group)
 		rerun, _ := boolField(activity, "Rerun")
 		if !rerun {
 			rerun, _ = boolField(group, "Rerun")
 		}
-		stages := parseActivityStages(group)
+		if !rerun {
+			rerun = strings.EqualFold(strings.TrimSpace(code), "SSREOPEN") ||
+				activityMarksRerun(
+					code,
+					name,
+					stringValue(activity["Tip"]),
+					stringValue(activity["StageName"]),
+					strings.Join(stages, " "),
+				)
+		}
 		entries = append(entries, ActivityEntry{
 			Code: code, Name: name, StartTime: startMs, EndTime: endMs, Stages: stages, Rerun: rerun,
 		})

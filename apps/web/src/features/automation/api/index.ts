@@ -323,6 +323,7 @@ export async function listInfrastSchedules(signal?: AbortSignal): Promise<ApiRes
             name: item.name,
             title: typeof item.title === 'string' ? item.title : null,
             planCount: typeof item.planCount === 'number' ? item.planCount : 0,
+            size: typeof item.size === 'number' ? item.size : 0,
             valid: item.valid !== false,
             updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : null,
           }]

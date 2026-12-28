@@ -7,14 +7,6 @@ export interface ActivityFailure {
   message: string
 }
 
-export interface AutomationActivityCompletion {
-  known?: boolean
-  complete?: boolean
-  completedStages?: string[]
-  totalStages?: number
-  source?: string
-}
-
 export interface AutomationActivityEntry {
   code: string | null
   name: string | null
@@ -40,7 +32,6 @@ export interface AutomationActivityPayload {
   lastSuccessAt: number | null
   dataUpdatedAt: number | null
   failure: ActivityFailure | null
-  completion?: AutomationActivityCompletion
 }
 
 export const MAX_ACTIVITY_STAGES = 500
@@ -70,27 +61,6 @@ const isActivityFailure = (value: unknown): value is ActivityFailure => (
   && value.source.length > 0
   && typeof value.message === 'string'
 )
-
-export const isActivityCompletion = (value: unknown): value is AutomationActivityCompletion => (
-  isRecord(value)
-  && (value.known === undefined || typeof value.known === 'boolean')
-  && (value.complete === undefined || typeof value.complete === 'boolean')
-  && (value.completedStages === undefined || isStringArray(value.completedStages))
-  && (value.totalStages === undefined || isTimestamp(value.totalStages))
-  && (value.source === undefined || typeof value.source === 'string')
-)
-
-const normalizeCompletion = (value: unknown): AutomationActivityCompletion | undefined | null => {
-  if (value === undefined || value === null) return undefined
-  if (!isActivityCompletion(value)) return null
-  return {
-    known: value.known,
-    complete: value.complete,
-    completedStages: value.completedStages ? [...value.completedStages] : undefined,
-    totalStages: value.totalStages,
-    source: value.source,
-  }
-}
 
 export const isActivityEntry = (value: unknown): value is AutomationActivityEntry => (
   isRecord(value)
@@ -137,8 +107,6 @@ export function normalizeActivityPayload(value: unknown): AutomationActivityPayl
   if (activities === null) return null
   if (!isNullableTimestamp(value.lastSuccessAt)) return null
   if (!isNullableTimestamp(value.dataUpdatedAt)) return null
-  const completion = normalizeCompletion(value.completion)
-  if (completion === null) return null
   let failure: ActivityFailure | null = null
   if (value.failure !== null) {
     if (!isActivityFailure(value.failure)) return null
@@ -161,6 +129,5 @@ export function normalizeActivityPayload(value: unknown): AutomationActivityPayl
     lastSuccessAt: value.lastSuccessAt,
     dataUpdatedAt: value.dataUpdatedAt,
     failure,
-    completion,
   }
 }

@@ -141,7 +141,7 @@ func (s *Store) UpdateProfile(ctx context.Context, item *profile.Profile) error 
 	return nil
 }
 
-func (s *Store) DeleteProfile(ctx context.Context, id string) ([]string, error) {
+func (s *Store) DeleteProfile(ctx context.Context, id string, deleteData bool) ([]string, error) {
 	removedPlans := make([]string, 0)
 	err := s.DB.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		var active int
@@ -179,6 +179,17 @@ func (s *Store) DeleteProfile(ctx context.Context, id string) ([]string, error) 
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM profiles WHERE id = ?`, id); err != nil {
 			return err
+		}
+		if deleteData {
+			for _, query := range []string{
+				`DELETE FROM drop_records WHERE profile_id = ?`,
+				`DELETE FROM recognition_snapshots WHERE profile_id = ?`,
+				`DELETE FROM copilot_progress WHERE profile_id = ?`,
+			} {
+				if _, err := tx.ExecContext(ctx, query, id); err != nil {
+					return err
+				}
+			}
 		}
 		if active == 1 {
 			var fallback string

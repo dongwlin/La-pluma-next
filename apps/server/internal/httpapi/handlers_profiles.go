@@ -144,6 +144,9 @@ func (a *API) handleProfileDelete(ctx context.Context, in *profileDeleteInput) (
 	if result.RemovedPlans == nil {
 		result.RemovedPlans = []string{}
 	}
+	if result.PendingCleanup == nil {
+		result.PendingCleanup = []string{}
+	}
 	return &profileDeleteOutput{Body: result}, nil
 }
 

@@ -18,7 +18,6 @@ export {
 } from './model/queries'
 export {
   MAX_ACTIVITY_STAGES,
-  isActivityCompletion,
   isActivityEntry,
   normalizeActivityPayload,
 } from './model/activity'
@@ -35,7 +34,6 @@ export type { AutomationResource } from './model/queryKeys'
 export type {
   ActivityFailure,
   ActivityStatus,
-  AutomationActivityCompletion,
   AutomationActivityEntry,
   AutomationActivityPayload,
 } from './model/activity'

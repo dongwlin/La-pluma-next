@@ -2,6 +2,8 @@ package usecase
 
 import (
 	"encoding/json"
+	"reflect"
+	"strings"
 	"time"
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/plan"
@@ -22,24 +24,29 @@ func isoPtr(ms *int64) *string {
 }
 
 type ConnectionView struct {
-	ADBPath       string `json:"adbPath,omitempty"`
-	Address       string `json:"address,omitempty"`
-	Config        string `json:"config,omitempty"`
-	Preset        string `json:"preset,omitempty"`
-	ClientType    string `json:"clientType,omitempty"`
-	AutoReconnect *bool  `json:"autoReconnect,omitempty"`
-	RuntimeStop   string `json:"runtimeStop,omitempty"`
-	RuntimeStart  string `json:"runtimeStart,omitempty"`
-	LegacyPreset  string `json:"legacyPreset,omitempty"`
+	_             struct{} `json:"-" additionalProperties:"true"`
+	ADBPath       string   `json:"adbPath,omitempty"`
+	Address       string   `json:"address,omitempty"`
+	Config        string   `json:"config,omitempty"`
+	Preset        string   `json:"preset,omitempty"`
+	ClientType    string   `json:"clientType,omitempty"`
+	AutoReconnect *bool    `json:"autoReconnect,omitempty"`
+	RuntimeStop   string   `json:"runtimeStop,omitempty"`
+	RuntimeStart  string   `json:"runtimeStart,omitempty"`
+	LegacyPreset  string   `json:"legacyPreset,omitempty"`
 }
 
 func ConnectionViewFrom(item profile.Connection) ConnectionView {
-	return ConnectionView{
+	view := ConnectionView{
 		ADBPath: item.ADBPath, Address: item.Address, Config: item.Config, Preset: item.Preset,
 		ClientType: item.ClientType, AutoReconnect: item.AutoReconnect,
 		RuntimeStop:  profile.NormalizeRuntimeStop(item.RuntimeStop),
 		RuntimeStart: profile.NormalizeRuntimeStart(item.RuntimeStart), LegacyPreset: item.LegacyPreset,
 	}
+	if len(item.Extra) > 0 {
+		view.extras = cloneValues(item.Extra)
+	}
+	return view
 }
 
 func connectionFromView(view ConnectionView, defaults profile.Connection) profile.Connection {
@@ -60,6 +67,85 @@ func connectionFromView(view ConnectionView, defaults profile.Connection) profil
 	}
 	if out.ClientType == "" {
 		out.ClientType = defaults.ClientType
+	}
+	if len(view.extras) > 0 {
+		out.Extra = cloneValues(view.extras)
+	}
+	return out
+}
+
+func assignConnectionField(target, source reflect.Value) {
+	if !target.IsValid() || !target.CanSet() {
+		return
+	}
+	if source.Type().AssignableTo(target.Type()) {
+		target.Set(source)
+		return
+	}
+	encoded, err := json.Marshal(source.Interface())
+	if err != nil {
+		return
+	}
+	_ = json.Unmarshal(encoded, target.Addr().Interface())
+}
+
+func mergeConnection(existing profile.Connection, patch ConnectionView, defaults profile.Connection) profile.Connection {
+	out := existing
+	out.Extra = cloneValues(existing.Extra)
+	viewValue := reflect.ValueOf(patch)
+	viewType := viewValue.Type()
+	targetValue := reflect.ValueOf(&out).Elem()
+	for index := 0; index < viewType.NumField(); index++ {
+		field := viewType.Field(index)
+		if field.PkgPath != "" {
+			continue
+		}
+		jsonKey := strings.Split(field.Tag.Get("json"), ",")[0]
+		if jsonKey == "" || jsonKey == "-" {
+			continue
+		}
+		source := viewValue.Field(index)
+		if patch.present != nil {
+			if _, ok := patch.present[jsonKey]; !ok {
+				continue
+			}
+		} else if source.IsZero() {
+			continue
+		}
+		assignConnectionField(targetValue.FieldByName(field.Name), source)
+	}
+	for key, value := range patch.extras {
+		if _, known := connectionViewJSONKeys[key]; known {
+			continue
+		}
+		if out.Extra == nil {
+			out.Extra = map[string]any{}
+		}
+		out.Extra[key] = value
+	}
+	if out.ADBPath == "" {
+		out.ADBPath = defaults.ADBPath
+	}
+	if out.Address == "" {
+		out.Address = defaults.Address
+	}
+	if out.Config == "" {
+		out.Config = defaults.Config
+	}
+	if out.ClientType == "" {
+		out.ClientType = defaults.ClientType
+	}
+	out.RuntimeStop = profile.NormalizeRuntimeStop(out.RuntimeStop)
+	return out
+}
+
+func mergeInstanceOptions(existing, patch map[string]any) map[string]any {
+	out := cloneValues(existing)
+	if out == nil {
+		out = map[string]any{}
+	}
+	for key, value := range patch {
+		out[key] = value
 	}
 	return out
 }

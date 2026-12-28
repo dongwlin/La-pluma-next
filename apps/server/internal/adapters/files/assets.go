@@ -16,6 +16,11 @@ type AssetStore struct {
 	resourceRoot string
 	gameAssetDir string
 	mu           sync.RWMutex
+
+	aliasMu         sync.Mutex
+	aliasCacheKey   string
+	aliasCacheSig   string
+	aliasCacheTable itemIconAliasTable
 }
 
 func NewAssetStore(resourceRoot, gameAssetDir string) *AssetStore {
@@ -92,17 +97,27 @@ func (s *AssetStore) ReadGameAsset(ctx context.Context, kind, fileName string) (
 	if contentType == "" {
 		return nil, "", false, nil
 	}
-	fileNames := []string{fileName}
-	if kind == "avatar" {
-		extension := filepath.Ext(fileName)
-		stem := strings.TrimSuffix(fileName, extension)
-		if alias := operator.CanonicalID(stem); alias != stem {
-			fileNames = append(fileNames, alias+extension)
+	for _, candidateName := range s.avatarCandidateNames(kind, fileName) {
+		if !safeAssetFileName(candidateName) {
+			continue
+		}
+		data, found, err := s.readAssetByName(kind, candidateName)
+		if err != nil {
+			return nil, "", false, err
+		}
+		if found {
+			return data, contentType, true, nil
 		}
 	}
-	for _, candidateName := range fileNames {
-		for _, dir := range s.assetDirs(kind) {
-			data, found, err := readAssetFromDir(dir, candidateName)
+	if kind == "item" {
+		extension := filepath.Ext(fileName)
+		stem := strings.TrimSuffix(fileName, extension)
+		for _, aliasKey := range s.itemAliasCandidates(s.currentRoot(), stem) {
+			candidateName := aliasKey + extension
+			if !safeAssetFileName(candidateName) {
+				continue
+			}
+			data, found, err := s.readAssetByName(kind, candidateName)
 			if err != nil {
 				return nil, "", false, err
 			}
@@ -112,6 +127,51 @@ func (s *AssetStore) ReadGameAsset(ctx context.Context, kind, fileName string) (
 		}
 	}
 	return nil, "", false, nil
+}
+
+func (s *AssetStore) avatarCandidateNames(kind, fileName string) []string {
+	if kind != "avatar" {
+		return []string{fileName}
+	}
+	extension := filepath.Ext(fileName)
+	stem := strings.TrimSuffix(fileName, extension)
+	names := []string{fileName}
+	add := func(name string) {
+		for _, existing := range names {
+			if existing == name {
+				return
+			}
+		}
+		names = append(names, name)
+	}
+	base := stem
+	variantSuffix := ""
+	if strings.HasSuffix(stem, "_1") || strings.HasSuffix(stem, "_2") {
+		variantSuffix = stem[len(stem)-2:]
+		base = stem[:len(stem)-2]
+	}
+	if canonical := operator.CanonicalID(base); canonical != base {
+		if variantSuffix != "" {
+			add(canonical + variantSuffix + extension)
+		}
+		add(canonical + extension)
+	} else if variantSuffix != "" {
+		add(base + extension)
+	}
+	return names
+}
+
+func (s *AssetStore) readAssetByName(kind, fileName string) ([]byte, bool, error) {
+	for _, dir := range s.assetDirs(kind) {
+		data, found, err := readAssetFromDir(dir, fileName)
+		if err != nil {
+			return nil, false, err
+		}
+		if found {
+			return data, true, nil
+		}
+	}
+	return nil, false, nil
 }
 
 func (s *AssetStore) assetDirs(kind string) []string {

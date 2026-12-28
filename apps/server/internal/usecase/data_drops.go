@@ -176,6 +176,9 @@ func (s *DataService) DropStats(ctx context.Context, query DropQuery, groupBy st
 	if query.To != "" && !validBusinessDate(query.To) {
 		return DropStatsView{}, fault.Validation("/to", "validation.invalid_argument", "to 必须是 YYYY-MM-DD")
 	}
+	if query.From != "" && query.To != "" && query.From > query.To {
+		return DropStatsView{}, fault.Validation("/to", "validation.invalid_argument", "to 不能早于 from")
+	}
 	records, _, err := s.drops.ListDropRecords(ctx, DropFilter{
 		ProfileID: profileItem.ID, FromDate: query.From, ToDate: query.To, Stage: query.Stage, Limit: 0,
 	})

@@ -11,13 +11,14 @@ import (
 )
 
 type maintenanceReloader struct {
-	core       *maacore.Core
-	runs       *usecase.RunService
-	device     *usecase.DeviceService
-	references *files.ReferenceStore
-	assets     *files.AssetStore
-	userDir    string
-	logger     *slog.Logger
+	core         *maacore.Core
+	runs         *usecase.RunService
+	device       *usecase.DeviceService
+	references   *files.ReferenceStore
+	assets       *files.AssetStore
+	assetService *usecase.AssetService
+	userDir      string
+	logger       *slog.Logger
 }
 
 func (r *maintenanceReloader) Reload(ctx context.Context, request usecase.MaintenanceReloadRequest) error {
@@ -43,6 +44,9 @@ func (r *maintenanceReloader) Reload(ctx context.Context, request usecase.Mainte
 	}
 	r.references.SetResourceRoot(resourceRoot)
 	r.assets.SetResourceRoot(resourceRoot)
+	if r.assetService != nil {
+		r.assetService.Invalidate()
+	}
 	if r.logger != nil {
 		r.logger.Info("maa core reloaded", "coreDir", request.CoreDir, "resourceRoot", resourceRoot)
 	}

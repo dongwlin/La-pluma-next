@@ -71,6 +71,7 @@ export interface InfrastScheduleSummary {
   name: string
   title: string | null
   planCount: number
+  size: number
   updatedAt: string | null
   valid: boolean
 }

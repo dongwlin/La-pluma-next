@@ -3,7 +3,6 @@ import {
   normalizeActivityPayload,
   type ActivityFailure,
   type ActivityStatus,
-  type AutomationActivityCompletion,
   type AutomationActivityEntry,
 } from '@/features/automation'
 import { formatExecutionSummary, getExecutionLastTask } from '@/shared/lib/executionSummary'
@@ -27,7 +26,6 @@ export interface ActivitySummary {
   lastSuccessAt?: number
   dataUpdatedAt?: number
   failure?: ActivityFailure
-  completion?: AutomationActivityCompletion
 }
 
 export interface ScheduleSummary {
@@ -132,7 +130,6 @@ export function normalizeDashboardSnapshot(
     lastSuccessAt: activityPayload.lastSuccessAt ?? undefined,
     dataUpdatedAt: activityPayload.dataUpdatedAt ?? undefined,
     failure: activityPayload.failure ?? undefined,
-    completion: activityPayload.completion,
   }
 
   // `lastResult` 是进程级全局投影；带配置身份时必须与当前配置一致才采用，

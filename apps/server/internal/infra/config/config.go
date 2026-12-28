@@ -27,12 +27,11 @@ type Token struct {
 }
 
 type LegacyPaths struct {
-	AgentRunStore                string
-	DropRecordsDir               string
-	TrainingDataDir              string
-	CopilotProgressStore         string
-	ActivityCopilotProgressStore string
-	MaaLockFile                  string
+	AgentRunStore        string
+	DropRecordsDir       string
+	TrainingDataDir      string
+	CopilotProgressStore string
+	MaaLockFile          string
 }
 
 type Config struct {
@@ -96,12 +95,11 @@ func Load(opts ...Option) (Config, error) {
 		MAAStateDir:  envOr("MAA_STATE_DIR", ""),
 		GameAssetDir: absolutePath(envOr("LA_PLUMA_GAME_ASSET_DIR", "")),
 		Legacy: LegacyPaths{
-			AgentRunStore:                absolutePath(os.Getenv("LA_PLUMA_AGENT_RUN_STORE")),
-			DropRecordsDir:               absolutePath(os.Getenv("LA_PLUMA_DROP_RECORDS_DIR")),
-			TrainingDataDir:              absolutePath(os.Getenv("LA_PLUMA_TRAINING_DATA_DIR")),
-			CopilotProgressStore:         absolutePath(os.Getenv("LA_PLUMA_COPILOT_PROGRESS_STORE")),
-			ActivityCopilotProgressStore: absolutePath(os.Getenv("LA_PLUMA_ACTIVITY_COPILOT_PROGRESS_STORE")),
-			MaaLockFile:                  absolutePath(os.Getenv("LA_PLUMA_MAA_LOCK_FILE")),
+			AgentRunStore:        absolutePath(os.Getenv("LA_PLUMA_AGENT_RUN_STORE")),
+			DropRecordsDir:       absolutePath(os.Getenv("LA_PLUMA_DROP_RECORDS_DIR")),
+			TrainingDataDir:      absolutePath(os.Getenv("LA_PLUMA_TRAINING_DATA_DIR")),
+			CopilotProgressStore: absolutePath(os.Getenv("LA_PLUMA_COPILOT_PROGRESS_STORE")),
+			MaaLockFile:          absolutePath(os.Getenv("LA_PLUMA_MAA_LOCK_FILE")),
 		},
 		HTTPS: HTTPSConfig{
 			CertPath: absolutePath(os.Getenv("LA_PLUMA_HTTPS_CERT_PATH")),

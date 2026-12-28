@@ -210,7 +210,7 @@ type ProfileRepository interface {
 	GetProfile(ctx context.Context, id string) (*profile.Profile, error)
 	CreateProfile(ctx context.Context, item *profile.Profile) error
 	UpdateProfile(ctx context.Context, item *profile.Profile) error
-	DeleteProfile(ctx context.Context, id string) ([]string, error)
+	DeleteProfile(ctx context.Context, id string, deleteData bool) ([]string, error)
 	SetActiveProfile(ctx context.Context, id string, nowMs int64) error
 	ProfileNameExists(ctx context.Context, name, excludeID string) (bool, error)
 	HasActiveRunForProfile(ctx context.Context, id string) (bool, error)

@@ -28,18 +28,44 @@ func (s *InfrastFileStore) root() string {
 	return filepath.Join(s.configDir, "infrast")
 }
 
-func (s *InfrastFileStore) resolve(name string) (string, error) {
+func (s *InfrastFileStore) resolvedRoot(create bool) (string, error) {
 	root := s.root()
 	if root == "" {
+		return "", errors.New("maa config directory is unavailable")
+	}
+	if create {
+		if err := os.MkdirAll(root, 0o755); err != nil {
+			return "", err
+		}
+	}
+	configAbs, err := filepath.Abs(s.configDir)
+	if err != nil {
+		return "", err
+	}
+	configReal, err := filepath.EvalSymlinks(configAbs)
+	if err != nil {
+		return "", err
+	}
+	rootReal, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", err
+	}
+	relative, err := filepath.Rel(configReal, rootReal)
+	if err != nil || relative == "." || relative == ".." ||
+		strings.HasPrefix(relative, ".."+string(filepath.Separator)) || filepath.IsAbs(relative) {
+		return "", errors.New("infrast directory escapes maa config directory")
+	}
+	return rootReal, nil
+}
+
+func (s *InfrastFileStore) resolve(name string) (string, error) {
+	if s.root() == "" {
 		return "", errors.New("maa config directory is unavailable")
 	}
 	if filepath.Base(name) != name || name == "." || name == ".." {
 		return "", errors.New("invalid schedule name")
 	}
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		return "", err
-	}
-	rootReal, err := filepath.EvalSymlinks(root)
+	rootReal, err := s.resolvedRoot(true)
 	if err != nil {
 		return "", err
 	}
@@ -65,7 +91,16 @@ func (s *InfrastFileStore) ListInfrastFiles(ctx context.Context) ([]usecase.Infr
 	if root == "" {
 		return []usecase.InfrastScheduleFile{}, nil
 	}
-	entries, err := os.ReadDir(root)
+	if _, err := os.Stat(root); errors.Is(err, os.ErrNotExist) {
+		return []usecase.InfrastScheduleFile{}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	rootReal, err := s.resolvedRoot(false)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(rootReal)
 	if errors.Is(err, os.ErrNotExist) {
 		return []usecase.InfrastScheduleFile{}, nil
 	}
@@ -81,12 +116,12 @@ func (s *InfrastFileStore) ListInfrastFiles(ctx context.Context) ([]usecase.Infr
 		if err != nil || !info.Mode().IsRegular() || info.Size() > maxInfrastScheduleBytes {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(root, entry.Name()))
+		data, err := os.ReadFile(filepath.Join(rootReal, entry.Name()))
 		if err != nil {
 			continue
 		}
 		files = append(files, usecase.InfrastScheduleFile{
-			Name: entry.Name(), Data: data, UpdatedAtMs: info.ModTime().UnixMilli(),
+			Name: entry.Name(), Data: data, UpdatedAtMs: info.ModTime().UnixMilli(), Size: info.Size(),
 		})
 	}
 	sort.SliceStable(files, func(i, j int) bool { return files[i].Name < files[j].Name })

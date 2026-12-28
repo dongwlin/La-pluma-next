@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,6 +27,7 @@ type ProfileService struct {
 	settings     SettingsRepository
 	scheduler    ScheduleSyncer
 	legacy       LegacyProfileSource
+	logger       *slog.Logger
 }
 
 func NewProfileService(repo ProfileRepository, c clock.Clock, defaults profile.Connection, dataDir, maaConfigDir string) *ProfileService {
@@ -44,6 +46,26 @@ func (s *ProfileService) SetLegacyProfileSource(source LegacyProfileSource) {
 	s.legacy = source
 }
 
+func (s *ProfileService) SetLogger(logger *slog.Logger) {
+	s.logger = logger
+}
+
+func (s *ProfileService) logWarn(message string, args ...any) {
+	logger := s.logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger.Warn(message, args...)
+}
+
+func (s *ProfileService) logError(message string, args ...any) {
+	logger := s.logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger.Error(message, args...)
+}
+
 type ProfileCreateInput struct {
 	Name            string
 	Connection      *ConnectionView
@@ -59,7 +81,8 @@ type ProfileUpdateInput struct {
 }
 
 type DeleteProfileResult struct {
-	RemovedPlans []string `json:"removedPlans"`
+	RemovedPlans   []string `json:"removedPlans"`
+	PendingCleanup []string `json:"pendingCleanup"`
 }
 
 func (s *ProfileService) List(ctx context.Context) ([]ProfileView, *fault.Error) {
@@ -264,13 +287,10 @@ func (s *ProfileService) Update(ctx context.Context, profileID string, input Pro
 		updated.Name = name
 	}
 	if input.Connection != nil {
-		updated.Connection = connectionFromView(*input.Connection, s.defaults)
+		updated.Connection = mergeConnection(existing.Connection, *input.Connection, s.defaults)
 	}
 	if input.InstanceOptions != nil {
-		updated.InstanceOptions = *input.InstanceOptions
-		if updated.InstanceOptions == nil {
-			updated.InstanceOptions = map[string]any{}
-		}
+		updated.InstanceOptions = mergeInstanceOptions(updated.InstanceOptions, *input.InstanceOptions)
 	}
 	if input.TaskFlow != nil {
 		taskFlow, flowErr := validateTaskFlow(*input.TaskFlow)
@@ -324,29 +344,49 @@ func (s *ProfileService) Delete(ctx context.Context, profileID string, deleteDat
 	if inUse {
 		return DeleteProfileResult{}, fault.Conflict("profile.in_use", "配置正在使用", "存在引用该配置的非终态 Run")
 	}
-	removedPlans, err := s.repo.DeleteProfile(ctx, profileID)
+	removedPlans, err := s.repo.DeleteProfile(ctx, profileID, deleteData)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return DeleteProfileResult{}, fault.NotFound("profile.not_found", "配置不存在", "未找到指定执行配置")
 		}
-		return DeleteProfileResult{}, fault.Internal("删除配置失败")
+		s.logError("delete profile failed", "profileId", profileID, "deleteData", deleteData, "error", err.Error())
+		deleteErr := fault.New(500, "profile.delete_failed", "删除配置失败", "删除执行配置及其账户数据失败")
+		deleteErr.Retryable = true
+		return DeleteProfileResult{}, deleteErr
 	}
-	s.cleanupProfileSettings(ctx, profileID)
+	pendingCleanup := make([]string, 0)
+	if deleteData {
+		pendingCleanup = append(pendingCleanup, s.cleanupProfileSettings(ctx, profileID)...)
+		pendingCleanup = append(pendingCleanup, s.cleanupProfileDataFiles(profileID)...)
+	}
 	if s.scheduler != nil {
 		s.scheduler.ReconcileAll(ctx)
-	}
-	if deleteData {
-		if s.dataDir != "" {
-			_ = os.RemoveAll(filepath.Join(s.dataDir, "profiles", profileID))
-		}
-		if s.maaConfigDir != "" {
-			_ = os.Remove(filepath.Join(s.maaConfigDir, "profiles", profileID+".toml"))
-		}
 	}
 	if removedPlans == nil {
 		removedPlans = []string{}
 	}
-	return DeleteProfileResult{RemovedPlans: removedPlans}, nil
+	return DeleteProfileResult{RemovedPlans: removedPlans, PendingCleanup: pendingCleanup}, nil
+}
+
+func (s *ProfileService) cleanupProfileDataFiles(profileID string) []string {
+	pending := make([]string, 0)
+	if s.dataDir != "" {
+		profileDir := filepath.Join(s.dataDir, "profiles", profileID)
+		if err := os.RemoveAll(profileDir); err != nil {
+			s.logWarn("remove profile data directory failed", "profileId", profileID, "path", profileDir, "error", err.Error())
+			pending = append(pending, profileDir)
+		}
+	}
+	if s.maaConfigDir != "" {
+		tomlPath := filepath.Join(s.maaConfigDir, "profiles", profileID+".toml")
+		if err := os.Remove(tomlPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			s.logWarn("remove profile TOML failed", "profileId", profileID, "path", tomlPath, "error", err.Error())
+			pending = append(pending, tomlPath)
+		}
+	} else {
+		pending = append(pending, "<maa-config>/profiles/"+profileID+".toml")
+	}
+	return pending
 }
 
 func (s *ProfileService) Activate(ctx context.Context, profileID string) (ProfileView, *fault.Error) {

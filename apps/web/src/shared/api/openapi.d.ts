@@ -679,10 +679,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
         /** 列出可导入的 MAA profile */
-        post: operations["profiles-import-candidates"];
+        get: operations["profiles-import-candidates"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1086,6 +1086,8 @@ export interface components {
             preset?: string;
             runtimeStart?: string;
             runtimeStop?: string;
+        } & {
+            [key: string]: unknown;
         };
         CopilotDetailView: {
             /** Format: int64 */
@@ -1289,6 +1291,7 @@ export interface components {
             deleteData?: boolean;
         };
         DeleteProfileResult: {
+            pendingCleanup: string[] | null;
             removedPlans: string[] | null;
         };
         DepotItemView: {
@@ -1573,6 +1576,8 @@ export interface components {
             name: string;
             /** Format: int64 */
             planCount: number;
+            /** Format: int64 */
+            size: number;
             title?: string;
             updatedAt: string;
             valid: boolean;

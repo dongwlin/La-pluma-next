@@ -282,7 +282,7 @@ func (a *API) registerOperations() error {
 		return err
 	}
 	if err := registerOp(a, operationConfig{
-		OperationID: "profiles-import-candidates", Method: http.MethodPost, Path: "/api/profiles/import-candidates",
+		OperationID: "profiles-import-candidates", Method: http.MethodGet, Path: "/api/profiles/import-candidates",
 		Summary: "列出可导入的 MAA profile", Role: config.RoleRead, Safety: "read", Idempotency: "none",
 		DefaultStatus: http.StatusOK, Errors: []int{http.StatusInternalServerError},
 	}, a.handleProfileImportCandidates); err != nil {

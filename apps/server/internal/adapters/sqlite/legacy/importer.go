@@ -72,13 +72,6 @@ func (im *Importer) legacyCopilotProgressPath() string {
 	return filepath.Join(im.rootTrainingDir(), "copilot-progress.json")
 }
 
-func (im *Importer) legacyActivityCopilotProgressPath() string {
-	if im.Legacy.ActivityCopilotProgressStore != "" {
-		return im.Legacy.ActivityCopilotProgressStore
-	}
-	return filepath.Join(im.rootTrainingDir(), "activity-copilot-progress.json")
-}
-
 func (im *Importer) rootDepotPath() string {
 	return filepath.Join(im.rootTrainingDir(), "depot.json")
 }
