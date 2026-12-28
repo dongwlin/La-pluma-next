@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ComponentProps } from 'react'
+import type { ComponentProps, RefObject } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import { Button } from '@/shared/ui/button'
 import { Card } from '@/shared/ui/card'
@@ -119,15 +119,12 @@ function RoguelikeFieldInput({
   )
 }
 
-interface RoguelikeExecutionControls {
+interface RoguelikeStopControls {
   isRunning: boolean
   isStopping: boolean
   isWaitingForCombat: boolean
   pendingStopMode: StopMode | null
-  isSubmitting: boolean
-  automationAvailable: boolean
-  unavailableMessage: string
-  onExecute: () => void
+  stopButtonRef: RefObject<HTMLButtonElement | null>
   onStop: (mode: StopMode) => void
 }
 
@@ -142,7 +139,7 @@ interface RoguelikeSettingsPanelProps {
   configLoadError: string | null
   onReloadConfig: () => void
   onAdvancedChange: (key: string, value: string | number | boolean) => void
-  execution: RoguelikeExecutionControls
+  execution: RoguelikeStopControls
 }
 
 export default function RoguelikeSettingsPanel({
@@ -158,62 +155,16 @@ export default function RoguelikeSettingsPanel({
   onAdvancedChange,
   execution,
 }: RoguelikeSettingsPanelProps) {
-  const stopButtonRef = useRef<HTMLButtonElement>(null)
-  const executeButtonRef = useRef<HTMLButtonElement>(null)
-  const focusStopAfterStartRef = useRef(false)
-  const focusExecuteAfterTerminalRef = useRef(false)
   const options = getRoguelikeAdvancedOptions(task.id)
     .filter(option => isRoguelikeOptionVisible(option, task.id, theme, advanced))
   const fieldOptions = options.filter(option => option.type !== 'checkbox')
   const toggleOptions = options.filter(option => option.type === 'checkbox')
   const errorFor = (key: string) => fieldError?.key === key ? fieldError.message : undefined
 
-  useEffect(() => {
-    if (execution.isRunning && focusStopAfterStartRef.current) {
-      focusStopAfterStartRef.current = false
-      stopButtonRef.current?.focus()
-    }
-    if (!execution.isRunning && !execution.isSubmitting) {
-      focusStopAfterStartRef.current = false
-    }
-  }, [execution.isRunning, execution.isSubmitting])
-
-  useEffect(() => {
-    if (!execution.isRunning && focusExecuteAfterTerminalRef.current) {
-      focusExecuteAfterTerminalRef.current = false
-      executeButtonRef.current?.focus()
-    }
-  }, [execution.isRunning])
-
-  const handleExecuteClick = () => {
-    if (!editable || !execution.automationAvailable) return
-    focusStopAfterStartRef.current = true
-    execution.onExecute()
-  }
-
-  const handleStopClick = (mode: StopMode) => {
-    focusExecuteAfterTerminalRef.current = true
-    execution.onStop(mode)
-  }
-
   const handleFieldChange = (key: string, value: string | number | boolean) => {
     if (!editable) return
     onAdvancedChange(key, value)
   }
-
-  const executeButton = (
-    <Button
-      ref={executeButtonRef}
-      onClick={handleExecuteClick}
-      disabled={!editable || !execution.automationAvailable}
-      aria-busy={execution.isSubmitting || undefined}
-      className="roguelike-run-button min-h-11"
-    >
-      {execution.isSubmitting
-        ? <><LoaderCircle className="animate-spin" data-icon="inline-start" aria-hidden="true" />正在启动</>
-        : '开始'}
-    </Button>
-  )
 
   return (
     <Card className="roguelike-panel roguelike-settings-panel gap-0 p-0!" data-monitor-area="settings">
@@ -323,12 +274,12 @@ export default function RoguelikeSettingsPanel({
           </div>
         )}
       </div>
-      <div className="roguelike-panel-footer">
-        {execution.isRunning ? (
+      {execution.isRunning && (
+        <div className="roguelike-panel-footer">
           <div className="roguelike-stop-actions">
             <Button
-              ref={stopButtonRef}
-              onClick={() => handleStopClick('now')}
+              ref={execution.stopButtonRef}
+              onClick={() => execution.onStop('now')}
               disabled={execution.isStopping || execution.pendingStopMode !== null}
               aria-busy={execution.isStopping || undefined}
               variant="destructive"
@@ -345,7 +296,7 @@ export default function RoguelikeSettingsPanel({
                 className="flex w-full min-w-0"
               >
                 <Button
-                  onClick={() => handleStopClick('after-combat')}
+                  onClick={() => execution.onStop('after-combat')}
                   disabled
                   aria-busy
                   variant="secondary"
@@ -356,7 +307,7 @@ export default function RoguelikeSettingsPanel({
               </UnavailableAction>
             ) : (
               <Button
-                onClick={() => handleStopClick('after-combat')}
+                onClick={() => execution.onStop('after-combat')}
                 disabled={execution.isStopping || execution.pendingStopMode !== null}
                 variant="secondary"
                 className="roguelike-run-button min-h-11"
@@ -365,18 +316,8 @@ export default function RoguelikeSettingsPanel({
               </Button>
             )}
           </div>
-        ) : execution.automationAvailable ? (
-          executeButton
-        ) : (
-          <UnavailableAction
-            action="开始"
-            reason={execution.unavailableMessage}
-            className="flex w-full min-w-0"
-          >
-            {executeButton}
-          </UnavailableAction>
-        )}
-      </div>
+        </div>
+      )}
     </Card>
   )
 }

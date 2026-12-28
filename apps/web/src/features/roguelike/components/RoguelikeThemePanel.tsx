@@ -1,10 +1,22 @@
-import { Check } from 'lucide-react'
+import type { RefObject } from 'react'
+import { Check, LoaderCircle } from 'lucide-react'
 import { Badge } from '@/shared/ui/badge'
+import { Button } from '@/shared/ui/button'
 import { Card } from '@/shared/ui/card'
 import { Field, FieldError, FieldLabel } from '@/shared/ui/field'
 import { Input } from '@/shared/ui/input'
+import { UnavailableAction } from '@/shared/components'
 import { ROGUELIKE_THEME_PRESETS } from '../model/roguelikeTasks'
 import type { RoguelikeTask } from '../types'
+
+interface RoguelikeStartAction {
+  isRunning: boolean
+  isSubmitting: boolean
+  automationAvailable: boolean
+  unavailableMessage: string
+  buttonRef: RefObject<HTMLButtonElement | null>
+  onExecute: () => void
+}
 
 interface RoguelikeThemePanelProps {
   task: RoguelikeTask
@@ -12,6 +24,7 @@ interface RoguelikeThemePanelProps {
   disabled?: boolean
   error?: string
   onThemeChange: (value: string) => void
+  startAction: RoguelikeStartAction
 }
 
 export default function RoguelikeThemePanel({
@@ -20,6 +33,7 @@ export default function RoguelikeThemePanel({
   disabled,
   error,
   onThemeChange,
+  startAction,
 }: RoguelikeThemePanelProps) {
   const presets = ROGUELIKE_THEME_PRESETS[task.id]
   const inputId = `roguelike-${task.id}-theme`
@@ -28,6 +42,23 @@ export default function RoguelikeThemePanel({
     if (disabled) return
     onThemeChange(value)
   }
+  const handleExecuteClick = () => {
+    if (disabled || !startAction.automationAvailable) return
+    startAction.onExecute()
+  }
+  const executeButton = (
+    <Button
+      ref={startAction.buttonRef}
+      onClick={handleExecuteClick}
+      disabled={disabled || !startAction.automationAvailable}
+      aria-busy={startAction.isSubmitting || undefined}
+      className="roguelike-run-button min-h-11"
+    >
+      {startAction.isSubmitting
+        ? <><LoaderCircle className="animate-spin" data-icon="inline-start" aria-hidden="true" />正在启动</>
+        : '开始'}
+    </Button>
+  )
 
   return (
     <Card className="roguelike-panel gap-0 p-0!">
@@ -82,6 +113,21 @@ export default function RoguelikeThemePanel({
           {error && <FieldError id={errorId} className="text-xs text-destructive-text">{error}</FieldError>}
         </Field>
       </div>
+      {!startAction.isRunning && (
+        <div className="roguelike-panel-footer">
+          {startAction.automationAvailable ? (
+            executeButton
+          ) : (
+            <UnavailableAction
+              action="开始"
+              reason={startAction.unavailableMessage}
+              className="flex w-full min-w-0"
+            >
+              {executeButton}
+            </UnavailableAction>
+          )}
+        </div>
+      )}
     </Card>
   )
 }

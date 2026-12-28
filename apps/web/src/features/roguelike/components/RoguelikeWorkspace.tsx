@@ -5,6 +5,7 @@ import { useAutomationAvailability } from '@/features/runtime-status'
 import { DeviceMonitorLayout } from '@/features/device-mirror'
 import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { useUserConfig } from '@/features/user-config'
+import type { StopMode } from '@/features/task-execution'
 import { roguelikeConfigAdapter } from '../model/roguelikeConfig'
 import {
   DEFAULT_ROGUELIKE_MODE,
@@ -67,6 +68,10 @@ export default function RoguelikeWorkspace() {
   const configReady = configLoadState === 'ready'
   const [activeMode, setActiveMode] = useState<RoguelikeMode>(DEFAULT_ROGUELIKE_MODE)
   const [fieldError, setFieldError] = useState<RoguelikeFieldError | null>(null)
+  const stopButtonRef = useRef<HTMLButtonElement>(null)
+  const executeButtonRef = useRef<HTMLButtonElement>(null)
+  const focusStopAfterStartRef = useRef(false)
+  const focusExecuteAfterTerminalRef = useRef(false)
   const isLocked = isRunning || isSubmitting
   const editable = configReady && !isLocked
 
@@ -112,6 +117,23 @@ export default function RoguelikeWorkspace() {
     // 运行锁定期间仅对齐模式，不会与用户操作冲突。
     setActiveMode(trackedCommand)
   }, [activeMode, trackedCommand])
+
+  useEffect(() => {
+    if (isRunning && focusStopAfterStartRef.current) {
+      focusStopAfterStartRef.current = false
+      stopButtonRef.current?.focus()
+    }
+    if (!isRunning && !isSubmitting) {
+      focusStopAfterStartRef.current = false
+    }
+  }, [isRunning, isSubmitting])
+
+  useEffect(() => {
+    if (!isRunning && focusExecuteAfterTerminalRef.current) {
+      focusExecuteAfterTerminalRef.current = false
+      executeButtonRef.current?.focus()
+    }
+  }, [isRunning])
 
   if (!activeTask) return null
 
@@ -174,6 +196,17 @@ export default function RoguelikeWorkspace() {
     })
   }
 
+  const handleExecuteClick = () => {
+    if (!editable || !automationAvailable) return
+    focusStopAfterStartRef.current = true
+    void handleExecute()
+  }
+
+  const handleStopClick = (mode: StopMode) => {
+    focusExecuteAfterTerminalRef.current = true
+    void stop(mode)
+  }
+
   return (
     <>
       <SegmentedTabs
@@ -201,6 +234,14 @@ export default function RoguelikeWorkspace() {
                   disabled={!editable}
                   error={fieldError?.key === 'theme' ? fieldError.message : undefined}
                   onThemeChange={handleThemeChange}
+                  startAction={{
+                    isRunning,
+                    isSubmitting,
+                    automationAvailable,
+                    unavailableMessage,
+                    buttonRef: executeButtonRef,
+                    onExecute: handleExecuteClick,
+                  }}
                 />
 
                 <RoguelikeProgressPanel
@@ -230,11 +271,8 @@ export default function RoguelikeWorkspace() {
                   isStopping,
                   isWaitingForCombat,
                   pendingStopMode,
-                  isSubmitting,
-                  automationAvailable,
-                  unavailableMessage,
-                  onExecute: () => void handleExecute(),
-                  onStop: mode => void stop(mode),
+                  stopButtonRef,
+                  onStop: handleStopClick,
                 }}
               />
             </SegmentedTabPanel>
