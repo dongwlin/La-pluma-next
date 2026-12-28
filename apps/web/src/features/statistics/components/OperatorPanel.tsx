@@ -517,7 +517,7 @@ export default function OperatorPanel({ isActive, command }: OperatorPanelProps)
                         type="button"
                         variant="outline"
                         size="icon-sm"
-                        className="bg-popover shadow-md dark:bg-popover"
+                        className="min-w-9 bg-popover shadow-md dark:bg-popover"
                         style={{ pointerEvents: 'auto' }}
                         aria-label="回到顶部"
                         title="回到顶部"
