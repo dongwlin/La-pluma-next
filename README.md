@@ -58,7 +58,7 @@ docker run -d \
 
 ## 许可证
 
-本项目基于 La Pluma 开发，采用 [MIT License](LICENSE) 发布，保留上游作者的版权声明。
+本项目采用 [MIT License](LICENSE) 发布。
 
 ## 致谢
 
