@@ -29,6 +29,7 @@ export interface MaaVersionInfo {
   core: string
   raw: string
   resource?: MaaResourceInfo
+  resourceActive?: { version: string }
   updateChannels?: UpdateChannels
 }
 
@@ -57,6 +58,11 @@ const normalizeResourceInfo = (value: unknown): MaaResourceInfo | undefined => {
   }
 }
 
+const normalizeResourceActive = (value: unknown): { version: string } | undefined => {
+  if (!isRecord(value) || typeof value.version !== 'string' || !value.version.trim()) return undefined
+  return { version: value.version }
+}
+
 const normalizeUpdateChannels = (value: unknown): UpdateChannels | undefined => {
   if (!isRecord(value)) return undefined
   const core = typeof value.core === 'string'
@@ -79,12 +85,14 @@ export const normalizeMaaVersionInfo = (value: unknown): MaaVersionInfo | null =
   }
 
   const resource = normalizeResourceInfo(value.resource)
+  const resourceActive = normalizeResourceActive(value.resourceActive)
   const updateChannels = normalizeUpdateChannels(value.updateChannels)
   return {
     cli: value.cli,
     core: value.core,
     raw: value.raw,
     ...(resource ? { resource } : {}),
+    ...(resourceActive ? { resourceActive } : {}),
     ...(updateChannels ? { updateChannels } : {}),
   }
 }

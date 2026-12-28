@@ -25,6 +25,7 @@ export default function AutoUpdateConfigPanel() {
         label="自动更新"
         checked={autoUpdate.enabled}
         onCheckedChange={checked => applyUpdate({ enabled: checked })}
+        alignRightColumn
       />
 
       <AnimatePresence initial={false}>

@@ -14,6 +14,12 @@ import type {
   ResourceSourceConfig,
   UpdateChannelScope,
 } from '../types'
+import {
+  normalizeMaintenanceDiagnostics,
+  normalizeMaintenanceUpdateCheck,
+  type MaintenanceDiagnostics,
+  type MaintenanceUpdateCheck,
+} from '../model/maintenanceUpdates'
 
 type Schemas = components['schemas']
 type ProfileWire = Schemas['ProfileView']
@@ -33,6 +39,14 @@ async function fetchJson<T>(request: Promise<ApiResponse<T>>): Promise<ApiRespon
 
 const failure = (code: string, message: string): ApiResponse => (
   apiFailureResponse(new ApiRequestError({ kind: 'api', code, message }))
+)
+
+const contractFailure = <T>(message: string): ApiResponse<T> => (
+  apiFailureResponse<T>(new ApiRequestError({
+    kind: 'contract',
+    code: 'INVALID_DOMAIN_PAYLOAD',
+    message,
+  }))
 )
 
 async function readProfiles(signal?: AbortSignal): Promise<ApiResponse<Schemas['ProfileListBody']>> {
@@ -386,8 +400,24 @@ export async function setupAutoUpdate(config: AutoUpdateConfig): Promise<ApiResp
   return { success: true, data: { success: true, message: '自动更新设置已保存' }, meta: result.meta }
 }
 
-export async function getMaintenanceDiagnostics(signal?: AbortSignal): Promise<ApiResponse> {
-  return fetchJson(apiClient.GET('/api/maintenance/diagnostics', { signal }))
+export async function checkMaintenanceUpdate(): Promise<ApiResponse<MaintenanceUpdateCheck>> {
+  const result = await fetchJson(apiClient.POST('/api/maintenance/check-update'))
+  if (!result.success) return apiFailureResult<MaintenanceUpdateCheck>(result)
+  const data = normalizeMaintenanceUpdateCheck(result.data)
+  if (!data) return contractFailure<MaintenanceUpdateCheck>('检查更新结果格式不正确')
+  return { ...result, data }
+}
+
+export async function cancelMaintenanceUpdate(jobId: string): Promise<ApiResponse> {
+  return fetchJson(apiClient.POST('/api/maintenance/cancel', { body: { jobId } }))
+}
+
+export async function getMaintenanceDiagnostics(signal?: AbortSignal): Promise<ApiResponse<MaintenanceDiagnostics>> {
+  const result = await fetchJson(apiClient.GET('/api/maintenance/diagnostics', { signal }))
+  if (!result.success) return apiFailureResult<MaintenanceDiagnostics>(result)
+  const data = normalizeMaintenanceDiagnostics(result.data)
+  if (!data) return contractFailure<MaintenanceDiagnostics>('维护诊断结果格式不正确')
+  return { ...result, data }
 }
 
 export async function startCoreUpdateJob(body: { channel?: string; version?: string; sha256?: string }): Promise<ApiResponse> {
