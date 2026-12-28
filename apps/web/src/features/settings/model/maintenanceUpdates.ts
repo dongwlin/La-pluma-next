@@ -135,8 +135,6 @@ export const formatCoreDisplayVersion = (value: string | undefined): string => {
   return /^[vV]/.test(version) ? version : `v${version}`
 }
 
-export const formatResourceDisplayVersion = (version: string): string => `版本 ${version}`
-
 export const formatMaintenanceUpdateTooltip = (
   target: MaintenanceUpdateTarget,
   latestVersion?: string,

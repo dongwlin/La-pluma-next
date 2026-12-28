@@ -18,7 +18,6 @@ import { resolveCoreChannel } from '../model/updateCommandPolicy'
 import {
   formatCoreDisplayVersion,
   formatMaintenanceUpdateTooltip,
-  formatResourceDisplayVersion,
   isMaintenanceTerminalStage,
   maintenanceTargetOfKind,
   normalizeMaintenanceJob,
@@ -182,7 +181,7 @@ function UpdateSettingRow({ label, children }: { label: string; children: ReactN
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <FieldLabel className="text-sm font-medium whitespace-nowrap text-foreground">{label}</FieldLabel>
       </div>
-      <div className="flex min-w-0 flex-1 items-center gap-2 sm:max-w-72">
+      <div className="flex min-w-48 flex-1 items-center justify-end gap-2 sm:max-w-72">
         {children}
       </div>
     </Field>
@@ -238,7 +237,7 @@ export default function ComponentUpdatePanel() {
         )
         if (nextCore) setCoreVersionOverride(nextCore)
         const nextResource = current.resourceActive?.version
-        if (nextResource) setResourceVersionOverride(formatResourceDisplayVersion(nextResource))
+        if (nextResource) setResourceVersionOverride(nextResource)
         setChecks(previous => ({
           ...previous,
           core: { available: false },
@@ -247,7 +246,7 @@ export default function ComponentUpdatePanel() {
         notify('MaaCore 已更新，资源已同步', 'success', { id: SETTINGS_UPDATE_NOTICE_ID })
       } else {
         const nextResource = job.version || current.resourceActive?.version
-        if (nextResource) setResourceVersionOverride(formatResourceDisplayVersion(nextResource))
+        if (nextResource) setResourceVersionOverride(nextResource)
         setChecks(previous => ({
           ...previous,
           resource: { available: false },
@@ -265,12 +264,12 @@ export default function ComponentUpdatePanel() {
           if (refreshedCore) setCoreVersionOverride(formatCoreDisplayVersion(refreshedCore))
           const refreshedResource = refreshed.resourceActive?.version
           if (refreshedResource) {
-            setResourceVersionOverride(formatResourceDisplayVersion(refreshedResource))
+            setResourceVersionOverride(refreshedResource)
           }
         } else {
           const refreshedResource = refreshed.resourceActive?.version
           if (refreshedResource) {
-            setResourceVersionOverride(formatResourceDisplayVersion(refreshedResource))
+            setResourceVersionOverride(refreshedResource)
           }
         }
       })
@@ -363,11 +362,10 @@ export default function ComponentUpdatePanel() {
   const resourceActiveVersion = diagnostics?.resourceActive?.version ?? versionInfo?.resourceActive?.version
   const coreVersionText = coreVersionOverride || versionInfo?.core || '—'
   const resourceVersionText = resourceVersionOverride
-    ?? (resourceActiveVersion
-      ? formatResourceDisplayVersion(resourceActiveVersion)
-      : versionInfo?.resource?.lastUpdated
-        ? formatTime(versionInfo.resource.lastUpdated)
-        : '由资源源提供')
+    ?? resourceActiveVersion
+    ?? (versionInfo?.resource?.lastUpdated
+      ? formatTime(versionInfo.resource.lastUpdated)
+      : '由资源源提供')
 
   const busy = checking || activeUpdate !== null || channelSaving
   const updatingTarget = activeUpdate?.target ?? null
@@ -569,12 +567,10 @@ export default function ComponentUpdatePanel() {
         items={CORE_CHANNEL_OPTIONS}
         value={coreChannel}
         onValueChange={(value) => { void handleChannelChange(value) }}
-        alignRightColumn
         disabled={busy}
       />
 
       <UpdateSettingRow label="MaaCore">
-        <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{coreVersionText}</span>
         <UpdateSlot
           available={checks.core?.available === true}
           label={formatMaintenanceUpdateTooltip('core', checks.core?.latestVersion)}
@@ -586,10 +582,10 @@ export default function ComponentUpdatePanel() {
           onUpdate={() => { void handleStartUpdate('core') }}
           onCancel={() => { void handleCancelUpdate() }}
         />
+        <span className="min-w-0 truncate text-sm text-foreground">{coreVersionText}</span>
       </UpdateSettingRow>
 
       <UpdateSettingRow label="游戏资源">
-        <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{resourceVersionText}</span>
         <UpdateSlot
           available={checks.resource?.available === true}
           label={formatMaintenanceUpdateTooltip('resource', checks.resource?.latestVersion)}
@@ -601,6 +597,7 @@ export default function ComponentUpdatePanel() {
           onUpdate={() => { void handleStartUpdate('resource') }}
           onCancel={() => { void handleCancelUpdate() }}
         />
+        <span className="min-w-0 truncate text-sm text-foreground">{resourceVersionText}</span>
       </UpdateSettingRow>
     </>
   )
