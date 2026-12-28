@@ -18,7 +18,7 @@
 
 ## 活动与基建排班
 
-- 活动卡读取 `GET /api/data/activity?profileId=`，显示本地 `StageActivityV2.json` 的活动/资源收集窗口/失败原因；缺失时显示不可用，不伪造活动；不展示活动作业完成进度。
+- 活动卡读取 `GET /api/data/activity?profileId=`，显示服务端获取并缓存（本地文件可覆盖）的 `StageActivityV2.json` 活动/资源收集窗口/失败原因；刷新失败时保留旧缓存或显示不可用，不伪造活动；不展示活动作业完成进度。
 - 基建排班文件读写见上；`GET /api/infrast/schedules` 列表返回文件名/大小（文件真实 stat 字节数）/修改时间/有效性；保存时服务端校验并原子写入，路径限制在 `MAA_CONFIG_DIR/infrast/` 内，`infrast` 目录本身的 realpath 也必须位于 MAA 配置目录内，拒绝 `..`、非 `.json` 与符号链接逃逸。
 
 ## 验证边界

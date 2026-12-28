@@ -22,7 +22,7 @@
 ## 掉落、活动与导出
 
 - 读数接口：`GET /api/data/drops?profileId=&from=&to=&limit=`、`GET /api/data/drops/stats?profileId=&groupBy=stage|item&from=&to=`、`GET /api/data/stages/open?profileId=`、`GET /api/data/activity?profileId=`、`GET /api/data/operators`。今日掉落用开放关卡返回的 `gameDate` 作为 `from/to` 查询；掉落与掉落统计的 `from` 不得晚于 `to`；掉落统计将服务端 `items`/`stages`/`total`/`dailyTrend`/`dateRange` 适配为界面模型。
-- 活动信息来自本地 `StageActivityV2.json`，按请求 `clientType` 读取对应区服节点（仅 Bilibili 显式映射 Official）；其他区服节点缺失时返回不可用/空状态，不回退读取国服数据；`rerun` 兼容 `SSREOPEN` 键与“复刻/復刻/Reopen/Rerun/재개방”文案。缺失/损坏时显示服务端 failure message 与不可用状态，不伪造活动；不维护活动作业完成进度，旧 `activity-copilot-progress.json` 不迁移、不展示。仓库导出（ArkPlanner `{"@type":"@penguin-statistics/depot","items":[{id,have,name}]}` 与 Lolicon `{itemId:count}`）由前端从只读仓库快照生成 Blob 下载，不新增服务端端点；未生成识别快照时导出入口禁用。
+- 活动信息由服务端获取 `StageActivityV2.json`：资源或数据目录存在本地文件时优先读取（`source=local`），否则从 `LA_PLUMA_ACTIVITY_URL`（默认 MAA 官方 `api.maa.plus` 活动表地址）拉取（`source=maa`）并缓存到 `<LA_PLUMA_DATA_DIR>/cache/StageActivityV2.json`。缓存 10 分钟内复用，过期刷新携带 ETag/If-None-Match；刷新失败但已有缓存时返回 `stale` 与 failure，无缓存、本地读取失败或损坏时返回 `unavailable` 与 failure，不伪造活动。解析按请求 `clientType` 读取对应区服节点（仅 Bilibili 显式映射 Official）；其他区服节点缺失时返回不可用/空状态，不回退读取国服数据；`rerun` 兼容 `SSREOPEN` 键与“复刻/復刻/Reopen/Rerun/재개방”文案。不维护活动作业完成进度，旧 `activity-copilot-progress.json` 不迁移、不展示。仓库导出（ArkPlanner `{"@type":"@penguin-statistics/depot","items":[{id,have,name}]}` 与 Lolicon `{itemId:count}`）由前端从只读仓库快照生成 Blob 下载，不新增服务端端点；未生成识别快照时导出入口禁用。
 - 干员目录来自资源 `battle_data.json`；资源缺失/损坏时服务端返回空目录，不提供硬编码伪完整目录，前端回退同一 profile 的 OperBox 快照或显示空状态；目录缓存随资源重载失效。`GET /api/data/operbox` 对缺少 `recognition` 或缺少 `allOpers` 目录的旧快照统一按 `partial` 返回，不伪装成完整识别。
 
 ## 验证边界

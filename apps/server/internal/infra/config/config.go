@@ -51,6 +51,7 @@ type Config struct {
 	ADBPath             string
 	ADBAddress          string
 	PRTSBaseURL         string
+	ActivityURL         string
 	Tokens              []Token
 	TokenSource         string
 	LocalMode           bool
@@ -90,6 +91,7 @@ func Load(opts ...Option) (Config, error) {
 		ADBPath:      absolutePathLike(envOr("ADB_PATH", "")),
 		ADBAddress:   envOr("ADB_ADDRESS", ""),
 		PRTSBaseURL:  envOr("LA_PLUMA_PRTS_BASE_URL", "https://prts.maa.plus"),
+		ActivityURL:  envOr("LA_PLUMA_ACTIVITY_URL", "https://api.maa.plus/MaaAssistantArknights/api/gui/StageActivityV2.json"),
 		MAAConfigDir: envOr("MAA_CONFIG_DIR", ""),
 		MAADataDir:   envOr("MAA_DATA_DIR", ""),
 		MAAStateDir:  envOr("MAA_STATE_DIR", ""),

@@ -22,10 +22,18 @@ type GameDataStage struct {
 	APCost  *int
 }
 
+type ActivityDocumentResult struct {
+	Data           []byte
+	UpdatedAt      int64
+	Source         string
+	Stale          bool
+	FailureMessage string
+}
+
 type GameDataCatalog interface {
 	ItemCatalog(ctx context.Context) (map[string]GameDataItem, error)
 	StageCatalog(ctx context.Context) ([]GameDataStage, error)
-	ActivityDocument(ctx context.Context) ([]byte, int64, bool, error)
+	ActivityDocument(ctx context.Context) (ActivityDocumentResult, error)
 }
 
 type DataService struct {

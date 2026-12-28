@@ -132,50 +132,65 @@ func (s *DataService) activityForClient(ctx context.Context, clientType string) 
 	}
 	nowMs := clock.NowMillis(s.clock)
 	if s.catalog == nil {
-		view.Failure = &ActivityFailure{Source: "local", Message: "本地活动资源不可用"}
+		view.Failure = &ActivityFailure{Source: "local", Message: "活动资源不可用"}
 		return view, nil
 	}
-	raw, updatedAt, found, err := s.catalog.ActivityDocument(ctx)
+	doc, err := s.catalog.ActivityDocument(ctx)
 	if err != nil {
-		view.Failure = &ActivityFailure{Source: "local", Message: "本地活动资源读取失败"}
+		view.Failure = &ActivityFailure{Source: "local", Message: "活动资源读取失败"}
 		return view, nil
 	}
-	if !found || len(raw) == 0 {
-		view.Failure = &ActivityFailure{Source: "local", Message: "本地 StageActivityV2.json 不存在"}
+	if strings.TrimSpace(doc.Source) != "" {
+		view.Source = doc.Source
+	}
+	if len(doc.Data) == 0 {
+		message := strings.TrimSpace(doc.FailureMessage)
+		if message == "" {
+			message = "无法获取活动表"
+		}
+		view.Failure = &ActivityFailure{Source: view.Source, Message: message}
 		return view, nil
 	}
-	if updatedAt > 0 {
-		view.DataUpdatedAt = &updatedAt
+	if doc.UpdatedAt > 0 {
+		view.DataUpdatedAt = &doc.UpdatedAt
 	}
 	var document map[string]any
-	if err := json.Unmarshal(raw, &document); err != nil {
-		view.Failure = &ActivityFailure{Source: "local", Message: "StageActivityV2.json 格式无效"}
+	if err := json.Unmarshal(doc.Data, &document); err != nil {
+		view.Failure = &ActivityFailure{Source: view.Source, Message: "StageActivityV2.json 格式无效"}
 		return view, nil
 	}
 	clientData, ok := activityClientData(document, normalized)
 	if !ok {
-		view.Failure = &ActivityFailure{Source: "local", Message: "本地活动表缺少该区服数据"}
+		view.Failure = &ActivityFailure{Source: view.Source, Message: "活动表缺少该区服数据"}
 		return view, nil
 	}
 	parsed, resourceCollection, parseErr := parseActivityDocument(clientData, nowMs)
 	if parseErr != nil {
-		view.Failure = &ActivityFailure{Source: "local", Message: parseErr.Error()}
+		view.Failure = &ActivityFailure{Source: view.Source, Message: parseErr.Error()}
 		return view, nil
 	}
 	view.ResourceCollection = resourceCollection
 	view.Activities = parsed
 	if len(parsed) == 0 {
 		view.Status = "none"
-		return view, nil
+	} else {
+		view.Status = "active"
+		first := parsed[0]
+		view.Code = stringPtr(first.Code)
+		view.Name = stringPtr(first.Name)
+		view.StartTime = first.StartTime
+		view.EndTime = first.EndTime
+		view.Stages = first.Stages
+		view.Rerun = first.Rerun
 	}
-	view.Status = "active"
-	first := parsed[0]
-	view.Code = stringPtr(first.Code)
-	view.Name = stringPtr(first.Name)
-	view.StartTime = first.StartTime
-	view.EndTime = first.EndTime
-	view.Stages = first.Stages
-	view.Rerun = first.Rerun
+	if doc.Stale {
+		view.Status = "stale"
+		message := strings.TrimSpace(doc.FailureMessage)
+		if message == "" {
+			message = "活动表可能已过期"
+		}
+		view.Failure = &ActivityFailure{Source: view.Source, Message: message}
+	}
 	return view, nil
 }
 

@@ -63,7 +63,7 @@ docker run --rm \
 
 | 用途 | 容器内路径 | 说明 |
 | --- | --- | --- |
-| 应用数据 | `/app/server/data` | `state.db`、迁移备份/报告、配置、identify、训练与参考数据、日志 JSONL、Run 结果外置文件；在线更新的 `core-versions/`、`resource-versions/` 与 `core-active.json`/`resource-active.json` 也在此目录 |
+| 应用数据 | `/app/server/data` | `state.db`、迁移备份/报告、配置、identify、训练与参考数据、在线活动表缓存、日志 JSONL、Run 结果外置文件；在线更新的 `core-versions/`、`resource-versions/` 与 `core-active.json`/`resource-active.json` 也在此目录 |
 | MAA 配置 | `/app/config/maa` | 旧 profile TOML（只读迁移输入）、基建排班 JSON、任务文件 |
 | MAA 文件 | `/app/data/maa` | MaaCore 动态库与基础 `resource/`；默认 `LA_PLUMA_CORE_DIR`/`LA_PLUMA_RESOURCE_DIR` |
 | MAA 状态 | `/app/state/maa` | 预留状态目录 |
@@ -111,6 +111,7 @@ docker run --rm \
 | `LA_PLUMA_WEBRTC_HOST_IP` | 设备端 Agent 回连宿主机的 IPv4；留空按设备所在网段自动选择 | 空（自动选择） |
 | `LA_PLUMA_GAME_ASSET_DIR` | 本地图标/头像根目录（`item/`、`avatar/`） | 空，读资源 `template` |
 | `LA_PLUMA_PRTS_BASE_URL` | PRTS 作业搜索基地址 | `https://prts.maa.plus` |
+| `LA_PLUMA_ACTIVITY_URL` | 活动表在线来源 URL；本地 `StageActivityV2.json` 存在时仍优先读取本地 | `https://api.maa.plus/MaaAssistantArknights/api/gui/StageActivityV2.json` |
 | 旧数据重定向变量 | `LA_PLUMA_AGENT_RUN_STORE`、`LA_PLUMA_DROP_RECORDS_DIR`、`LA_PLUMA_TRAINING_DATA_DIR`、`LA_PLUMA_COPILOT_PROGRESS_STORE`、`LA_PLUMA_ACTIVITY_COPILOT_PROGRESS_STORE`、`LA_PLUMA_MAA_LOCK_FILE` | 旧数据根下默认文件 |
 | `PUID` / `PGID` | 入口脚本降权后的运行用户/组，须与宿主机挂载目录属主一致 | `1000` / `1000` |
 
@@ -183,7 +184,7 @@ Compose 默认只绑定 `127.0.0.1:3055`，容器内设置 `LA_PLUMA_HOST=0.0.0.
 
 ### 参考数据与运行数据
 
-镜像只包含程序与前端，不包含游戏参考数据：`materials.json`、`material-formulas.json`、`operator-materials.json`、`penguin-drop-data.json` 以及可选的 `StageActivityV2.json` 都不随仓库或镜像发布。缺失时养成与掉落相关页面为空；入口脚本打印缺失警告但不自动联网生成。把准备好的文件放进 `LA_PLUMA_DATA_DIR`（Compose 默认 `./docker-data/server/`）或 `StageActivityV2.json` 的候选资源目录即可，仓库不提供抓取脚本。
+镜像只包含程序与前端，不包含游戏参考数据：`materials.json`、`material-formulas.json`、`operator-materials.json`、`penguin-drop-data.json` 都不随仓库或镜像发布。缺失时养成与掉落相关页面为空；入口脚本打印缺失警告但不自动联网生成。把准备好的文件放进 `LA_PLUMA_DATA_DIR`（Compose 默认 `./docker-data/server/`）或候选资源目录即可，仓库不提供抓取脚本。活动表 `StageActivityV2.json` 由服务端自动在线获取并缓存到数据卷 `cache/StageActivityV2.json`，无需部署侧预置；若在 `LA_PLUMA_DATA_DIR`、`reference/` 或资源目录放置本地 `StageActivityV2.json`，则优先读取本地覆盖，在线刷新失败时保留旧缓存并显示过期状态。
 
 `state.db`、`migration-report.json`、日志、结果外置文件、配置快照和识别数据属于运行数据，只应通过数据卷持久化和备份；不要把用户运行数据打进自定义镜像。默认支持 `linux/amd64` 与 `linux/arm64`；镜像 CI 在两个原生 runner 上构建并运行启动检查。
 

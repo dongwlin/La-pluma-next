@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,11 +17,19 @@ type ReferenceStore struct {
 	dataDir      string
 	resourceRoot string
 	mu           sync.RWMutex
+
+	activityURL  string
+	activityHTTP *http.Client
+	activityMu   sync.Mutex
+	activity     activityCache
+	activityInit bool
 }
 
-func NewReferenceStore(dataDir, resourceRoot string) *ReferenceStore {
+func NewReferenceStore(dataDir, resourceRoot, activityURL string) *ReferenceStore {
 	return &ReferenceStore{
 		dataDir: strings.TrimSpace(dataDir), resourceRoot: strings.TrimSpace(resourceRoot),
+		activityURL:  strings.TrimSpace(activityURL),
+		activityHTTP: &http.Client{Timeout: activityRequestTimeout},
 	}
 }
 
@@ -200,31 +209,6 @@ func (s *ReferenceStore) StageCatalog(ctx context.Context) ([]usecase.GameDataSt
 		stages = append(stages, stage)
 	}
 	return stages, nil
-}
-
-func (s *ReferenceStore) ActivityDocument(ctx context.Context) ([]byte, int64, bool, error) {
-	_ = ctx
-	candidates := []string{}
-	candidates = append(candidates, s.resourceCandidates(
-		filepath.Join("gui", "StageActivityV2.json"),
-		filepath.Join("resource", "gui", "StageActivityV2.json"),
-		"StageActivityV2.json",
-	)...)
-	if s.dataDir != "" {
-		candidates = append(candidates,
-			filepath.Join(s.dataDir, "StageActivityV2.json"),
-			filepath.Join(s.dataDir, "gui", "StageActivityV2.json"),
-			filepath.Join(s.dataDir, "reference", "StageActivityV2.json"),
-			filepath.Join(s.dataDir, "reference", "gui", "StageActivityV2.json"),
-			filepath.Join(s.dataDir, "maa", "gui", "StageActivityV2.json"),
-			filepath.Join(s.dataDir, "maa", "cache", "gui", "StageActivityV2.json"),
-		)
-	}
-	data, _, updatedAt, found, err := s.readFirst(candidates)
-	if err != nil || !found {
-		return nil, 0, found, err
-	}
-	return data, updatedAt, true, nil
 }
 
 func (s *ReferenceStore) readReferenceJSON(ctx context.Context, name string) ([]byte, bool, error) {
