@@ -24,6 +24,12 @@
 - 基建排班 JSON 位于 `MAA_CONFIG_DIR/infrast/`，路径解析用 `realpath` + 目录边界，拒绝 `..`、非 `.json` 与符号链接逃逸；保存走临时文件原子替换，未知扩展字段保留。
 - `LA_PLUMA_GAME_ASSET_DIR` 或资源 `template/` 提供 `/game-assets/item/*`、`/game-assets/avatar/*` 只读同源资产，声明 `Cross-Origin-Resource-Policy: same-origin`。
 
+## PRTS 作业站
+
+- `adapters/prts` 只向 PRTS 作业站发起只读 GET（`/copilot/query`、`/copilot/get/{id}`、`/set/get`、`/arknights/level`）；默认 `LA_PLUMA_PRTS_BASE_URL=https://prts.maa.plus`，单次尝试 15 秒超时，最多 2 次重试，重试基础退避 500ms 按指数增长（500ms、1s）。
+- 仅网络错误、超时和 HTTP 408/429/502/503/504 重试，普通 4xx 不重试；调用 ctx 取消或截止时立即停止请求/退避，不重试。查询层对上游 `status_code` 非 200 的处理不触发传输层重试。
+- 搜索 `orderBy=latest` 映射上游 `order_by=id`（`hot`/`views` 同名透传）；关卡目录缓存 30 分钟并在刷新失败时保留旧快照，过期后按 60 秒退避重试；Copilot 作业集进度由 Run 成功步骤写回 `copilot_progress`（按 profile + set + `itemIndex:copilotId:mode`），重置端点清空对应记录。
+
 ## 在线更新与限制
 
 - 维护 Job 由 `usecase.MaintenanceService` 单飞（并发 409 `maintenance.update_in_progress`），阶段依次为 `queued|downloading|verifying|extracting|switching|reloading|succeeded|failed|canceled`；最近结果持久化在 `settings.maintenance.lastJob`，进程启动时遗留 `reloading` 若对应 active 指针已提交则记为 `succeeded`，否则标为 `failed`；旧数据 `restarting` 视为 `succeeded`，`canceled` 为终态，均不自动重试。`POST /api/maintenance/cancel` 是协作式取消：仅 `queued|downloading|verifying|extracting` 阶段真正取消 Job ctx，进入 `switching`（含不可逆版本目录发布）或 `reloading` 后的取消只记录不中断，以最终 `succeeded`/`failed` 为准；切换前取消保留旧 active 指针与运行目录并清理暂存目录，已发布后的重载失败仍按原有回滚。下载阶段通过可选 `progressPercent`（0–100）暴露可测量进度，阶段切换与终态清除，仅更新诊断态而不逐块落盘。

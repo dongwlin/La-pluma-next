@@ -186,7 +186,7 @@ key 只放服务端资源身份：筛选/排序等影响响应的输入放 `para
 | 实时预览默认配置 | `['settings','preview']` | 默认；自动保存 |
 | 版本 | `['settings','version']` | 默认 |
 | 作业搜索 / 关卡目录 / 悖论搜索 | `['combat','copilot-search',...]`、`['combat','copilot-stages']`、`['combat','paradox-search',name]` | 显式搜索 `staleTime:0`；目录 30 分钟新鲜期，打开发现时按需读取 |
-| 单作业 / 作业集 / 作业集计划 | `['combat','copilot',id]`、`['combat','copilot-set',id]`、`['combat','copilot-set-plan',id,raid,profileId]` | 强制预览读 `staleTime:0`；计划读取带当前 profileId，进度文件本身仍全局共享；重置进度后按 id 前缀失效 |
+| 单作业 / 作业集 / 作业集计划 | `['combat','copilot',id]`、`['combat','copilot-set',id]`、`['combat','copilot-set-plan',id,raid,profileId]` | 强制预览读 `staleTime:0`；计划读取带当前 profileId，进度按 profile/set 存服务端；重置进度后按 id 前缀失效 |
 | 活动 / schedule 投影 | `['automation','activity',profileId,clientType ?? 'profile']`、`['automation','schedule-execution',profileId]` | 活动不硬编码 `Official`，目前只由总览快照消费 |
 | 通知配置 | `['automation','notification-config']` | 30s 新鲜期，`retry:false`；保存成功用 `setQueryData` 写回 |
 | 完整快照 | `['dashboard','snapshot',profileId]` | `staleTime:0`、`gcTime:0`、`retry:false`；五路领域读取同样强制新鲜且不重试；持久化缓存记录 profileId，切换时清空 |
@@ -277,7 +277,7 @@ const resourceQueryOptions = (profileId: string) => queryOptions({
 | automation | `GET /api/data/activity?profileId=`、`/api/runs?state=active|terminal` | 活动适配 `status`/`clientType`/`available`/`message`/`stages`/`failure`；调度执行投影由活动/终态 Run 派生 |
 | settings | `GET /api/version`、`/api/device`、`/api/maintenance/diagnostics`、`/api/config/maintenance`、`/api/profiles` | 版本/设备/诊断组合为版本与核心状态；连接与实例来自 active profile；资源源来自维护文档 |
 | logs | `GET /api/logs?limit=&runId=`、`/api/runs?limit=50` | 实时/历史均为 `{items,nextCursor}`；历史文件列表由 Run 列表合成，内容按 runId 读日志 |
-| combat | `GET /api/copilots?document=&level=&operator=&orderBy=&page=&limit=`、`/api/copilots/:id`、`/api/copilot-sets/:id?raid=&profileId=`、`POST /api/copilots/import` | `copilots`/内容/`items`/`entries` 对象；导入返回受管路径 |
+| combat | `GET /api/copilots?document=&level=&operator=&orderBy=&page=&limit=`、`/api/copilots/:id`、`/api/copilots/stages`、`/api/copilot-sets/:id?raid=&profileId=`、`POST /api/copilot-sets/:id/reset-progress?profileId=`、`POST /api/copilots/import` | `copilots`/内容/`items`/`entries` 对象；关卡目录为数组；导入返回受管路径；重置返回 `{setId, profileId}` |
 | device-mirror | `GET /api/device/preview`、`/api/device/screenshot?source=preview`、`POST /api/device/preview/ticket` | 对象 |
 
 设备对账/连接测试、识别命令与截图是显式命令或动作，不建立 Query，也不自动重试；识别结果读取才进入只读 Query。图标与头像 helper 只构造同源 `/game-assets` URL，带 `?v=<epoch>`，由浏览器缓存，不进入 Query；epoch 存 `laPlumaItemIconVersion`，资源更新成功后推进。

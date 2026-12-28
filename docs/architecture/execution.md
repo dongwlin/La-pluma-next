@@ -39,7 +39,7 @@ Step 状态为 `not_started`、`running`、`succeeded`、`failed`、`skipped`、
 
 前端 `/app/combat` 把作业集与作业队列统一映射为多步骤 Run，页面本地元数据（`la-pluma-combat-run-meta-v1`）记录条目与 step 对应关系以重建展示，不把元数据当服务端终态：
 
-- 作业集：选中条目编译为一个或多个 `Copilot`/`SSSCopilot` step（多作业集内 `copilot_list` 或逐 step），连续模式一次跑完，手动模式用 `pauseAfterEach:true` 在条目边界进入 `paused`，页面用 `continue`/`skip` 推进；单次设置/队列使用独立 Run。服务端 `progress.copilot` 暴露每 step 的条目状态（`not_started`/`loaded`/`observed`/`unverified`/`failed`/`stopped`）；前端把 `observed`/`unverified` 视作成功展示但保留不确定语义，失败保留错误。
+- 作业集：选中条目编译为一个或多个 `Copilot`/`SSSCopilot` step（多作业集内 `copilot_list` 或逐 step），连续模式一次跑完，手动模式用 `pauseAfterEach:true` 在条目边界进入 `paused`，页面用 `continue`/`skip` 推进；单次设置/队列使用独立 Run。作业集提交可选携带 `copilotProgress`（`setId` 与 `stepIndex`→`entryKey` 映射），对应 step 成功时由服务端按 Run profile 写入 `copilot_progress`，不依赖浏览器存活，失败/停止/跳过不写。服务端 `progress.copilot` 暴露每 step 的条目状态（`not_started`/`loaded`/`observed`/`unverified`/`failed`/`stopped`）；前端把 `observed`/`unverified` 视作成功展示但保留不确定语义，失败保留错误。
 - 队列：按条目展开为多 step，`onFailure` 对应失败策略 `stop`/`continue`；手动模式同样依赖服务端 `paused` + `continue`/`skip`，页面关闭不停止设备任务。旧 `run_copilot_set`/`run_copilot_queue` 操作兼容展示路径保留用于历史 Run，新提交一律使用新 Run 模型。
 - Copilot 作业文件必须先导入受管目录；PRTS 搜索/作业集展开由 Go 服务端缓存并返回 `copilot_list`/元数据，前端构造 `Copilot` 参数（`filename`、`copilot_list`、`loop_times`、`formation`、`raid` 等）。Box 匹配基于目标 profile 的 OperBox 快照，缺失不伪造匹配结果。
 
