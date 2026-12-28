@@ -86,7 +86,7 @@ docker run --rm \
 
 ### 环境变量
 
-`apps/server` 只从环境变量读取部署配置；所有 `LA_PLUMA_*`、`MAA_*`、`ADB_*` 前缀是既有部署契约。常用变量：
+`apps/server` 只从环境变量读取部署配置；所有 `LA_PLUMA_*`、`MAA_*`、`ADB_*` 前缀是既有部署契约。目录、Core/资源/资产/预览与 HTTPS 路径及 `core`/`resource` CLI 的相对路径按服务端工作目录归一为绝对路径。常用变量：
 
 | 变量 | 说明 | 默认值 |
 | --- | --- | --- |
@@ -100,7 +100,7 @@ docker run --rm \
 | `MAA_DATA_DIR` | MAA 数据/资源目录 | XDG/Linux `~/.local/share/maa` |
 | `MAA_STATE_DIR` | MAA 状态目录 | XDG/Linux `~/.local/state/maa` |
 | `MAA_CLIENT_TYPE` | 默认客户端类型 | `Official` |
-| `ADB_PATH` | ADB 可执行文件路径 | Linux `/usr/bin/adb` |
+| `ADB_PATH` | ADB 可执行文件路径；命令名/相对路径会解析为绝对路径，PlayCover 忽略且不要求本机 ADB | Linux `/usr/bin/adb`，Windows `adb.exe`（从 PATH 解析） |
 | `ADB_ADDRESS` | 默认 ADB 设备地址 | `127.0.0.1:16384` |
 | `LA_PLUMA_TOKEN` | 单 admin token；非回环监听必配 | 空（仅回环本地模式） |
 | `LA_PLUMA_TOKENS` | 多 token JSON：`{"tokens":[{"id","token","role"}]}`；与其它 token 变量互斥 | 空 |
@@ -143,7 +143,7 @@ pnpm start
 
 Docker 部署时把证书只读挂载到容器并同时设置两个变量，例如 `-v /path/to/certs:/app/certs:ro -e LA_PLUMA_HTTPS_CERT_PATH=/app/certs/fullchain.pem -e LA_PLUMA_HTTPS_KEY_PATH=/app/certs/privkey.pem`。证书必须受访问设备信任并覆盖实际域名或 IP；仅在浏览器临时忽略自签名警告不能可靠满足 PWA 安装要求。
 
-实时预览默认走服务端快照：`/api/device/preview` 返回状态与快照参数，`/api/device/screenshot?source=preview` 在设备对账后按配置间隔（默认 10 秒，设置页可调 1–60 秒）缓存最新 PNG。实时模式按需使用预装或外部 ScrcpyOverWebRTC 信令服务：网关只暴露 `/webrtc-signaling/api/login` 与 `/webrtc-signaling/connect_client`，票据一次性、15 秒有效、绑定 deviceId；签发前若设备端 Agent 未在线，服务端按活动配置的 ADB 地址执行预装 `agentd/run.sh` 拉起 Agent 并等待上游 `/devices` 在线。受管信令服务监听 `0.0.0.0` 供设备回连，其管理面不经本服务暴露，局域网部署应修改上游默认账号或限制 `LA_PLUMA_WEBRTC_PORT` 来源。未配置 `LA_PLUMA_WEBRTC_USERNAME/PASSWORD` 时沿用上游默认 `admin/admin123` 并在启动日志告警；两侧凭据必须一致，只改一侧时网关登录失败返回 503。迁移默认口令时先在 ScrcpyOverWebRTC 修改管理员账号，再同步设置两个变量并重启服务。预览启停不参与设备执行租约；Web 不提供安装/升级预览组件或停止外部信令服务的端点。
+实时预览默认走服务端快照：`/api/device/preview?profileId=` 返回状态与快照参数，`/api/device/screenshot?source=preview&profileId=` 在设备对账后按配置间隔（默认 10 秒，设置页可调 1–60 秒）按 profile 缓存最新 PNG，缓存缺失时按需抓取对应 profile。实时模式按需使用预装或外部 ScrcpyOverWebRTC 信令服务：网关只暴露 `/webrtc-signaling/api/login` 与 `/webrtc-signaling/connect_client`，票据一次性、15 秒有效、绑定 deviceId；受管信令优先选择 `assets/v1` 静态目录（否则 `assets/index.html`）。签发前若设备端 Agent 未在线，服务端按活动配置的 ADB 地址执行预装 `agentd/run.sh`（部署脚本会正常退出，ADB/部署/上线等待使用分开预算）拉起 Agent，确认上游 `/devices` 在线与设备端进程后登记所有权；失败/超时或服务关闭时清理本机进程组并经 ADB 清理设备端 `cloudphone-agent`。受管信令服务监听 `0.0.0.0` 供设备回连，其管理面不经本服务暴露，局域网部署应修改上游默认账号或限制 `LA_PLUMA_WEBRTC_PORT` 来源。未配置 `LA_PLUMA_WEBRTC_USERNAME/PASSWORD` 时沿用上游默认 `admin/admin123` 并在启动日志告警；两侧凭据必须一致，只改一侧时网关登录失败返回 503。迁移默认口令时先在 ScrcpyOverWebRTC 修改管理员账号，再同步设置两个变量并重启服务。预览启停不参与设备执行租约；Web 不提供安装/升级预览组件或停止外部信令服务的端点。
 
 反向代理终止 TLS 时，需要把 `/api`、`/health`、`/readiness`、`/game-assets` 与 `/webrtc-signaling` 一并转发，并允许信令路径的 WebSocket Upgrade；保留原始 `Host`。`/game-assets` 提供只读图标/头像，同源可访问且声明 `Cross-Origin-Resource-Policy: same-origin`。
 

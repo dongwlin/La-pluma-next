@@ -16,6 +16,7 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 - 应用状态根目录 `LA_PLUMA_DATA_DIR` 默认相对当前工作目录的 `data/`（容器为 `/app/server/data`），包含 `state.db`、迁移备份/报告、日志、结果外置文件、配置与 reference 文件。运行期不再生成或写入 maa-cli `profiles/<uuid>.toml`；旧 TOML 仅作为迁移/导入的只读输入。
 - 参考数据（`materials.json`、`material-formulas.json`、`operator-materials.json`、`penguin-drop-data.json`，以及可选 `StageActivityV2.json`）由部署侧放到 `LA_PLUMA_DATA_DIR`、其 `reference/` 或资源目录；镜像不内置、仓库不提供抓取脚本。缺失时养成与掉落相关页面为空或显示警告。
 - 图标与头像通过同源 `/game-assets/{kind}/{file}` 提供；显式 `LA_PLUMA_GAME_ASSET_DIR` 时读其 `item/`、`avatar/`（头像变体 `<id>_1.png`、`<id>_2.png`），否则读资源 `template/items` 与 `template/avatar`，并用资源 `item_table.json`/`item_index.json` 解析图标键。阿米娅升变形态 `char_1001_amiya2`、`char_1037_amiya3` 缺少独立头像文件时回退到 `char_002_amiya.png`。`/game-assets` 声明同源资源策略。
+- 配置目录、Core/资源/资源资产/预览目录与 HTTPS 路径的相对值按服务端工作目录解析为绝对路径；`lpn-server core verify --dir/--resource`、`core install --dir` 与 `resource install --dir/--path` 的相对参数同样先归一为绝对路径。
 
 ## 执行配置与连接
 
@@ -24,8 +25,9 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 | 配置 | 设置页 | 说明 |
 | --- | --- | --- |
 | ADB 路径 / 连接地址 / 平台配置 / 连接预设 | 是 | 保存在 profile `connection`，供设备发现、对账、Core 连接与 Run 执行使用 |
+| 运行时启动时机 | 是 | `connection.runtimeStart`：`auto`（默认，缺失时也按 `auto` 处理，对账时按需拉起 Waydroid/PlayCover 运行时）或 `manual`（对账只探测状态、不拉起）；仅在连接预设为 Waydroid/PlayCover 时显示并生效 |
 | 运行时停止时机 | 是 | `connection.runtimeStop`：`never`（默认，不主动停止）或 `onCloseDown`（CloseDown 步骤结束后停止）；仅在连接预设为 Waydroid/PlayCover 时显示并生效 |
-| 自动重连 | 是 | `connection.autoReconnect` |
+| 自动重连 | 是 | `connection.autoReconnect`：默认开启（缺失视为 `true`）；关闭时在 Core 发出 `OfflineConfirm` 子任务开始时停止当前 Run 并按既有停止流程进入终态，开启时不额外停止或强制重连 |
 | 实例选项 | 是 | 触控模式、部署暂停、ADB Lite、退出时结束 ADB 等，保存在 `instanceOptions`；未知字段保留 |
 | 资源源（Git/本地/MirrorChyan、CDK、检查间隔） | 是 | 维护 `config/maintenance/document.resourceSource`；Git 固定使用系统 `git`，不再保留 `backend`/libgit2 字段（旧数据读取归一化移除），本地源路径须在服务端可见；CDK 支持明文/`{env}`/`{cmd}`/关闭，凭据只存服务端，不回显于日志/错误；MirrorChyan `checkInterval` 默认 600 秒，0 表示每次检查都执行 |
 | Core 更新渠道与组件更新 | 是 | `stable`/`beta`/`alpha` 或显式版本；支持手动检查更新与切换前取消；维护任务成功后在服务进程内重载 Core/资源；失败保留旧版本或进入 Core 不可用降级态 |
@@ -36,10 +38,12 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 
 ## ADB 设备操作
 
-- 在“配置 → 连接”填写 ADB 路径与地址后，服务启动时会后台自动对账并按 5 秒重试；也可用“测试连接”或 API 执行 `POST /api/device/reconcile`（ADB 探活与截图，`confirm` 可省略）再 `POST /api/device/connect` 触发 Core 连接。对账成功前 `/readiness` 返回 503 且调度触发关闭，但创建 Run 不要求先手动对账，执行时会按 profile 连接设备。PlayCover 预设的对账改以运行时 TCP 状态为准（不执行 ADB 探活/截图），其 `device/screenshot` 与 ADB 预览端点返回 503。
+- ADB 路径可以是绝对路径、命令名（如 `adb`、`adb.exe`）或相对路径；服务端在设备发现/对账/连接/截图、预览连接与 Core 连接前将其解析为绝对路径，找不到或不可执行时返回明确错误。PlayCover 忽略 ADB 路径且不要求本机 ADB。
+- 在“配置 → 连接”填写 ADB 路径与地址后，服务启动时会后台自动对账并按 5 秒重试；也可用“测试连接”或 API 执行 `POST /api/device/reconcile`（ADB 探活与截图，`confirm` 可省略）再 `POST /api/device/connect` 触发 Core 连接。对账成功前 `/readiness` 返回 503 且调度触发关闭，但创建 Run 不要求先手动对账，执行时会按 profile 连接设备。PlayCover 预设的对账以运行时 TCP 状态为准（不执行 ADB 探活/截图），其 `device/screenshot` 与 ADB 预览端点返回 503。
+- 对账（含启动后的自动重试对账、readiness 与调度准入前的对账）在 Waydroid/PlayCover 预设且 `runtimeStart=auto` 时，若运行时尚未就绪则先实际拉起运行时并解析地址再置 `idle`；运行时已运行时不重复启动，运行时启动失败按对账失败处理并继续重试。`runtimeStart=manual` 时对账只探测状态、不启动运行时。
 - 设备状态只有 `idle` 与 `unknown`：启动、Core 会话故障或未对账为 `unknown`；启动后自动对账重试，`device/connect` 成功后也会置 `idle`；会话故障会毒化 Core 并中断活动 Run，不自动重试。设备离线本身不自动翻转已对账状态。
 - “查找设备”调用 `GET /api/device/discover`（要求 `execute` 角色，可带当前草稿 `adbPath`/`address`/`preset`/`clientType`），列出 `adb devices` 的在线/离线/未授权设备、常见本地模拟器端口，以及当前平台的 Waydroid（Linux）或 PlayCover（macOS）运行时发现项；选择结果只回填地址与 ADB 路径。
-- Waydroid/PlayCover 预设由服务端在 Run 执行前按需拉起并自动解析运行时地址：Waydroid 在 Linux 执行 `waydroid status`，未运行时 `waydroid session start` 并等待 ADB/IP，再使用 profile 配置的 ADB 执行 `adb connect` 并等待 `get-state=device`，连接使用 `Config=Waydroid` 与运行时 `IP:5555`；PlayCover 在 macOS 检查/启动 `clientType` 对应 App，默认地址 `127.0.0.1:1717`、忽略 ADB 路径、强制 `touch_mode=MacPlayTools`，并在首次连接时加载资源 `platform_diff/iOS`。运行时已就绪时复用，不重复启动；非对应平台执行该类预设步骤会以 `execution.runtime_failed` 失败。
+- Waydroid/PlayCover 预设由服务端在 Run 执行前按需拉起并自动解析运行时地址（不依赖 `runtimeStart` 的对账开关）：Waydroid 在 Linux 执行 `waydroid status`，未运行时 `waydroid session start` 并等待 ADB/IP，再使用 profile 配置的 ADB 执行 `adb connect` 并等待 `get-state=device`，连接使用 `Config=Waydroid` 与运行时 `IP:5555`；PlayCover 在 macOS 检查/启动 `clientType` 对应 App，默认地址 `127.0.0.1:1717`、忽略 ADB 路径、强制 `touch_mode=MacPlayTools`，并在首次连接时加载资源 `platform_diff/iOS`。运行时已就绪时复用，不重复启动；非对应平台或运行时启动失败会以 `execution.runtime_failed` 失败。
 - 运行时停止由 profile `connection.runtimeStop` 控制：默认 `never` 不主动停止；`onCloseDown` 在本 Run 的 CloseDown 步骤结束后（不论成功/失败）停止 Waydroid 会话或退出 PlayCover 游戏 App。设备对账/连接/服务器退出不触发运行时停止。
 - 实时预览与快照只读取设备截图/信令，不占用设备执行租约；截图失败不影响 Run 终态。
 

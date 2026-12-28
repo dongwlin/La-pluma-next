@@ -10,13 +10,13 @@
 
 ## 实时读取
 
-- 客户端每 1250ms 请求 `GET /api/logs?limit=200`（可带 `runId`），服务端返回 `{items:[{ts,level,msg,source,runId?,seq,fields?,...}],nextCursor}`；前端映射为稳定 `id` 与 `sequence`。有服务端 cursor 时刷新读取窗口/增量；无稳定身份按序号连续性提示覆盖限制。
+- 客户端每 1250ms 请求 `GET /api/logs?limit=200`（可带 `runId`），服务端返回 `{items:[{ts,level,msg,source,runId?,seq,fields?,...}],nextCursor}`；前端映射为稳定 `id` 与 `sequence`。无 cursor 的请求返回最近 N 条匹配记录并按来源顺序（窗口内由旧到新）返回；带 cursor/`afterSeq` 增量请求只返回该序号之后的记录并保持前向分页 / `nextCursor` 语义。无稳定身份按序号连续性提示覆盖限制。
 - 同一时刻最多一个在途请求；每次独立 AbortController，只有当前未中止响应可提交；失败保留旧缓冲并显示错误，取消不显示失败。Activity 隐藏/卸载清理计时器并取消读取，恢复后按可见性立即重读并重建计时器；文档隐藏暂停，手动暂停不被恢复解除；进入历史停止实时并清空本地窗口，返回实时按暂停状态重新读取。Run 范围只过滤已加载窗口，不改变服务端读取范围。
 - 自动滚动与暂停读取独立；新记录检测用记录身份，同快照/无关 Run 更新不产生未读，窗口外缺失只显示“有新日志”；点击回到底部恢复跟随。可见行超过 120 时虚拟滚动。
 
 ## 历史会话
 
-- 历史列表不是独立文件 API：前端从 `GET /api/runs?limit=50` 生成 `{name,path,size,modified}` 条目（`path` 为 runId）；选择后 `GET /api/logs?runId=<runId>&limit=...` 读取该 Run 的 JSONL 历史并转成文本行。服务端日志保留 7 天/500 MB（启动时清理旧日志文件）。
+- 历史列表不是独立文件 API：前端从 `GET /api/runs?limit=50` 生成 `{name,path,size,modified}` 条目（`path` 为 runId）；选择后 `GET /api/logs?runId=<runId>&limit=...`（无 cursor）读取该 Run JSONL 的末尾最近 N 条并按原顺序转成文本行，传入 cursor/`afterSeq` 时按增量语义返回后续记录。服务端日志保留 7 天/500 MB（启动时清理旧日志文件）。
 - 列表与读取各持请求序号/AbortController；新选择/返回实时/Activity 隐藏取消旧读取，迟到响应不覆盖。读取失败保留选择并允许重试；刷新更新选中元数据，列表缺失不自动退出历史；文档隐藏不暂停历史。清理入口为本地成功提示（服务端按保留策略自动清理），不发送删除请求，不改变运行数据。
 - 历史与实时共享筛选/搜索/折叠/详情规则，进入历史关闭并禁用自动滚动，返回实时恢复；历史结果不写入实时缓冲。
 
