@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/profile"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/run"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/clock"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/logging"
@@ -15,6 +16,23 @@ const (
 	stopBeforeStartBarrier = 2 * time.Second
 	afterCombatMaxWait     = 600 * time.Second
 )
+
+func isOfflineConfirmStart(event CoreEvent) bool {
+	if event.Type != "SubTaskStart" || len(event.Details) == 0 {
+		return false
+	}
+	var payload struct {
+		Task string `json:"task"`
+	}
+	if err := json.Unmarshal(event.Details, &payload); err != nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(payload.Task), "OfflineConfirm")
+}
+
+func autoReconnectEnabled(connection profile.Connection) bool {
+	return connection.AutoReconnect == nil || *connection.AutoReconnect
+}
 
 func coreEventWhat(event CoreEvent) string {
 	if event.What != "" {
@@ -41,6 +59,8 @@ func (s *RunService) waitTask(ctx context.Context, runID string, snapshot RunInp
 	stopMode := ""
 	stopRequested := ""
 	afterCombatPending := false
+	connection, _ := s.rawConnectionFor(ctx, snapshot, stepProfileID(snapshot, steps[index], index))
+	autoReconnect := autoReconnectEnabled(connection)
 	sawStart := false
 	inCombat := false
 	combatEnded := false
@@ -136,6 +156,12 @@ func (s *RunService) waitTask(ctx context.Context, runID string, snapshot RunInp
 					finalMode = "now"
 				}
 				return taskOutcome{state: run.StepStopped, stopMode: finalMode}
+			case "SubTaskStart":
+				if !autoReconnect && isOfflineConfirmStart(event) && stopMode == "" {
+					clearAfterCombat()
+					afterCombatPending = false
+					triggerStop("now")
+				}
 			case "SubTaskExtraInfo":
 				what := coreEventWhat(event)
 				if what == "StageInfo" {
