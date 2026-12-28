@@ -68,6 +68,7 @@ type Gateway struct {
 	nextViewer  int
 	active      map[net.Conn]struct{}
 	managed     *managedServer
+	agentOwners map[string]*deviceAgentOwner
 	closed      bool
 }
 
@@ -84,6 +85,7 @@ func New(opts Options) *Gateway {
 		baseURL: "http://127.0.0.1:" + strconv.Itoa(port),
 		tickets: map[string]ticketEntry{}, viewers: map[string]int{},
 		viewerIDs: map[int]string{}, nextViewer: 1, active: map[net.Conn]struct{}{},
+		agentOwners: map[string]*deviceAgentOwner{},
 	}
 	target, _ := url.Parse(gateway.baseURL)
 	transport := &http.Transport{
@@ -115,6 +117,12 @@ func New(opts Options) *Gateway {
 	}
 	gateway.proxy = proxy
 	return gateway
+}
+
+func (g *Gateway) isClosed() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.closed
 }
 
 func (g *Gateway) weakCredentials() bool {
@@ -454,11 +462,25 @@ func (g *Gateway) Close() {
 	g.active = map[net.Conn]struct{}{}
 	managed := g.managed
 	g.managed = nil
+	owners := make([]*deviceAgentOwner, 0, len(g.agentOwners))
+	for _, owner := range g.agentOwners {
+		if owner != nil {
+			owners = append(owners, owner)
+		}
+	}
+	g.agentOwners = map[string]*deviceAgentOwner{}
 	g.mu.Unlock()
 	for _, conn := range connections {
 		_ = conn.Close()
 	}
 	if managed != nil {
 		g.stopManaged(managed)
+	}
+	if len(owners) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), agentCleanupTimeout)
+		for _, owner := range owners {
+			g.stopDeviceAgent(ctx, owner.adbPath, owner.address)
+		}
+		cancel()
 	}
 }

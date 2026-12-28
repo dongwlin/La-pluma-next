@@ -2,6 +2,7 @@ package preview
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +20,18 @@ func (g *Gateway) ensureUpstream(ctx context.Context) *fault.Error {
 		return nil
 	}
 	return g.startManagedServer(ctx)
+}
+
+func resolveAssetsPath(dir string) (string, error) {
+	legacy := filepath.Join(dir, "assets", "v1")
+	if _, err := os.Stat(legacy); err == nil {
+		return legacy, nil
+	}
+	release := filepath.Join(dir, "assets")
+	if info, err := os.Stat(filepath.Join(release, "index.html")); err == nil && !info.IsDir() {
+		return release, nil
+	}
+	return "", errors.New("assets directory missing")
 }
 
 func (g *Gateway) startManagedServer(ctx context.Context) *fault.Error {
@@ -44,18 +57,16 @@ func (g *Gateway) startManagedServer(ctx context.Context) *fault.Error {
 			return fault.Unavailable("preview.signaling_unavailable", "实时预览服务不可用", "信令服务启动超时")
 		}
 	}
-	binaryPath := filepath.Join(g.dir, "bin", platformDir(), "webrtc-signaling")
-	assetsPath := filepath.Join(g.dir, "assets")
 	if g.dir == "" {
 		return fault.Unavailable("preview.signaling_unavailable", "实时预览服务不可用", "未找到预装的信令服务；请改用快照模式或在外部启动 ScrcpyOverWebRTC")
 	}
+	binaryPath := filepath.Join(g.dir, "bin", platformDir(), "webrtc-signaling")
 	if info, err := os.Stat(binaryPath); err != nil || info.IsDir() {
 		return fault.Unavailable("preview.signaling_unavailable", "实时预览服务不可用", "未找到预装的信令服务；请改用快照模式或在外部启动 ScrcpyOverWebRTC")
 	}
-	if info, err := os.Stat(filepath.Join(assetsPath, "index.html")); err != nil || info.IsDir() {
-		if info, err := os.Stat(filepath.Join(assetsPath, "v1")); err != nil || !info.IsDir() {
-			return fault.Unavailable("preview.signaling_unavailable", "实时预览服务不可用", "预装信令服务缺少静态资源目录")
-		}
+	assetsPath, assetsErr := resolveAssetsPath(g.dir)
+	if assetsErr != nil {
+		return fault.Unavailable("preview.signaling_unavailable", "实时预览服务不可用", "预装信令服务缺少静态资源目录")
 	}
 	if err := os.MkdirAll(g.dir, 0o755); err != nil {
 		return fault.Unavailable("preview.signaling_unavailable", "实时预览服务不可用", "无法准备预览运行目录")

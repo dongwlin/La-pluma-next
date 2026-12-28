@@ -38,9 +38,12 @@ function mapPreviewState(value: unknown): WebrtcStatusData {
   }
 }
 
-export async function getWebrtcStatus(signal?: AbortSignal): Promise<ApiResponse<WebrtcStatusData>> {
+export async function getWebrtcStatus(profileId?: string, signal?: AbortSignal): Promise<ApiResponse<WebrtcStatusData>> {
   try {
-    const parsed = await apiClient.GET('/api/device/preview', { signal })
+    const parsed = await apiClient.GET('/api/device/preview', {
+      ...(profileId ? { params: { query: { profileId } } } : {}),
+      signal,
+    })
     if (!parsed.success) return apiFailureResult(parsed)
     return { success: true, data: mapPreviewState(parsed.data), meta: parsed.meta }
   } catch (error) {
@@ -53,7 +56,7 @@ export async function getWebrtcStatus(signal?: AbortSignal): Promise<ApiResponse
 }
 
 export async function startWebrtc(
-  _profileId: string,
+  profileId: string,
   deviceId: string = 'mumu-la-pluma',
   signal?: AbortSignal,
 ): Promise<ApiResponse<WebrtcStatusData>> {
@@ -63,7 +66,7 @@ export async function startWebrtc(
       signal,
     })
     if (!ticket.success) return apiFailureResult(ticket)
-    return getWebrtcStatus(signal)
+    return getWebrtcStatus(profileId, signal)
   } catch (error) {
     if (isAbortError(error)) throw error
     return apiFailureResponse<WebrtcStatusData>(new ApiRequestError({

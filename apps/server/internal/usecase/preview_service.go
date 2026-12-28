@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -88,6 +89,16 @@ type previewSnapshotCache struct {
 	errMessage string
 }
 
+type previewCapture struct {
+	done chan struct{}
+	data []byte
+	err  *fault.Error
+}
+
+type previewActiveProfileProvider interface {
+	ActiveProfileID(ctx context.Context) (string, *fault.Error)
+}
+
 type PreviewService struct {
 	store  SettingsRepository
 	live   PreviewLivePort
@@ -96,19 +107,23 @@ type PreviewService struct {
 	logger *slog.Logger
 
 	mu          sync.Mutex
-	snapshot    previewSnapshotCache
-	lastAttempt time.Time
+	snapshots   map[string]*previewSnapshotCache
+	lastAttempt map[string]time.Time
+	captures    map[string]*previewCapture
 	ctx         context.Context
 	cancel      context.CancelFunc
 	wg          sync.WaitGroup
 	started     bool
-	lastProfile string
 }
 
 const previewTicketTTL = 15 * time.Second
 
 func NewPreviewService(store SettingsRepository, live PreviewLivePort, c clock.Clock, logger *slog.Logger) *PreviewService {
-	return &PreviewService{store: store, live: live, clock: c, logger: logger}
+	return &PreviewService{
+		store: store, live: live, clock: c, logger: logger,
+		snapshots: map[string]*previewSnapshotCache{}, lastAttempt: map[string]time.Time{},
+		captures: map[string]*previewCapture{},
+	}
 }
 
 func (s *PreviewService) SetDevicePort(device PreviewDevicePort) {
@@ -178,8 +193,44 @@ func (s *PreviewService) runSnapshotLoop() {
 	}
 }
 
+func previewProfileKey(profileID string) string {
+	return strings.ToLower(strings.TrimSpace(profileID))
+}
+
+func (s *PreviewService) resolveProfileKey(ctx context.Context, profileID string) (string, *fault.Error) {
+	key := previewProfileKey(profileID)
+	if key != "" {
+		return key, nil
+	}
+	if s.device == nil {
+		return "", nil
+	}
+	provider, ok := s.device.(previewActiveProfileProvider)
+	if !ok {
+		return "", nil
+	}
+	active, err := provider.ActiveProfileID(ctx)
+	if err != nil {
+		return "", err
+	}
+	return previewProfileKey(active), nil
+}
+
+func (s *PreviewService) snapshotEntryLocked(key string) *previewSnapshotCache {
+	entry := s.snapshots[key]
+	if entry == nil {
+		entry = &previewSnapshotCache{}
+		s.snapshots[key] = entry
+	}
+	return entry
+}
+
 func (s *PreviewService) snapshotTick(ctx context.Context) {
 	if s.device == nil || !s.device.Reconciled() {
+		return
+	}
+	profileID, profileErr := s.resolveProfileKey(ctx, "")
+	if profileErr != nil || profileID == "" {
 		return
 	}
 	config := s.config(ctx)
@@ -189,50 +240,118 @@ func (s *PreviewService) snapshotTick(ctx context.Context) {
 	}
 	now := s.clock.Now()
 	s.mu.Lock()
-	last := s.lastAttempt
-	s.mu.Unlock()
+	last := s.lastAttempt[profileID]
 	if !last.IsZero() && now.Sub(last) < interval {
+		s.mu.Unlock()
 		return
 	}
-	s.mu.Lock()
-	s.lastAttempt = now
+	s.lastAttempt[profileID] = now
 	s.mu.Unlock()
-	profileID := ""
 	data, captureErr := s.device.Screenshot(ctx, profileID)
 	if captureErr != nil {
 		s.mu.Lock()
-		s.snapshot.errCode = captureErr.Code
-		s.snapshot.errMessage = captureErr.Title
+		entry := s.snapshotEntryLocked(profileID)
+		entry.errCode = captureErr.Code
+		entry.errMessage = captureErr.Title
 		s.mu.Unlock()
 		return
 	}
 	width, height := pngDimensions(data)
 	capturedAt := clock.NowMillis(s.clock)
 	s.mu.Lock()
-	s.snapshot = previewSnapshotCache{
+	s.snapshots[profileID] = &previewSnapshotCache{
 		data: append([]byte(nil), data...), capturedAt: capturedAt, width: width, height: height,
 	}
-	s.lastProfile = profileID
+	s.mu.Unlock()
+}
+
+func waitPreviewCapture(ctx context.Context, call *previewCapture) ([]byte, *fault.Error) {
+	select {
+	case <-call.done:
+		if call.err != nil {
+			return nil, call.err
+		}
+		return append([]byte(nil), call.data...), nil
+	case <-ctx.Done():
+		return nil, fault.Unavailable("preview.snapshot_unavailable", "快照尚未就绪", "快照抓取已取消")
+	}
+}
+
+func (s *PreviewService) completePreviewCapture(key string, call *previewCapture, data []byte, captureErr *fault.Error) {
+	s.mu.Lock()
+	if s.captures[key] == call {
+		delete(s.captures, key)
+	}
+	if captureErr != nil {
+		entry := s.snapshotEntryLocked(key)
+		entry.errCode = captureErr.Code
+		entry.errMessage = captureErr.Title
+	} else {
+		width, height := pngDimensions(data)
+		s.snapshots[key] = &previewSnapshotCache{
+			data: append([]byte(nil), data...), capturedAt: clock.NowMillis(s.clock), width: width, height: height,
+		}
+		call.data = append([]byte(nil), data...)
+	}
+	call.err = captureErr
+	s.lastAttempt[key] = s.clock.Now()
+	close(call.done)
 	s.mu.Unlock()
 }
 
 func (s *PreviewService) SnapshotFrame(ctx context.Context, profileID string) ([]byte, *fault.Error) {
-	_ = ctx
-	_ = profileID
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if len(s.snapshot.data) == 0 {
+	key, keyErr := s.resolveProfileKey(ctx, profileID)
+	if keyErr != nil {
+		return nil, fault.Unavailable("preview.snapshot_unavailable", "快照尚未就绪", "无法解析当前执行配置")
+	}
+	if key == "" {
 		return nil, fault.Unavailable("preview.snapshot_unavailable", "快照尚未就绪", "设备对账后服务端将按间隔生成快照")
 	}
-	return append([]byte(nil), s.snapshot.data...), nil
+	s.mu.Lock()
+	if entry := s.snapshots[key]; entry != nil && len(entry.data) > 0 {
+		data := append([]byte(nil), entry.data...)
+		s.mu.Unlock()
+		return data, nil
+	}
+	if call, ok := s.captures[key]; ok {
+		s.mu.Unlock()
+		return waitPreviewCapture(ctx, call)
+	}
+	call := &previewCapture{done: make(chan struct{})}
+	s.captures[key] = call
+	s.lastAttempt[key] = s.clock.Now()
+	s.mu.Unlock()
+	if s.device == nil || !s.device.Reconciled() {
+		captureErr := fault.Unavailable("preview.snapshot_unavailable", "快照尚未就绪", "设备对账后服务端将按间隔生成快照")
+		s.completePreviewCapture(key, call, nil, captureErr)
+		return waitPreviewCapture(ctx, call)
+	}
+	data, captureErr := s.device.Screenshot(ctx, key)
+	s.completePreviewCapture(key, call, data, captureErr)
+	if captureErr != nil {
+		return nil, captureErr
+	}
+	return append([]byte(nil), data...), nil
 }
 
-func (s *PreviewService) Status(ctx context.Context) PreviewState {
+func (s *PreviewService) Status(ctx context.Context, profileIDs ...string) PreviewState {
+	requestedProfile := ""
+	if len(profileIDs) > 0 {
+		requestedProfile = profileIDs[0]
+	}
+	key, keyErr := s.resolveProfileKey(ctx, requestedProfile)
+	if keyErr != nil {
+		key = ""
+	}
 	config := s.config(ctx)
 	now := clock.NowMillis(s.clock)
 	intervalMs := int64(config.SnapshotIntervalSeconds) * 1000
 	s.mu.Lock()
-	cache := s.snapshot
+	var cache previewSnapshotCache
+	if entry := s.snapshots[key]; entry != nil {
+		cache = *entry
+		cache.data = append([]byte(nil), entry.data...)
+	}
 	s.mu.Unlock()
 	snapshot := PreviewSnapshotState{Available: len(cache.data) > 0}
 	if cache.capturedAt > 0 {

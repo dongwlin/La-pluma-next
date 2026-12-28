@@ -9,14 +9,16 @@ import (
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/usecase"
 )
 
-type devicePreviewGetInput struct{}
+type devicePreviewGetInput struct {
+	ProfileID string `query:"profileId"`
+}
 
 type devicePreviewGetOutput struct {
 	Body usecase.PreviewState
 }
 
-func (a *API) handleDevicePreviewGet(ctx context.Context, _ *devicePreviewGetInput) (*devicePreviewGetOutput, error) {
-	return &devicePreviewGetOutput{Body: a.deps.PreviewService.Status(ctx)}, nil
+func (a *API) handleDevicePreviewGet(ctx context.Context, in *devicePreviewGetInput) (*devicePreviewGetOutput, error) {
+	return &devicePreviewGetOutput{Body: a.deps.PreviewService.Status(ctx, in.ProfileID)}, nil
 }
 
 type previewTicketBody struct {
