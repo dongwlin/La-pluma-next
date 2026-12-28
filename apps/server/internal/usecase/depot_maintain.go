@@ -37,6 +37,7 @@ type depotMaintainSpec struct {
 
 type dynamicExpansion struct {
 	Kind          string             `json:"kind"`
+	ClientType    string             `json:"clientType,omitempty"`
 	DepotMaintain *depotMaintainSpec `json:"depotMaintain,omitempty"`
 }
 

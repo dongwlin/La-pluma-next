@@ -882,6 +882,28 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ActionSummary: {
+            action: string;
+            configuredFacilities?: string[] | null;
+            details?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Format: int64 */
+            dropCount?: number;
+            drops?: string;
+            /** Format: int64 */
+            index: number;
+            message: string;
+            notFound?: string[] | null;
+            observed?: boolean;
+            sanityDepleted?: boolean;
+            stage?: string;
+            status: string;
+            task: string;
+            taskId: string;
+            /** Format: int64 */
+            times?: number;
+        };
         ActivityEntry: {
             code: string;
             /** Format: int64 */
@@ -996,6 +1018,13 @@ export interface components {
             at: string;
             code: string;
             message?: string;
+        };
+        ChainProfileSummary: {
+            message?: string;
+            profileId: string;
+            profileName: string;
+            status: string;
+            summary: components["schemas"]["ExecutionSummary"];
         };
         ConfigPutBody: {
             document: {
@@ -1386,11 +1415,31 @@ export interface components {
             /** Format: int64 */
             statusCode?: number;
         };
+        ErrorSummary: {
+            error: string;
+            task: string;
+        };
         Example: {
             params: {
                 [key: string]: unknown;
             };
             title: string;
+        };
+        ExecutionSummary: {
+            actions: components["schemas"]["ActionSummary"][] | null;
+            /** Format: int64 */
+            durationMs: number;
+            errors: components["schemas"]["ErrorSummary"][] | null;
+            /** Format: int64 */
+            failedCount: number;
+            reports: components["schemas"]["ReportSummary"][] | null;
+            /** Format: int64 */
+            skippedCount: number;
+            /** Format: int64 */
+            successCount: number;
+            summaries: components["schemas"]["TaskDetailSummary"][] | null;
+            taskResults: components["schemas"]["TaskResultSummary"][] | null;
+            warnings: string[] | null;
         };
         FightDrop: {
             /** Format: int64 */
@@ -1631,6 +1680,9 @@ export interface components {
             schedule?: components["schemas"]["ScheduleBody"];
             timezoneProfileId?: string;
         };
+        PlanExecuteBody: {
+            allowResourceConsumption?: boolean;
+        };
         PlanListBody: {
             items: components["schemas"]["PlanView"][] | null;
         };
@@ -1667,7 +1719,7 @@ export interface components {
             name?: string;
             profileIds?: string[];
             schedule?: components["schemas"]["ScheduleBody"];
-            timezoneProfileId?: string;
+            timezoneProfileId?: string | null;
         };
         PlanView: {
             createdAt: string;
@@ -1870,6 +1922,12 @@ export interface components {
             previousState: string | null;
             source: string;
         };
+        ReportSummary: {
+            message: string;
+            provider: string;
+            stage?: string;
+            status: string;
+        };
         ResourceCollectionView: {
             /** Format: int64 */
             endTime: number | null;
@@ -1880,6 +1938,7 @@ export interface components {
         };
         Result: {
             completion: string;
+            message?: string;
             steps: components["schemas"]["StepResult"][] | null;
             summary: components["schemas"]["Summary"];
         };
@@ -2078,18 +2137,44 @@ export interface components {
             state: string;
         };
         Summary: {
+            actions: components["schemas"]["ActionSummary"][] | null;
+            /** Format: int64 */
+            durationMs: number;
+            errors: components["schemas"]["ErrorSummary"][] | null;
             /** Format: int64 */
             failed: number;
             /** Format: int64 */
+            failedCount: number;
+            /** Format: int64 */
+            failedProfiles: number;
+            /** Format: int64 */
+            pendingProfiles: number;
+            planId?: string;
+            planName?: string;
+            profiles?: components["schemas"]["ChainProfileSummary"][] | null;
+            reports: components["schemas"]["ReportSummary"][] | null;
+            /** Format: int64 */
             skipped: number;
             /** Format: int64 */
-            stopped: number;
+            skippedCount: number;
+            stopped: boolean;
+            /** Format: int64 */
+            stoppedCount?: number;
             /** Format: int64 */
             succeeded: number;
             /** Format: int64 */
+            succeededProfiles: number;
+            /** Format: int64 */
+            successCount: number;
+            summaries: components["schemas"]["TaskDetailSummary"][] | null;
+            taskResults: components["schemas"]["TaskResultSummary"][] | null;
+            /** Format: int64 */
             total: number;
             /** Format: int64 */
+            totalProfiles: number;
+            /** Format: int64 */
             unknown: number;
+            warnings: string[] | null;
         };
         SwitchThemeProgress: {
             currentAction?: string;
@@ -2098,6 +2183,17 @@ export interface components {
             skipped: boolean;
             status: string;
             themes: string[] | null;
+        };
+        TaskDetailSummary: {
+            drops?: string;
+            stage?: string;
+            task: string;
+            times?: string;
+        };
+        TaskResultSummary: {
+            status: string;
+            task: string;
+            taskId: string;
         };
         TaskTypesBody: {
             items: components["schemas"]["Info"][] | null;
@@ -4322,7 +4418,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PlanExecuteBody"];
+            };
+        };
         responses: {
             /** @description 已受理的 Run */
             202: {

@@ -73,6 +73,7 @@ type RunService struct {
 	settings SettingsRepository
 	params   TaskParamResolver
 	data     *DataService
+	dataDir  string
 
 	mu          sync.Mutex
 	queue       []queueEntry

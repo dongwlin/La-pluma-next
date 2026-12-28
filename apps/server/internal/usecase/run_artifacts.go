@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/run"
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/logging"
 )
 
 func (s *RunService) captureProjection(ctx context.Context, runID string, snapshot RunInputSnapshot, waiter *coreWaiter, steps []run.Step, index int, state run.StepState, errInfo *run.ErrorInfo, finishedAt int64) {
@@ -29,5 +30,12 @@ func (s *RunService) captureProjection(ctx context.Context, runID string, snapsh
 	if clientType == "" {
 		clientType = "Official"
 	}
-	_ = s.data.RecordArtifact(ctx, profileID, artifact, runID+":"+itoa(index), clientType, finishedAt)
+	if recordErr := s.data.RecordArtifact(ctx, profileID, artifact, runID+":"+itoa(index), clientType, finishedAt); recordErr != nil {
+		s.appendLog(ctx, logging.Record{
+			Ts: finishedAt, Level: "error", Source: "app", RunID: runID, StepIndex: &index,
+			Msg: "artifact record failed", Fields: stepLogFieldsForStep(snapshot, steps[index], index, map[string]any{
+				"kind": artifact.Kind, "error": recordErr.Error(),
+			}),
+		})
+	}
 }

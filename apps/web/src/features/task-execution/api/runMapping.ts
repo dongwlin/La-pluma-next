@@ -551,7 +551,8 @@ function buildLegacySummary(
   const succeeded = finiteNumber(counts.succeeded) ?? 0
   const failed = finiteNumber(counts.failed) ?? 0
   const skipped = finiteNumber(counts.skipped) ?? 0
-  const stopped = finiteNumber(counts.stopped) ?? 0
+  const stoppedValue = counts.stopped
+  const stopped = finiteNumber(stoppedValue) ?? finiteNumber(counts.stoppedCount) ?? 0
   const total = finiteNumber(counts.total) ?? succeeded + failed + skipped + stopped
   const startedAt = Date.parse(run.startedAt ?? run.createdAt ?? '')
   const finishedAt = Date.parse(run.finishedAt ?? '')
@@ -564,7 +565,7 @@ function buildLegacySummary(
     succeeded,
     failed,
     skipped,
-    stopped,
+    stopped: run.operationId === 'run_daily_chain' && typeof stoppedValue === 'boolean' ? stoppedValue : stopped,
     unknown: finiteNumber(counts.unknown) ?? 0,
     total,
     successCount: succeeded,

@@ -8,6 +8,7 @@ import (
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/run"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/clock"
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/logging"
 )
 
 const (
@@ -70,7 +71,12 @@ func (s *RunService) waitTask(ctx context.Context, runID string, snapshot RunInp
 	triggerStop := func(mode string) {
 		if stopMode == "" {
 			s.markStopping(ctx, runID, snapshot, steps, mode)
-			_ = s.core.Stop(ctx)
+			if stopErr := s.core.Stop(ctx); stopErr != nil {
+				s.appendLog(ctx, logging.Record{
+					Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
+					StepIndex: &index, Msg: "core stop failed", Fields: map[string]any{"error": stopErr.Error()},
+				})
+			}
 			stopMode = mode
 		}
 		stopRequested = mode
@@ -98,16 +104,30 @@ func (s *RunService) waitTask(ctx context.Context, runID string, snapshot RunInp
 				clearBarrier()
 			case "TaskChainCompleted":
 				if idleErr := s.core.WaitIdle(ctx); idleErr != nil {
+					s.appendLog(ctx, logging.Record{
+						Ts: clock.NowMillis(s.clock), Level: "warn", Source: "app", RunID: runID,
+						StepIndex: &index, Msg: "core wait idle failed", Fields: map[string]any{"error": idleErr.Error()},
+					})
 					return taskOutcome{state: run.StepUnknown, err: &run.ErrorInfo{
 						Code: "execution.idle_failed", Message: "任务线程未确认 idle", Retryable: false,
 					}, stopMode: stopRequested}
 				}
 				return taskOutcome{state: run.StepSucceeded, stopMode: stopRequested}
 			case "TaskChainError":
-				_ = s.core.WaitIdle(ctx)
+				if idleErr := s.core.WaitIdle(ctx); idleErr != nil {
+					s.appendLog(ctx, logging.Record{
+						Ts: clock.NowMillis(s.clock), Level: "warn", Source: "app", RunID: runID,
+						StepIndex: &index, Msg: "core wait idle failed", Fields: map[string]any{"error": idleErr.Error()},
+					})
+				}
 				return taskOutcome{state: run.StepFailed, err: taskErrorInfo(event), stopMode: stopRequested}
 			case "TaskChainStopped":
-				_ = s.core.WaitIdle(ctx)
+				if idleErr := s.core.WaitIdle(ctx); idleErr != nil {
+					s.appendLog(ctx, logging.Record{
+						Ts: clock.NowMillis(s.clock), Level: "warn", Source: "app", RunID: runID,
+						StepIndex: &index, Msg: "core wait idle failed", Fields: map[string]any{"error": idleErr.Error()},
+					})
+				}
 				finalMode := stopRequested
 				if stopMode != "" {
 					finalMode = stopMode
@@ -181,7 +201,14 @@ func (s *RunService) waitTask(ctx context.Context, runID string, snapshot RunInp
 
 func (s *RunService) markStopping(ctx context.Context, runID string, snapshot RunInputSnapshot, steps []run.Step, mode string) {
 	item, err := s.repo.GetRun(ctx, runID)
-	if err != nil || item.State.Terminal() {
+	if err != nil {
+		s.appendLog(ctx, logging.Record{
+			Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
+			Msg: "run reload failed", Fields: map[string]any{"error": err.Error()},
+		})
+		return
+	}
+	if item.State.Terminal() {
 		return
 	}
 	if item.State != run.StateRunning {
@@ -201,7 +228,12 @@ func (s *RunService) markStopping(ctx context.Context, runID string, snapshot Ru
 		StopIntent: &mode, UpdatedAtMs: now, ProgressJSON: rawMessagePtr(progressJSON),
 		Events: []EventWrite{{Type: run.EventState, PayloadJSON: stateEvent, AtMs: now}},
 	}
-	_, _ = s.repo.UpdateRun(ctx, update)
+	if _, updateErr := s.repo.UpdateRun(ctx, update); updateErr != nil {
+		s.appendLog(ctx, logging.Record{
+			Ts: now, Level: "error", Source: "app", RunID: runID,
+			Msg: "run stop state persist failed", Fields: map[string]any{"error": updateErr.Error()},
+		})
+	}
 }
 
 func taskErrorInfo(event CoreEvent) *run.ErrorInfo {

@@ -245,17 +245,9 @@ type StepResult struct {
 	FinishedAt    *string         `json:"finishedAt,omitempty"`
 }
 
-type Summary struct {
-	Total     int `json:"total"`
-	Succeeded int `json:"succeeded"`
-	Failed    int `json:"failed"`
-	Skipped   int `json:"skipped"`
-	Stopped   int `json:"stopped"`
-	Unknown   int `json:"unknown"`
-}
-
 type Result struct {
 	Completion Completion   `json:"completion"`
+	Message    string       `json:"message,omitempty"`
 	Steps      []StepResult `json:"steps"`
 	Summary    Summary      `json:"summary"`
 }
@@ -308,7 +300,7 @@ func Summarize(steps []Step) Summary {
 		case StepSkipped:
 			summary.Skipped++
 		case StepStopped:
-			summary.Stopped++
+			summary.StoppedCount++
 		case StepUnknown:
 			summary.Unknown++
 			summary.Failed++

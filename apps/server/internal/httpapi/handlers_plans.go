@@ -1,13 +1,46 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
+	"reflect"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/usecase"
 )
+
+type NullableString struct {
+	Set   bool
+	Null  bool
+	Value string
+}
+
+func (n *NullableString) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 {
+		return nil
+	}
+	n.Set = true
+	if bytes.Equal(trimmed, []byte("null")) {
+		n.Null = true
+		return nil
+	}
+	var value string
+	if err := json.Unmarshal(trimmed, &value); err != nil {
+		return err
+	}
+	n.Value = value
+	return nil
+}
+
+func (n NullableString) Schema(r huma.Registry) *huma.Schema {
+	schema := r.Schema(reflect.TypeOf(""), true, "")
+	schema.Nullable = true
+	return schema
+}
 
 type ScheduleBody struct {
 	Enabled     bool     `json:"enabled"`
@@ -91,11 +124,11 @@ func (a *API) handlePlanGet(ctx context.Context, in *planGetInput) (*planGetOutp
 }
 
 type PlanUpdateBody struct {
-	Name              *string       `json:"name,omitempty"`
-	ProfileIDs        *[]string     `json:"profileIds,omitempty"`
-	FailurePolicy     *string       `json:"failurePolicy,omitempty" enum:"stop,continue"`
-	Schedule          *ScheduleBody `json:"schedule,omitempty"`
-	TimezoneProfileID *string       `json:"timezoneProfileId,omitempty"`
+	Name              *string        `json:"name,omitempty"`
+	ProfileIDs        *[]string      `json:"profileIds,omitempty"`
+	FailurePolicy     *string        `json:"failurePolicy,omitempty" enum:"stop,continue"`
+	Schedule          *ScheduleBody  `json:"schedule,omitempty"`
+	TimezoneProfileID NullableString `json:"timezoneProfileId,omitempty"`
 }
 
 type planUpdateInput struct {
@@ -113,10 +146,18 @@ func (a *API) handlePlanUpdate(ctx context.Context, in *planUpdateInput) (*planU
 		domainSchedule := in.Body.Schedule.domain()
 		schedule = &domainSchedule
 	}
+	var timezone usecase.NullableStringPatch
+	if in.Body.TimezoneProfileID.Set {
+		timezone.Set = true
+		if !in.Body.TimezoneProfileID.Null {
+			value := in.Body.TimezoneProfileID.Value
+			timezone.Value = &value
+		}
+	}
 	view, err := a.deps.PlanService.Update(ctx, in.PlanID, usecase.PlanUpdateInput{
 		Name: in.Body.Name, ProfileIDs: in.Body.ProfileIDs,
 		FailurePolicy: in.Body.FailurePolicy, Schedule: schedule,
-		TimezoneProfileID: in.Body.TimezoneProfileID,
+		TimezoneProfileID: timezone,
 	})
 	if err != nil {
 		return nil, ProblemFromFault(err)
@@ -137,9 +178,14 @@ func (a *API) handlePlanDelete(ctx context.Context, in *planDeleteInput) (*planD
 	return &planDeleteOutput{}, nil
 }
 
+type PlanExecuteBody struct {
+	AllowResourceConsumption bool `json:"allowResourceConsumption,omitempty"`
+}
+
 type planExecuteInput struct {
-	PlanID         string `path:"planId"`
-	IdempotencyKey string `header:"Idempotency-Key"`
+	PlanID         string           `path:"planId"`
+	IdempotencyKey string           `header:"Idempotency-Key"`
+	Body           *PlanExecuteBody `required:"false"`
 }
 
 type planExecuteOutput struct {
@@ -151,9 +197,14 @@ type planExecuteOutput struct {
 
 func (a *API) handlePlanExecute(ctx context.Context, in *planExecuteInput) (*planExecuteOutput, error) {
 	principal := principalFromContext(ctx)
+	allowResourceConsumption := false
+	if in.Body != nil {
+		allowResourceConsumption = in.Body.AllowResourceConsumption
+	}
 	result, err := a.deps.PlanService.Execute(ctx, in.PlanID, usecase.PlanExecuteInput{
 		TokenID: principal.TokenID, TokenRole: string(principal.Role),
-		IdempotencyKey: in.IdempotencyKey,
+		IdempotencyKey:           in.IdempotencyKey,
+		AllowResourceConsumption: allowResourceConsumption,
 	})
 	if err != nil {
 		return nil, ProblemFromFault(err)

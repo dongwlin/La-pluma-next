@@ -26,6 +26,8 @@ func (s *PlanService) expandDepotMaintain(ctx context.Context, profileItem profi
 			} else if spec.SkipDuringResourceCollection && view.ResourceCollection.Open {
 				skipReason = "resource_collection_active"
 			}
+		} else if s.logger != nil {
+			s.logger.Warn("depot maintain activity check failed", "profileId", profileItem.ID, "entry", entry.ID)
 		}
 	}
 	if skipReason != "" {
@@ -43,12 +45,12 @@ func (s *PlanService) expandDepotMaintain(ctx context.Context, profileItem profi
 		}}, nil
 	}
 	if spec.UpdateDepot {
-		dynamicJSON, _ := json.Marshal(dynamicExpansion{Kind: "depot_maintain", DepotMaintain: &spec})
+		dynamicJSON, _ := json.Marshal(dynamicExpansion{Kind: "depot_maintain", ClientType: clientType, DepotMaintain: &spec})
 		depotParams, _ := json.Marshal(map[string]any{"enable": true})
 		return []RunStepSnapshot{{
 			Name: entry.Name, Type: string(task.TypeDepot), Params: depotParams,
 			Required: entry.IsRequired(), SourceTaskKey: entry.ID, ProfileID: profileItem.ID,
-			Dynamic: dynamicJSON,
+			DailyOnce: entry.DailyOnce, Dynamic: dynamicJSON,
 		}}, nil
 	}
 	warn := func(code string, fields map[string]any) {
@@ -74,6 +76,11 @@ func (s *PlanService) expandDepotMaintain(ctx context.Context, profileItem profi
 			Required: entry.IsRequired(), SourceTaskKey: entry.ID, ProfileID: profileItem.ID,
 			SkipReason: reason,
 		}}, nil
+	}
+	if entry.DailyOnce {
+		for index := range steps {
+			steps[index].DailyOnce = true
+		}
 	}
 	return steps, nil
 }

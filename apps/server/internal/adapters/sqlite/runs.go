@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/run"
@@ -104,7 +105,7 @@ func (s *Store) FindIdempotency(ctx context.Context, scope, key string) (usecase
 func (s *Store) DeviceBusy(ctx context.Context, deviceKey string) (bool, error) {
 	var exists bool
 	err := s.SQL.QueryRowContext(ctx,
-		`SELECT EXISTS(SELECT 1 FROM runs WHERE device_key = ? AND state IN ('queued', 'running', 'stopping'))`,
+		`SELECT EXISTS(SELECT 1 FROM runs WHERE device_key = ? AND state IN ('queued', 'running', 'paused', 'stopping'))`,
 		deviceKey).Scan(&exists)
 	return exists, err
 }
@@ -277,6 +278,10 @@ func (s *Store) UpdateRun(ctx context.Context, update usecase.RunUpdate) (int64,
 			sets = append(sets, "result_json = ?")
 			args = append(args, nullableRaw(*update.ResultJSON))
 		}
+		if update.ResultRef != nil {
+			sets = append(sets, "result_json = NULL", "result_ref = ?")
+			args = append(args, nullableRaw(*update.ResultRef))
+		}
 		if update.ErrorJSON != nil {
 			sets = append(sets, "error_json = ?")
 			args = append(args, nullableRaw(*update.ErrorJSON))
@@ -421,18 +426,21 @@ func (s *Store) AppendEvents(ctx context.Context, runID string, events []usecase
 func (s *Store) RecoverInterrupted(ctx context.Context, nowMs int64) ([]usecase.RecoveredRun, error) {
 	recovered := make([]usecase.RecoveredRun, 0)
 	rows, err := s.SQL.QueryContext(ctx,
-		`SELECT id, state FROM runs WHERE state IN ('queued', 'running', 'paused', 'stopping') ORDER BY sequence ASC`)
+		`SELECT id, state, input_json, progress_json, started_at_ms FROM runs WHERE state IN ('queued', 'running', 'paused', 'stopping') ORDER BY sequence ASC`)
 	if err != nil {
 		return nil, err
 	}
 	type pending struct {
-		id    string
-		state string
+		id        string
+		state     string
+		inputJSON string
+		progress  sql.NullString
+		startedAt sql.NullInt64
 	}
 	pendingRuns := make([]pending, 0)
 	for rows.Next() {
 		var item pending
-		if err := rows.Scan(&item.id, &item.state); err != nil {
+		if err := rows.Scan(&item.id, &item.state, &item.inputJSON, &item.progress, &item.startedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -447,14 +455,20 @@ func (s *Store) RecoverInterrupted(ctx context.Context, nowMs int64) ([]usecase.
 		recovery, _ := json.Marshal(map[string]any{
 			"source": "server_restart", "previousState": item.state, "deviceState": "unknown",
 		})
-		errorPayload, _ := json.Marshal(map[string]any{
-			"code": "execution.interrupted", "message": "服务重启前执行尚未结束，已标记为中断且不会自动续跑", "retryable": false,
-		})
+		errorInfo := &run.ErrorInfo{
+			Code: "execution.interrupted", Message: "服务重启前执行尚未结束，已标记为中断且不会自动续跑", Retryable: false,
+		}
+		errorPayload, _ := json.Marshal(errorInfo)
 		stateEvent, _ := json.Marshal(map[string]any{"state": "interrupted", "previousState": item.state})
 		terminalEvent, _ := json.Marshal(map[string]any{"state": "interrupted", "reason": "server_restart"})
+		resultRaw, resultRef := usecase.StoredTerminalResultPayload(
+			filepath.Dir(s.Path), item.id, json.RawMessage(item.inputJSON), rawJSON(item.progress),
+			run.StateInterrupted, errorInfo, nullableInt64(item.startedAt), nowMs,
+		)
 		update := usecase.RunUpdate{
 			RunID: item.id, FromState: item.state, ToState: string(run.StateInterrupted),
 			FinishedAtMs: &nowMs, UpdatedAtMs: nowMs,
+			ResultJSON: resultRaw, ResultRef: resultRef,
 			ErrorJSON: ptrRaw(errorPayload), RecoveryJSON: ptrRaw(recovery),
 			StartIntent: boolPtr(false), ClearStopIntent: true,
 			Events: []usecase.EventWrite{

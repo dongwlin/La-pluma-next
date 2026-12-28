@@ -134,12 +134,16 @@ func (s *RunService) InterruptActive(ctx context.Context, source, reason string)
 	if s == nil || s.repo == nil {
 		return
 	}
+	now := clock.NowMillis(s.clock)
 	items, _, err := s.repo.ListRuns(ctx, RunListFilter{Active: true, Limit: 200})
 	if err != nil {
+		s.appendLog(ctx, logging.Record{
+			Ts: now, Level: "error", Source: "app", Msg: "interrupt active runs list failed",
+			Fields: map[string]any{"error": err.Error()},
+		})
 		return
 	}
 	_ = reason
-	now := clock.NowMillis(s.clock)
 	for _, item := range items {
 		if item.State.Terminal() {
 			continue
@@ -147,14 +151,20 @@ func (s *RunService) InterruptActive(ctx context.Context, source, reason string)
 		recovery, _ := json.Marshal(map[string]any{
 			"source": source, "previousState": string(item.State), "deviceState": "unknown",
 		})
-		errorPayload, _ := json.Marshal(&run.ErrorInfo{
+		errorInfo := &run.ErrorInfo{
 			Code: "execution.interrupted", Message: "执行引擎故障，Run 已中断且不会自动续跑", Retryable: false,
-		})
+		}
+		errorPayload, _ := json.Marshal(errorInfo)
 		stateEvent, _ := json.Marshal(map[string]any{"state": "interrupted", "previousState": string(item.State)})
 		terminalEvent, _ := json.Marshal(map[string]any{"state": "interrupted", "reason": source})
+		resultRaw, resultRef := StoredTerminalResultPayload(
+			s.dataDir, item.ID, item.InputJSON, item.ProgressJSON, run.StateInterrupted,
+			errorInfo, item.StartedAtMs, now,
+		)
 		update := RunUpdate{
 			RunID: item.ID, FromState: string(item.State), ToState: string(run.StateInterrupted),
 			FinishedAtMs: &now, UpdatedAtMs: now,
+			ResultJSON: resultRaw, ResultRef: resultRef,
 			ErrorJSON: rawMessagePtr(errorPayload), RecoveryJSON: rawMessagePtr(recovery),
 			StartIntent: boolPtr(false), ClearStopIntent: true,
 			Events: []EventWrite{
@@ -162,12 +172,17 @@ func (s *RunService) InterruptActive(ctx context.Context, source, reason string)
 				{Type: run.EventTerminal, PayloadJSON: terminalEvent, AtMs: now},
 			},
 		}
-		if _, updateErr := s.repo.UpdateRun(ctx, update); updateErr == nil {
+		if _, updateErr := s.repo.UpdateRun(ctx, update); updateErr != nil {
 			s.appendLog(ctx, logging.Record{
-				Ts: now, Level: "error", Source: "app", RunID: item.ID, Msg: "run interrupted by engine fault",
-				Fields: map[string]any{"source": source},
+				Ts: now, Level: "error", Source: "app", RunID: item.ID, Msg: "run interrupt persist failed",
+				Fields: map[string]any{"source": source, "error": updateErr.Error()},
 			})
+			continue
 		}
+		s.appendLog(ctx, logging.Record{
+			Ts: now, Level: "error", Source: "app", RunID: item.ID, Msg: "run interrupted by engine fault",
+			Fields: map[string]any{"source": source},
+		})
 	}
 }
 

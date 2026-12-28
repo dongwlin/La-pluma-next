@@ -33,17 +33,13 @@ func (s *PlanService) compilePlan(ctx context.Context, item plan.Plan, profileIt
 	}
 	timezoneClientType := timezoneProfile.Connection.ClientTypeOrDefault(s.defaultClientType)
 	now := s.clock.Now()
-	local := now.In(fixedZoneForClientType(timezoneClientType)).Add(-4 * time.Hour)
-	day, weekday := gameDay(now, timezoneClientType)
-	year, isoWeek := local.ISOWeek()
-	weekToken := formatYearWeek(year, isoWeek)
 	marks, marksErr := s.loadMarks(ctx)
 	if marksErr != nil {
 		return RunInputSnapshot{}, fault.Internal("读取每日任务标记失败")
 	}
 	connectionSnapshot := profileItems[0].Connection
 	snapshot := RunInputSnapshot{
-		PlanID: item.ID, PlanRevision: item.Revision,
+		PlanID: item.ID, PlanName: item.Name, PlanRevision: item.Revision,
 		Profiles:           make([]RunProfileSnapshot, 0, len(profileItems)),
 		OnFailure:          plan.NormalizeFailurePolicy(item.FailurePolicy),
 		TimezoneClientType: timezoneClientType,
@@ -59,10 +55,18 @@ func (s *PlanService) compilePlan(ctx context.Context, item plan.Plan, profileIt
 		})
 	}
 	for _, profileItem := range profileItems {
-		clientType := profileItem.Connection.ClientTypeOrDefault(s.defaultClientType)
+		scheduleClientType := profileItem.Connection.ClientTypeOrDefault(s.defaultClientType)
+		day, weekday := gameDay(now, scheduleClientType)
+		local := now.In(fixedZoneForClientType(scheduleClientType)).Add(-4 * time.Hour)
+		year, isoWeek := local.ISOWeek()
+		weekToken := formatYearWeek(year, isoWeek)
 		entries, parseErr := profileItem.ParseTaskFlow()
 		if parseErr != nil {
 			return RunInputSnapshot{}, fault.Validation("/taskFlow", "validation.invalid_argument", parseErr.Error())
+		}
+		flowClientType := resolveTaskFlowClientType(entries)
+		if flowClientType == "" {
+			flowClientType = scheduleClientType
 		}
 		for _, entry := range entries {
 			if !entry.IsEnabled() {
@@ -75,7 +79,7 @@ func (s *PlanService) compilePlan(ctx context.Context, item plan.Plan, profileIt
 					skipReason = "daily_once_completed"
 				}
 			}
-			compiled, compileErr := s.compileEntry(ctx, item, profileItem, clientType, entry, day, weekToken, marks, skipReason)
+			compiled, compileErr := s.compileEntry(ctx, item, profileItem, flowClientType, entry, day, weekToken, marks, skipReason)
 			if compileErr != nil {
 				return RunInputSnapshot{}, compileErr
 			}
@@ -86,6 +90,44 @@ func (s *PlanService) compilePlan(ctx context.Context, item plan.Plan, profileIt
 		snapshot.Steps[index].Index = index
 	}
 	return snapshot, nil
+}
+
+func explicitTaskFlowClientType(raw json.RawMessage) string {
+	params, ok := decodeParamsMap(raw)
+	if !ok {
+		return ""
+	}
+	for _, key := range []string{"client_type", "clientType"} {
+		value, ok := params[key].(string)
+		if ok && strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func resolveTaskFlowClientType(entries []profile.TaskFlowEntry) string {
+	closeDownClientType := ""
+	for _, entry := range entries {
+		if !entry.IsEnabled() {
+			continue
+		}
+		entryType := task.Type(entry.Type)
+		if entryType != task.TypeStartUp && entryType != task.TypeCloseDown {
+			continue
+		}
+		clientType := explicitTaskFlowClientType(entry.Params)
+		if clientType == "" {
+			continue
+		}
+		if entryType == task.TypeStartUp {
+			return clientType
+		}
+		if closeDownClientType == "" {
+			closeDownClientType = clientType
+		}
+	}
+	return closeDownClientType
 }
 
 func daySkipReason(entry profile.TaskFlowEntry, weekday int) string {
@@ -103,7 +145,7 @@ func daySkipReason(entry profile.TaskFlowEntry, weekday int) string {
 func (s *PlanService) compileEntry(ctx context.Context, item plan.Plan, profileItem profile.Profile, clientType string, entry profile.TaskFlowEntry, day, weekToken string, marks map[string]map[string]map[string]bool, skipReason string) ([]RunStepSnapshot, *fault.Error) {
 	switch task.Type(entry.Type) {
 	case task.PseudoUserDataUpdate:
-		return s.expandUserDataUpdate(profileItem, entry, clientType, day, weekToken, marks, skipReason)
+		return s.expandUserDataUpdate(profileItem, entry, day, weekToken, marks, skipReason)
 	case task.PseudoDepotMaintain:
 		return s.expandDepotMaintain(ctx, profileItem, entry, clientType, skipReason)
 	}
@@ -145,7 +187,7 @@ func (s *PlanService) loadMarks(ctx context.Context) (map[string]map[string]map[
 	}
 	var document map[string]any
 	if err := json.Unmarshal(record.DocumentJSON, &document); err != nil {
-		return nil, nil
+		return nil, err
 	}
 	profilesMap, _ := document["profiles"].(map[string]any)
 	for profileID, rawProfile := range profilesMap {
@@ -226,7 +268,7 @@ func intParam(params map[string]any, key string, defaultValue int, entryID strin
 	return int(number)
 }
 
-func (s *PlanService) expandUserDataUpdate(profileItem profile.Profile, entry profile.TaskFlowEntry, clientType, day, weekToken string, marks map[string]map[string]map[string]bool, skipReason string) ([]RunStepSnapshot, *fault.Error) {
+func (s *PlanService) expandUserDataUpdate(profileItem profile.Profile, entry profile.TaskFlowEntry, day, weekToken string, marks map[string]map[string]map[string]bool, skipReason string) ([]RunStepSnapshot, *fault.Error) {
 	params, ok := decodeParamsMap(entry.Params)
 	if !ok {
 		return nil, pseudoParamError(entry.ID, "", "参数必须是对象")
@@ -297,7 +339,7 @@ func (s *PlanService) expandUserDataUpdate(profileItem profile.Profile, entry pr
 		steps = append(steps, RunStepSnapshot{
 			Name: entry.Name, Type: candidate.typ, Params: paramsBytes,
 			Required: entry.IsRequired(), SourceTaskKey: entry.ID, ProfileID: profileItem.ID,
-			MarkKey: markKey, MarkPeriod: markPeriod, MarkToken: markToken,
+			MarkKey: markKey, MarkPeriod: markPeriod, MarkToken: markToken, DailyOnce: entry.DailyOnce,
 		})
 	}
 	if len(steps) == 0 {
@@ -307,6 +349,5 @@ func (s *PlanService) expandUserDataUpdate(profileItem profile.Profile, entry pr
 			SkipReason: "interval_not_reached",
 		}}, nil
 	}
-	_ = clientType
 	return steps, nil
 }

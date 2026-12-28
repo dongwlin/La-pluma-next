@@ -33,7 +33,13 @@ func (s *RunService) handleOutcome(ctx context.Context, runID string, snapshot R
 		Progress: buildProgress(snapshot, steps, string(run.StateRunning), ""),
 		Steps:    steps,
 	})
-	_, _ = s.repo.AppendEvents(ctx, runID, []EventWrite{{Type: run.EventStep, PayloadJSON: eventPayload, AtMs: now}}, rawMessagePtr(progressJSON), now)
+	if _, appendErr := s.repo.AppendEvents(ctx, runID, []EventWrite{{Type: run.EventStep, PayloadJSON: eventPayload, AtMs: now}}, rawMessagePtr(progressJSON), now); appendErr != nil {
+		s.appendLog(ctx, logging.Record{
+			Ts: now, Level: "error", Source: "app", RunID: runID,
+			StepIndex: &steps[index].Index, Msg: "step event append failed",
+			Fields: stepLogFieldsForStep(snapshot, steps[index], index, map[string]any{"error": appendErr.Error()}),
+		})
+	}
 	level := "info"
 	if outcome.state != run.StepSucceeded {
 		level = "warn"
@@ -42,74 +48,132 @@ func (s *RunService) handleOutcome(ctx context.Context, runID string, snapshot R
 		Ts: now, Level: level, Source: "app", RunID: runID, StepIndex: &steps[index].Index,
 		Msg: "step finished", Fields: stepLogFieldsForStep(snapshot, steps[index], index, map[string]any{"state": string(outcome.state), "type": steps[index].Type}),
 	})
-	if outcome.state == run.StepSucceeded {
-		s.recordMark(ctx, snapshot, steps[index])
+	if outcome.state == run.StepSucceeded && len(steps[index].Dynamic) == 0 {
+		s.recordMark(ctx, runID, snapshot, steps, index)
 	}
 }
 
-func (s *RunService) recordMark(ctx context.Context, snapshot RunInputSnapshot, step run.Step) {
+type markWrite struct {
+	key   string
+	token string
+}
+
+func (s *RunService) recordMark(ctx context.Context, runID string, snapshot RunInputSnapshot, steps []run.Step, index int) {
+	step := steps[index]
 	if step.MarkKey == "" && !step.DailyOnce {
 		return
 	}
-	key := step.MarkKey
-	if key == "" {
-		key = step.SourceTaskKey
+	profileID := stepProfileID(snapshot, step, index)
+	clientType := s.profileScheduleClientType(ctx, snapshot, profileID)
+	now := s.clock.Now()
+	nowMs := now.UnixMilli()
+	day, _ := gameDay(now, clientType)
+	marks := make([]markWrite, 0, 2)
+	if step.MarkKey != "" {
+		token := step.MarkToken
+		if token == "" {
+			token = day
+			period := step.MarkPeriod
+			if period == "" {
+				period = "daily"
+			}
+			if period == "weekly" {
+				local := now.In(fixedZoneForClientType(clientType)).Add(-4 * time.Hour)
+				year, week := local.ISOWeek()
+				token = formatYearWeek(year, week)
+			}
+		}
+		marks = append(marks, markWrite{key: step.MarkKey, token: token})
 	}
-	if key == "" {
+	if step.DailyOnce {
+		key := step.SourceTaskKey
+		if key == "" {
+			key = step.MarkKey
+		}
+		if key != "" && allStepsSucceededForKey(snapshot, steps, profileID, key) {
+			marks = append(marks, markWrite{key: key, token: day})
+		}
+	}
+	if len(marks) == 0 {
 		return
 	}
-	period := step.MarkPeriod
-	if period == "" {
-		period = "daily"
-	}
-	now := s.clock.Now()
-	day, _ := gameDay(now, snapshot.TimezoneClientType)
-	token := step.MarkToken
-	if token == "" {
-		token = day
-		if period == "weekly" {
-			local := now.In(fixedZoneForClientType(snapshot.TimezoneClientType)).Add(-4 * time.Hour)
-			year, week := local.ISOWeek()
-			token = formatYearWeek(year, week)
+	s.writeDailyMarks(ctx, runID, profileID, marks, day, nowMs)
+}
+
+func allStepsSucceededForKey(snapshot RunInputSnapshot, steps []run.Step, profileID, key string) bool {
+	matched := false
+	for index, candidate := range steps {
+		if candidate.SourceTaskKey != key {
+			continue
 		}
+		if stepProfileID(snapshot, candidate, index) != profileID {
+			continue
+		}
+		matched = true
+		if candidate.State != run.StepSucceeded {
+			return false
+		}
+	}
+	return matched
+}
+
+func (s *RunService) writeDailyMarks(ctx context.Context, runID, profileID string, marks []markWrite, day string, now int64) {
+	if profileID == "" {
+		return
+	}
+	logFailure := func(message string, fields map[string]any, err error) {
+		if fields == nil {
+			fields = map[string]any{}
+		}
+		fields["profileId"] = profileID
+		fields["error"] = err.Error()
+		s.appendLog(ctx, logging.Record{
+			Ts: now, Level: "error", Source: "app", RunID: runID, Msg: message, Fields: fields,
+		})
 	}
 	record, found, err := s.storeSetting(ctx, "daily_task_marks")
 	if err != nil {
+		logFailure("daily mark load failed", nil, err)
 		return
 	}
 	document := map[string]any{}
-	if found {
-		_ = json.Unmarshal(record.DocumentJSON, &document)
+	if found && len(record.DocumentJSON) > 0 {
+		if unmarshalErr := json.Unmarshal(record.DocumentJSON, &document); unmarshalErr != nil {
+			logFailure("daily mark document corrupt", nil, unmarshalErr)
+			return
+		}
 	}
 	profilesMap, _ := document["profiles"].(map[string]any)
 	if profilesMap == nil {
 		profilesMap = map[string]any{}
 		document["profiles"] = profilesMap
 	}
-	profileKey := step.ProfileID
-	if profileKey == "" {
-		profileKey = snapshot.ProfileID
-	}
-	if profileKey == "" {
-		return
-	}
-	profileMarks, _ := profilesMap[profileKey].(map[string]any)
+	profileMarks, _ := profilesMap[profileID].(map[string]any)
 	if profileMarks == nil {
 		profileMarks = map[string]any{}
-		profilesMap[profileKey] = profileMarks
+		profilesMap[profileID] = profileMarks
 	}
-	taskMarks, _ := profileMarks[key].(map[string]any)
-	if taskMarks == nil {
-		taskMarks = map[string]any{}
-		profileMarks[key] = taskMarks
+	for _, mark := range marks {
+		taskMarks, _ := profileMarks[mark.key].(map[string]any)
+		if taskMarks == nil {
+			taskMarks = map[string]any{}
+			profileMarks[mark.key] = taskMarks
+		}
+		taskMarks[mark.token] = true
 	}
-	taskMarks[token] = true
 	pruneProfileMarks(profileMarks, day)
 	encoded, err := json.Marshal(document)
 	if err != nil {
+		logFailure("daily mark encode failed", nil, err)
 		return
 	}
-	_, _ = s.saveSetting(ctx, "daily_task_marks", encoded)
+	if _, err := s.saveSetting(ctx, "daily_task_marks", encoded); err != nil {
+		keys := make([]string, 0, len(marks))
+		for _, mark := range marks {
+			keys = append(keys, mark.key)
+		}
+		logFailure("daily mark save failed", map[string]any{"keys": keys}, err)
+	}
 }
 
 func formatYearWeek(year, week int) string {
@@ -155,10 +219,20 @@ func (s *RunService) finishFailedStep(ctx context.Context, runID string, snapsho
 		"error": map[string]any{"code": info.Code, "message": info.Message},
 	})
 	progressJSON, _ := json.Marshal(executionSnapshot{Progress: buildProgress(snapshot, steps, string(run.StateRunning), ""), Steps: steps})
-	_, _ = s.repo.AppendEvents(ctx, runID, []EventWrite{{Type: run.EventStep, PayloadJSON: eventPayload, AtMs: now}}, rawMessagePtr(progressJSON), now)
+	if _, appendErr := s.repo.AppendEvents(ctx, runID, []EventWrite{{Type: run.EventStep, PayloadJSON: eventPayload, AtMs: now}}, rawMessagePtr(progressJSON), now); appendErr != nil {
+		s.appendLog(ctx, logging.Record{
+			Ts: now, Level: "error", Source: "app", RunID: runID, StepIndex: &step.Index,
+			Msg:    "step event append failed",
+			Fields: stepLogFieldsForStep(snapshot, *step, index, map[string]any{"error": appendErr.Error()}),
+		})
+	}
 	s.stopRuntimeAfterCloseDown(ctx, runID, snapshot, *step)
 	item, err := s.repo.GetRun(ctx, runID)
 	if err != nil {
+		s.appendLog(ctx, logging.Record{
+			Ts: now, Level: "error", Source: "app", RunID: runID,
+			Msg: "run reload failed after step failure", Fields: map[string]any{"error": err.Error()},
+		})
 		return false
 	}
 	if step.Required && snapshot.OnFailure != "continue" {
@@ -183,7 +257,13 @@ func (s *RunService) finishStepUnknown(ctx context.Context, item run.Run, snapsh
 		"error": map[string]any{"code": info.Code, "message": info.Message},
 	})
 	progressJSON, _ := json.Marshal(executionSnapshot{Progress: buildProgress(snapshot, steps, string(run.StateRunning), ""), Steps: steps})
-	_, _ = s.repo.AppendEvents(ctx, item.ID, []EventWrite{{Type: run.EventStep, PayloadJSON: eventPayload, AtMs: now}}, rawMessagePtr(progressJSON), now)
+	if _, appendErr := s.repo.AppendEvents(ctx, item.ID, []EventWrite{{Type: run.EventStep, PayloadJSON: eventPayload, AtMs: now}}, rawMessagePtr(progressJSON), now); appendErr != nil {
+		s.appendLog(ctx, logging.Record{
+			Ts: now, Level: "error", Source: "app", RunID: item.ID, StepIndex: &step.Index,
+			Msg:    "step event append failed",
+			Fields: stepLogFieldsForStep(snapshot, *step, index, map[string]any{"error": appendErr.Error()}),
+		})
+	}
 	if step.Required {
 		source := run.RecoveryEnginePoisoned
 		if info == nil || info.Code != "execution.core_fault" {
@@ -195,7 +275,7 @@ func (s *RunService) finishStepUnknown(ctx context.Context, item run.Run, snapsh
 	}
 }
 
-func (s *RunService) pauseRun(ctx context.Context, runID string, snapshot RunInputSnapshot, steps []run.Step) {
+func (s *RunService) pauseRun(ctx context.Context, runID string, snapshot RunInputSnapshot, steps []run.Step) error {
 	now := clock.NowMillis(s.clock)
 	progressJSON, _ := json.Marshal(executionSnapshot{Progress: buildProgress(snapshot, steps, string(run.StatePaused), ""), Steps: steps})
 	stateEvent, _ := json.Marshal(map[string]any{"state": string(run.StatePaused), "previousState": string(run.StateRunning)})
@@ -205,24 +285,38 @@ func (s *RunService) pauseRun(ctx context.Context, runID string, snapshot RunInp
 		Events: []EventWrite{{Type: run.EventState, PayloadJSON: stateEvent, AtMs: now}},
 	}
 	if _, err := s.repo.UpdateRun(ctx, update); err != nil {
-		return
+		s.appendLog(ctx, logging.Record{
+			Ts: now, Level: "error", Source: "app", RunID: runID, Msg: "run pause persist failed",
+			Fields: map[string]any{"error": err.Error()},
+		})
+		return err
 	}
 	s.appendLog(ctx, logging.Record{Ts: now, Level: "info", Source: "app", RunID: runID, Msg: "run paused for manual confirmation"})
+	return nil
+}
+
+func stripStepResultData(result run.Result) run.Result {
+	steps := make([]run.StepResult, 0, len(result.Steps))
+	for _, step := range result.Steps {
+		step.Data = nil
+		steps = append(steps, step)
+	}
+	result.Steps = steps
+	return result
 }
 
 func (s *RunService) finalizeRun(ctx context.Context, item run.Run, snapshot RunInputSnapshot, steps []run.Step, target run.State, completion run.Completion, info *run.ErrorInfo, recovery map[string]any, now int64) {
 	if item.State.Terminal() {
 		return
 	}
-	result := buildResultFromSteps(steps, completion)
-	resultRaw, _ := json.Marshal(result)
+	resultRaw, resultRef := s.terminalResultPayload(ctx, item.ID, snapshot, steps, completion, target, info, item.StartedAtMs, now)
 	progress := buildProgress(snapshot, steps, string(target), "")
 	progressRaw, _ := json.Marshal(executionSnapshot{Progress: progress, Steps: steps})
 	stateEvent, _ := json.Marshal(map[string]any{"state": string(target), "previousState": string(item.State)})
 	terminalEvent, _ := json.Marshal(map[string]any{"state": string(target), "completion": string(completion)})
 	update := RunUpdate{
 		RunID: item.ID, FromState: string(item.State), ToState: string(target),
-		FinishedAtMs: &now, UpdatedAtMs: now, ResultJSON: rawMessagePtr(resultRaw),
+		FinishedAtMs: &now, UpdatedAtMs: now, ResultJSON: resultRaw, ResultRef: resultRef,
 		ProgressJSON: rawMessagePtr(progressRaw), ClearStopIntent: true, StartIntent: boolPtr(false),
 		Events: []EventWrite{
 			{Type: run.EventState, PayloadJSON: stateEvent, AtMs: now},
@@ -240,7 +334,14 @@ func (s *RunService) finalizeRun(ctx context.Context, item run.Run, snapshot Run
 	if _, err := s.repo.UpdateRun(ctx, update); err != nil {
 		if errors.Is(err, ErrStateConflict) {
 			reloaded, getErr := s.repo.GetRun(ctx, item.ID)
-			if getErr != nil || reloaded.State.Terminal() {
+			if getErr != nil {
+				s.appendLog(ctx, logging.Record{
+					Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: item.ID,
+					Msg: "run reload failed during finalize", Fields: map[string]any{"error": getErr.Error()},
+				})
+				return
+			}
+			if reloaded.State.Terminal() {
 				return
 			}
 			retryTarget := target
@@ -249,7 +350,12 @@ func (s *RunService) finalizeRun(ctx context.Context, item run.Run, snapshot Run
 				completion = run.CompletionNone
 			}
 			s.finalizeRun(ctx, *reloaded, snapshot, steps, retryTarget, completion, info, recovery, clock.NowMillis(s.clock))
+			return
 		}
+		s.appendLog(ctx, logging.Record{
+			Ts: now, Level: "error", Source: "app", RunID: item.ID, Msg: "run finalize persist failed",
+			Fields: map[string]any{"state": string(target), "error": err.Error()},
+		})
 		return
 	}
 	level := "info"

@@ -49,18 +49,24 @@ type PlanCreateInput struct {
 	TimezoneProfileID *string
 }
 
+type NullableStringPatch struct {
+	Set   bool
+	Value *string
+}
+
 type PlanUpdateInput struct {
 	Name              *string
 	ProfileIDs        *[]string
 	FailurePolicy     *string
 	Schedule          *plan.Schedule
-	TimezoneProfileID *string
+	TimezoneProfileID NullableStringPatch
 }
 
 type PlanExecuteInput struct {
-	TokenID        string
-	TokenRole      string
-	IdempotencyKey string
+	TokenID                  string
+	TokenRole                string
+	IdempotencyKey           string
+	AllowResourceConsumption bool
 }
 
 func validateSchedule(input plan.Schedule) (plan.Schedule, *fault.Error) {
@@ -279,12 +285,16 @@ func (s *PlanService) Update(ctx context.Context, planID string, input PlanUpdat
 		}
 		updated.FailurePolicy = *input.FailurePolicy
 	}
-	if input.TimezoneProfileID != nil {
-		timezone, tzErr := s.validateTimezoneProfile(ctx, input.TimezoneProfileID)
-		if tzErr != nil {
-			return PlanView{}, tzErr
+	if input.TimezoneProfileID.Set {
+		if input.TimezoneProfileID.Value == nil {
+			updated.TimezoneProfileID = nil
+		} else {
+			timezone, tzErr := s.validateTimezoneProfile(ctx, input.TimezoneProfileID.Value)
+			if tzErr != nil {
+				return PlanView{}, tzErr
+			}
+			updated.TimezoneProfileID = timezone
 		}
-		updated.TimezoneProfileID = timezone
 	}
 	var schedule *plan.Schedule
 	if input.Schedule != nil {
@@ -295,16 +305,13 @@ func (s *PlanService) Update(ctx context.Context, planID string, input PlanUpdat
 		schedule = &normalized
 	}
 	updated.UpdatedAtMs = clock.NowMillis(s.clock)
-	if err := s.repo.UpdatePlan(ctx, &updated); err != nil {
+	if err := s.repo.UpdatePlanWithSchedule(ctx, &updated, schedule); err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return PlanView{}, fault.NotFound("plan.not_found", "计划不存在", "未找到指定计划")
 		}
 		return PlanView{}, fault.Internal("更新计划失败")
 	}
 	if schedule != nil {
-		if err := s.repo.PutPlanSchedule(ctx, planID, *schedule); err != nil {
-			return PlanView{}, fault.Internal("更新计划定时失败")
-		}
 		updated.Schedule = *schedule
 	}
 	if s.scheduler != nil {

@@ -74,72 +74,14 @@ func (s *RunService) popQueueLocked() (queueEntry, bool) {
 	return entry, true
 }
 
-func (s *RunService) executeQueued(ctx context.Context, runID string) {
-	item, err := s.repo.GetRun(ctx, runID)
-	if err != nil || item.State != run.StateQueued {
-		return
-	}
-	snapshot, parseErr := parseSnapshot(item.InputJSON)
-	if parseErr != nil {
-		return
-	}
-	execSnapshot, execErr := s.parseExecutionSnapshot(*item, snapshot)
-	if execErr != nil {
-		return
-	}
-	now := clock.NowMillis(s.clock)
-	steps := execSnapshot.Steps
-	execSnapshot.Progress = buildProgress(snapshot, steps, string(run.StateRunning), "")
-	progressJSON, _ := json.Marshal(execSnapshot)
-	stateEvent, _ := json.Marshal(map[string]any{
-		"state": string(run.StateRunning), "previousState": string(run.StateQueued),
-	})
-	startedAt := now
-	if item.StartedAtMs != nil {
-		startedAt = *item.StartedAtMs
-	}
-	update := RunUpdate{
-		RunID: runID, FromState: string(run.StateQueued), ToState: string(run.StateRunning),
-		StartedAtMs: &startedAt, UpdatedAtMs: now, ProgressJSON: rawMessagePtr(progressJSON),
-		StartIntent: boolPtr(true),
-		Events:      []EventWrite{{Type: run.EventState, PayloadJSON: stateEvent, AtMs: now}},
-	}
-	if _, updateErr := s.repo.UpdateRun(ctx, update); updateErr != nil {
-		if !errors.Is(updateErr, ErrStateConflict) {
-			s.appendLog(ctx, logging.Record{
-				Ts: now, Level: "error", Source: "app", RunID: runID, Msg: "run admit failed",
-				Fields: map[string]any{"error": updateErr.Error()},
-			})
-		}
-		return
-	}
-	startFields := map[string]any{"operationId": item.OperationID}
-	if snapshot.PlanID != "" {
-		startFields["planId"] = snapshot.PlanID
-	}
-	if snapshot.ProfileID != "" {
-		startFields["profileId"] = snapshot.ProfileID
-		if snapshot.ProfileName != "" {
-			startFields["profileName"] = snapshot.ProfileName
-		}
-	} else if len(snapshot.Profiles) > 0 {
-		startFields["profileId"] = snapshot.Profiles[0].ProfileID
-		if snapshot.Profiles[0].ProfileName != "" {
-			startFields["profileName"] = snapshot.Profiles[0].ProfileName
-		}
-	}
-	s.appendLog(ctx, logging.Record{
-		Ts: now, Level: "info", Source: "app", RunID: runID, Msg: "run started", Fields: startFields,
-	})
-	handle := s.registerHandle(runID)
-	defer s.unregisterHandle(runID, handle)
-	s.executeRunning(ctx, runID, snapshot, steps, handle)
-}
-
 func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot RunInputSnapshot, steps []run.Step, handle *runHandle) {
 	for {
 		item, err := s.repo.GetRun(ctx, runID)
 		if err != nil {
+			s.appendLog(ctx, logging.Record{
+				Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
+				Msg: "run reload failed", Fields: map[string]any{"error": err.Error()},
+			})
 			return
 		}
 		if item.State.Terminal() {
@@ -168,10 +110,20 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 					if errors.Is(updateErr, ErrStateConflict) {
 						continue
 					}
+					s.appendLog(ctx, logging.Record{
+						Ts: now, Level: "error", Source: "app", RunID: runID,
+						Msg: "run stop state persist failed", Fields: map[string]any{"error": updateErr.Error()},
+					})
 					return
 				}
 				item, err = s.repo.GetRun(ctx, runID)
 				if err != nil || item.State.Terminal() {
+					if err != nil {
+						s.appendLog(ctx, logging.Record{
+							Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
+							Msg: "run reload failed after stop state", Fields: map[string]any{"error": err.Error()},
+						})
+					}
 					return
 				}
 			}
@@ -281,7 +233,12 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 		s.handleOutcome(ctx, runID, snapshot, steps, nextIndex, outcome, finishedNow, startTimeOf(step))
 		s.stopRuntimeAfterCloseDown(ctx, runID, snapshot, steps[nextIndex])
 		if outcome.state == run.StepSucceeded && outcome.stopMode == "" {
-			steps = s.expandDynamicSteps(ctx, runID, snapshot, steps, nextIndex, clock.NowMillis(s.clock))
+			nextSteps, expandErr := s.expandDynamicSteps(ctx, runID, snapshot, steps, nextIndex, clock.NowMillis(s.clock))
+			if expandErr != nil {
+				s.failDynamicExpansion(ctx, runID, snapshot, steps, nextIndex, expandErr, clock.NowMillis(s.clock))
+				return
+			}
+			steps = nextSteps
 		}
 		if outcome.state == run.StepSucceeded && snapshot.PauseAfterEach && outcome.stopMode == "" {
 			remaining := false
@@ -292,13 +249,26 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 				}
 			}
 			if remaining {
-				s.pauseRun(ctx, runID, snapshot, steps)
+				if pauseErr := s.pauseRun(ctx, runID, snapshot, steps); pauseErr != nil {
+					if errors.Is(pauseErr, ErrStateConflict) {
+						continue
+					}
+					if reloaded, getErr := s.repo.GetRun(ctx, runID); getErr == nil && !reloaded.State.Terminal() {
+						s.finalizeRun(ctx, *reloaded, snapshot, steps, run.StateFailed, run.CompletionNone, &run.ErrorInfo{
+							Code: "execution.state_persist_failed", Message: "Run 暂停保存失败", Retryable: false,
+						}, nil, clock.NowMillis(s.clock))
+					}
+				}
 				return
 			}
 		}
 		if outcome.stopMode != "" || outcome.state == run.StepStopped {
 			reloaded, getErr := s.repo.GetRun(ctx, runID)
 			if getErr != nil {
+				s.appendLog(ctx, logging.Record{
+					Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
+					Msg: "run reload failed", Fields: map[string]any{"error": getErr.Error()},
+				})
 				return
 			}
 			if reloaded.State.Terminal() {
@@ -325,13 +295,23 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 					Progress: buildProgress(snapshot, steps, string(run.StateStopping), ""),
 					Steps:    steps,
 				})
-				_, _ = s.repo.UpdateRun(ctx, RunUpdate{
+				if _, updateErr := s.repo.UpdateRun(ctx, RunUpdate{
 					RunID: runID, FromState: string(run.StateRunning), ToState: string(run.StateStopping),
 					StopIntent: &mode, UpdatedAtMs: now2, ProgressJSON: rawMessagePtr(progressJSON),
 					Events: []EventWrite{{Type: run.EventState, PayloadJSON: stateEvent, AtMs: now2}},
-				})
+				}); updateErr != nil && !errors.Is(updateErr, ErrStateConflict) {
+					s.appendLog(ctx, logging.Record{
+						Ts: now2, Level: "error", Source: "app", RunID: runID,
+						Msg: "run stop state persist failed", Fields: map[string]any{"error": updateErr.Error()},
+					})
+					return
+				}
 				reloaded, getErr = s.repo.GetRun(ctx, runID)
 				if getErr != nil {
+					s.appendLog(ctx, logging.Record{
+						Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
+						Msg: "run reload failed after stop state", Fields: map[string]any{"error": getErr.Error()},
+					})
 					return
 				}
 			}
@@ -348,6 +328,10 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 			if required && snapshot.OnFailure != "continue" {
 				reloaded, getErr := s.repo.GetRun(ctx, runID)
 				if getErr != nil {
+					s.appendLog(ctx, logging.Record{
+						Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
+						Msg: "run reload failed", Fields: map[string]any{"error": getErr.Error()},
+					})
 					return
 				}
 				target := run.StateFailed
@@ -367,7 +351,14 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 
 func (s *RunService) stopRequestedBeforeStart(ctx context.Context, runID string, handle *runHandle) bool {
 	item, err := s.repo.GetRun(ctx, runID)
-	if err != nil || item.State.Terminal() {
+	if err != nil {
+		s.appendLog(ctx, logging.Record{
+			Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
+			Msg: "run reload failed", Fields: map[string]any{"error": err.Error()},
+		})
+		return true
+	}
+	if item.State.Terminal() {
 		return true
 	}
 	if item.StopIntent != nil || item.State == run.StateStopping {
@@ -378,7 +369,14 @@ func (s *RunService) stopRequestedBeforeStart(ctx context.Context, runID string,
 
 func (s *RunService) finalizePreStartStop(ctx context.Context, runID string, snapshot RunInputSnapshot, steps []run.Step, index int, handle *runHandle) {
 	item, err := s.repo.GetRun(ctx, runID)
-	if err != nil || item.State.Terminal() {
+	if err != nil {
+		s.appendLog(ctx, logging.Record{
+			Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
+			Msg: "run reload failed", Fields: map[string]any{"error": err.Error()},
+		})
+		return
+	}
+	if item.State.Terminal() {
 		return
 	}
 	mode := handle.getMode()
@@ -416,9 +414,22 @@ func (s *RunService) finalizePreStartStop(ctx context.Context, runID string, sna
 				{Type: run.EventState, PayloadJSON: stateEvent, AtMs: now},
 			},
 		}
-		_, _ = s.repo.UpdateRun(ctx, update)
+		if _, updateErr := s.repo.UpdateRun(ctx, update); updateErr != nil {
+			s.appendLog(ctx, logging.Record{
+				Ts: now, Level: "error", Source: "app", RunID: runID,
+				Msg: "run stop state persist failed", Fields: map[string]any{"error": updateErr.Error()},
+			})
+			return
+		}
 		item, err = s.repo.GetRun(ctx, runID)
-		if err != nil || item.State.Terminal() {
+		if err != nil {
+			s.appendLog(ctx, logging.Record{
+				Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
+				Msg: "run reload failed after stop state", Fields: map[string]any{"error": err.Error()},
+			})
+			return
+		}
+		if item.State.Terminal() {
 			return
 		}
 	} else {
@@ -426,7 +437,12 @@ func (s *RunService) finalizePreStartStop(ctx context.Context, runID string, sna
 			Progress: buildProgress(snapshot, steps, string(item.State), ""),
 			Steps:    steps,
 		})
-		_, _ = s.repo.AppendEvents(ctx, runID, []EventWrite{{Type: run.EventStep, PayloadJSON: stepEvent, AtMs: now}}, rawMessagePtr(progressJSON), now)
+		if _, appendErr := s.repo.AppendEvents(ctx, runID, []EventWrite{{Type: run.EventStep, PayloadJSON: stepEvent, AtMs: now}}, rawMessagePtr(progressJSON), now); appendErr != nil {
+			s.appendLog(ctx, logging.Record{
+				Ts: now, Level: "error", Source: "app", RunID: runID, StepIndex: &index,
+				Msg: "step event append failed", Fields: map[string]any{"error": appendErr.Error()},
+			})
+		}
 	}
 	s.finalizeRun(ctx, *item, snapshot, steps, run.StateStopped, run.CompletionNone, nil, nil, clock.NowMillis(s.clock))
 }

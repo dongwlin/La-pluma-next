@@ -131,8 +131,7 @@ func (s *RunService) directStop(ctx context.Context, item run.Run, snapshot RunI
 	if execErr != nil {
 		return RunView{}, StopResult{}, execErr
 	}
-	result := buildResultFromSteps(execSnapshot.Steps, run.CompletionNone)
-	resultRaw, _ := json.Marshal(result)
+	resultRaw, resultRef := s.terminalResultPayload(ctx, item.ID, snapshot, execSnapshot.Steps, run.CompletionNone, run.StateStopped, nil, item.StartedAtMs, now)
 	progress := buildProgress(snapshot, execSnapshot.Steps, string(run.StateStopped), "")
 	execSnapshot.Progress = progress
 	progressRaw, _ := json.Marshal(execSnapshot)
@@ -140,7 +139,7 @@ func (s *RunService) directStop(ctx context.Context, item run.Run, snapshot RunI
 	terminalEvent, _ := json.Marshal(map[string]any{"state": string(run.StateStopped), "completion": string(run.CompletionNone)})
 	update := RunUpdate{
 		RunID: item.ID, FromState: string(item.State), ToState: string(run.StateStopped),
-		FinishedAtMs: &now, UpdatedAtMs: now, ResultJSON: rawMessagePtr(resultRaw), ProgressJSON: rawMessagePtr(progressRaw),
+		FinishedAtMs: &now, UpdatedAtMs: now, ResultJSON: resultRaw, ResultRef: resultRef, ProgressJSON: rawMessagePtr(progressRaw),
 		ClearStopIntent: true, StartIntent: boolPtr(false),
 		Events: []EventWrite{
 			{Type: run.EventState, PayloadJSON: stateEvent, AtMs: now},
@@ -163,26 +162,6 @@ func (s *RunService) directStop(ctx context.Context, item run.Run, snapshot RunI
 	})
 	view, viewErr := s.projectRun(*updated)
 	return view, StopResult{}, viewErr
-}
-
-func buildResultFromSteps(steps []run.Step, completion run.Completion) run.Result {
-	result := run.Result{Completion: completion, Steps: make([]run.StepResult, 0, len(steps)), Summary: run.Summarize(steps)}
-	for _, step := range steps {
-		stepResult := run.StepResult{
-			Index: step.Index, State: step.State, Type: step.Type, Required: step.Required,
-			Data: step.Data, Error: step.Error, Reason: step.Reason, SourceTaskKey: step.SourceTaskKey,
-		}
-		if step.StartedAtMs != nil {
-			text := isoMillis(*step.StartedAtMs)
-			stepResult.StartedAt = &text
-		}
-		if step.FinishedAtMs != nil {
-			text := isoMillis(*step.FinishedAtMs)
-			stepResult.FinishedAt = &text
-		}
-		result.Steps = append(result.Steps, stepResult)
-	}
-	return result
 }
 
 func (s *RunService) ContinueRun(ctx context.Context, runID string) (RunView, *fault.Error) {
@@ -295,15 +274,14 @@ func (s *RunService) SkipRun(ctx context.Context, runID string) (RunView, *fault
 		if state == run.StateInterrupted {
 			state = run.StateSucceeded
 		}
-		result := buildResultFromSteps(execSnapshot.Steps, completion)
-		resultRaw, _ := json.Marshal(result)
+		resultRaw, resultRef := s.terminalResultPayload(ctx, runID, snapshot, execSnapshot.Steps, completion, state, nil, item.StartedAtMs, now)
 		execSnapshot.Progress = buildProgress(snapshot, execSnapshot.Steps, string(state), "")
 		progressRaw, _ := json.Marshal(execSnapshot)
 		stateEvent, _ := json.Marshal(map[string]any{"state": string(state), "previousState": string(run.StatePaused)})
 		terminalEvent, _ := json.Marshal(map[string]any{"state": string(state), "completion": string(completion)})
 		update := RunUpdate{
 			RunID: runID, FromState: string(run.StatePaused), ToState: string(state),
-			FinishedAtMs: &now, UpdatedAtMs: now, ResultJSON: rawMessagePtr(resultRaw), ProgressJSON: rawMessagePtr(progressRaw),
+			FinishedAtMs: &now, UpdatedAtMs: now, ResultJSON: resultRaw, ResultRef: resultRef, ProgressJSON: rawMessagePtr(progressRaw),
 			ClearStopIntent: true, StartIntent: boolPtr(false),
 			Events: []EventWrite{
 				{Type: run.EventStep, PayloadJSON: stepEvent, AtMs: now},

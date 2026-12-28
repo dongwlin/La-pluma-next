@@ -15,16 +15,16 @@ func (s *PlanService) Execute(ctx context.Context, planID string, input PlanExec
 	if !idempotencyKeyPattern.MatchString(input.IdempotencyKey) {
 		return CreateRunResult{}, fault.BadRequest("validation.invalid_argument", "幂等键不合法", "Idempotency-Key 必须为 1 至 128 位的可见标识")
 	}
-	return s.executePlan(ctx, planID, input.TokenID, input.TokenRole, input.IdempotencyKey, "plan", nil)
+	return s.executePlan(ctx, planID, input.TokenID, input.TokenRole, input.IdempotencyKey, "plan", nil, input.AllowResourceConsumption)
 }
 
 func (s *PlanService) ExecuteScheduled(ctx context.Context, planID, slot, timezone string) (CreateRunResult, *fault.Error) {
 	return s.executePlan(ctx, planID, "scheduler", "admin", "cron:"+slot, "cron", map[string]any{
 		"scheduleId": planID, "time": slot, "timezone": timezone,
-	})
+	}, false)
 }
 
-func (s *PlanService) executePlan(ctx context.Context, planID, tokenID, tokenRole, idempotencyKey, kind string, extra map[string]any) (CreateRunResult, *fault.Error) {
+func (s *PlanService) executePlan(ctx context.Context, planID, tokenID, tokenRole, idempotencyKey, kind string, extra map[string]any, allowResourceConsumption bool) (CreateRunResult, *fault.Error) {
 	item, err := s.repo.GetPlan(ctx, planID)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
@@ -41,7 +41,11 @@ func (s *PlanService) executePlan(ctx context.Context, planID, tokenID, tokenRol
 	}
 	item.Revision = plan.ComputeRevision(*item, profileItems)
 	scope := idempotencyScope(tokenID, "plans.execute", item.ID, item.Revision)
-	if existing, found, lookupErr := s.repo.FindIdempotency(ctx, scope, idempotencyKey); lookupErr == nil && found {
+	existing, found, lookupErr := s.repo.FindIdempotency(ctx, scope, idempotencyKey)
+	if lookupErr != nil {
+		return CreateRunResult{}, fault.Internal("读取幂等记录失败")
+	}
+	if found {
 		view, viewErr := s.runs.GetRun(ctx, existing.RunID)
 		if viewErr != nil {
 			return CreateRunResult{}, viewErr
@@ -52,6 +56,9 @@ func (s *PlanService) executePlan(ctx context.Context, planID, tokenID, tokenRol
 	if compileErr != nil {
 		return CreateRunResult{}, compileErr
 	}
+	snapshot.AllowResourceConsumption = allowResourceConsumption
+	snapshot.TokenID = tokenID
+	snapshot.TokenRole = tokenRole
 	medicine, stone := planResourceConsumption(snapshot)
 	if medicine > 0 || stone > 0 {
 		if tokenRole != "admin" {
@@ -88,9 +95,13 @@ func (s *PlanService) executePlan(ctx context.Context, planID, tokenID, tokenRol
 }
 
 func planResourceConsumption(snapshot RunInputSnapshot) (int, int) {
+	return stepResourceConsumption(snapshot.Steps)
+}
+
+func stepResourceConsumption(steps []RunStepSnapshot) (int, int) {
 	medicine := 0
 	stone := 0
-	for _, step := range snapshot.Steps {
+	for _, step := range steps {
 		if step.Type != "Fight" {
 			continue
 		}

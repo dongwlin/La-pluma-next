@@ -130,6 +130,7 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	referenceStore := files.NewReferenceStore(cfg.DataDir, resourceRoot)
 	dataService := usecase.NewDataService(store, store, store, referenceStore, c, cfg.ClientType)
 	runService := usecase.NewRunService(store, store, store, core, c, logger, logsService)
+	runService.SetDataDir(p.DataDir)
 	runService.SetTaskParamResolver(files.NewTaskResolver(cfg.ResolvedMAAConfigDir()))
 	runService.SetDataService(dataService)
 	if _, recoverErr := runService.RecoverStartup(ctx); recoverErr != nil {

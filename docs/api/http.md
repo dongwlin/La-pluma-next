@@ -25,7 +25,7 @@
 }
 ```
 
-稳定错误码按命名空间区分，例如 `auth.unauthorized`、`auth.forbidden`、`auth.signaling_forbidden`、`validation.invalid_argument`、`config.revision_conflict`、`training.revision_conflict`、`training.plan_stale`、`run.not_found`、`run.state_conflict`、`execution.busy`、`execution.requires_resource_consent`、`maintenance.update_in_progress`、`maintenance.active_run`、`maintenance.reload_failed`、`maintenance.no_active_job`、`maintenance.job_mismatch`。旧 `/api/agent/*` 已删除，未定义路径返回 `request.not_found`。
+稳定错误码按命名空间区分，例如 `auth.unauthorized`、`auth.forbidden`、`auth.signaling_forbidden`、`validation.invalid_argument`、`validation.resource_consumption_required`、`validation.after_combat_unsupported`、`config.revision_conflict`、`training.revision_conflict`、`training.plan_stale`、`run.not_found`、`run.state_conflict`、`execution.busy`、`maintenance.update_in_progress`、`maintenance.active_run`、`maintenance.reload_failed`、`maintenance.no_active_job`、`maintenance.job_mismatch`。旧 `/api/agent/*` 已删除，未定义路径返回 `request.not_found`。
 
 ## 接口分组
 
@@ -43,7 +43,7 @@
 
 | 方法与路径 | 说明 |
 | --- | --- |
-| `POST /api/runs` | 创建并排队单个 profile 的 Run。请求体 `{steps:[{name?,type,params,required?,sourceTaskKey?,dailyOnce?,daysOfWeek?}], profileId?, onFailure?:"stop"|"continue", pauseAfterEach?, allowResourceConsumption?, dryRun?}`。必填 `Idempotency-Key` 头（1–128 位可见 ASCII 标识）；`dryRun:true` 返回 200 `PlanPreview` 不落库；`Fight` 中 `medicine>0` 或 `stone>0` 需 admin + `allowResourceConsumption:true`。状态枚举：`queued`、`running`、`paused`、`stopping`、`succeeded`、`failed`、`stopped`、`interrupted`；`paused` 仅在 `pauseAfterEach` 的步骤边界产生，关闭页面/断网不会完成或自动重试 Run。 |
+| `POST /api/runs` | 创建并排队单个 profile 的 Run。请求体 `{steps:[{name?,type,params}], profileId?, onFailure?:"stop"|"continue", pauseAfterEach?, allowResourceConsumption?, dryRun?}`；步骤字段只接受 `name`/`type`/`params`，周计划、`dailyOnce`、`sourceTaskKey`、伪任务与必填标记由 taskFlow/计划编译产生。必填 `Idempotency-Key` 头（1–128 位可见 ASCII 标识）；`dryRun:true` 返回 200 `PlanPreview` 不落库；`Fight` 中 `medicine>0` 或 `stone>0` 需 admin + `allowResourceConsumption:true`（缺少显式许可返回 422 `validation.resource_consumption_required`，非 admin 返回 403 `auth.forbidden`）。状态枚举：`queued`、`running`、`paused`、`stopping`、`succeeded`、`failed`、`stopped`、`interrupted`；`paused` 仅在 `pauseAfterEach` 的步骤边界产生，关闭页面/断网不会完成或自动重试 Run。 |
 | `GET /api/runs` | 列表查询，支持 `state=active`/`state=terminal`（省略为全部，其它值 422）、`limit`（1–200）、`cursor`；返回 `{items,nextCursor}` |
 | `GET /api/runs/{runId}` | 完整 Run 资源：`id`、`operationId`、`state`、`profileId`、`planId`、`deviceKey`、`createdAt`、`startedAt`、`finishedAt`、`plan`、`progress`、`result`、`error`、`recovery`、`revision`、`links`。终态只由服务端状态决定 |
 | `GET /api/runs/{runId}/events` | 增量事件/工具结果与游标 |
@@ -51,7 +51,7 @@
 | `POST /api/runs/{runId}/continue` | 继续 `paused` Run（`pauseAfterEach` 的下一项）；冲突返回 `run.state_conflict` |
 | `POST /api/runs/{runId}/skip` | 跳过 `paused` Run 的下一项/剩余项并继续或结算 |
 
-Run `progress` 按步骤投影 `steps[]`、`currentStep`（1 基）、`totalSteps`、`currentType`、`planId`/`profiles[]`、`stopIntent`、`fight`、`roguelike`（含 `blackflow`）、`reclamation`、`copilot`、`operProgress`、`switchTheme`；`result` 包含 `completion`、`steps[]` 与 `summary`（`total/succeeded/failed/skipped/stopped/unknown`）。大结果外置到 `<LA_PLUMA_DATA_DIR>/results/<runId>.json.gz` 并记 `result_ref`，不影响终态。
+Run `progress` 按步骤投影 `steps[]`、`currentStep`（1 基）、`totalSteps`、`currentType`、`planId`/`profiles[]`、`stopIntent`、`fight`、`roguelike`（含 `blackflow`）、`reclamation`、`copilot`、`operProgress`、`switchTheme`；`result` 包含 `completion`、`steps[]` 与 `summary`（`total/succeeded/failed/skipped/stoppedCount/unknown` 计数，`successCount/failedCount/skippedCount/durationMs`、`summaries/reports/actions/errors/warnings/taskResults`；`run_daily_chain` 另有 `planId/planName/totalProfiles/succeededProfiles/failedProfiles/pendingProfiles/stopped/profiles[]` 与可选 `message`）。大结果超过 1 MiB 外置到 `<LA_PLUMA_DATA_DIR>/results/<runId>.json.gz` 并在 `runs.result_ref` 记录相对路径/大小/SHA-256，读取接口透明加载外置结果，不影响终态。
 
 ### Profile、Plan 与配置
 
@@ -63,7 +63,7 @@ Run `progress` 按步骤投影 `steps[]`、`currentStep`（1 基）、`totalStep
 | `GET /api/profiles/import-candidates`、`POST /api/profiles/import` | 列出/导入 MAA 配置目录中非 UUID 的既有 profile TOML（只读输入） |
 | `GET/POST /api/plans`、`GET/PUT/DELETE /api/plans/{planId}` | 计划 CRUD |
 | `GET/PUT /api/plans/{planId}/schedule` | 计划定时（`enabled`、`times`、`pausedTimes` 等） |
-| `POST /api/plans/{planId}/execute` | 以 `run_daily_chain` 执行计划；必填幂等键；按 `profileIds` 串行并保留链进度摘要 |
+| `POST /api/plans/{planId}/execute` | 以 `run_daily_chain` 执行计划；必填幂等键；可选请求体 `{allowResourceConsumption?:true}` 用于授权运行时动态展开的资源消耗步骤；按 `profileIds` 串行并保留链进度摘要 |
 | `GET/PUT /api/config/{namespace}` | namespace 仅 `ui`、`automation`、`notifications`、`preview`、`maintenance`；PUT 接受 `{document, revision?}`，revision 冲突返回 `config.revision_conflict`；`ui` 校验 `operatorId` 属于干员目录且 `displayName`/`signature` 为字符串，`maintenance` 归一资源源/Core 渠道/自动更新；凭据不回显在日志/错误 |
 
 `POST /api/runs` 的 `steps` 直接是 Core 任务类型与参数（如 `Fight`、`Recruit`、`Infrast`、`Roguelike`、`Reclamation`、`Copilot`、`SSSCopilot`、`ParadoxCopilot`、`Depot`、`OperBox`、`OperProgress`、`SwitchTheme`、`StartUp`、`CloseDown` 等）。`UserDataUpdate`/`DepotMaintain` 是任务流伪任务，不进入 `/api/task-types`，不能直接提交单步。任务流参数、周计划与 `dailyOnce` 在通过 plan/taskFlow 执行时由计划编译器展开为 Step 与标记。
@@ -105,7 +105,7 @@ curl -X POST "$BASE/api/runs" \
 # 查询状态与停止
 curl -H "Authorization: Bearer $TOKEN" "$BASE/api/runs/<runId>"
 curl -X POST "$BASE/api/runs/<runId>/stop" \
-  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"mode":"after-combat"}'
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"mode":"afterCombat"}'
 
 # 设备对账与连接
 curl -X POST "$BASE/api/device/reconcile" -H "Authorization: Bearer $TOKEN" \

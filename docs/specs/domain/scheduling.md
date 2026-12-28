@@ -10,15 +10,15 @@
 
 ## 计划编译与执行
 
-- `POST /api/plans/{planId}/execute` 创建单一 `run_daily_chain` Run，要求幂等键；服务端按 `profileIds` 顺序读取各 profile 的 taskFlow 并编译为 Step 快照（`plan_compile.go`），跳过 disabled 条目；`daysOfWeek` 按 profile 时区的游戏日（04:00 边界）过滤，`dailyOnce` 与 `UserDataUpdate` 的 `everyTime/daily/weekly` 读取内部 `daily_task_marks`（保留最近 35 个游戏日）。
-- `UserDataUpdate` 展开为 `OperBox`/`Depot` Step（`triggerInterval` 到期才执行，否则生成 `skipped` + 原因）；`DepotMaintain` 在运行期由 `depot_maintain*` 实现先刷新仓库、再按材料缺口追加 Fight Step（活动/资源收集全开、库存足够、无效计划等情况跳过并记 warning）。CloseDown 识别开关与多关卡 Fight 等历史 UI 形状在 wire 适配层归一为 Core Step。
+- `POST /api/plans/{planId}/execute` 创建单一 `run_daily_chain` Run，要求幂等键；服务端按 `profileIds` 顺序读取各 profile 的 taskFlow 并编译为 Step 快照（`plan_compile.go`），跳过 disabled 条目；`daysOfWeek` 与每日/每周标记按每个 profile 自己 connection 的 `clientType` 游戏日（04:00 边界）计算，`dailyOnce` 与 `UserDataUpdate` 的 `everyTime/daily/weekly` 读取内部 `daily_task_marks`（保留最近 35 个游戏日）。`taskFlow` 中启用 `StartUp`（优先）或 `CloseDown` 声明的显式 `client_type` 传播给同一流程后续任务，显式任务参数 `client_type` 不被覆盖。
+- `UserDataUpdate` 展开为 `OperBox`/`Depot` Step（`triggerInterval` 到期才执行，否则生成 `skipped` + 原因）；`DepotMaintain` 在运行期由 `depot_maintain*` 实现先刷新仓库、再按材料缺口追加 Fight Step（活动/资源收集全开、库存足够、无效计划等情况跳过并记 warning）。运行时动态展开生成的 Fight 若包含 `medicine`/`stone`，需要 admin token 与显式 `allowResourceConsumption:true`（否则 Run 以 `validation.resource_consumption_required`/`auth.forbidden` 失败并记日志），授权成功写结构化审计日志；展开失败使步骤与 Run 显式失败，空展开记录 `no_plan`/`inventory_enough` 原因。CloseDown 识别开关与多关卡 Fight 等历史 UI 形状在 wire 适配层归一为 Core Step。
 - 所有 step 参数经 `domain/task` 校验/规范化；`Infrast` `mode=10000` 的排班 JSON 通过 `GET/PUT /api/infrast/schedules/{name}` 读写 `MAA_CONFIG_DIR/infrast/`，路径限制与符号链接逃逸拒绝。
-- 链执行按 profile 串行并各自持有设备租约；`failurePolicy=stop` 首败停止，`continue` 记录失败并继续，用户停止后剩余 profile 保持 `pending` 不启动。`progress.planId/currentProfileIndex/totalProfiles/profiles[]` 与终态 `result.summary.profiles[]` 保留逐 profile 结果；每步成功事实只以 Run 终态与结果为准。
+- 链执行按 profile 串行并各自持有设备租约；`failurePolicy=stop` 首败停止，`continue` 记录失败并继续，用户停止后剩余 profile 保持 `pending` 不启动。`progress.planId/currentProfileIndex/totalProfiles/profiles[]` 与终态 `result.summary.profiles[]` 保留逐 profile 结果与摘要；每步成功事实只以 Run 终态与结果为准。`PUT /api/plans/{planId}` 区分字段省略与显式 `timezoneProfileId:null`（清除旧值），计划主体与 schedule 单事务更新。
 
 ## Cron 调度
 
 - `usecase.Scheduler` 用 `robfig/cron/v3` 按 plan 的 `timezoneProfileId`（缺省 `profileIds[0]`）的 clientType 时区注册 `times` 的 `CRON_TZ=` 任务，`pausedTimes` 不注册；设备对账前不启动时钟，触发前再次检查准入，未就绪记日志跳过。注册/对账在启动、profile/plan 变更和删除时执行，`pausedTimes`/`times` 校验 `HH:mm` 并去重；注册失败写 `last_error`，不自动补跑。
-- 每次触发用 `cron:<slot>` 幂等键（slot 为时区时间 `YYYY-MM-DDTHH:mm`），同 slot 已完成/在途不重复启动；触发失败只记日志与 schedule 日志。`POST /api/plans/{planId}/schedule` 保存定时并触发对账。
+- 每次触发用 `cron:<slot>` 幂等键（slot 为时区时间 `YYYY-MM-DDTHH:mm`），同 slot 已完成/在途不重复启动；触发失败只记日志与 schedule 日志。`PUT /api/plans/{planId}/schedule` 保存定时并触发对账。
 - 旧 `execution-profiles`/`automation-tasks` 关系：服务端重启后由 `plans` 行重建调度，不依赖前端页面挂载；关闭页面不影响定时注册与运行。
 
 ## 结果与通知

@@ -48,7 +48,10 @@ type RunInputSnapshot struct {
 	ProfileID                string               `json:"profileId,omitempty"`
 	ProfileName              string               `json:"profileName,omitempty"`
 	PlanID                   string               `json:"planId,omitempty"`
+	PlanName                 string               `json:"planName,omitempty"`
 	PlanRevision             string               `json:"planRevision,omitempty"`
+	TokenID                  string               `json:"tokenId,omitempty"`
+	TokenRole                string               `json:"tokenRole,omitempty"`
 	Profiles                 []RunProfileSnapshot `json:"profiles,omitempty"`
 	Steps                    []RunStepSnapshot    `json:"steps"`
 	OnFailure                string               `json:"onFailure"`

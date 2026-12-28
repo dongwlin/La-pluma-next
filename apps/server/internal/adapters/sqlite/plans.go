@@ -143,6 +143,10 @@ func (s *Store) CreatePlan(ctx context.Context, item *plan.Plan) error {
 }
 
 func (s *Store) UpdatePlan(ctx context.Context, item *plan.Plan) error {
+	return s.UpdatePlanWithSchedule(ctx, item, nil)
+}
+
+func (s *Store) UpdatePlanWithSchedule(ctx context.Context, item *plan.Plan, schedule *plan.Schedule) error {
 	return s.DB.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		result, err := tx.ExecContext(ctx,
 			`UPDATE plans SET name = ?, failure_policy = ?, timezone_profile_id = ?, updated_at_ms = ? WHERE id = ?`,
@@ -166,6 +170,9 @@ func (s *Store) UpdatePlan(ctx context.Context, item *plan.Plan) error {
 				item.ID, profileID, position); err != nil {
 				return err
 			}
+		}
+		if schedule != nil {
+			return upsertPlanScheduleTx(ctx, tx, item.ID, *schedule)
 		}
 		return nil
 	})
@@ -195,14 +202,6 @@ func (s *Store) HasActiveRunForPlan(ctx context.Context, id string) (bool, error
 }
 
 func (s *Store) PutPlanSchedule(ctx context.Context, planID string, schedule plan.Schedule) error {
-	timesJSON, err := json.Marshal(schedule.Times)
-	if err != nil {
-		return err
-	}
-	pausedJSON, err := json.Marshal(schedule.PausedTimes)
-	if err != nil {
-		return err
-	}
 	return s.DB.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {
 		var exists int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM plans WHERE id = ?`, planID).Scan(&exists); err != nil {
@@ -211,18 +210,30 @@ func (s *Store) PutPlanSchedule(ctx context.Context, planID string, schedule pla
 		if exists == 0 {
 			return usecase.ErrNotFound
 		}
-		_, err := tx.ExecContext(ctx,
-			`INSERT INTO plan_schedules(plan_id, enabled, times_json, paused_times_json, registered_at_ms, last_error)
-			 VALUES (?, ?, ?, ?, NULL, NULL)
-			 ON CONFLICT(plan_id) DO UPDATE SET
-			   enabled = excluded.enabled,
-			   times_json = excluded.times_json,
-			   paused_times_json = excluded.paused_times_json,
-			   registered_at_ms = NULL,
-			   last_error = NULL`,
-			planID, boolInt(schedule.Enabled), string(timesJSON), string(pausedJSON))
-		return err
+		return upsertPlanScheduleTx(ctx, tx, planID, schedule)
 	})
+}
+
+func upsertPlanScheduleTx(ctx context.Context, tx bun.Tx, planID string, schedule plan.Schedule) error {
+	timesJSON, err := json.Marshal(schedule.Times)
+	if err != nil {
+		return err
+	}
+	pausedJSON, err := json.Marshal(schedule.PausedTimes)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx,
+		`INSERT INTO plan_schedules(plan_id, enabled, times_json, paused_times_json, registered_at_ms, last_error)
+		 VALUES (?, ?, ?, ?, NULL, NULL)
+		 ON CONFLICT(plan_id) DO UPDATE SET
+		   enabled = excluded.enabled,
+		   times_json = excluded.times_json,
+		   paused_times_json = excluded.paused_times_json,
+		   registered_at_ms = NULL,
+		   last_error = NULL`,
+		planID, boolInt(schedule.Enabled), string(timesJSON), string(pausedJSON))
+	return err
 }
 
 func (s *Store) UpdatePlanScheduleRegistration(ctx context.Context, planID string, registeredAtMs *int64, lastError *string) error {

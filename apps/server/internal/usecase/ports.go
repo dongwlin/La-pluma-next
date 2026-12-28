@@ -141,6 +141,7 @@ type RunUpdate struct {
 	FinishedAtMs    *int64
 	UpdatedAtMs     int64
 	ResultJSON      *json.RawMessage
+	ResultRef       *json.RawMessage
 	ErrorJSON       *json.RawMessage
 	RecoveryJSON    *json.RawMessage
 	ProgressJSON    *json.RawMessage
@@ -219,6 +220,7 @@ type PlanRepository interface {
 	GetPlan(ctx context.Context, id string) (*plan.Plan, error)
 	CreatePlan(ctx context.Context, item *plan.Plan) error
 	UpdatePlan(ctx context.Context, item *plan.Plan) error
+	UpdatePlanWithSchedule(ctx context.Context, item *plan.Plan, schedule *plan.Schedule) error
 	DeletePlan(ctx context.Context, id string) error
 	HasActiveRunForPlan(ctx context.Context, id string) (bool, error)
 	PutPlanSchedule(ctx context.Context, planID string, schedule plan.Schedule) error

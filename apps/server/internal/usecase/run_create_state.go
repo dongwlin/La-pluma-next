@@ -215,6 +215,16 @@ func (s *RunService) projectRun(item run.Run) (RunView, *fault.Error) {
 		if err := json.Unmarshal(item.ResultJSON, &result); err == nil {
 			view.Result = &result
 		}
+	} else if len(item.ResultRef) > 0 {
+		result, loadErr := s.readExternalResult(item.ID, item.ResultRef)
+		if loadErr != nil {
+			s.appendLog(context.Background(), logging.Record{
+				Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: item.ID,
+				Msg: "run result load failed", Fields: map[string]any{"error": loadErr.Error()},
+			})
+			return RunView{}, fault.Internal("Run 结果读取失败")
+		}
+		view.Result = result
 	}
 	if len(item.ErrorJSON) > 0 {
 		var errView RunErrorView
