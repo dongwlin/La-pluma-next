@@ -2,7 +2,6 @@ package profile
 
 import (
 	"encoding/json"
-	"reflect"
 	"strings"
 	"time"
 
@@ -32,7 +31,6 @@ type Connection struct {
 	RuntimeStart  string         `json:"runtime_start,omitempty"`
 	LegacyPreset  string         `json:"legacyPreset,omitempty"`
 	Extra         map[string]any `json:"-"`
-}
 }
 
 func NormalizeRuntimeStop(value string) string {

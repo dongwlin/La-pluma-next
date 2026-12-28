@@ -34,6 +34,99 @@ type ConnectionView struct {
 	RuntimeStop   string   `json:"runtimeStop,omitempty"`
 	RuntimeStart  string   `json:"runtimeStart,omitempty"`
 	LegacyPreset  string   `json:"legacyPreset,omitempty"`
+
+	present map[string]struct{}
+	extras  map[string]any
+}
+
+var connectionViewJSONKeys = connectionViewKeys()
+
+func connectionViewKeys() map[string]struct{} {
+	keys := map[string]struct{}{}
+	valueType := reflect.TypeOf(ConnectionView{})
+	for index := 0; index < valueType.NumField(); index++ {
+		field := valueType.Field(index)
+		if field.PkgPath != "" {
+			continue
+		}
+		name := strings.Split(field.Tag.Get("json"), ",")[0]
+		if name == "" || name == "-" {
+			continue
+		}
+		keys[name] = struct{}{}
+	}
+	return keys
+}
+
+func cloneValues(source map[string]any) map[string]any {
+	if source == nil {
+		return nil
+	}
+	out := make(map[string]any, len(source))
+	for key, value := range source {
+		out[key] = value
+	}
+	return out
+}
+
+func (v *ConnectionView) UnmarshalJSON(data []byte) error {
+	type alias ConnectionView
+	var typed alias
+	if err := json.Unmarshal(data, &typed); err != nil {
+		return err
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*v = ConnectionView(typed)
+	v.present = make(map[string]struct{}, len(raw))
+	for key := range raw {
+		v.present[key] = struct{}{}
+	}
+	for key, value := range raw {
+		if _, known := connectionViewJSONKeys[key]; known {
+			continue
+		}
+		var decoded any
+		if err := json.Unmarshal(value, &decoded); err != nil {
+			return err
+		}
+		if v.extras == nil {
+			v.extras = map[string]any{}
+		}
+		v.extras[key] = decoded
+	}
+	return nil
+}
+
+func (v ConnectionView) MarshalJSON() ([]byte, error) {
+	type alias ConnectionView
+	base, err := json.Marshal(alias(v))
+	if err != nil {
+		return nil, err
+	}
+	if len(v.extras) == 0 {
+		return base, nil
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(base, &raw); err != nil {
+		return nil, err
+	}
+	for key, value := range v.extras {
+		if _, known := connectionViewJSONKeys[key]; known {
+			continue
+		}
+		if _, exists := raw[key]; exists {
+			continue
+		}
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return nil, err
+		}
+		raw[key] = encoded
+	}
+	return json.Marshal(raw)
 }
 
 func ConnectionViewFrom(item profile.Connection) ConnectionView {
@@ -136,6 +229,7 @@ func mergeConnection(existing profile.Connection, patch ConnectionView, defaults
 		out.ClientType = defaults.ClientType
 	}
 	out.RuntimeStop = profile.NormalizeRuntimeStop(out.RuntimeStop)
+	out.RuntimeStart = profile.NormalizeRuntimeStart(out.RuntimeStart)
 	return out
 }
 
