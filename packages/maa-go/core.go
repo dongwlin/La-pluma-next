@@ -58,9 +58,9 @@ type Core struct {
 
 // Open loads MaaCore from cfg.LibraryPath and initializes process-global state.
 // Invalid configuration returns ErrInvalidInput without consuming the process.
-// A failed library load can be retried once the loader has unloaded the
-// library; a failed unload cleanup or any later failure makes this process
-// permanently unavailable.
+// A failed load or initialization unloads the library and leaves the process
+// available for another Open; a failed cleanup makes this process permanently
+// unavailable.
 func Open(cfg Config) (*Core, error) {
 	limits, err := resolveLimits(cfg.Limits)
 	if err != nil {
@@ -100,39 +100,35 @@ func Open(cfg Config) (*Core, error) {
 
 	funcs := table.Functions()
 	if funcs == nil {
-		return nil, failCommitted(gate, fmt.Errorf("maa: loader returned an empty function table"))
+		return nil, failOpen(gate, table, fmt.Errorf("maa: loader returned an empty function table"))
 	}
 	version, ok := native.CopyBoundedString(funcs.GetVersion(), borrowedStringLimit)
 	if !ok {
-		return nil, failCommitted(gate, fmt.Errorf("maa: AsstGetVersion returned an unreadable string"))
+		return nil, failOpen(gate, table, fmt.Errorf("maa: AsstGetVersion returned an unreadable string"))
 	}
 	if nullSize := funcs.GetNullSize(); nullSize != nullSizeSentinel {
-		return nil, failCommitted(gate, fmt.Errorf("maa: AsstGetNullSize returned %#x, want %#x", nullSize, nullSizeSentinel))
+		return nil, failOpen(gate, table, fmt.Errorf("maa: AsstGetNullSize returned %#x, want %#x", nullSize, nullSizeSentinel))
 	}
-
-	gate.mu.Lock()
-	gate.phase = processUsed
-	gate.mu.Unlock()
 
 	dir, dirBuf := native.CString(cfg.UserDir)
 	ret := funcs.SetUserDir(dir)
 	runtime.KeepAlive(dirBuf)
 	if ret == 0 {
-		return nil, failCommitted(gate, fmt.Errorf("maa: AsstSetUserDir(%q) returned false: %w", cfg.UserDir, ErrRejected))
+		return nil, failOpen(gate, table, fmt.Errorf("maa: AsstSetUserDir(%q) returned false: %w", cfg.UserDir, ErrRejected))
 	}
 	for i, opt := range cfg.Static {
 		value, valueBuf := native.CString(opt.Value)
 		ret := funcs.SetStaticOption(int32(opt.Key), value)
 		runtime.KeepAlive(valueBuf)
 		if ret == 0 {
-			return nil, failCommitted(gate, fmt.Errorf("maa: AsstSetStaticOption(key=%d, Static[%d]) returned false: %w", opt.Key, i, ErrRejected))
+			return nil, failOpen(gate, table, fmt.Errorf("maa: AsstSetStaticOption(key=%d, Static[%d]) returned false: %w", opt.Key, i, ErrRejected))
 		}
 	}
 	root, rootBuf := native.CString(cfg.ResourceRoot)
 	ret = funcs.LoadResource(root)
 	runtime.KeepAlive(rootBuf)
 	if ret == 0 {
-		return nil, failCommitted(gate, fmt.Errorf("maa: AsstLoadResource(%q) returned false: %w", cfg.ResourceRoot, ErrRejected))
+		return nil, failOpen(gate, table, fmt.Errorf("maa: AsstLoadResource(%q) returned false: %w", cfg.ResourceRoot, ErrRejected))
 	}
 	for _, extra := range cfg.Extras {
 		name, nameBuf := native.CString(extra.Name)
@@ -153,6 +149,19 @@ func Open(cfg Config) (*Core, error) {
 	gate.phase = processOpen
 	gate.mu.Unlock()
 	return c, nil
+}
+
+func failOpen(gate *processGate, table *native.APITable, cause error) error {
+	if err := table.Unload(); err != nil {
+		return failCommitted(gate, errors.Join(cause, fmt.Errorf("maa: unload after failed open: %w: %v", ErrUnloadFailed, err)))
+	}
+	gate.mu.Lock()
+	if gate.phase == processOpening {
+		gate.phase = processUnused
+		gate.initErr = nil
+	}
+	gate.mu.Unlock()
+	return cause
 }
 
 func failCommitted(gate *processGate, cause error) error {

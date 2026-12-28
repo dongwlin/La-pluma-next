@@ -5,9 +5,10 @@
 // # Lifecycle
 //
 // One process may hold one Core at a time, created by Open. Open may be
-// retried after a failed library load; a failed unload cleanup or any later
-// failure makes the process permanently unavailable (ErrUnavailable). A Core
-// holds one Session at a time. Session Close destroys the native instance but
+// retried after a failed load or initialization once the loaded library
+// has been unloaded; a failed cleanup or a failed Unload makes the process
+// permanently unavailable (ErrUnavailable). A Core holds one Session at a
+// time. Session Close destroys the native instance but
 // does not close the Core, so a later NewSession may follow on the same Core.
 // Core Unload releases the native library after the Session is closed; after a
 // successful Unload the process may Open another Core. A failed Unload leaves

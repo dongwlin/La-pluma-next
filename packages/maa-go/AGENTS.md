@@ -22,7 +22,7 @@
 
 - `Session.callMu` 串行化全部 handle native 调用；`Session.stateMu` 是唯一状态线性化点；`Core.mu` 覆盖进程级查询的 native 调用、`Unload` 与全部字段复制。`callMu → stateMu` 是唯一嵌套，`stateMu` 不跨 native 调用或等待持有。
 - `Session.Close` 只选举一个关闭者并调用一次 `Destroy`，不调用 `Stop`。`Destroy` 在释放 `stateMu` 后、持有 `callMu` 时执行，允许其同步回调通过 trampoline。
-- `Core.Unload` 只在 Session 已关闭后调用；卸载成功才允许重新 `Open`，卸载失败保持 Core 可用且不得清空函数表。`Core.Close` 先把状态置为 `coreClosing` 再关 Session，期间 `NewSession`/`LoadResource`/查询返回 `ErrClosed`，卸载失败回到 `coreOpen`。
+- `Core.Unload` 只在 Session 已关闭后调用；卸载成功才允许重新 `Open`，卸载失败保持 Core 可用且不得清空函数表。`Open` 在库加载后的失败路径必须尝试 `table.Unload`，卸载成功才复位门并允许重试，卸载失败或 `LoadCleanup` 进入永久 `processUsed`。`Core.Close` 先把状态置为 `coreClosing` 再关 Session，期间 `NewSession`/`LoadResource`/查询返回 `ErrClosed`，卸载失败回到 `coreOpen`。
 - callback 只经 trampoline 读取原生内存；generation 单调递增并拒绝旧回调。分发器不等待读者，队列满时显式故障而不是阻塞原生线程。
 - 早到的异步完成使用单槽与 watermark 保存；重复、回退、负 ID 或与早到结果不匹配的 ID 按致命协议破坏处理。
 - 输出缓冲按 `AsstGetNullSize` 探测，探测初值等内部参数保持常量；借用指针和字符串必须逐字节有界复制，不泄露内存视图。
