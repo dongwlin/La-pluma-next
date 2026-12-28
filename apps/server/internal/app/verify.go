@@ -14,7 +14,10 @@ func VerifyCore(coreDir, resourceDir string) (string, error) {
 	if coreDir == "" {
 		return "", errors.New("core verify: --dir is required")
 	}
-	cleanedCore := filepath.Clean(coreDir)
+	cleanedCore, absErr := filepath.Abs(coreDir)
+	if absErr != nil {
+		return "", errors.New("core verify: directory invalid")
+	}
 	info, err := os.Stat(cleanedCore)
 	if err != nil || !info.IsDir() {
 		return "", errors.New("core verify: directory not found")
@@ -26,7 +29,15 @@ func VerifyCore(coreDir, resourceDir string) (string, error) {
 	if info, statErr := os.Stat(libraryPath); statErr != nil || info.IsDir() {
 		return "", errors.New("core verify: core library not found")
 	}
-	resourceRoot := resolveResourceRoot(resourceDir, cleanedCore)
+	cleanedResource := strings.TrimSpace(resourceDir)
+	if cleanedResource != "" {
+		absoluteResource, resourceErr := filepath.Abs(cleanedResource)
+		if resourceErr != nil {
+			return "", errors.New("core verify: resource directory invalid")
+		}
+		cleanedResource = absoluteResource
+	}
+	resourceRoot := resolveResourceRoot(cleanedResource, cleanedCore)
 	if resourceRoot == "" {
 		return "", errors.New("core verify: resource root not found")
 	}

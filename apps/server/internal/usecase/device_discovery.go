@@ -38,9 +38,24 @@ func (s *DeviceService) Discover(ctx context.Context, input DeviceDiscoverInput)
 	resolved := resolvePresetConnection(conn, s.defaults)
 	devices := []DiscoveredDevice{}
 	warnings := []string{}
-	probeDevices, probeErr := s.probe.Discover(ctx, resolved.ADBPath)
+	probePath := ""
+	if profile.RuntimePreset(resolved.Preset) == profile.PresetPlayCover {
+		trimmed := strings.TrimSpace(resolved.ADBPath)
+		if trimmed != "" {
+			if s.resolver == nil {
+				probePath = trimmed
+			} else if resolvedPath, resolveErr := s.resolver.ResolveADBPath(trimmed); resolveErr == nil {
+				probePath = resolvedPath
+			}
+		}
+	} else if resolvedADB, resolveErr := s.resolveADBConnection(resolved); resolveErr == nil {
+		probePath = resolvedADB.ADBPath
+	} else {
+		warnings = append(warnings, "ADB 可执行文件不可用")
+	}
+	probeDevices, probeErr := s.probe.Discover(ctx, probePath)
 	devices = append(devices, probeDevices...)
-	if probeErr != nil {
+	if probeErr != nil && probePath != "" {
 		warnings = append(warnings, "ADB 设备查询失败")
 	}
 	s.mu.Lock()

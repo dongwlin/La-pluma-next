@@ -144,10 +144,15 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 		ADBPath: defaultADBPath(cfg), Address: defaultADBAddress(cfg),
 		Config: defaultConfigName(), ClientType: cfg.ClientType,
 	}
+	adbAdapter := adb.New()
+	if _, resolveErr := adbAdapter.ResolveADBPath(defaults.ADBPath); resolveErr != nil {
+		logger.Warn("configured adb path is not resolvable; device operations will report a clear error until ADB_PATH or the profile adb path is fixed", "error", resolveErr.Error())
+	}
 	runtimeAdapter := emulatoradapter.New()
 	runService.SetConnectionDefaults(defaults)
+	runService.SetADBPathResolver(adbAdapter)
 	runService.SetDeviceRuntime(runtimeAdapter)
-	deviceService := usecase.NewDeviceService(core, adb.New(), store, c, logger, defaults)
+	deviceService := usecase.NewDeviceService(core, adbAdapter, store, c, logger, defaults)
 	deviceService.SetRuntime(runtimeAdapter)
 	deviceService.SetInterrupter(runService)
 	deviceService.Start(context.Background())
@@ -368,16 +373,21 @@ func stepLabel(version int64) string {
 }
 
 func defaultADBPath(cfg config.Config) string {
-	if cfg.ADBPath != "" {
-		return cfg.ADBPath
+	value := strings.TrimSpace(cfg.ADBPath)
+	if value == "" {
+		switch runtime.GOOS {
+		case "darwin":
+			value = "/opt/homebrew/bin/adb"
+		case "windows":
+			value = "adb.exe"
+		default:
+			value = "/usr/bin/adb"
+		}
 	}
-	if runtime.GOOS == "darwin" {
-		return "/opt/homebrew/bin/adb"
+	if resolved, err := adb.ResolveADBPath(value); err == nil {
+		return resolved
 	}
-	if runtime.GOOS == "windows" {
-		return "adb.exe"
-	}
-	return "/usr/bin/adb"
+	return value
 }
 
 func defaultADBAddress(cfg config.Config) string {

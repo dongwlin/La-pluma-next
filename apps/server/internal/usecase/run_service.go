@@ -66,6 +66,7 @@ type RunService struct {
 	profiles ProfileRepository
 	core     CorePort
 	runtime  DeviceRuntimePort
+	adb      ADBPathResolver
 	defaults profile.Connection
 	clock    clock.Clock
 	logger   *slog.Logger
@@ -129,6 +130,10 @@ func (s *RunService) saveSetting(ctx context.Context, namespace string, document
 
 func (s *RunService) SetTaskParamResolver(resolver TaskParamResolver) {
 	s.params = resolver
+}
+
+func (s *RunService) SetADBPathResolver(resolver ADBPathResolver) {
+	s.adb = resolver
 }
 
 func (s *RunService) SetDataService(data *DataService) {

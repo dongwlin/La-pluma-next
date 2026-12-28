@@ -63,24 +63,26 @@ func (s *DeviceService) reconcile(ctx context.Context, profileID string, confirm
 	}
 	conn, _ := effectiveProfile(item, s.defaults)
 	preset := profile.RuntimePreset(conn.Preset)
-	if preset == profile.PresetPlayCover {
-		status, ok := s.runtimeStatus(ctx, conn)
-		if !ok || !status.Running {
-			s.recordLastError("device.reconcile_failed", "PlayCover 运行时未就绪")
+	if preset != profile.PresetPlayCover {
+		resolved, resolveErr := s.resolveADBConnection(conn)
+		if resolveErr != nil {
+			s.recordLastError("device.reconcile_failed", "ADB 可执行文件路径不可用")
 			if !quiet && s.logger != nil {
-				s.logger.Warn("device reconcile playcover runtime not ready", "address", conn.Address)
+				s.logger.Warn("device reconcile adb path resolution failed", "error", resolveErr.Error())
 			}
-			return DeviceView{}, fault.Unavailable("device.reconcile_failed", "设备对账失败", "PlayCover 运行时未就绪")
+			return DeviceView{}, fault.Unavailable("device.reconcile_failed", "设备对账失败", "ADB 可执行文件不存在或不可执行")
 		}
-		if status.Address != "" {
-			conn.Address = status.Address
+		conn = resolved
+	}
+	conn, runtimeDetail, runtimeErr := s.ensureReconcileRuntime(ctx, conn, preset)
+	if runtimeErr != nil {
+		s.recordLastError("device.reconcile_failed", runtimeDetail)
+		if !quiet && s.logger != nil {
+			s.logger.Warn("device reconcile runtime failed", "preset", preset, "address", conn.Address, "error", runtimeErr.Error())
 		}
-	} else {
-		if preset == profile.PresetWaydroid {
-			if status, ok := s.runtimeStatus(ctx, conn); ok && status.Running && status.Address != "" {
-				conn.Address = status.Address
-			}
-		}
+		return DeviceView{}, fault.Unavailable("device.reconcile_failed", "设备对账失败", runtimeDetail)
+	}
+	if preset != profile.PresetPlayCover {
 		probe, probeErr := s.probe.Probe(ctx, conn.ADBPath, conn.Address)
 		if probeErr != nil || probe.State != "device" {
 			s.recordLastError("device.reconcile_failed", "ADB 探活未发现可执行设备")
@@ -141,6 +143,15 @@ func (s *DeviceService) Connect(ctx context.Context, profileID string) (DeviceVi
 	if status, ok := s.runtimeStatus(ctx, conn); ok && status.Address != "" {
 		conn.Address = status.Address
 	}
+	resolved, resolveErr := s.resolveADBConnection(conn)
+	if resolveErr != nil {
+		s.recordLastError("device.connect_failed", "ADB 可执行文件路径不可用")
+		if s.logger != nil {
+			s.logger.Warn("device connect adb path resolution failed", "error", resolveErr.Error())
+		}
+		return DeviceView{}, fault.Unavailable("device.connect_failed", "设备连接失败", "ADB 可执行文件不存在或不可执行")
+	}
+	conn = resolved
 	if err := s.core.EnsureConnection(ctx, coreConnectionFor(conn, options)); err != nil {
 		s.recordLastError("device.connect_failed", "Core 未能连接当前设备")
 		if s.logger != nil {
@@ -183,8 +194,12 @@ func (s *DeviceService) PreviewConnection(ctx context.Context, profileID string)
 			conn.Address = status.Address
 		}
 	}
-	adbPath := strings.TrimSpace(conn.ADBPath)
-	address := strings.TrimSpace(conn.Address)
+	resolved, resolveErr := s.resolveADBConnection(conn)
+	if resolveErr != nil {
+		return "", "", fault.Unavailable("device.connection_missing", "缺少设备连接信息", "ADB 可执行文件不存在或不可执行")
+	}
+	adbPath := strings.TrimSpace(resolved.ADBPath)
+	address := strings.TrimSpace(resolved.Address)
 	if adbPath == "" || address == "" {
 		return "", "", fault.Unavailable("device.connection_missing", "缺少设备连接信息", "请先在执行配置中填写 ADB 路径与设备地址")
 	}
@@ -205,12 +220,30 @@ func (s *DeviceService) Screenshot(ctx context.Context, profileID string) ([]byt
 			conn.Address = status.Address
 		}
 	}
-	data, err := s.probe.Screenshot(ctx, conn.ADBPath, conn.Address)
+	resolved, resolveErr := s.resolveADBConnection(conn)
+	if resolveErr != nil {
+		if s.logger != nil {
+			s.logger.Warn("device screenshot adb path resolution failed", "error", resolveErr.Error())
+		}
+		return nil, fault.Unavailable("device.screenshot_failed", "设备截图失败", "ADB 可执行文件不存在或不可执行")
+	}
+	data, err := s.probe.Screenshot(ctx, resolved.ADBPath, resolved.Address)
 	if err != nil {
 		if s.logger != nil {
-			s.logger.Warn("device screenshot failed", "address", conn.Address)
+			s.logger.Warn("device screenshot failed", "address", resolved.Address)
 		}
 		return nil, fault.Unavailable("device.screenshot_failed", "设备截图失败", "ADB 未能返回有效截图")
 	}
 	return data, nil
+}
+
+func (s *DeviceService) ActiveProfileID(ctx context.Context) (string, *fault.Error) {
+	item, profileErr := s.profileFor(ctx, "", false)
+	if profileErr != nil {
+		return "", profileErr
+	}
+	if item == nil {
+		return "", nil
+	}
+	return item.ID, nil
 }

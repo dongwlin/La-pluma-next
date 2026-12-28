@@ -7,8 +7,8 @@ import { useSettingsConnectionConfig } from '../hooks/useSettingsConnectionConfi
 import { useClearConnectionTestFeedback } from '../hooks/useSettingsDeviceConnection'
 import ConfigEditorCard from './ConfigEditorCard'
 import DeviceConnectionPanel from './DeviceConnectionPanel'
-import { MAA_CONNECTION_PRESETS, MAA_RUNTIME_STOPS } from '../types'
-import type { MaaConnectionConfig, MaaConnectionPreset, MaaRuntimeStop } from '../types'
+import { MAA_CONNECTION_PRESETS, MAA_RUNTIME_STARTS, MAA_RUNTIME_STOPS } from '../types'
+import type { MaaConnectionConfig, MaaConnectionPreset, MaaRuntimeStart, MaaRuntimeStop } from '../types'
 
 const PRESET_LABELS: Record<MaaConnectionPreset, string> = {
   ADB: 'ADB（通用）',
@@ -31,6 +31,16 @@ const RUNTIME_STOP_LABELS: Record<MaaRuntimeStop, string> = {
 const RUNTIME_STOP_OPTIONS = MAA_RUNTIME_STOPS.map(mode => ({
   value: mode,
   label: RUNTIME_STOP_LABELS[mode],
+}))
+
+const RUNTIME_START_LABELS: Record<MaaRuntimeStart, string> = {
+  auto: '自动拉起',
+  manual: '不自动拉起',
+}
+
+const RUNTIME_START_OPTIONS = MAA_RUNTIME_STARTS.map(mode => ({
+  value: mode,
+  label: RUNTIME_START_LABELS[mode],
 }))
 
 export default function ConnectionConfigPanel() {
@@ -99,7 +109,7 @@ export default function ConnectionConfigPanel() {
     clearTestFeedback()
   }
 
-  const showRuntimeStop = configData.preset === 'Waydroid' || configData.preset === 'PlayCover'
+  const showRuntimeOptions = configData.preset === 'Waydroid' || configData.preset === 'PlayCover'
 
   return (
     <ConfigEditorCard
@@ -143,17 +153,29 @@ export default function ConnectionConfigPanel() {
         disabled={!connectionLoaded}
         items={PRESET_OPTIONS}
       />
-      {showRuntimeStop && (
-        <ConfigFieldSelect
-          id="connection-runtime-stop"
-          label="运行时停止"
-          value={configData.runtime_stop}
-          onValueChange={(value) => {
-            updateConnectionConfigNow({ runtime_stop: value as MaaRuntimeStop })
-          }}
-          disabled={!connectionLoaded}
-          items={RUNTIME_STOP_OPTIONS}
-        />
+      {showRuntimeOptions && (
+        <>
+          <ConfigFieldSelect
+            id="connection-runtime-start"
+            label="运行时启动"
+            value={configData.runtime_start}
+            onValueChange={(value) => {
+              updateConnectionConfigNow({ runtime_start: value as MaaRuntimeStart })
+            }}
+            disabled={!connectionLoaded}
+            items={RUNTIME_START_OPTIONS}
+          />
+          <ConfigFieldSelect
+            id="connection-runtime-stop"
+            label="运行时停止"
+            value={configData.runtime_stop}
+            onValueChange={(value) => {
+              updateConnectionConfigNow({ runtime_stop: value as MaaRuntimeStop })
+            }}
+            disabled={!connectionLoaded}
+            items={RUNTIME_STOP_OPTIONS}
+          />
+        </>
       )}
       <ConfigFieldSelect
         id="connection-platform-config"

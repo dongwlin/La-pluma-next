@@ -88,27 +88,27 @@ func Load(opts ...Option) (Config, error) {
 		Host:         envOr("LA_PLUMA_HOST", "127.0.0.1"),
 		BasePath:     normalizeBasePath(envOr("LA_PLUMA_BASE_PATH", "")),
 		ClientType:   envOr("MAA_CLIENT_TYPE", "Official"),
-		ADBPath:      envOr("ADB_PATH", ""),
+		ADBPath:      absolutePathLike(envOr("ADB_PATH", "")),
 		ADBAddress:   envOr("ADB_ADDRESS", ""),
 		PRTSBaseURL:  envOr("LA_PLUMA_PRTS_BASE_URL", "https://prts.maa.plus"),
 		MAAConfigDir: envOr("MAA_CONFIG_DIR", ""),
 		MAADataDir:   envOr("MAA_DATA_DIR", ""),
 		MAAStateDir:  envOr("MAA_STATE_DIR", ""),
-		GameAssetDir: envOr("LA_PLUMA_GAME_ASSET_DIR", ""),
+		GameAssetDir: absolutePath(envOr("LA_PLUMA_GAME_ASSET_DIR", "")),
 		Legacy: LegacyPaths{
-			AgentRunStore:                os.Getenv("LA_PLUMA_AGENT_RUN_STORE"),
-			DropRecordsDir:               os.Getenv("LA_PLUMA_DROP_RECORDS_DIR"),
-			TrainingDataDir:              os.Getenv("LA_PLUMA_TRAINING_DATA_DIR"),
-			CopilotProgressStore:         os.Getenv("LA_PLUMA_COPILOT_PROGRESS_STORE"),
-			ActivityCopilotProgressStore: os.Getenv("LA_PLUMA_ACTIVITY_COPILOT_PROGRESS_STORE"),
-			MaaLockFile:                  os.Getenv("LA_PLUMA_MAA_LOCK_FILE"),
+			AgentRunStore:                absolutePath(os.Getenv("LA_PLUMA_AGENT_RUN_STORE")),
+			DropRecordsDir:               absolutePath(os.Getenv("LA_PLUMA_DROP_RECORDS_DIR")),
+			TrainingDataDir:              absolutePath(os.Getenv("LA_PLUMA_TRAINING_DATA_DIR")),
+			CopilotProgressStore:         absolutePath(os.Getenv("LA_PLUMA_COPILOT_PROGRESS_STORE")),
+			ActivityCopilotProgressStore: absolutePath(os.Getenv("LA_PLUMA_ACTIVITY_COPILOT_PROGRESS_STORE")),
+			MaaLockFile:                  absolutePath(os.Getenv("LA_PLUMA_MAA_LOCK_FILE")),
 		},
 		HTTPS: HTTPSConfig{
-			CertPath: os.Getenv("LA_PLUMA_HTTPS_CERT_PATH"),
-			KeyPath:  os.Getenv("LA_PLUMA_HTTPS_KEY_PATH"),
+			CertPath: absolutePath(os.Getenv("LA_PLUMA_HTTPS_CERT_PATH")),
+			KeyPath:  absolutePath(os.Getenv("LA_PLUMA_HTTPS_KEY_PATH")),
 		},
 		WebRTC: WebRTCConfig{
-			Dir:      os.Getenv("LA_PLUMA_WEBRTC_DIR"),
+			Dir:      absolutePath(os.Getenv("LA_PLUMA_WEBRTC_DIR")),
 			Username: envOr("LA_PLUMA_WEBRTC_USERNAME", "admin"),
 			Password: envOr("LA_PLUMA_WEBRTC_PASSWORD", "admin123"),
 			HostIP:   strings.TrimSpace(os.Getenv("LA_PLUMA_WEBRTC_HOST_IP")),
@@ -131,7 +131,7 @@ func Load(opts ...Option) (Config, error) {
 	}
 	if c.WebRTC.Dir == "" {
 		if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
-			c.WebRTC.Dir = filepath.Join(home, "ScrcpyOverWebRTC")
+			c.WebRTC.Dir = absolutePath(filepath.Join(home, "ScrcpyOverWebRTC"))
 		}
 	}
 	dataDir := envOr("LA_PLUMA_DATA_DIR", "data")
@@ -140,9 +140,11 @@ func Load(opts ...Option) (Config, error) {
 	}
 	c.DataDir = dataDir
 	c.MAAConfigDir = defaultMAAConfigDir(c)
-	c.CoreDir = strings.TrimSpace(os.Getenv("LA_PLUMA_CORE_DIR"))
+	c.MAADataDir = absolutePath(c.MAADataDir)
+	c.MAAStateDir = absolutePath(c.MAAStateDir)
+	c.CoreDir = absolutePath(os.Getenv("LA_PLUMA_CORE_DIR"))
 	c.CoreDirExplicit = c.CoreDir != ""
-	c.ResourceDir = strings.TrimSpace(os.Getenv("LA_PLUMA_RESOURCE_DIR"))
+	c.ResourceDir = absolutePath(os.Getenv("LA_PLUMA_RESOURCE_DIR"))
 	c.ResourceDirExplicit = c.ResourceDir != ""
 	if c.CoreDir == "" {
 		c.CoreDir = defaultMaaDataDir(c)
@@ -275,27 +277,27 @@ func parseTokensJSON(raw []byte) ([]Token, error) {
 
 func defaultMAAConfigDir(c Config) string {
 	if value := strings.TrimSpace(c.MAAConfigDir); value != "" {
-		return value
+		return absolutePath(value)
 	}
 	home, _ := os.UserHomeDir()
 	switch runtime.GOOS {
 	case "windows":
 		if appData := strings.TrimSpace(os.Getenv("APPDATA")); appData != "" {
-			return filepath.Join(appData, "maa")
+			return absolutePath(filepath.Join(appData, "maa"))
 		}
 		if strings.TrimSpace(home) != "" {
-			return filepath.Join(home, "AppData", "Roaming", "maa")
+			return absolutePath(filepath.Join(home, "AppData", "Roaming", "maa"))
 		}
 	case "darwin":
 		if strings.TrimSpace(home) != "" {
-			return filepath.Join(home, "Library", "Application Support", "com.loong.maa")
+			return absolutePath(filepath.Join(home, "Library", "Application Support", "com.loong.maa"))
 		}
 	default:
 		if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
-			return filepath.Join(xdg, "maa")
+			return absolutePath(filepath.Join(xdg, "maa"))
 		}
 		if strings.TrimSpace(home) != "" {
-			return filepath.Join(home, ".config", "maa")
+			return absolutePath(filepath.Join(home, ".config", "maa"))
 		}
 	}
 	return ""
@@ -303,30 +305,58 @@ func defaultMAAConfigDir(c Config) string {
 
 func defaultMaaDataDir(c Config) string {
 	if value := strings.TrimSpace(c.MAADataDir); value != "" {
-		return value
+		return absolutePath(value)
 	}
 	home, _ := os.UserHomeDir()
 	switch runtime.GOOS {
 	case "windows":
 		if local := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); local != "" {
-			return filepath.Join(local, "maa")
+			return absolutePath(filepath.Join(local, "maa"))
 		}
 		if strings.TrimSpace(home) != "" {
-			return filepath.Join(home, "AppData", "Local", "maa")
+			return absolutePath(filepath.Join(home, "AppData", "Local", "maa"))
 		}
 	case "darwin":
 		if strings.TrimSpace(home) != "" {
-			return filepath.Join(home, "Library", "Application Support", "com.loong.maa")
+			return absolutePath(filepath.Join(home, "Library", "Application Support", "com.loong.maa"))
 		}
 	default:
 		if xdg := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); xdg != "" {
-			return filepath.Join(xdg, "maa")
+			return absolutePath(filepath.Join(xdg, "maa"))
 		}
 		if strings.TrimSpace(home) != "" {
-			return filepath.Join(home, ".local", "share", "maa")
+			return absolutePath(filepath.Join(home, ".local", "share", "maa"))
 		}
 	}
 	return ""
+}
+
+func absolutePath(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return ""
+	}
+	if filepath.IsAbs(trimmed) {
+		return filepath.Clean(trimmed)
+	}
+	if abs, err := filepath.Abs(trimmed); err == nil {
+		return abs
+	}
+	return trimmed
+}
+
+func absolutePathLike(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" || filepath.IsAbs(trimmed) {
+		if trimmed == "" {
+			return ""
+		}
+		return filepath.Clean(trimmed)
+	}
+	if strings.ContainsAny(trimmed, `/\`) {
+		return absolutePath(trimmed)
+	}
+	return trimmed
 }
 
 func isLoopbackHost(host string) bool {

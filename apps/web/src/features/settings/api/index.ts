@@ -72,6 +72,9 @@ function mapConnectionToLegacy(value: unknown): Record<string, unknown> {
     runtime_stop: typeof connection.runtimeStop === 'string' && connection.runtimeStop
       ? connection.runtimeStop
       : 'never',
+    runtime_start: typeof connection.runtimeStart === 'string' && connection.runtimeStart
+      ? connection.runtimeStart
+      : 'auto',
     ...(typeof connection.clientType === 'string' ? { client_type: connection.clientType } : {}),
     ...(typeof connection.autoReconnect === 'boolean' ? { auto_reconnect: connection.autoReconnect } : {}),
   }
@@ -86,6 +89,7 @@ function mapConnectionToWire(legacy: Record<string, unknown>, current: Record<st
   if (typeof current.clientType === 'string') output.clientType = current.clientType
   if (typeof current.autoReconnect === 'boolean') output.autoReconnect = current.autoReconnect
   if (typeof current.runtimeStop === 'string') output.runtimeStop = current.runtimeStop
+  if (typeof current.runtimeStart === 'string') output.runtimeStart = current.runtimeStart
   if (typeof current.legacyPreset === 'string') output.legacyPreset = current.legacyPreset
   if (typeof legacy.adb_path === 'string') output.adbPath = legacy.adb_path
   if (typeof legacy.address === 'string') output.address = legacy.address
@@ -93,6 +97,7 @@ function mapConnectionToWire(legacy: Record<string, unknown>, current: Record<st
   if (typeof legacy.preset === 'string' && legacy.preset) output.preset = legacy.preset
   if (typeof legacy.auto_reconnect === 'boolean') output.autoReconnect = legacy.auto_reconnect
   if (typeof legacy.runtime_stop === 'string') output.runtimeStop = legacy.runtime_stop
+  if (typeof legacy.runtime_start === 'string') output.runtimeStart = legacy.runtime_start
   if (typeof legacy.client_type === 'string') output.clientType = legacy.client_type
   return output
 }

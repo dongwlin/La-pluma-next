@@ -95,6 +95,10 @@ type DeviceProbePort interface {
 	Discover(ctx context.Context, adbPath string) ([]DiscoveredDevice, error)
 }
 
+type ADBPathResolver interface {
+	ResolveADBPath(value string) (string, error)
+}
+
 type DeviceRuntimeRequest struct {
 	Preset     string
 	ClientType string

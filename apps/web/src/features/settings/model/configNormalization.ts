@@ -5,12 +5,14 @@ import { isRecord } from '@/shared/api'
 import {
   MAA_CONNECTION_PRESETS,
   MAA_RUNTIME_STOPS,
+  MAA_RUNTIME_STARTS,
   MAA_TOUCH_MODES,
   PREVIEW_MODES,
   type AutoUpdateConfig,
   type MaaConnectionConfig,
   type MaaConnectionPreset,
   type MaaInstanceOptions,
+  type MaaRuntimeStart,
   type MaaRuntimeStop,
   type MaaTouchMode,
   type OperatorIdentityDraft,
@@ -24,6 +26,7 @@ export const DEFAULT_CONNECTION_CONFIG: MaaConnectionConfig = {
   config: 'CompatMac',
   preset: 'ADB',
   runtime_stop: 'never',
+  runtime_start: 'auto',
   auto_reconnect: true,
 }
 
@@ -64,6 +67,10 @@ export const isMaaRuntimeStop = (value: unknown): value is MaaRuntimeStop => (
   typeof value === 'string' && (MAA_RUNTIME_STOPS as readonly string[]).includes(value)
 )
 
+export const isMaaRuntimeStart = (value: unknown): value is MaaRuntimeStart => (
+  typeof value === 'string' && (MAA_RUNTIME_STARTS as readonly string[]).includes(value)
+)
+
 export const isPreviewMode = (value: unknown): value is PreviewMode => (
   typeof value === 'string' && (PREVIEW_MODES as readonly string[]).includes(value)
 )
@@ -87,6 +94,9 @@ export const normalizeConnectionConfig = (value: unknown): MaaConnectionConfig |
     runtime_stop: isMaaRuntimeStop(value.runtime_stop)
       ? value.runtime_stop
       : DEFAULT_CONNECTION_CONFIG.runtime_stop,
+    runtime_start: isMaaRuntimeStart(value.runtime_start)
+      ? value.runtime_start
+      : DEFAULT_CONNECTION_CONFIG.runtime_start,
     auto_reconnect: typeof value.auto_reconnect === 'boolean'
       ? value.auto_reconnect
       : DEFAULT_CONNECTION_CONFIG.auto_reconnect,

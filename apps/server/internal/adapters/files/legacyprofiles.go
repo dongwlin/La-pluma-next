@@ -107,6 +107,17 @@ func (s *LegacyProfileSource) ReadCandidate(name string) (usecase.LegacyProfileR
 			result.Connection.AutoReconnect = &value
 		}
 	}
+	if text, ok := stringValue(connection["runtime_start"]); ok {
+		result.Connection.RuntimeStart = profile.NormalizeRuntimeStart(text)
+	} else if value, ok := connection["runtime_start"].(bool); ok {
+		result.Connection.RuntimeStart = profile.RuntimeStartManual
+		if value {
+			result.Connection.RuntimeStart = profile.RuntimeStartAuto
+		}
+	} else {
+		result.Connection.RuntimeStart = profile.RuntimeStartAuto
+	}
+	result.Connection.RuntimeStop = profile.NormalizeRuntimeStop(result.Connection.RuntimeStop)
 	if options, ok := document["instance_options"].(map[string]any); ok {
 		for key, value := range options {
 			if key == "touch_mode" {

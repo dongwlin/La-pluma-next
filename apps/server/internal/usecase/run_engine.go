@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/profile"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/run"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/clock"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/logging"
@@ -176,7 +177,13 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 				Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID, StepIndex: &stepIndex,
 				Msg: "device runtime prepare failed", Fields: stepLogFieldsForStep(snapshot, *step, nextIndex, map[string]any{"error": prepareErr.Error()}),
 			})
-			info := &run.ErrorInfo{Code: "execution.runtime_failed", Message: "设备运行时启动失败", Retryable: false}
+			code := "execution.runtime_failed"
+			message := "设备运行时启动失败"
+			if profile.RuntimePreset(connection.Preset) == "" || errors.Is(prepareErr, errADBPathUnavailable) {
+				code = "execution.connect_failed"
+				message = "ADB 可执行文件路径不可用"
+			}
+			info := &run.ErrorInfo{Code: code, Message: message, Retryable: false}
 			s.captureProjection(ctx, runID, snapshot, waiter, steps, nextIndex, run.StepFailed, info, clock.NowMillis(s.clock))
 			if !s.finishFailedStep(ctx, runID, snapshot, steps, nextIndex, info, "", clock.NowMillis(s.clock), startTimeOf(step)) {
 				return

@@ -204,7 +204,8 @@ func (s *ProfileService) Create(ctx context.Context, input ProfileCreateInput) (
 	}
 	connection := profile.Connection{
 		ADBPath: s.defaults.ADBPath, Address: s.defaults.Address, Config: s.defaults.Config,
-		ClientType: s.defaults.ClientType,
+		ClientType: s.defaults.ClientType, RuntimeStop: profile.RuntimeStopNever,
+		RuntimeStart: profile.RuntimeStartAuto,
 	}
 	if input.Connection != nil {
 		connection = connectionFromView(*input.Connection, s.defaults)

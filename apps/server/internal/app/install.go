@@ -118,7 +118,7 @@ func runResourceInstallCommand(ctx context.Context, args []string) error {
 	source := flags.String("source", "git", "资源源：git、local 或 mirrorchyan")
 	url := flags.String("url", "", "Git 资源源地址")
 	branch := flags.String("branch", "", "Git 分支")
-	localPath := flags.String("path", "", "本地资源源目录")
+	localPathFlag := flags.String("path", "", "本地资源源目录")
 	cdk := flags.String("cdk", "", "MirrorChyan CDK")
 	cdkEnv := flags.String("cdk-env", "", "从环境变量读取 MirrorChyan CDK 的变量名")
 	sha := flags.String("sha256", "", "资源树 SHA-256（可选）")
@@ -141,7 +141,13 @@ func runResourceInstallCommand(ctx context.Context, args []string) error {
 	if err := os.MkdirAll(target, 0o755); err != nil {
 		return errors.New("resource install: create directory failed")
 	}
-	sourceConfig := resourceSourceConfig(strings.TrimSpace(*source), strings.TrimSpace(*url), strings.TrimSpace(*branch), strings.TrimSpace(*localPath), strings.TrimSpace(*cdk), strings.TrimSpace(*cdkEnv))
+	localPath := strings.TrimSpace(*localPathFlag)
+	if localPath != "" {
+		if absolute, absErr := filepath.Abs(localPath); absErr == nil {
+			localPath = absolute
+		}
+	}
+	sourceConfig := resourceSourceConfig(strings.TrimSpace(*source), strings.TrimSpace(*url), strings.TrimSpace(*branch), localPath, strings.TrimSpace(*cdk), strings.TrimSpace(*cdkEnv))
 	port := maintenanceadapter.New(maintenanceadapter.Options{})
 	prepared, err := port.PrepareResource(ctx, sourceConfig, filepath.Dir(target), strings.TrimSpace(*sha), nil)
 	if err != nil {

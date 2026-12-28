@@ -84,6 +84,8 @@ func (s *ProfileService) ImportLegacy(ctx context.Context, profileName, displayN
 	if connection.ClientType == "" {
 		connection.ClientType = s.defaults.ClientType
 	}
+	connection.RuntimeStart = profile.NormalizeRuntimeStart(connection.RuntimeStart)
+	connection.RuntimeStop = profile.NormalizeRuntimeStop(connection.RuntimeStop)
 	options := record.InstanceOptions
 	if options == nil {
 		options = map[string]any{}

@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/profile"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -117,7 +118,7 @@ func (im *Importer) normalizeConnection(profileID string, raw map[string]any, do
 		}
 		known := map[string]struct{}{
 			"adb_path": {}, "address": {}, "config": {}, "preset": {}, "auto_reconnect": {},
-			"client_type": {}, "clientType": {},
+			"runtime_start": {}, "client_type": {}, "clientType": {},
 		}
 		for key, value := range migrated {
 			if _, ok := known[key]; !ok {
@@ -161,6 +162,15 @@ func (im *Importer) normalizeConnection(profileID string, raw map[string]any, do
 			case "auto_reconnect":
 				if b, ok := value.(bool); ok {
 					connection["auto_reconnect"] = b
+				}
+			case "runtime_start":
+				if text, ok := value.(string); ok && strings.TrimSpace(text) != "" {
+					connection["runtime_start"] = profile.NormalizeRuntimeStart(text)
+				} else if b, ok := value.(bool); ok {
+					connection["runtime_start"] = profile.RuntimeStartManual
+					if b {
+						connection["runtime_start"] = profile.RuntimeStartAuto
+					}
 				}
 			case "client_type", "clientType":
 				if text, ok := value.(string); ok && strings.TrimSpace(text) != "" {

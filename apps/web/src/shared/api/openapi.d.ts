@@ -1084,6 +1084,7 @@ export interface components {
             config?: string;
             legacyPreset?: string;
             preset?: string;
+            runtimeStart?: string;
             runtimeStop?: string;
         };
         CopilotDetailView: {
@@ -3513,7 +3514,9 @@ export interface operations {
     };
     "device-preview-get": {
         parameters: {
-            query?: never;
+            query?: {
+                profileId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

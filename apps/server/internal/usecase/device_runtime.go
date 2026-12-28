@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -38,6 +39,7 @@ func isGenericADBAddress(address string) bool {
 func resolvePresetConnection(conn profile.Connection, defaults profile.Connection) profile.Connection {
 	resolved := fillConnectionDefaults(conn, defaults)
 	resolved.RuntimeStop = profile.NormalizeRuntimeStop(resolved.RuntimeStop)
+	resolved.RuntimeStart = profile.NormalizeRuntimeStart(resolved.RuntimeStart)
 	switch profile.RuntimePreset(resolved.Preset) {
 	case profile.PresetWaydroid:
 		resolved.Config = "Waydroid"
@@ -65,6 +67,52 @@ func connectionDeviceKey(conn profile.Connection, defaults profile.Connection) s
 
 func (s *RunService) connectionDeviceKey(conn profile.Connection) string {
 	return connectionDeviceKey(conn, s.defaults)
+}
+
+func (s *DeviceService) runtimeAdapter() DeviceRuntimePort {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.runtime
+}
+
+func (s *DeviceService) ensureReconcileRuntime(ctx context.Context, conn profile.Connection, preset string) (profile.Connection, string, error) {
+	if preset == "" {
+		return conn, "", nil
+	}
+	status, ok := s.runtimeStatus(ctx, conn)
+	if !ok || !status.Running {
+		if profile.NormalizeRuntimeStart(conn.RuntimeStart) == profile.RuntimeStartAuto {
+			runtime := s.runtimeAdapter()
+			if runtime == nil {
+				return conn, "设备运行时适配器不可用", errors.New("device runtime adapter is unavailable")
+			}
+			prepared, err := runtime.Prepare(ctx, runtimeRequestFor(conn, s.defaults))
+			if err != nil {
+				detail := "设备运行时启动失败"
+				if preset == profile.PresetPlayCover {
+					detail = "PlayCover 运行时启动失败"
+				} else if preset == profile.PresetWaydroid {
+					detail = "Waydroid 运行时启动失败"
+				}
+				return conn, detail, err
+			}
+			status = prepared
+			ok = true
+		}
+	}
+	if preset == profile.PresetPlayCover {
+		if !ok || !status.Running {
+			return conn, "PlayCover 运行时未就绪", errors.New("PlayCover runtime is not ready")
+		}
+		if strings.TrimSpace(status.Address) != "" {
+			conn.Address = status.Address
+		}
+		return conn, "", nil
+	}
+	if preset == profile.PresetWaydroid && ok && status.Running && strings.TrimSpace(status.Address) != "" {
+		conn.Address = status.Address
+	}
+	return conn, "", nil
 }
 
 func (s *DeviceService) runtimeStatus(ctx context.Context, conn profile.Connection) (DeviceRuntimeStatus, bool) {
@@ -95,7 +143,34 @@ func (s *RunService) SetConnectionDefaults(defaults profile.Connection) {
 	s.defaults = defaults
 }
 
+func (s *RunService) resolveExecutionADBPath(value, preset string) (string, error) {
+	preset = profile.RuntimePreset(preset)
+	if preset == profile.PresetPlayCover {
+		return "", nil
+	}
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" && preset == profile.PresetWaydroid {
+		trimmed = "adb"
+	}
+	if trimmed == "" {
+		return "", fmt.Errorf("%w: adb path is required", errADBPathUnavailable)
+	}
+	if s.adb == nil {
+		return trimmed, nil
+	}
+	resolved, err := s.adb.ResolveADBPath(trimmed)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", errADBPathUnavailable, err)
+	}
+	return resolved, nil
+}
+
 func (s *RunService) prepareExecutionConnection(ctx context.Context, connection CoreConnection) (CoreConnection, error) {
+	adbPath, err := s.resolveExecutionADBPath(connection.ADBPath, connection.Preset)
+	if err != nil {
+		return connection, err
+	}
+	connection.ADBPath = adbPath
 	if profile.RuntimePreset(connection.Preset) == "" {
 		return connection, nil
 	}
@@ -113,9 +188,6 @@ func (s *RunService) prepareExecutionConnection(ctx context.Context, connection 
 	case profile.PresetWaydroid:
 		connection.Preset = profile.PresetWaydroid
 		connection.Config = "Waydroid"
-		if strings.TrimSpace(connection.ADBPath) == "" {
-			connection.ADBPath = "adb"
-		}
 		if strings.TrimSpace(status.Address) != "" {
 			connection.Address = status.Address
 		}

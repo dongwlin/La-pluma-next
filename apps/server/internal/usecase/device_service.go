@@ -46,6 +46,7 @@ type DeviceView struct {
 type DeviceService struct {
 	core      CorePort
 	probe     DeviceProbePort
+	resolver  ADBPathResolver
 	runtime   DeviceRuntimePort
 	profiles  ProfileRepository
 	clock     clock.Clock
@@ -72,8 +73,9 @@ type DeviceService struct {
 }
 
 func NewDeviceService(core CorePort, probe DeviceProbePort, profiles ProfileRepository, c clock.Clock, logger *slog.Logger, defaults profile.Connection) *DeviceService {
+	resolver, _ := probe.(ADBPathResolver)
 	return &DeviceService{
-		core: core, probe: probe, profiles: profiles, clock: c, logger: logger,
+		core: core, probe: probe, resolver: resolver, profiles: profiles, clock: c, logger: logger,
 		defaults: defaults, state: DeviceStateUnknown, coreState: core.State(),
 	}
 }
@@ -237,6 +239,31 @@ func fillConnectionDefaults(conn profile.Connection, defaults profile.Connection
 		conn.ClientType = "Official"
 	}
 	return conn
+}
+
+func (s *DeviceService) resolveADBConnection(conn profile.Connection) (profile.Connection, error) {
+	preset := profile.RuntimePreset(conn.Preset)
+	if preset == profile.PresetPlayCover {
+		conn.ADBPath = ""
+		return conn, nil
+	}
+	value := strings.TrimSpace(conn.ADBPath)
+	if value == "" && preset == profile.PresetWaydroid {
+		value = "adb"
+	}
+	if value == "" {
+		return conn, errors.New("adb path is required")
+	}
+	if s.resolver == nil {
+		conn.ADBPath = value
+		return conn, nil
+	}
+	resolved, err := s.resolver.ResolveADBPath(value)
+	if err != nil {
+		return conn, err
+	}
+	conn.ADBPath = resolved
+	return conn, nil
 }
 
 func coreConnectionFor(conn profile.Connection, options map[string]any) CoreConnection {

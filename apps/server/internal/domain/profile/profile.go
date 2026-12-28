@@ -13,6 +13,9 @@ const (
 	RuntimeStopNever       = "never"
 	RuntimeStopOnCloseDown = "onCloseDown"
 
+	RuntimeStartAuto   = "auto"
+	RuntimeStartManual = "manual"
+
 	PresetWaydroid  = "waydroid"
 	PresetPlayCover = "playcover"
 )
@@ -25,6 +28,7 @@ type Connection struct {
 	ClientType    string `json:"client_type,omitempty"`
 	AutoReconnect *bool  `json:"auto_reconnect,omitempty"`
 	RuntimeStop   string `json:"runtime_stop,omitempty"`
+	RuntimeStart  string `json:"runtime_start,omitempty"`
 	LegacyPreset  string `json:"legacyPreset,omitempty"`
 }
 
@@ -33,6 +37,15 @@ func NormalizeRuntimeStop(value string) string {
 		return RuntimeStopOnCloseDown
 	}
 	return RuntimeStopNever
+}
+
+func NormalizeRuntimeStart(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case RuntimeStartManual, "false", "0", "off":
+		return RuntimeStartManual
+	default:
+		return RuntimeStartAuto
+	}
 }
 
 func RuntimePreset(value string) string {
