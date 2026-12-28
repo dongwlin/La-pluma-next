@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"net/http"
-	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/config"
@@ -10,11 +9,6 @@ import (
 )
 
 func (a *API) registerOperations() error {
-	operations := []struct {
-		cfg operationConfig
-		run func() error
-	}{}
-	_ = operations
 	if err := registerOp(a, operationConfig{
 		OperationID: "version-get", Method: http.MethodGet, Path: "/api/version",
 		Summary: "获取构建与 API 版本", Role: "", Safety: "read", Idempotency: "none",
@@ -485,5 +479,3 @@ func (a *API) registerOperations() error {
 	}
 	return nil
 }
-
-var _ = reflect.TypeOf

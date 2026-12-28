@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 
-	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/usecase"
 )
 
@@ -55,5 +54,3 @@ func (a *API) handleTaskType(ctx context.Context, in *taskTypeInput) (*taskTypeO
 	}
 	return &taskTypeOutput{Body: info}, nil
 }
-
-var _ = fault.Validation

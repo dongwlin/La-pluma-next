@@ -3,8 +3,6 @@ package legacy
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -311,6 +309,3 @@ func itoaSimple(value int) string {
 	}
 	return string(buf[i:])
 }
-
-var _ = json.Marshal
-var _ = errors.New

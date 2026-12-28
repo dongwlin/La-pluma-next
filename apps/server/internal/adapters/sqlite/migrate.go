@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"time"
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/sqlite/legacy"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/adapters/sqlite/migrations"
@@ -178,9 +177,6 @@ func currentDBVersionWithClose(ctx context.Context, path string) (int64, error) 
 	defer db.Close()
 	return currentDBVersion(ctx, db)
 }
-
-var _ = errors.Is
-var _ = time.Now
 
 func restoreAfterFailure(dbExisted bool, backupDir, statePath string) {
 	_ = os.Remove(statePath + "-wal")

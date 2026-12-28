@@ -3,9 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 
-	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/usecase"
 )
 
@@ -201,6 +199,3 @@ func (a *API) handleProfileImport(ctx context.Context, in *profileImportInput) (
 	}
 	return &profileImportOutput{Location: "/api/profiles/" + view.ID, Body: view}, nil
 }
-
-var _ = http.StatusCreated
-var _ = fault.Internal

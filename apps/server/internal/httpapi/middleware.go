@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/config"
-	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/id"
 )
 
@@ -452,5 +451,3 @@ func rateLimitMiddleware(limit *rateLimiter) func(http.Handler) http.Handler {
 		})
 	}
 }
-
-var _ = fault.New
