@@ -4,14 +4,14 @@
 
 ## 页面与任务流
 
-- 页面由 `AutomationWorkspace` 组合任务流、任务编辑、设备画面、执行与计划卡；配置草稿经 `user-config` 单一通道保存到当前 profile 的 `taskFlow`（适配器编码为服务端 TaskFlow 形状，保存 `enabled`/`required`/`daysOfWeek`/`dailyOnce`）。
+- 页面由 `AutomationWorkspace` 组合任务流、任务编辑、设备画面、执行与计划卡；配置草稿经 `user-config` 单一通道保存到当前 profile 的 `taskFlow`（适配器编码为服务端 TaskFlow 形状，保存 `enabled`/`required`/`daysOfWeek`/`dailyOnce`）。`execution-profiles` wire 适配把 `Fight.params.stages` 原样保留为 `stage`/`times`/`smart`/`pinned`/`trainingOperators` 数组，不再把多关卡拆成独立任务或丢弃标记；旧 `baseID#N` 拆分条目读取时折叠为同一任务的 stages。
 - 任务类型：StartUp、CloseDown、Fight、Infrast、Recruit、Mall、Award、OperProgress、SwitchTheme、Copilot/SSSCopilot/ParadoxCopilot、Depot、OperBox、Roguelike、Reclamation，以及伪任务 `UserDataUpdate`（数据更新：OperBox/Depot 与 everyTime/daily/weekly）与 `DepotMaintain`（库存保持：按缺料动态展开 Fight）。任务目录、默认值、字段渲染与校验为纯模型；`required` 控制失败策略，周计划开关按周一至周日切换，`dailyOnce` 每日一次在服务端按游戏日跳过。
-- 排序只允许启用项拖拽（10px 激活阈值、指针取消/恢复、关闭游戏置底），不改不可见字段；任务流为空时编辑器保留空白行；删除/插入/改名经模型返回新数组才保存。Fight 关卡编辑支持置顶、普通关卡与智能养成关卡；智能养成从当前 profile 队列生成计划并插入 `smart` 行；次数留空=不限局数；公招时长失焦归一为 60–540 并取 10 倍数。
+- 排序只允许启用项拖拽（10px 激活阈值、指针取消/恢复、关闭游戏置底），不改不可见字段；任务流为空时编辑器保留空白行；删除/插入/改名经模型返回新数组才保存。Fight 关卡编辑支持置顶、普通关卡与智能养成关卡；智能养成从当前 profile 队列生成计划并插入 `smart` 行；次数留空=不限局数；公招时长失焦归一为 60–540 并取 10 倍数。计划/运行成功后的智能关卡动态刷新、队列自动同步与自动切换归[养成](training.md)。
 - 任务配置面板按字段类型渲染（文本/数字/开关/选择/干员/列表/排班文件/掉落目标/养成计划列表等），未知字段保留；`Infrast` `mode=10000` 通过 `GET/PUT /api/infrast/schedules/{name}` 选择/新建排班文件，文件名改动后须加载或新建才可保存；编辑器只映射房间三态（更换/保持/跳过），未建模字段原样保留。列表字段按逗号/顿号/分号/空白切分并校验；`Fight.drops` 解析 `物品ID=数量` 目标。
 
 ## 执行、定时与摘要
 
-- `useAutomationExecution` 提交当前任务流执行：通过 `execution-profiles` 的 `executeProfileTaskFlow` 把任务流保存到当前 profile，查找/创建匹配的单 profile 计划并执行计划 Run（服务端编译周计划/每日一次/伪任务）；manual/其他入口仍经 `submitRunSteps` 提交 Step 列表。提交使用稳定幂等键防重复；活动 Run 身份由 `task-execution` 控制器持有，页面刷新/隐藏只恢复观察，不把 HTTP 返回或页面卸载当终态。
+- `useAutomationExecution` 提交当前任务流执行：通过 `execution-profiles` 的 `executeProfileTaskFlow` 把任务流保存到当前 profile，查找/创建匹配的单 profile 计划并执行计划 Run（服务端编译周计划/每日一次/伪任务与 Fight 多关卡）；manual/其他入口仍经 `submitRunSteps` 提交 Step 列表。提交使用稳定幂等键防重复；活动 Run 身份由 `task-execution` 控制器持有，页面刷新/隐藏只恢复观察，不把 HTTP 返回或页面卸载当终态。
 - 计划卡显示 profile 对应的计划与定时（`GET /api/plans`、`PUT /api/plans/{id}/schedule`），活动状态来自 `GET /api/runs?state=active|terminal` 投影与 `task-execution` 快照；计划执行卡展示链 `profiles[]` 进度与终态 summary。调度触发与 cron 注册失败写 `lastError`，由计划/调度 API 读取；页面不直接注册 cron。
 - 执行结果卡按 Run 终态/step 结果生成 activities、errors、taskResults 与摘要；失败/跳过/停止分开计数，警告不当作失败；Run 终态是唯一完成信号。Run 终态成功/失败/中断由服务端按已启用通知渠道自动发送（停止不发送，计划链使用链摘要，终态去重一次），页面结果卡独立展示，不修改 Run 记录。
 - 通知配置页（`NotificationSettings`）读写 `/api/notifications`：渠道顺序固定 Feishu（`appId`/`appSecret`/`chatId` 或 `openId`/`msgType`/开关）在前、Telegram（`botToken`/`chatId`/开关）在后，保存完整配置并可对单渠道发送测试消息；未知扩展字段保留，凭据只存服务端且不日志回显。顶层与渠道开关同时启用时，Run 终态与计划链摘要自动发送通知；用户停止不发送，测试按钮仍可验证渠道配置。

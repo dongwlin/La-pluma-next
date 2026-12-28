@@ -49,7 +49,7 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 
 ## 日常任务与资源维护
 
-Go 服务端直接向长期存活的 MaaCore 会话追加任务，不使用 maa-cli 子进程；任务参数以 Core 参数（`type + params`）执行，不经过命令行字符串拼接。Fight 的 `medicine`/`stone` 默认 0，非零需显式 `allowResourceConsumption` 与 admin 权限。
+Go 服务端直接向长期存活的 MaaCore 会话追加任务，不使用 maa-cli 子进程；任务参数以 Core 参数（`type + params`）执行，不经过命令行字符串拼接。Fight 的 `medicine`/`stone` 默认 0，非零需显式 `allowResourceConsumption` 与 admin 权限。养成设置 `useMedicine`/`useStone` 在应用计划与智能关卡刷新时写入作战任务的 `medicine`/`stone`（含 0 值）；Fight `params.stages` 支持字符串或含 `stage`/`times`/`smart`/`pinned`/`trainingOperators` 的对象，计划编译按关卡展开为 Step 并保留标记。队列变更自动同步已绑定作战任务的智能关卡，`POST /api/training/sync` 可手动重试真实同步；计划/流程成功结束后按队列与 `autoSwitch` 刷新或推进目标。
 
 Core 与资源在线更新通过“配置 → 组件更新”或 API 触发维护 Job（`queued`→`downloading`→`verifying`→`extracting`→`switching`→`reloading`→`succeeded`/`failed`/`canceled`）；同一时刻只允许一个 Job，下载阶段可返回 `progressPercent`（0–100），手动检查更新不下载，取消仅在 `switching`/`reloading` 之前生效并保留旧 active 指针；成功后在进程内重载 Core/资源，失败保留旧 active 指针或进入 Core 不可用降级态。资源 Git 同步与 Core 下载使用服务端 `git` 与 HTTP 客户端，在容器内执行时需保证网络与目录可写。
 

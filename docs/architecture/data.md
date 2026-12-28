@@ -206,7 +206,7 @@ await queryClient.invalidateQueries({ queryKey: statisticsKeys.resource('drops')
 2. **写成功后失效**：失败保留旧缓存；部分成功的域只失效已确认资源并保留 pending 草稿。
 3. **跨域影响走领域端口**：识别、应用计划、资源更新由 `resource-invalidation` 协调，Query 层不加全局失效总线或页面间轮询。
 4. **失效失败不阻塞写入**：重取失败保留旧数据，页面需区分“旧数据 + 重取失败”和“从未加载”。
-5. **不写入部分快照**：只有权威完整资源才允许 `setQueryData`；唯一例外是养成队列命令在写入成功、写后刷新失败时写入的本地 fallback，必须带 `uncertain` 标记与已知 revision，下次权威读取清除（见[养成队列命令](../specs/domain/training.md#队列命令)）。
+5. **不写入部分快照**：只有权威完整资源才允许 `setQueryData`；唯一例外是养成队列命令在写入成功、写后刷新失败时写入的本地 fallback，必须带 `uncertain` 标记与已知 revision，下次权威读取清除（见[养成队列命令](../specs/domain/training.md#队列命令)）。计划应用返回的 `scheduleSync`/同步失败诊断由服务端真实状态决定，客户端不把 HTTP 成功当成已同步。
 
 ### 2.5 Activity 与重连
 
@@ -273,7 +273,7 @@ const resourceQueryOptions = (profileId: string) => queryOptions({
 | --- | --- | --- |
 | game-data | `GET /api/data/depot?profileId=`、`/operbox?profileId=`、`/operators` | 快照在无数据时适配为 `null` 或 `items`/`data` 对象；`allOpers`、`operTotal`、`recognition` 可选；目录为数组且全局，缺失/损坏时为空数组并回退 OperBox 快照或空态 |
 | statistics | `GET /api/data/drops?profileId=&from=&to=`、`/drops/stats?groupBy=&from=&to=&profileId=`、`/stages/open?profileId=` | 今日按开放关卡返回的 gameDate 查询；统计适配 `total` 四数值、`items`/`stages`、`dailyTrend`；开放关卡为 `open`/`closed` 数组 |
-| training | `GET /api/training/operators?status=&profileId=`、`/training/queue?profileId=` | 前者为 `operators` 数组与 `recognition`；后者为 `queue` 数组与 `revision`/`flowSync` |
+| training | `GET /api/training/operators?status=&profileId=`、`/training/queue?profileId=`、`POST /training/sync?profileId=` | 前者为 `operators` 数组与 `recognition`；队列为 `queue` 数组与 `revision`/`flowSync`（按绑定任务真实计算）；`sync` 返回同步结果并更新 `flowSync` |
 | automation | `GET /api/data/activity?profileId=`、`/api/runs?state=active|terminal` | 活动适配 `status`/`clientType`/`available`/`message`/`stages`/`failure`；调度执行投影由活动/终态 Run 派生 |
 | settings | `GET /api/version`、`/api/device`、`/api/maintenance/diagnostics`、`/api/config/maintenance`、`/api/profiles` | 版本/设备/诊断组合为版本与核心状态；连接与实例来自 active profile；资源源来自维护文档 |
 | logs | `GET /api/logs?limit=&runId=`、`/api/runs?limit=50` | 实时/历史均为 `{items,nextCursor}`；历史文件列表由 Run 列表合成，内容按 runId 读日志 |
@@ -348,9 +348,9 @@ publishResourceInvalidation({
 | 仓库识别成功并解析完成 | `depot`、`materials`、`training-queue`、`dashboard-snapshot` | statistics 识别命令 |
 | 干员识别成功并解析完成 | `operbox`、`catalog`、`materials`、`training-queue`、`dashboard-snapshot` | statistics 识别命令 |
 | 材料刷新成功 | `materials`、`training-queue`、`dashboard-snapshot` | statistics 材料命令 |
-| 队列增删/排序/撤销成功 | `training-queue`、`materials`、`training-plan`、`dashboard-snapshot`；任务流程确认 synced 时加 `automation-config`（不发布 `automation-schedule`） | 养成队列命令 |
+| 队列增删/排序/撤销成功 | `training-queue`、`materials`、`training-plan`、`dashboard-snapshot`；任务流程确认 synced 时加 `automation-config`（自动同步不改写计划定时，不发布 `automation-schedule`） | 养成队列命令 |
 | 养成设置保存成功 | `training-plan` | training 设置所有者 |
-| 应用养成计划成功 | `automation-config`、`automation-schedule`、`dashboard-snapshot` | training 计划所有者 |
+| 应用养成计划成功 | `automation-config`、`automation-schedule`、`dashboard-snapshot` | training 计划所有者（服务端返回 `scheduleSync` 并做计划定时对账） |
 | 资源/热更新成功 | `catalog`、`materials`、`training-plan`、`dashboard-snapshot` | settings 更新所有者 |
 | 切换当前执行配置成功 | `profile` | execution-profiles 命令（带 `cause:'profile-switch'` 与 `detail.profileId`） |
 
