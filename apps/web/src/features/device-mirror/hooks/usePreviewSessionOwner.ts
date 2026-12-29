@@ -77,6 +77,10 @@ export function usePreviewSessionOwner({
   useEffect(() => {
     if (transportStatus !== 'error' && transportStatus !== 'disconnected') return
     connectionActiveRef.current = false
+    if (hiddenStopTimerRef.current !== null) {
+      window.clearTimeout(hiddenStopTimerRef.current)
+      hiddenStopTimerRef.current = null
+    }
   }, [transportStatus])
 
   useEffect(() => {
@@ -116,6 +120,7 @@ export function usePreviewSessionOwner({
       controller.abort()
       clearTimeout(timeout)
       if (connectionActiveRef.current && isPageHidden()) {
+        if (hiddenStopTimerRef.current !== null) window.clearTimeout(hiddenStopTimerRef.current)
         hiddenStopTimerRef.current = window.setTimeout(() => {
           hiddenStopTimerRef.current = null
           release()

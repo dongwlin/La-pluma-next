@@ -11,7 +11,8 @@ export type WebRTCStatus = 'idle' | 'connecting' | 'connecting_webrtc' | 'connec
 const DEFAULT_SCRCPY_OPTIONS: PreviewScrcpyOptions = { maxFps: 30, maxSize: 1280, bitrate: 4000000 }
 const WEBRTC_MEDIA_TIMEOUT_MS = 20000
 const ICE_GATHERING_TIMEOUT_MS = 4000
-const INPUT_CHANNEL_BACKPRESSURE_BYTES = 64 * 1024
+const DISCONNECT_GRACE_MS = 4000
+const INPUT_CHANNEL_BACKPRESSURE_BYTES = 16 * 1024
 
 interface UseScrcpyWebRTCOptions {
   deviceId?: string
@@ -66,7 +67,7 @@ export function bindInputChannelReadiness(channel: RTCDataChannel, onChange: (re
   }
 }
 
-function waitForIceGathering(pc: RTCPeerConnection, signal: AbortSignal, timeoutMs: number) {
+function waitForLocalCandidate(pc: RTCPeerConnection, signal: AbortSignal, timeoutMs: number) {
   if (pc.iceGatheringState === 'complete') return Promise.resolve()
   return new Promise<void>(resolve => {
     let settled = false
@@ -74,14 +75,17 @@ function waitForIceGathering(pc: RTCPeerConnection, signal: AbortSignal, timeout
       if (settled) return
       settled = true
       window.clearTimeout(timer)
+      pc.removeEventListener('icecandidate', onCandidate)
       pc.removeEventListener('icegatheringstatechange', onStateChange)
       signal.removeEventListener('abort', finish)
       resolve()
     }
+    const onCandidate = () => finish()
     const onStateChange = () => {
       if (pc.iceGatheringState === 'complete') finish()
     }
     const timer = window.setTimeout(finish, timeoutMs)
+    pc.addEventListener('icecandidate', onCandidate)
     pc.addEventListener('icegatheringstatechange', onStateChange)
     signal.addEventListener('abort', finish, { once: true })
   })
@@ -114,6 +118,7 @@ export function useScrcpyWebRTC({
   const trackCleanupRef = useRef<(() => void)[]>([])
   const connectionGenerationRef = useRef(0)
   const connectionTimeoutRef = useRef<number | null>(null)
+  const disconnectTimeoutRef = useRef<number | null>(null)
   const sessionAbortControllerRef = useRef<AbortController | null>(null)
   const sessionIdRef = useRef<string | null>(null)
   const prevStatsRef = useRef<WebRTCStatsCounters | null>(null)
@@ -122,6 +127,10 @@ export function useScrcpyWebRTC({
     if (connectionTimeoutRef.current !== null) {
       window.clearTimeout(connectionTimeoutRef.current)
       connectionTimeoutRef.current = null
+    }
+    if (disconnectTimeoutRef.current !== null) {
+      window.clearTimeout(disconnectTimeoutRef.current)
+      disconnectTimeoutRef.current = null
     }
     sessionAbortControllerRef.current?.abort()
     sessionAbortControllerRef.current = null
@@ -187,8 +196,11 @@ export function useScrcpyWebRTC({
     const channel = pc.createDataChannel('input-channel')
     inputChannelRef.current = channel
     touchInput.setChannel(channel)
+    let channelOpened = false
     inputChannelCleanupRef.current = bindInputChannelReadiness(channel, ready => {
       if (connectionGenerationRef.current !== generation || pcRef.current !== pc || inputChannelRef.current !== channel) return
+      if (ready) channelOpened = true
+      else if (channelOpened) touchInput.reset()
       setChannelReady(ready)
     })
     const isCurrentConnection = () => connectionGenerationRef.current === generation && pcRef.current === pc
@@ -199,6 +211,10 @@ export function useScrcpyWebRTC({
       if (!peerConnected || !hasLiveVideo) return
       if (connectionTimeoutRef.current !== null) window.clearTimeout(connectionTimeoutRef.current)
       connectionTimeoutRef.current = null
+      if (disconnectTimeoutRef.current !== null) {
+        window.clearTimeout(disconnectTimeoutRef.current)
+        disconnectTimeoutRef.current = null
+      }
       setStatus('connected')
     }
 
@@ -240,8 +256,18 @@ export function useScrcpyWebRTC({
         finishConnection(generation, 'error', 'WebRTC connection failed')
         return
       }
-      if (pc.connectionState === 'closed' || pc.connectionState === 'disconnected') {
+      if (pc.connectionState === 'closed') {
         finishConnection(generation, 'disconnected', null)
+        return
+      }
+      if (pc.connectionState === 'disconnected') {
+        if (disconnectTimeoutRef.current === null) {
+          disconnectTimeoutRef.current = window.setTimeout(() => {
+            disconnectTimeoutRef.current = null
+            if (!isCurrentConnection() || pc.connectionState === 'connected') return
+            finishConnection(generation, 'disconnected', null)
+          }, DISCONNECT_GRACE_MS)
+        }
         return
       }
       markConnected()
@@ -286,7 +312,7 @@ export function useScrcpyWebRTC({
         if (!isCurrent()) return
         await pc.setLocalDescription(offer)
         if (!isCurrent()) return
-        await waitForIceGathering(pc, sessionAbort.signal, ICE_GATHERING_TIMEOUT_MS)
+        await waitForLocalCandidate(pc, sessionAbort.signal, ICE_GATHERING_TIMEOUT_MS)
         if (!isCurrent()) return
         if (sessionAbort.signal.aborted) throw new DOMException('Aborted', 'AbortError')
         const localSdp = pc.localDescription?.sdp || ''
@@ -330,6 +356,17 @@ export function useScrcpyWebRTC({
   const sendTouch = useCallback((action: number, clientX: number, clientY: number, id = 0, targetVideo?: HTMLVideoElement | null) => {
     return touchInput.sendTouch(action, clientX, clientY, id, targetVideo || videoRef.current)
   }, [touchInput, videoRef])
+
+  const requestKeyframe = useCallback(() => {
+    const channel = inputChannelRef.current
+    if (channel?.readyState !== 'open') return false
+    try {
+      channel.send(JSON.stringify({ type: 'request_keyframe' }))
+      return true
+    } catch {
+      return false
+    }
+  }, [])
 
   const sendCommand = useCallback((command: string) => {
     const keycode = command === 'input keyevent 3' ? 3
@@ -392,5 +429,5 @@ export function useScrcpyWebRTC({
 
   useEffect(() => disconnect, [disconnect])
 
-  return { status, error, stats, inputReady, mediaStream, connect, disconnect, sendTouch, sendCommand }
+  return { status, error, stats, inputReady, mediaStream, connect, disconnect, sendTouch, sendCommand, requestKeyframe }
 }

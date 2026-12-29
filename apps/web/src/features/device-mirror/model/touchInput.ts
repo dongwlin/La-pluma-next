@@ -10,7 +10,7 @@ interface Gesture {
   stopWatching: () => void
 }
 
-const BACKPRESSURE_BYTES = 64 * 1024
+const BACKPRESSURE_BYTES = 16 * 1024
 
 export function getRenderedVideoGeometry(
   containerWidth: number, containerHeight: number, videoWidth: number, videoHeight: number
@@ -59,7 +59,7 @@ export function createTouchInput() {
     gesture.ending = 3
     gesture.stopWatching()
     const sent = send(3, id, gesture)
-    if (sent) gestures.delete(id)
+    gestures.delete(id)
     return sent
   }
 

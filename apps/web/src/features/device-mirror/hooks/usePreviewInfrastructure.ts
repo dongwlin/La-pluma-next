@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { getErrorMessage } from '@/shared/api'
-import { createPreviewSession, getWebrtcStatus } from '../api'
+import { closePreviewSession, createPreviewSession, getWebrtcStatus } from '../api'
 import type { PreviewScrcpyOptions, PreviewSessionAnswer, WebrtcStatusData } from '../types'
 import { useAutomationAvailability } from '@/features/runtime-status'
 import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
@@ -95,6 +95,7 @@ export function usePreviewInfrastructure() {
       const result = await createPreviewSession(profileId, 'mumu-la-pluma', options, offerSdp, signal)
       if (!result.success || !result.data) throw new Error(getErrorMessage(result))
       if (!mountedRef.current || signal?.aborted || actionRevision !== actionRevisionRef.current) {
+        closePreviewSession(result.data.sessionId)
         throw new DOMException('Aborted', 'AbortError')
       }
       return result.data
