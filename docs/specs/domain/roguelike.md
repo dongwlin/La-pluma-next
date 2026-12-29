@@ -5,7 +5,7 @@
 ## 页面、配置与命令
 
 - 页面壳与工作区组合模式分段、主题、设置、进度面板与底部执行操作；配置草稿经 `user-config` 单一通道保存到当前 profile 的 `config/ui.roguelikeTasks`，页面不另建写队列。
-- `RoguelikeWorkspace` 持有当前模式与字段校验，提交前把主题、模式及当前生效高级字段构造成 Core `Roguelike`/`Reclamation` 参数（`buildRoguelikeDynamicTaskConfig`），不再走 maa-cli 命令行参数。主题/模式/字段合法性同时由前端校验与 Go `domain/task` 参数归一校验拒绝。
+- `RoguelikeWorkspace` 持有当前模式与字段校验，提交前把主题、模式及当前生效高级字段构造成 Core `Roguelike`/`Reclamation` 参数（`buildRoguelikeDynamicTaskConfig`），按 Core 字段下发。主题/模式/字段合法性同时由前端校验与 Go `domain/task` 参数归一校验拒绝。
 - 高级字段按主题与模式做可见性、默认值、整数范围和列表笔数校验：BlackFlow 的 `blackflow_strategy`、`blackflow_cultivation_target`、`blackflow_start_animals`（0–2 项，羽蛇最多一项）、`blackflow_start_rewards`（位掩码）、`blackflow_start_utopia` 与优先级、`find_playTime_target`（界园模式 20001 必填）、种子开局等；生息演算 `tools_to_craft` 在需要制作工具时显式填写，`increment_mode`/`num_craft_batches`/`clear_store` 按 Core 语义透传。
 - 执行由 `useRoguelikeExecution` 经 `task-execution` 控制器提交一条 `run_task` 的 `Roguelike`/`Reclamation` Step，profile 归属与停止目标走服务端 Run 身份；提交与活跃锁定期间禁用配置编辑。停止支持 `after-combat`（界面请求 `mode:"afterCombat"`），仅肉鸽/生息演算受理；等待状态由 Run `progress.stopIntent`/`pendingStop` 派生，等待中点击立即停止会覆盖意图。停止成功以 Run 进入 `stopping`/终态为确认，15 秒未确认解锁重试。
 

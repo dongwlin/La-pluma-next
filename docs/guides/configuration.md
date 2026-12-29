@@ -13,14 +13,14 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 | 状态 `MAA_STATE_DIR` | 同配置目录 | `$XDG_STATE_HOME/maa/`，缺省 `~/.local/state/maa/` | 同 Windows 数据目录 |
 
 - `LA_PLUMA_CORE_DIR` 指定 Core 动态库目录或文件；未设置时取 `MAA_DATA_DIR`；`LA_PLUMA_RESOURCE_DIR` 指定含 `resource/` 的资源根，未设置时跟随 Core 目录。在线更新使用 `<LA_PLUMA_DATA_DIR>/core-active.json` 与 `resource-active.json` 指向版本目录，显式环境变量作为无 active 指针时的回退。
-- 应用状态根目录 `LA_PLUMA_DATA_DIR` 默认相对当前工作目录的 `data/`（容器为 `/app/server/data`），包含 `state.db`、迁移备份/报告、日志、结果外置文件、配置、reference 文件与在线活动表缓存。运行期不再生成或写入 maa-cli `profiles/<uuid>.toml`；旧 TOML 仅作为迁移/导入的只读输入（显式删除 profile 且 `deleteData=true` 时清理该 profile 的旧 TOML）。
+- 应用状态根目录 `LA_PLUMA_DATA_DIR` 默认相对当前工作目录的 `data/`（容器为 `/app/server/data`），包含 `state.db`、迁移备份/报告、日志、结果外置文件、配置、reference 文件与在线活动表缓存。运行期不再生成或写入 `profiles/<uuid>.toml`；旧 TOML 仅作为迁移/导入的只读输入（显式删除 profile 且 `deleteData=true` 时清理该 profile 的旧 TOML）。
 - 参考数据（`materials.json`、`material-formulas.json`、`operator-materials.json`、`penguin-drop-data.json`）由部署侧放到 `LA_PLUMA_DATA_DIR`、其 `reference/` 或资源目录；镜像不内置、仓库不提供抓取脚本，缺失时养成与掉落相关页面为空或显示警告。活动表 `StageActivityV2.json` 无需部署侧准备：本地（数据目录、`reference/` 或资源目录）存在该文件时优先作为覆盖，否则服务端自动从 MAA 活动表 URL 拉取并缓存到 `<LA_PLUMA_DATA_DIR>/cache/StageActivityV2.json`；`LA_PLUMA_ACTIVITY_URL` 可覆盖在线来源地址，刷新失败时保留旧缓存并标记过期。
 - 图标与头像通过同源 `/game-assets/{kind}/{file}` 提供；显式 `LA_PLUMA_GAME_ASSET_DIR` 时读其 `item/`、`avatar/`（头像变体 `<id>_1.png`、`<id>_2.png`），否则读资源 `template/items` 与 `template/avatar`；两种来源都按资源 `gamedata/excel/item_table.json`（缺失或不可解析时回退 `item_index.json` 的 `icon`）双向解析 itemId 与 iconId 别名，未命中别名时仍按请求文件名直连。阿米娅升变形态 `char_1001_amiya2`、`char_1037_amiya3` 缺少独立头像文件时回退到 `char_002_amiya.png`，带 `_1`/`_2` 变体时保留变体后缀回退到对应 `char_002_amiya_1.png`/`char_002_amiya_2.png` 并最终回退基础头像；缺少变体文件时也可回退同 id 基础头像。`/game-assets` 声明同源资源策略。
 - 配置目录、Core/资源/资源资产/预览目录与 HTTPS 路径的相对值按服务端工作目录解析为绝对路径；`lpn-server core verify --dir/--resource`、`core install --dir` 与 `resource install --dir/--path` 的相对参数同样先归一为绝对路径。
 
 ## 执行配置与连接
 
-设置页按当前执行配置（profile）保存连接与实例选项到服务端 SQLite，不再读写 maa-cli TOML；旧 profile 可从“配置 → 连接”的导入候选入口显式导入为 UUID profile。
+设置页按当前执行配置（profile）保存连接与实例选项到服务端 SQLite，不再读写 TOML；旧 profile 可从“配置 → 连接”的导入候选入口显式导入为 UUID profile。
 
 | 配置 | 设置页 | 说明 |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 
 ## 日常任务与资源维护
 
-Go 服务端直接向长期存活的 MaaCore 会话追加任务，不使用 maa-cli 子进程；任务参数以 Core 参数（`type + params`）执行，不经过命令行字符串拼接。Fight 的 `medicine`/`stone` 默认 0，非零需显式 `allowResourceConsumption` 与 admin 权限。养成设置 `useMedicine`/`useStone` 在应用计划与智能关卡刷新时写入作战任务的 `medicine`/`stone`（含 0 值）；Fight `params.stages` 支持字符串或含 `stage`/`times`/`smart`/`pinned`/`trainingOperators` 的对象，计划编译按关卡展开为 Step 并保留标记。队列变更自动同步已绑定作战任务的智能关卡，`POST /api/training/sync` 可手动重试真实同步；计划/流程成功结束后按队列与 `autoSwitch` 刷新或推进目标。
+Go 服务端直接向长期存活的 MaaCore 会话追加任务；任务参数以 Core 参数（`type + params`）执行，不经过命令行字符串拼接。Fight 的 `medicine`/`stone` 默认 0，非零需显式 `allowResourceConsumption` 与 admin 权限。养成设置 `useMedicine`/`useStone` 在应用计划与智能关卡刷新时写入作战任务的 `medicine`/`stone`（含 0 值）；Fight `params.stages` 支持字符串或含 `stage`/`times`/`smart`/`pinned`/`trainingOperators` 的对象，计划编译按关卡展开为 Step 并保留标记。队列变更自动同步已绑定作战任务的智能关卡，`POST /api/training/sync` 可手动重试真实同步；计划/流程成功结束后按队列与 `autoSwitch` 刷新或推进目标。
 
 Core 与资源在线更新通过“配置 → 组件更新”或 API 触发维护 Job（`queued`→`downloading`→`verifying`→`extracting`→`switching`→`reloading`→`succeeded`/`failed`/`canceled`）；同一时刻只允许一个 Job，下载阶段可返回 `progressPercent`（0–100），手动检查更新不下载，取消仅在 `switching`/`reloading` 之前生效并保留旧 active 指针；成功后在进程内重载 Core/资源，失败保留旧 active 指针或进入 Core 不可用降级态。资源 Git 同步与 Core 下载使用服务端 `git` 与 HTTP 客户端，在容器内执行时需保证网络与目录可写。
 

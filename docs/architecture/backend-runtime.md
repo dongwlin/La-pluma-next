@@ -28,7 +28,7 @@
 - 表覆盖 `profiles`、`plans`、`plan_profiles`、`plan_schedules`、`runs`、`run_events`、`idempotency`、`settings`、`drop_records`、`recognition_snapshots`、`copilot_progress`；`profiles.active` 至多一行且至少一 profile 时恰好一行（迁移校验）。`runs` 状态变更、`revision` 与 `run_events.seq` 同源事务写入；`paused` 是服务端持久状态，关闭页面/断网不会自动完成或重启续跑。
 - `settings` 对外 namespace 固定 `ui`/`automation`/`notifications`/`preview`/`maintenance`，另存内部 `training`、`daily_task_marks`（写入后排除 API 直接访问）；`revision` 乐观并发，冲突返回 `config.revision_conflict`/`training.revision_conflict`。凭据（token/CDK/通知密钥等）只存设置文档，不进日志/诊断/错误体。
 - 大型 Run 结果超过 1 MiB 外置到 `<LA_PLUMA_DATA_DIR>/results/<runId>.json.gz`，`runs.result_ref` 记录相对路径/大小/SHA-256；不影响终态。日志写有界内存 ring（5000 行）与每 Run JSONL `<LA_PLUMA_DATA_DIR>/logs/<runId>.jsonl`（保留 7 天/500 MB），不写数据库大字段；`/api/logs?runId=` 读 JSONL，其余读 ring。
-- 文件系统必要对象：Copilot 导入文件、基建排班 `MAA_CONFIG_DIR/infrast/*.json`、参考数据、日志、结果外置文件与旧数据迁移输入；不生成 maa-cli profile TOML 与临时任务文件。账户数据路径经 profile 目录服务解析，不手拼路径。备份范围与回滚见[迁移手册](../guides/migration.md)。
+- 文件系统必要对象：Copilot 导入文件、基建排班 `MAA_CONFIG_DIR/infrast/*.json`、参考数据、日志、结果外置文件与旧数据迁移输入；不生成 profile TOML 与临时任务文件。账户数据路径经 profile 目录服务解析，不手拼路径。备份范围与回滚见[迁移手册](../guides/migration.md)。
 
 ## 健康、恢复与关闭
 

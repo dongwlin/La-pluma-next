@@ -34,7 +34,7 @@ La Pluma Next 是 [mps233/La-pluma](https://github.com/mps233/La-pluma) 的社�
 
 ## 容器镜像
 
-- 镜像地址：`ghcr.io/dongwlin/la-pluma-next`；镜像内为 `lpn-server` Go 二进制（内嵌前端）与 Debian slim 运行库/ADB/git，不包含 Node.js、maa-cli 或 MaaCore。
+- 镜像地址：`ghcr.io/dongwlin/la-pluma-next`；镜像内为 `lpn-server` Go 二进制（内嵌前端）与 Debian slim 运行库/ADB/git，不包含 MaaCore。
 - 首次发布后，在 GitHub Package settings 把镜像可见性设为 `Public`；私有镜像拉取前需要 `docker login ghcr.io`。
 - 支持 `linux/amd64` 与 `linux/arm64`。发布前本地/CI 构建根路径与 `VITE_BASE_PATH=/la-pluma-next/` 子路径变体，并运行 `node scripts/ci/smoke-image.mjs` 核对非 root 运行、探针、鉴权、静态资源/CSP、HTTPS、旧数据迁移、恢复模式与 crash-loop；容器 smoke 不替代真机矩阵。
 - 镜像发布与回滚：旧版本镜像 tag/digest 至少保留一个发布周期；升级流程与数据备份/回滚见[迁移、回滚与恢复](../guides/migration.md)。

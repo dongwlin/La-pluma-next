@@ -2,7 +2,7 @@
 
 ## Docker 部署
 
-推荐使用 GHCR 预构建镜像。镜像内包含静态编译的 Go 服务端（内嵌完整前端构建产物）、`adb`、`git`、`curl` 与 ca-certificates，运行镜像基于 Debian slim/glibc，不包含 Node.js、maa-cli 或 MaaCore；MaaCore 与游戏资源通过数据卷挂载或维护任务安装。
+推荐使用 GHCR 预构建镜像。镜像内包含静态编译的 Go 服务端（内嵌完整前端构建产物）、`adb`、`git`、`curl` 与 ca-certificates，运行镜像基于 Debian slim/glibc，不包含 MaaCore；MaaCore 与游戏资源通过数据卷挂载或维护任务安装。
 
 ```bash
 docker pull ghcr.io/dongwlin/la-pluma-next:latest
@@ -115,7 +115,7 @@ docker run --rm \
 | 旧数据重定向变量 | `LA_PLUMA_AGENT_RUN_STORE`、`LA_PLUMA_DROP_RECORDS_DIR`、`LA_PLUMA_TRAINING_DATA_DIR`、`LA_PLUMA_COPILOT_PROGRESS_STORE`、`LA_PLUMA_ACTIVITY_COPILOT_PROGRESS_STORE`、`LA_PLUMA_MAA_LOCK_FILE` | 旧数据根下默认文件 |
 | `PUID` / `PGID` | 入口脚本降权后的运行用户/组，须与宿主机挂载目录属主一致 | `1000` / `1000` |
 
-注意：`DOCKER_ENV`、`MAA_CLI_PATH`、`LA_PLUMA_MAINTENANCE_TIMEOUT_MS`、WebRTC 超时/归档变量等旧 Node/maa-cli 变量已删除；`MAA_CONFIG_DIR` / `MAA_DATA_DIR` / `MAA_STATE_DIR` 仍保留用于目录定位和旧数据迁移。
+注意：`DOCKER_ENV`、`LA_PLUMA_MAINTENANCE_TIMEOUT_MS`、WebRTC 超时/归档变量等旧变量已删除；`MAA_CONFIG_DIR` / `MAA_DATA_DIR` / `MAA_STATE_DIR` 仍保留用于目录定位和旧数据迁移。
 
 ### 存活、就绪与恢复模式
 
