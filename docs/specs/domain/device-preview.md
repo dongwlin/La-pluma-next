@@ -7,7 +7,7 @@
 - `PreviewSessionProvider` 位于页面 Activity 之外，是预览会话唯一所有者；`usePreviewSessionOwner` 管理 live transport/连接，`usePreviewSnapshotOwner` 管理 snapshot 轮询，`usePreviewInfrastructure` 提供状态与启动能力。页面通过 `DeviceMonitorLayout` 使用共享画面，切页只解除视频绑定并保留最后截留帧，不重建连接/轮询。
 - `preview-storage`（version 3）保存 `mode`、画质预设与自定义 fps/最长边/码率；默认模式 `snapshot`，服务端 `/config/preview` 的 `defaultMode` 与 `snapshotIntervalSeconds`（默认 10 秒）只在浏览器无本地 `preview-storage` 时应用；本地偏好优先并多标签刷新后收敛，保留旧版本迁移与 `preview-storage` key。
 - 文档隐藏时 live 已开始/建立中的连接保留最多 180 秒缓冲并在超时后释放，snapshot 轮询暂停、恢复可见立即重拍；等待启动会话返回时隐藏立即中止启动。组件卸载释放连接、计时器与轮询；预览动作不改变 Run 身份或设备任务。
-- 浏览器实时会话先创建只收视频的 `RTCPeerConnection` 与 `input-channel` data channel，等待本地 ICE 收集后把 offer 提交到同源 `POST /api/device/preview/sessions`，应用应答并等待媒体连接；断开或卸载时尽力 `DELETE /api/device/preview/sessions/{sessionId}`，服务端同时通过 WebRTC 断连超时回收。触控坐标直接按当前视频画面尺寸归一，不再依赖单独的 `device_info` 消息；`input-channel` 打开后即可触控与导航按键。
+- 浏览器实时会话先创建只收视频的 `RTCPeerConnection` 与 `input-channel` data channel，等待本地 ICE 收集后把 offer 提交到同源 `POST /api/device/preview/sessions`，应用应答并等待媒体连接；断开或卸载时尽力 `DELETE /api/device/preview/sessions/{sessionId}`，服务端同时通过 WebRTC 断连超时回收。触控坐标直接按当前视频画面尺寸归一，不再依赖单独的 `device_info` 消息；`input-channel` 打开后即可触控与导航按键；实时画面（含沉浸全屏）拦截浏览器右键菜单，鼠标右键按下映射为 Android 返回键（`KEYCODE_BACK`）。
 
 ## 状态模型
 

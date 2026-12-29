@@ -67,6 +67,10 @@ interface TrackedPointer {
   target: HTMLVideoElement
 }
 
+const preventContextMenu = (event: React.MouseEvent<HTMLElement>) => {
+  event.preventDefault()
+}
+
 export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewProps) {
   const {
     automationAvailable,
@@ -141,6 +145,11 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
   }, [])
 
   const onPointerDown = (event: React.PointerEvent<HTMLVideoElement>) => {
+    if (event.pointerType === 'mouse' && event.button === 2) {
+      event.preventDefault()
+      if (automationAvailable && webrtc.inputReady) sendDeviceCommand('input keyevent 4')
+      return
+    }
     if (!automationAvailable || !webrtc.inputReady) return
     const pointer = { clientX: event.clientX, clientY: event.clientY, target: event.currentTarget }
     if (!webrtc.sendTouch(0, pointer.clientX, pointer.clientY, event.pointerId, pointer.target)) return
@@ -315,6 +324,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
           status.hasFrame ? 'is-connected bg-black' : 'is-empty ring-1 ring-inset ring-border',
         )}
         aria-busy={previewBusy}
+        onContextMenu={preventContextMenu}
       >
           <video
             ref={videoRef}
@@ -416,6 +426,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
         aria-modal="true"
         showCloseButton={false}
         finalFocus={previousFocusRef}
+        onContextMenu={preventContextMenu}
         className="fixed top-0 right-0 bottom-0 left-0 z-(--layout-z-immersive) flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col items-center justify-center gap-2 rounded-none bg-black p-0 text-white outline-hidden landscape:flex-row sm:max-w-none"
         style={{
           animation: 'none',
