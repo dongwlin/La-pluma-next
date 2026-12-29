@@ -6,7 +6,7 @@
 
 - 页面由 `AutomationWorkspace` 组合任务流、任务编辑、设备画面、执行与计划卡；配置草稿经 `user-config` 单一通道保存到当前 profile 的 `taskFlow`（适配器编码为服务端 TaskFlow 形状，保存 `enabled`/`required`/`daysOfWeek`/`dailyOnce`）。`execution-profiles` wire 适配把 `Fight.params.stages` 原样保留为 `stage`/`times`/`smart`/`pinned`/`trainingOperators` 数组，不再把多关卡拆成独立任务或丢弃标记；旧 `baseID#N` 拆分条目读取时折叠为同一任务的 stages。
 - 任务类型：StartUp、CloseDown、Fight、Infrast、Recruit、Mall、Award、OperProgress、SwitchTheme、Copilot/SSSCopilot/ParadoxCopilot、Depot、OperBox、Roguelike、Reclamation，以及伪任务 `UserDataUpdate`（数据更新：OperBox/Depot 与 everyTime/daily/weekly）与 `DepotMaintain`（库存保持：按缺料动态展开 Fight）。任务目录、默认值、字段渲染与校验为纯模型；`required` 控制失败策略，周计划开关按周一至周日切换，`dailyOnce` 每日一次在服务端按游戏日跳过。
-- 排序只允许启用项拖拽（10px 激活阈值、指针取消/恢复、关闭游戏置底），不改不可见字段；任务流为空时编辑器保留空白行；删除/插入/改名经模型返回新数组才保存。同类型任务可添加多条并逐个重命名，名称空值（含纯空白）回退任务类型默认名，流程行、编辑器标题与提交步骤名使用解析后的名称。Fight 关卡编辑支持置顶、普通关卡与智能养成关卡；智能养成从当前 profile 队列生成计划并插入 `smart` 行；次数留空=不限局数；公招时长失焦归一为 60–540 并取 10 倍数。计划/运行成功后的智能关卡动态刷新、队列自动同步与自动切换归[养成](training.md)。
+- 排序只允许启用项拖拽（10px 激活阈值、指针取消/恢复、关闭游戏置底），不改不可见字段；任务流为空时编辑器保留空白行；删除/插入/改名经模型返回新数组才保存。同类型任务可添加多条并逐个重命名，名称空值（含纯空白）回退任务类型默认名，流程行、编辑器内任务名称输入与提交步骤名使用解析后的名称，任务配置面板标题固定为“任务配置”。Fight 关卡编辑支持置顶、普通关卡与智能养成关卡；智能养成从当前 profile 队列生成计划并插入 `smart` 行；次数留空=不限局数；公招时长失焦归一为 60–540 并取 10 倍数。计划/运行成功后的智能关卡动态刷新、队列自动同步与自动切换归[养成](training.md)。
 - 任务配置面板按字段类型渲染（文本/数字/开关/选择/干员/列表/排班文件/掉落目标/养成计划列表等），未知字段保留；`Infrast` `mode=10000` 通过 `GET/PUT /api/infrast/schedules/{name}` 选择/新建排班文件，文件名改动后须加载或新建才可保存；编辑器只映射房间三态（更换/保持/跳过），未建模字段原样保留。列表字段按逗号/顿号/分号/空白切分并校验；`Fight.drops` 解析 `物品ID=数量` 目标。
 
 ## 执行、定时与摘要

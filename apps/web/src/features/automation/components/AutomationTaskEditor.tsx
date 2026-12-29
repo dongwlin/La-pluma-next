@@ -47,9 +47,7 @@ export default function AutomationTaskEditor({
     <div ref={containerRef} id="automation-task-editor" className="automation-editor-column" tabIndex={-1} data-monitor-area="editor">
       <Card className="automation-editor-panel gap-0 p-0!">
         <div className="automation-editor-heading">
-          <h3 className="min-w-0 truncate">
-            <span>{task ? taskDisplayName : '任务配置'}</span>
-          </h3>
+          <h3><span>任务配置</span></h3>
         </div>
         {!task ? (
           <EmptyState
