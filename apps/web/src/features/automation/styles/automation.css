@@ -196,7 +196,7 @@
     transition: background 160ms ease;
   }
 
-  .automation-sequence-item:not(.is-selected, .is-current, .is-checked):hover::before {
+  .automation-sequence-item:not(.is-selected, .is-checked):hover::before {
     background: color-mix(in srgb, var(--foreground) 4%, transparent);
   }
 
@@ -215,10 +215,6 @@
 
   .automation-sequence-item.is-current:not(.is-selected) {
     color: var(--foreground);
-  }
-
-  .automation-sequence-item.is-current:not(.is-selected)::before {
-    background: color-mix(in srgb, var(--primary) 7%, transparent);
   }
 
   .automation-sequence-item.is-completed {
