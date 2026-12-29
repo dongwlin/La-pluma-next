@@ -45,9 +45,10 @@ export function usePreviewSessionOwner({
     () => buildScrcpyOptions({ quality, customFps, customMaxSize, customBitrateMbps }),
     [quality, customFps, customMaxSize, customBitrateMbps],
   )
+  const sessionProfileId = options.profileId ?? profileId ?? ''
   const transport = useScrcpyWebRTC({
     ...options,
-    profileId: options.profileId ?? profileId ?? '',
+    profileId: sessionProfileId,
     scrcpyOptions,
     statsEnabled,
     startSession: startInfrastructure,
@@ -129,7 +130,7 @@ export function usePreviewSessionOwner({
       }
       release()
     }
-  }, [mode, visible, automationAvailable, infrastructureBusy, attempt, options.deviceId])
+  }, [mode, visible, automationAvailable, infrastructureBusy, attempt, options.deviceId, sessionProfileId])
 
   useEffect(() => () => {
     if (hiddenStopTimerRef.current !== null) window.clearTimeout(hiddenStopTimerRef.current)

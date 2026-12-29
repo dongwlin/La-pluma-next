@@ -4,11 +4,11 @@ import { closePreviewSession, createPreviewSession } from '../api'
 import { createTouchInput } from '../model/touchInput'
 export { getRenderedVideoGeometry, isPointInsideRenderedVideo, isTouchMoveBackpressured } from '../model/touchInput'
 import { sampleWebRTCStats, type WebRTCStatsCounters, type WebRTCStatsMetrics } from '../model/webrtcStats'
+import { DEFAULT_PREVIEW_DEVICE_ID, DEFAULT_SCRCPY_OPTIONS } from '../constants'
 import type { PreviewScrcpyOptions, PreviewSessionAnswer } from '../types'
 
 export type WebRTCStatus = 'idle' | 'connecting' | 'connecting_webrtc' | 'connected' | 'disconnected' | 'error'
 
-const DEFAULT_SCRCPY_OPTIONS: PreviewScrcpyOptions = { maxFps: 30, maxSize: 1280, bitrate: 4000000 }
 const WEBRTC_MEDIA_TIMEOUT_MS = 20000
 const ICE_GATHERING_TIMEOUT_MS = 4000
 const DISCONNECT_GRACE_MS = 4000
@@ -105,7 +105,7 @@ function waitForLocalCandidate(pc: RTCPeerConnection, signal: AbortSignal, timeo
 }
 
 export function useScrcpyWebRTC({
-  deviceId = 'mumu-la-pluma',
+  deviceId = DEFAULT_PREVIEW_DEVICE_ID,
   profileId = '',
   videoRef,
   scrcpyOptions = DEFAULT_SCRCPY_OPTIONS,
@@ -339,7 +339,7 @@ export function useScrcpyWebRTC({
         if (sessionAbort.signal.aborted) throw new DOMException('Aborted', 'AbortError')
         const localSdp = pc.localDescription?.sdp || ''
         if (!localSdp) throw new Error('无法生成 WebRTC offer')
-        const options = { ...DEFAULT_SCRCPY_OPTIONS, ...scrcpyOptionsRef.current }
+        const options = scrcpyOptionsRef.current
         let answer: PreviewSessionAnswer
         if (startSession) {
           answer = await startSession(localSdp, options, sessionAbort.signal)

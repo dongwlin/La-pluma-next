@@ -11,6 +11,13 @@ import (
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
 )
 
+const (
+	defaultPreviewDeviceID = "mumu-la-pluma"
+	defaultPreviewMaxFPS   = 30
+	defaultPreviewMaxSize  = 1280
+	defaultPreviewBitrate  = 4000000
+)
+
 type PreviewLiveState struct {
 	ServerRunning bool           `json:"serverRunning"`
 	Devices       []string       `json:"devices"`
@@ -378,19 +385,19 @@ func (s *PreviewService) Status(ctx context.Context, profileIDs ...string) Previ
 
 func normalizePreviewScrcpyOptions(options PreviewScrcpyOptions) (PreviewScrcpyOptions, *fault.Error) {
 	if options.MaxFPS == 0 {
-		options.MaxFPS = 30
+		options.MaxFPS = defaultPreviewMaxFPS
 	} else if options.MaxFPS < 1 || options.MaxFPS > 240 {
 		return PreviewScrcpyOptions{}, fault.Validation("/scrcpyOptions/maxFps", "validation.invalid_argument", "maxFps 必须是 1 至 240 的整数")
 	}
 	if options.MaxSize == 0 {
-		options.MaxSize = 1280
+		options.MaxSize = defaultPreviewMaxSize
 	} else if options.MaxSize < 64 || options.MaxSize > 4096 {
 		return PreviewScrcpyOptions{}, fault.Validation("/scrcpyOptions/maxSize", "validation.invalid_argument", "maxSize 必须是 64 至 4096 的整数")
 	} else {
 		options.MaxSize &^= 7
 	}
 	if options.Bitrate == 0 {
-		options.Bitrate = 4000000
+		options.Bitrate = defaultPreviewBitrate
 	} else if options.Bitrate < 100000 || options.Bitrate > 64000000 {
 		return PreviewScrcpyOptions{}, fault.Validation("/scrcpyOptions/bitrate", "validation.invalid_argument", "bitrate 必须在 100000 至 64000000 之间")
 	}
@@ -405,7 +412,7 @@ func (s *PreviewService) OpenSession(
 	}
 	trimmedDevice := strings.TrimSpace(deviceID)
 	if trimmedDevice == "" {
-		trimmedDevice = "mumu-la-pluma"
+		trimmedDevice = defaultPreviewDeviceID
 	}
 	if len(trimmedDevice) > 256 {
 		return PreviewSessionAnswer{}, fault.Validation("/deviceId", "validation.invalid_argument", "deviceId 不能超过 256 字符")

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { getErrorMessage } from '@/shared/api'
 import { closePreviewSession, createPreviewSession, getWebrtcStatus } from '../api'
+import { DEFAULT_PREVIEW_DEVICE_ID } from '../constants'
 import type { PreviewScrcpyOptions, PreviewSessionAnswer, WebrtcStatusData } from '../types'
 import { useAutomationAvailability } from '@/features/runtime-status'
 import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
@@ -92,12 +93,13 @@ export function usePreviewInfrastructure() {
     setWebrtcLoading('preview')
     setWebrtcActionError(null)
     try {
-      const result = await createPreviewSession(profileId, 'mumu-la-pluma', options, offerSdp, signal)
+      const result = await createPreviewSession(profileId, DEFAULT_PREVIEW_DEVICE_ID, options, offerSdp, signal)
       if (!result.success || !result.data) throw new Error(getErrorMessage(result))
       if (!mountedRef.current || signal?.aborted || actionRevision !== actionRevisionRef.current) {
         closePreviewSession(result.data.sessionId)
         throw new DOMException('Aborted', 'AbortError')
       }
+      void refreshWebrtcStatus()
       return result.data
     } catch (error) {
       if (!mountedRef.current || signal?.aborted || actionRevision !== actionRevisionRef.current) throw error
@@ -109,7 +111,7 @@ export function usePreviewInfrastructure() {
         if (mountedRef.current) setWebrtcLoading(null)
       }
     }
-  }, [automationAvailable, profileId, unavailableMessage])
+  }, [automationAvailable, profileId, refreshWebrtcStatus, unavailableMessage])
 
   return {
     start: startPreviewSession,

@@ -250,6 +250,10 @@ func (s *previewSession) handleInputMessage(data []byte) {
 	}
 }
 
+func isPositiveFinite(value float64) bool {
+	return value > 0 && !math.IsInf(value, 0)
+}
+
 func (s *previewSession) handleTouchInput(data []byte) {
 	var message struct {
 		ID     int64   `json:"id"`
@@ -270,7 +274,7 @@ func (s *previewSession) handleTouchInput(data []byte) {
 	}
 	width, height := s.videoSize()
 	x, y := message.X, message.Y
-	if message.W > 0 && message.H > 0 && !math.IsNaN(message.W) && !math.IsInf(message.W, 0) && !math.IsNaN(message.H) && !math.IsInf(message.H, 0) &&
+	if isPositiveFinite(message.W) && isPositiveFinite(message.H) &&
 		(math.Abs(message.W-float64(width)) > 0.5 || math.Abs(message.H-float64(height)) > 0.5) {
 		x = x * float64(width) / message.W
 		y = y * float64(height) / message.H

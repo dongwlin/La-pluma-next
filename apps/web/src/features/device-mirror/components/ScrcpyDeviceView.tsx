@@ -351,7 +351,6 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
           status.hasFrame ? 'is-connected bg-black' : 'is-empty ring-1 ring-inset ring-border',
         )}
         aria-busy={previewBusy}
-        onContextMenu={preventContextMenu}
       >
           <video
             ref={videoRef}
@@ -362,6 +361,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
             aria-disabled={!webrtc.inputReady}
             className="w-full h-full object-contain touch-none select-none"
             onPointerDown={onPointerDown}
+            onContextMenu={preventContextMenu}
             onPointerMove={onPointerMove}
             onPointerUp={(event) => finishPointer(event)}
             onPointerCancel={(event) => finishPointer(event, true)}
@@ -453,7 +453,6 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
         aria-modal="true"
         showCloseButton={false}
         finalFocus={previousFocusRef}
-        onContextMenu={preventContextMenu}
         className="fixed top-0 right-0 bottom-0 left-0 z-(--layout-z-immersive) flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col items-center justify-center gap-2 rounded-none bg-black p-0 text-white outline-hidden landscape:flex-row sm:max-w-none"
         style={{
           animation: 'none',
@@ -474,6 +473,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
             aria-disabled={!webrtc.inputReady}
             className="h-full w-full object-contain touch-none select-none"
             onPointerDown={onPointerDown}
+            onContextMenu={preventContextMenu}
             onPointerMove={onPointerMove}
             onPointerUp={(event) => finishPointer(event)}
             onPointerCancel={(event) => finishPointer(event, true)}

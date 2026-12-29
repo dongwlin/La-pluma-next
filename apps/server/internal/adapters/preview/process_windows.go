@@ -18,7 +18,7 @@ func terminateProcessGroup(cmd *exec.Cmd, done <-chan struct{}) {
 		select {
 		case <-done:
 			return
-		case <-time.After(processKillGrace):
+		case <-time.After(scrcpyProcessKillGrace):
 		}
 		_ = cmd.Process.Kill()
 		select {

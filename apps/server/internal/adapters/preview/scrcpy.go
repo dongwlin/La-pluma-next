@@ -28,7 +28,6 @@ const (
 	serverConnectWait = 10 * time.Second
 	streamHeaderWait  = 10 * time.Second
 	dummyByteTimeout  = 500 * time.Millisecond
-	processKillGrace  = scrcpyProcessKillGrace
 	codecIDH264       = 0x68323634
 )
 
@@ -46,7 +45,7 @@ func (b *tailBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.data = append(b.data, p...)
-	if len(b.data) > b.max {
+	if len(b.data) > 2*b.max {
 		b.data = append([]byte(nil), b.data[len(b.data)-b.max:]...)
 	}
 	return len(p), nil

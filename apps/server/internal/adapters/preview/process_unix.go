@@ -34,7 +34,7 @@ func terminateProcessGroup(cmd *exec.Cmd, done <-chan struct{}) {
 		case <-done:
 			signalGroup(syscall.SIGKILL)
 			return
-		case <-time.After(processKillGrace):
+		case <-time.After(scrcpyProcessKillGrace):
 		}
 	}
 	signalGroup(syscall.SIGKILL)
