@@ -34,6 +34,7 @@ import {
   migrateLegacyFlowCheckpoint,
   type LegacyFlowCheckpointStorage,
 } from '../model/flowCheckpoint'
+import { resolveTaskFlowName } from '../model/taskFlowCommands'
 
 export const AUTOMATION_EXECUTION_SCOPE = 'automation'
 
@@ -79,7 +80,7 @@ interface UseAutomationExecutionOptions {
 function cleanFlow(flow: TaskFlowItem[]): TaskFlowWireItem[] {
   return flow.map(task => ({
     id: task.id,
-    name: task.name,
+    name: resolveTaskFlowName(task),
     commandId: task.commandId,
     taskType: task.taskType,
     params: task.params,

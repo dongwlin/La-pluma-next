@@ -32,7 +32,9 @@ import {
 import {
   addTaskToFlow as appendTaskToFlow,
   findTaskFlowValidationFailure,
+  normalizeTaskFlowName,
   removeTaskFlowItem,
+  resolveTaskFlowName,
   toggleTaskFlowItemEnabled,
   updateTaskFlowParams,
 } from '../model/taskFlowCommands'
@@ -139,6 +141,7 @@ export default function AutomationWorkspace() {
       const originalTask = AVAILABLE_TASKS.find(task => task.id === item.commandId || task.id === commandId)
       return [{
         ...item,
+        name: resolveTaskFlowName(item),
         paramFields: originalTask?.paramFields ?? [],
       }]
     })
@@ -193,7 +196,7 @@ export default function AutomationWorkspace() {
     items: taskFlow,
     disabled: isFlowEditingLocked,
     onCommit: commitTaskFlowOrder,
-    describeItem: task => task.name,
+    describeItem: task => resolveTaskFlowName(task),
   })
   const displayedTaskFlow = sorting.displayedItems
 
@@ -262,7 +265,7 @@ export default function AutomationWorkspace() {
     }
     const removedDisplayTask = taskFlow[index]
     if (removedDisplayTask) {
-      notify(`已删除“${removedDisplayTask.name}”`, 'info', { id: AUTOMATION_DELETED_TASK_NOTICE_ID })
+      notify(`已删除“${resolveTaskFlowName(removedDisplayTask)}”`, 'info', { id: AUTOMATION_DELETED_TASK_NOTICE_ID })
     }
     updateConfig({ ...current, taskFlow: newFlow })
   }
@@ -338,7 +341,7 @@ export default function AutomationWorkspace() {
 
   const updateTaskMeta = (
     index: number,
-    patch: { daysOfWeek?: number[]; dailyOnce?: boolean; required?: boolean },
+    patch: { name?: string; daysOfWeek?: number[]; dailyOnce?: boolean; required?: boolean },
   ) => {
     if (isFlowEditingLocked) return
     const current = currentDraft()
@@ -348,6 +351,7 @@ export default function AutomationWorkspace() {
       taskFlow: current.taskFlow.map((task, taskIndex) => {
         if (taskIndex !== index) return task
         const next = { ...task, ...patch }
+        if ('name' in patch) next.name = normalizeTaskFlowName(task, patch.name)
         if ('daysOfWeek' in patch && patch.daysOfWeek === undefined) delete next.daysOfWeek
         if ('required' in patch && patch.required === undefined) delete next.required
         if ('dailyOnce' in patch && patch.dailyOnce !== true) delete next.dailyOnce

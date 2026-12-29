@@ -12,7 +12,7 @@ export type FlowTaskExecutionState = TaskExecutionState | 'idle'
 /** `taskResultsFromSummary` 需要的摘要形状；完整摘要与流程投影都满足。 */
 export interface FlowSummaryInput {
   taskResults?: TaskExecutionResult[]
-  actions?: Array<{ task: string; status: 'success' | 'failed' | 'skipped' }>
+  actions?: Array<{ task: string; taskId?: string; status: 'success' | 'failed' | 'skipped' }>
   errors?: Array<string | { task: string; error: string }>
 }
 

@@ -19,6 +19,7 @@ import { findAutomationTaskDefaults } from './automationTaskDefaults'
 import { placeClosedownLast } from './taskFlowSort'
 import { normalizeInfrastTaskParams } from './infrastScheduleEditing'
 import { normalizeStageTimes } from './stageEditing'
+import { normalizeTaskFlowName } from './taskFlowCommands'
 
 export const LEGACY_AUTOMATION_TASK_FLOW_KEY = 'maa-task-flow'
 export const LEGACY_AUTOMATION_SCHEDULE_KEY = 'maa-schedule'
@@ -175,9 +176,10 @@ function normalizeTaskFlowItem(item: Record<string, unknown>): AutomationTaskFlo
     ...migrated,
     commandId,
     enabled: typeof item.enabled === 'boolean' ? item.enabled : true,
-    name: typeof item.name === 'string' && item.name.length > 0
-      ? item.name
-      : definition?.name || commandId,
+    name: normalizeTaskFlowName(
+      { id, commandId },
+      typeof item.name === 'string' ? item.name : undefined,
+    ),
     description: typeof item.description === 'string'
       ? item.description
       : definition?.description ?? '',

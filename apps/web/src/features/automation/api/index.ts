@@ -9,6 +9,7 @@ import {
   type components,
 } from '@/shared/api'
 import { submitRunSteps, type RunStepInput } from '@/features/task-execution'
+import { resolveTaskFlowName } from '../model/taskFlowCommands'
 import type { TaskFlowWireItem } from '../types'
 
 type Schemas = components['schemas']
@@ -220,11 +221,11 @@ function flowToSteps(flow: TaskFlowWireItem[]): RunStepInput[] {
         if (!entry.stage) continue
         const entryParams: Record<string, unknown> = { ...params, stage: entry.stage }
         if (entry.times !== undefined && entry.times !== null && entry.times !== '') entryParams.times = entry.times
-        steps.push({ name: task.name || type, type, params: entryParams })
+        steps.push({ name: resolveTaskFlowName(task), type, params: entryParams })
       }
       continue
     }
-    steps.push({ name: task.name || type, type, params })
+    steps.push({ name: resolveTaskFlowName(task), type, params })
   }
   return steps
 }

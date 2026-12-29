@@ -27,6 +27,7 @@ import {
   describeFlowTaskExecutionState,
   resolveFlowTaskExecutionState,
 } from '../model/flowExecution'
+import { resolveTaskFlowName } from '../model/taskFlowCommands'
 import type { AutomationTaskFlowPanelProps } from './automationPanelTypes'
 
 interface RowMenuAnchor {
@@ -314,6 +315,7 @@ function TaskFlowRow({
     disabled: longPressDisabled,
     onLongPress: () => onLongPressTask(task.id),
   })
+  const displayName = resolveTaskFlowName(task)
 
   return (
     <motion.div
@@ -350,7 +352,7 @@ function TaskFlowRow({
           onKeyDown={(event) => sorting.onKeyDown(event, task.id)}
           className="automation-sequence-drag touch-none"
           title={editingLocked ? '执行或启动期间不能排序' : '拖动排序，或使用上下方向键调整'}
-          aria-label={`调整${task.name}顺序，当前第 ${index + 1} 位`}
+          aria-label={`调整${displayName}顺序，当前第 ${index + 1} 位`}
           disabled={editingLocked}
         >
           <GripVertical size={16} strokeWidth={1.8} />
@@ -366,7 +368,7 @@ function TaskFlowRow({
         className="automation-sequence-select h-auto w-full justify-start px-0 text-left font-normal"
       >
         <span className="automation-sequence-copy">
-          <strong data-automation-sequence-name>{task.name}</strong>
+          <strong data-automation-sequence-name>{displayName}</strong>
         </span>
         {isRunning && (
           <span className="sr-only" data-automation-sequence-state-label>
@@ -380,7 +382,7 @@ function TaskFlowRow({
             checked={isChecked}
             onCheckedChange={() => onToggleTaskChecked(task.id)}
             disabled={editingLocked}
-            aria-label={`选择${task.name}`}
+            aria-label={`选择${displayName}`}
           />
         ) : (
           <Switch
@@ -388,7 +390,7 @@ function TaskFlowRow({
             checked={task.enabled}
             onCheckedChange={() => onToggleTask(index)}
             disabled={editingLocked}
-            aria-label={`${task.name}启用状态`}
+            aria-label={`${displayName}启用状态`}
           />
         )}
       </span>

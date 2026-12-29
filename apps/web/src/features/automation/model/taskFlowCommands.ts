@@ -8,6 +8,7 @@ import type {
 } from '../types'
 import { parseDropTargets } from './dropTargets'
 import { flattenStagesForEditing, splitStagesForEditing } from './stageEditing'
+import { findAutomationTaskDefaults } from './automationTaskDefaults'
 import { placeClosedownLast } from './taskFlowSort'
 import {
   validateFightMedicineExpireDays,
@@ -40,6 +41,37 @@ export function resolveTaskCommandId(task: { id: string; commandId?: string }): 
   return task.commandId || task.id.split('-')[0] || ''
 }
 
+export function normalizeTaskFlowName(
+  task: { id: string; commandId?: string },
+  value: string | null | undefined,
+): string {
+  const customName = typeof value === 'string' ? value.trim() : ''
+  if (customName) return customName
+  const commandId = resolveTaskCommandId(task)
+  return findAutomationTaskDefaults(commandId)?.name || commandId
+}
+
+export function resolveTaskFlowName(
+  task: { id: string; name?: string; commandId?: string },
+): string {
+  return normalizeTaskFlowName(task, task.name)
+}
+
+function uniqueTaskFlowId(
+  flow: readonly TaskFlowEntry[],
+  commandId: string,
+  now: number,
+): string {
+  const base = `${commandId}-${now}`
+  let candidate = base
+  let suffix = 2
+  while (flow.some(task => task.id === candidate)) {
+    candidate = `${base}-${suffix}`
+    suffix += 1
+  }
+  return candidate
+}
+
 /** 校验时同时接受 `commandId` 与 id 前缀，兼容旧草稿。 */
 const matchesCommand = (task: { id: string; commandId?: string }, commandId: string) => (
   task.commandId === commandId || task.id.split('-')[0] === commandId
@@ -59,7 +91,7 @@ export function addTaskToFlow(
   const { paramFields: _paramFields, ...definitionFields } = definition
   const task: TaskFlowEntry = {
     ...definitionFields,
-    id: `${definition.id}-${now}`,
+    id: uniqueTaskFlowId(flow, definition.id, now),
     commandId: definition.id,
     params: { ...definition.defaultParams },
     enabled: true,
