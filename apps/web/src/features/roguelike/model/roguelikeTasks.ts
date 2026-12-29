@@ -1,11 +1,10 @@
 import {
-  MAA_CLI_I32_MAX,
-  MAA_CLI_I32_MIN,
   RECLAMATION_THEMES,
   ROGUELIKE_THEMES,
   getRoguelikeAdvancedOptions,
   getRoguelikeOptionChoices,
 } from './roguelikeOptions'
+import { INT32_MAX, INT32_MIN } from './roguelikeOptionCatalog'
 import type {
   RoguelikeAdvancedOption,
   RoguelikeAdvancedParams,
@@ -39,7 +38,7 @@ export const ROGUELIKE_TASKS: readonly RoguelikeTask[] = [
 export { DEFAULT_RECLAMATION_MODE, ROGUELIKE_THEME_PRESETS } from './roguelikeOptionCatalog'
 export type { RoguelikeThemePreset } from './roguelikeOptionCatalog'
 
-/** 主题代号是否属于该任务已知的主题目录；隐藏字段与命令构造都以它为准。 */
+/** 主题代号是否属于该任务已知的主题目录；隐藏字段与任务参数构造都以它为准。 */
 export function isKnownRoguelikeTheme(taskId: string, theme: string): boolean {
   const themes = taskId === 'reclamation' ? RECLAMATION_THEMES : ROGUELIKE_THEMES
   return themes.includes(theme.trim())
@@ -79,7 +78,7 @@ export function pickAdvancedValue(
 
 /**
  * 字段的显示值：先按默认值解析，再回落到当前主题下 select 的首项。
- * 命令构造不使用首项回落——未声明默认值的字段保持省略。
+ * 任务参数构造不使用首项回落——未声明默认值的字段保持省略。
  */
 export function resolveRoguelikeAdvancedValue(
   option: RoguelikeAdvancedOption,
@@ -113,8 +112,8 @@ export function getRoguelikeNumberError(
   if (!/^[+-]?\d+$/.test(text)) return `${option.label}需为整数`
 
   const parsed = Number(text)
-  const min = option.numberRange?.min ?? MAA_CLI_I32_MIN
-  const max = option.numberRange?.max ?? MAA_CLI_I32_MAX
+  const min = option.numberRange?.min ?? INT32_MIN
+  const max = option.numberRange?.max ?? INT32_MAX
   if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
     return `${option.label}需在 ${min}–${max} 之间`
   }
@@ -186,7 +185,7 @@ export interface RoguelikeActiveOption {
   readonly value: string | number | boolean
 }
 
-/** 当前主题与模式下生效且已填写的字段；命令构造、动态任务与执行前校验共用同一口径。 */
+/** 当前主题与模式下生效且已填写的字段；动态任务参数构造与执行前校验共用同一口径。 */
 export function readActiveRoguelikeOptions(
   taskId: string,
   theme: string,
@@ -281,60 +280,4 @@ export function normalizeRoguelikeAdvancedParams(
   }
 
   return normalized ?? advancedParams
-}
-
-const NEGATIVE_INTEGER = /^-\d+$/
-
-/** clap 会把空格分隔的负数当成未知选项，数字取值出现负数时改用 `=` 连成单 token。 */
-function appendOptionValue(params: string, param: string, value: string): string {
-  return NEGATIVE_INTEGER.test(value) ? `${params} ${param}=${value}` : `${params} ${param} ${value}`
-}
-
-/**
- * 拼接执行参数：主题代号在前，字段按字段表顺序追加。
- * 空字符串、未勾选的 checkbox、未设置的字段、当前主题/模式不适用的字段、
- * 越界的下拉值与非法整数不写入；声明了默认值的字段在缺失或为空时解析为默认值并始终写入。
- * 只能通过动态任务下发的字段（没有 CLI 参数名）不写进命令行。
- */
-export function buildRoguelikeCommandParams(
-  taskId: string,
-  taskInputs: RoguelikeTaskInputs,
-  advancedParams: RoguelikeAdvancedParams,
-): string {
-  const theme = taskInputs[taskId] || ''
-  const advanced = advancedParams[taskId] || {}
-  let params = theme
-
-  for (const { option, value } of readActiveRoguelikeOptions(taskId, theme, advanced)) {
-    if (!option.param) continue
-    if (option.type === 'select' && !isRoguelikeOptionValueValid(option, theme, value, taskId)) continue
-
-    if (option.type === 'checkbox') {
-      if (value === true) params += ` ${option.param}`
-      continue
-    }
-
-    if (option.type === 'number') {
-      if (getRoguelikeNumberError(option, value)) continue
-      const numeric = String(value).trim()
-      if (numeric === '') continue
-      params = appendOptionValue(params, option.param, numeric)
-      continue
-    }
-
-    if (option.type === 'list') {
-      if (getRoguelikeListError(option, value)) continue
-      for (const item of splitRoguelikeListValue(value)) params += ` ${option.param} ${item}`
-      continue
-    }
-
-    if (option.type === 'select') {
-      params = appendOptionValue(params, option.param, String(value))
-      continue
-    }
-
-    params += ` ${option.param} ${value}`
-  }
-
-  return params
 }

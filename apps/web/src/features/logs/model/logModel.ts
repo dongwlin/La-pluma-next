@@ -1,6 +1,5 @@
 import type { LogEntry } from '../types'
 import { asRecord, getTaskName, summarizeCallback } from './logCallbackSummary'
-import { summarizeMaaCliMessage, summarizeMaaCliSummaryBlock } from './logCliSummary'
 
 export type LogFilter = 'all' | LogEntry['level']
 export type LogEventFilter = 'key' | 'all'
@@ -144,15 +143,6 @@ function summarizeKnownMessage(log: LogEntry): LogEntry | null {
 
   const message = log.message.trim()
   if (!message) return null
-
-  // 任务总结是 maa-cli 的报告而不是事件：分隔线和块标题没有信息，其余行转成可读文案。
-  if (/^-{10,}$/.test(message) || message === 'Summary' || message === 'Summary:') return null
-  const report = summarizeMaaCliSummaryBlock(message)
-  if (report) return { ...log, ...report, level: report.level ?? log.level }
-  const cliSummary = summarizeMaaCliMessage(message)
-  if (cliSummary) return { ...log, ...cliSummary, level: cliSummary.level ?? log.level }
-
-  if (/^执行命令:\s+maa\s+(?:dir log|activity\b)/.test(message)) return null
 
   const stateUpdate = message.match(/^任务状态更新:\s+(\{.*\})$/)
   if (stateUpdate) {

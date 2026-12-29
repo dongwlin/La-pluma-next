@@ -1,5 +1,4 @@
-/** `maa://` 是 maa-cli 已弃用的旧别名，解析后统一规范化为 `prts://`。 */
-const COPILOT_URI_SCHEME_PATTERN = /^(?:prts|maa):\/\//i
+const COPILOT_URI_SCHEME_PATTERN = /^prts:\/\//i
 const COPILOT_URI_ID_PATTERN = /^(s?)(\d+)$/i
 
 export function hasCopilotUriScheme(value: string): boolean {

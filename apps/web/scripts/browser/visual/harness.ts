@@ -21,7 +21,7 @@ export type Theme = (typeof THEMES)[number]
 export const READY_MARKER: Record<string, { text?: string; input?: string }> = {
   dashboard: { text: '春厦限定纪行' },
   automation: { text: '启动游戏客户端' },
-  combat: { input: 'maa://10086' },
+  combat: { input: 'prts://10086' },
   roguelike: { input: 'Mizuki' },
   training: { text: '艾雅法拉' },
   logs: { text: '任务执行完成' },

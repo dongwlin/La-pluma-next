@@ -2,9 +2,8 @@ import type { RoguelikeMode, RoguelikeSelectOption } from '../types'
 
 const DEFAULT_SQUAD: RoguelikeSelectOption = { value: '', label: '默认（指挥分队）' }
 
-/** maa-cli 数字参数使用的 Rust i32 边界。 */
-export const MAA_CLI_I32_MIN = -2_147_483_648
-export const MAA_CLI_I32_MAX = 2_147_483_647
+export const INT32_MIN = -2_147_483_648
+export const INT32_MAX = 2_147_483_647
 
 /** 两个模式支持的主题代号，与 MaaCore 的 RoguelikeTheme/ReclamationTheme 一致。 */
 export const ROGUELIKE_THEMES: readonly string[] = [
@@ -19,7 +18,7 @@ export const ROGUELIKE_THEMES: readonly string[] = [
 export const RECLAMATION_THEMES: readonly string[] = ['Tales', 'RelaunchAnchor']
 
 /**
- * 生息演算默认模式与 CLI 一致：`-m` 缺省为 1（有存档时制作工具）。
+ * 生息演算默认模式为 1（有存档时制作工具）。
  * 模式 0 仅在没有存档时使用，已有存档时可能丢失进度。
  * 重启锚点主题没有 `1`，草稿归一化会回落到该主题模式候选的首项 `16`。
  */
@@ -144,20 +143,6 @@ const RELAUNCH_ANCHOR_MODES: readonly RoguelikeSelectOption[] = [
   { value: '32', label: 'RA-15（60 杀任务）' },
   { value: '48', label: 'RA-4（解锁区域并击杀 Boss）' },
 ]
-
-/** 能直接用 CLI `-t`/`-m` 表达的取值；其余模式与主题只能走动态任务。 */
-export const CLI_ROGUELIKE_THEMES: readonly string[] = ROGUELIKE_THEMES
-  .filter(theme => theme !== 'BlackFlow')
-
-export const CLI_RECLAMATION_THEMES: readonly string[] = RECLAMATION_THEMES
-  .filter(theme => theme !== 'RelaunchAnchor')
-
-export const CLI_ROGUELIKE_MODE_VALUES: readonly string[] = [
-  ...BASE_MODES.map(choice => choice.value),
-  COLLAPSAL_MODE.value,
-]
-
-export const CLI_RECLAMATION_MODE_VALUES: readonly string[] = TALES_MODES.map(choice => choice.value)
 
 export const BLACKFLOW_ANIMALS: readonly RoguelikeSelectOption[] = [
   { value: 'swaddled_cat', label: '襁褓猫' },

@@ -167,7 +167,7 @@ const configUiResource = {
     operatorId: DEFAULT_OPERATOR_ID,
     signature: DEFAULT_OPERATOR_SIGNATURE,
     combatTasks: {
-      taskInputs: { fight: '1-7', copilot: 'maa://10086' },
+      taskInputs: { fight: '1-7', copilot: 'prts://10086' },
       advancedParams: {},
       autoFormation: {},
       copilotSetExecutionMode: 'cli',

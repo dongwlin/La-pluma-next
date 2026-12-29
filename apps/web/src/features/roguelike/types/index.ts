@@ -9,7 +9,7 @@ export interface RoguelikeTask {
   icon: string
 }
 
-/** 下拉项：value 是写入命令的原始值，label 是界面文案。 */
+/** 下拉项：value 是写入 Core 参数的原始值，label 是界面文案。 */
 export interface RoguelikeSelectOption {
   value: string
   label: string
@@ -33,28 +33,26 @@ export interface RoguelikeAdvancedOption {
   key: string
   label: string
   type: RoguelikeAdvancedOptionType
-  /** maa-cli 参数名；省略表示 CLI 无法表达，只能通过动态任务下发。 */
-  param?: string
   /** MaaCore 动态任务参数名。 */
   coreParam: string
   /** 动态任务的 值类型；省略时按字段 type 推断。 */
   coreType?: RoguelikeCoreValueType
-  /** 为 true 时动态任务写入取反后的布尔值（CLI 开关与 Core 字段语义相反）。 */
+  /** 为 true 时动态任务写入取反后的布尔值（界面开关与 Core 字段语义相反）。 */
   coreInvert?: boolean
   placeholder?: string
   options?: readonly RoguelikeSelectOption[]
   /** 取值随主题变化的选项表，优先于 `options`。 */
   choices?: 'modes' | 'difficulty' | 'squads' | 'roles'
   /**
-   * 声明后，缺失或空字符串在显示、草稿归一化与命令构造三处都解析为该值，
-   * 并始终显式写入命令参数。未声明时保持“未设置即省略”的行为。
+   * 声明后，缺失或空字符串在显示、草稿归一化与任务参数构造三处都解析为该值，
+   * 并始终显式写入任务参数。未声明时保持“未设置即省略”的行为。
    * select 的默认值不在当前主题候选表内时回落到候选表首项。
    */
   defaultValue?: string
   hint?: string
   /** 字段在设置栅格中的跨度；省略时占一列，'full' 时独占一整行。 */
   span?: 'full'
-  /** number 字段的闭区间；省略时按 CLI 的 i32 范围校验。 */
+  /** number 字段的闭区间；省略时按 32 位有符号整数范围校验。 */
   numberRange?: { min: number; max: number }
   /** 仅在这些主题下显示与下发；省略表示所有主题。 */
   themes?: readonly string[]

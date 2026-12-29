@@ -8,7 +8,6 @@ import {
 import { ROGUELIKE_OPTIONS } from './roguelikeOptionTables'
 import { RECLAMATION_OPTIONS } from './reclamationOptionTables'
 
-export { MAA_CLI_I32_MAX, MAA_CLI_I32_MIN } from './roguelikeOptionCatalog'
 export { ROGUELIKE_THEMES, RECLAMATION_THEMES } from './roguelikeOptionCatalog'
 export { getBlackflowAnimalChoices, getBlackflowRewardChoices } from './roguelikeOptionCatalog'
 

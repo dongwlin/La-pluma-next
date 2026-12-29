@@ -27,7 +27,7 @@ export const SEARCH_RESULT: SearchResultFixture = {
   hasNext: false,
   copilots: Array.from({ length: 5 }, (_, index) => ({
     id: String(20001 + index),
-    uri: `maa://${20001 + index}`,
+    uri: `prts://${20001 + index}`,
     title: `性能基线作业 ${index + 1}`,
     views: 100 - index,
     hotScore: 10 - index,

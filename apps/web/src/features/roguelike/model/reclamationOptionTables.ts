@@ -1,12 +1,11 @@
 import type { RoguelikeAdvancedOption } from '../types'
-import { DEFAULT_RECLAMATION_MODE, MAA_CLI_I32_MAX } from './roguelikeOptionCatalog'
+import { DEFAULT_RECLAMATION_MODE, INT32_MAX } from './roguelikeOptionCatalog'
 
 export const RECLAMATION_OPTIONS: readonly RoguelikeAdvancedOption[] = [
   {
     key: 'mode',
     label: '模式',
     type: 'select',
-    param: '-m',
     coreParam: 'mode',
     coreType: 'number',
     choices: 'modes',
@@ -17,7 +16,6 @@ export const RECLAMATION_OPTIONS: readonly RoguelikeAdvancedOption[] = [
     key: 'toolsToCraft',
     label: '制作工具名称',
     type: 'list',
-    param: '-C',
     coreParam: 'tools_to_craft',
     coreType: 'string-list',
     placeholder: '荧光棒',
@@ -28,7 +26,6 @@ export const RECLAMATION_OPTIONS: readonly RoguelikeAdvancedOption[] = [
     key: 'incrementMode',
     label: '加号点击方式',
     type: 'select',
-    param: '--increment-mode',
     coreParam: 'increment_mode',
     coreType: 'number',
     options: [
@@ -42,12 +39,11 @@ export const RECLAMATION_OPTIONS: readonly RoguelikeAdvancedOption[] = [
     key: 'numBatches',
     label: '批次数',
     type: 'number',
-    param: '--num-craft-batches',
     coreParam: 'num_craft_batches',
     coreType: 'number',
     placeholder: '16',
     modes: ['1'],
-    numberRange: { min: 1, max: MAA_CLI_I32_MAX },
+    numberRange: { min: 1, max: INT32_MAX },
     hint: '必填，每批 99 个；仅在沙洲遗闻模式 1 生效。',
   },
   {

@@ -211,7 +211,7 @@ export async function getCopilotSetPlan(
 }
 
 function parseCopilotUriId(value: string): { id: string; isSet: boolean } | null {
-  const match = String(value).trim().replace(/^(?:prts|maa):\/\//i, '').match(/^(s?)(\d+)$/i)
+  const match = String(value).trim().replace(/^prts:\/\//i, '').match(/^(s?)(\d+)$/i)
   return match ? { id: match[2]!, isSet: match[1]!.toLowerCase() === 's' } : null
 }
 
