@@ -4,9 +4,9 @@
 
 ## 切换前准备
 
-1. **停止旧服务**：等当前 Run 进入终态（超时/人工停止后由服务端记为 `stopped`/`interrupted`），确认 ADB 执行退出、预览信令与设备 Agent 不再被旧容器占用。不要在新旧进程之间共享数据目录或设备。
-2. **完整备份**：停止旧服务后复制整个数据目录（Compose 默认 `./docker-data/` 与旧镜像的 `data/`）、`MAA_CONFIG_DIR`、MAA 数据/状态目录、预览工作目录。保留旧镜像 tag/digest 与旧 compose 文件；Go 镜像启动时也会生成 pre-migration 备份，但切换前的手工备份是回滚的唯一可靠基线。
-3. **确认挂载路径**：按部署指南把旧 `/root/.config/maa`、`/root/.local/share/maa`、`/root/.local/state/maa`、`/root/ScrcpyOverWebRTC` 内容迁到 `/app/config/maa`、`/app/data/maa`、`/app/state/maa`、`/app/data/webrtc`，保留旧目录；`/app/server/data` 路径不变。
+1. **停止旧服务**：等当前 Run 进入终态（超时/人工停止后由服务端记为 `stopped`/`interrupted`），确认 ADB 执行退出；旧外部 ScrcpyOverWebRTC 信令服务与设备端 Agent 不再被旧容器使用。不要在新旧进程之间共享数据目录或设备。
+2. **完整备份**：停止旧服务后复制整个数据目录（Compose 默认 `./docker-data/` 与旧镜像的 `data/`）、`MAA_CONFIG_DIR`、MAA 数据/状态目录；旧实时预览目录可按需备份但新服务不再读取。保留旧镜像 tag/digest 与旧 compose 文件；Go 镜像启动时也会生成 pre-migration 备份，但切换前的手工备份是回滚的唯一可靠基线。
+3. **确认挂载路径**：按部署指南把旧 `/root/.config/maa`、`/root/.local/share/maa`、`/root/.local/state/maa` 内容迁到 `/app/config/maa`、`/app/data/maa`、`/app/state/maa`，保留旧目录；`/app/server/data` 路径不变。旧 `/root/ScrcpyOverWebRTC` 与 `/app/data/webrtc` 不再迁移或挂载。
 4. **记录基线**：保存旧版本的数据目录清单、关键文件校验和、Core/资源版本、设备地址与模拟器/Android 版本、旧镜像 digest。
 5. **准备 Core/资源**：新镜像不内置 MaaCore；确认 `/app/data/maa` 有 `libMaaCore.so` 与 `resource/`，或用部署指南的 `core install`/`resource install` 预置。先用 `lpn-server core verify` 验证。
 
@@ -34,7 +34,7 @@
 | `user-configs/training-queue.json` 与旧 `depot.json`/`operbox.json`/掉落记录等账户数据 | 养成队列迁入 settings `training`，识别快照与掉落迁入 `recognition_snapshots`、`drop_records`；旧文件只读保留，损坏逐条 quarantined/recovery；旧 `activity-copilot-progress.json` 不迁移、不导入 `copilot_progress`，只随旧文件只读归档 |
 | `execution-profiles.json` 的 profile 数据目录 `/app/server/data/profiles/<uuid>/` | 保留为账户文件与迁移输入；旧 maa-cli profile TOML 只读迁移输入，新运行期不再生成/写入 TOML |
 | 参考数据（materials/operator-materials/material-formulas/penguin-drop-data） | 不随镜像发布；由部署侧放入数据目录或资源目录，缺失只警告 |
-| 旧日志与预览缓存 | 诊断/可重建数据；新服务日志写 `<LA_PLUMA_DATA_DIR>/logs`，旧日志不自动迁移 |
+| 旧日志与预览缓存 | 诊断/可重建数据；新服务日志写 `<LA_PLUMA_DATA_DIR>/logs`，旧日志不自动迁移。旧 `/root/ScrcpyOverWebRTC`、`/app/data/webrtc` 与设备端 `cloudphone-agent` 不属于新服务数据，可按下方专节清理 |
 
 旧 JSON 文件除 v3 成功回放时清理 `.execution-profiles-migration.json` 在途标记外不改写、不移动；迁移失败报告中的 recovery/quarantine 文件优先保留证据。数据库固定为 `<LA_PLUMA_DATA_DIR>/state.db`，版本只由 `goose_db_version` 记录。
 
@@ -60,6 +60,17 @@
 - **容器崩溃循环**：`startup-state.json` 记录连续启动尝试；达到 3 次后进程自动停留恢复模式（`startup.crash_loop`），避免重启策略死循环。修复配置/磁盘/迁移问题后，删除数据目录的 `startup-state.json`，再重启正常服务；已稳定运行 60 秒或正常退出会清理该状态。
 - **迁移失败恢复**：按恢复页给出的备份目录恢复 `state.db` 及旧数据副本，或修复被报告/quarantine 的输入文件；不要把损坏文件静默删除后当空库启动。`migration-report.json` 保留每个版本 step、行数、skipped/quarantined、fieldDrops 与 warnings。
 - **预览/设备故障**：不影响迁移与数据；设备状态 `unknown` 时 `/readiness` 503、调度触发暂停，设备恢复后自动对账重试或手动对账/连接后恢复；Run 创建不受此限制。
+
+## 旧实时预览组件迁移
+
+实时预览已内置到 Go 服务端并通过 profile 的 ADB 配置管理设备端 scrcpy-server；不再需要外部 ScrcpyOverWebRTC、`LA_PLUMA_WEBRTC_*` 变量、`agentd/run.sh` 或上游账号密码。升级时按以下步骤清理：
+
+1. 停止旧外部信令服务（若独立运行）并解除旧容器对 `/app/data/webrtc` 或 `/root/ScrcpyOverWebRTC` 的挂载；这些目录只含旧服务二进制、日志与设备端 Agent 文件，核对后可按需备份并删除。
+2. 从 `.env`、Compose 或部署环境中移除 `LA_PLUMA_WEBRTC_DIR`、`LA_PLUMA_WEBRTC_PORT`、`LA_PLUMA_WEBRTC_USERNAME`、`LA_PLUMA_WEBRTC_PASSWORD` 与 `LA_PLUMA_WEBRTC_HOST_IP`；旧变量仍被忽略但启动日志会提示，确认清理后不再告警。
+3. 设备端无需运行 `cloudphone-agent`；旧进程如仍存在可在设备上结束，新服务在首次实时预览时按需把内嵌 `scrcpy-server-v5.2` 推送到 `/data/local/tmp/la-pluma-scrcpy-server-v5.2.jar` 并按会话启停。
+4. Docker 部署改为发布媒体 UDP 端口（默认 `127.0.0.1:50000:50000/udp`；局域网访问改为 `50000:50000/udp` 并配置 token/防火墙），移除旧的 `/app/data/webrtc` 卷；反向代理需转发 `/api` 并保留原始 Host，同时允许浏览器到 UDP 50000 的直连（`LA_PLUMA_PREVIEW_UDP_PORT` 可改成其他端口）。
+5. 浏览器无需手工清理 `preview-storage`；旧版遗留的 `scrcpy_webrtc_auth_token` localStorage 已不再使用，可在站点数据中删除。重启服务后进入“配置 → 连接”确认 ADB 路径与设备地址已授权在线，再切换到实时预览验证画面与触控/按键。
+6. 旧外部组件与目录在确认新实时预览正常前可保留作回滚准备；新服务不读取它们，回滚旧版本时再恢复外部服务、账号与设备 Agent。
 
 ## 首次发布后的运行基线
 

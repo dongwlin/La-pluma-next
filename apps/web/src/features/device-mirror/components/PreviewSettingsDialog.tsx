@@ -30,8 +30,6 @@ const maxSizeItems = [640, 960, 1280, 1600, 1920].map(size => ({
 const signalingStatusLabels: Record<PreviewLiveStatus, string> = {
   idle: '未连接',
   connecting: '连接中',
-  signaling: '信令中',
-  waiting_offer: '等待画面',
   connecting_webrtc: '建立 WebRTC',
   connected: '已连接',
   disconnected: '已断开',
@@ -84,7 +82,7 @@ export function PreviewSettingsDialog({
   const previewBusy = infrastructureLoading === 'preview' || session.isConnecting
   const canDisconnect = session.mode !== 'off' || previewBusy || !['idle', 'disconnected'].includes(session.status)
   const stats: [string, string | number][] = [
-    ['信令', signalingStatusLabels[session.status]],
+    ['连接', signalingStatusLabels[session.status]],
     ['ICE', session.stats?.iceState || '--'],
     ['视频', session.stats?.videoLive ? '实时' : '--'],
     ['分辨率', session.stats?.width ? `${session.stats.width}×${session.stats.height}` : '--'],

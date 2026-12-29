@@ -23,11 +23,11 @@
 docker run -d \
   --name la-pluma-next \
   -p 127.0.0.1:3055:3000 \
+  -p 127.0.0.1:50000:50000/udp \
   -v /path/to/data:/app/server/data \
   -v /path/to/config:/app/config/maa \
   -v /path/to/maacore:/app/data/maa \
   -v /path/to/maa-state:/app/state/maa \
-  -v /path/to/webrtc:/app/data/webrtc \
   -e LA_PLUMA_HOST=0.0.0.0 \
   -e LA_PLUMA_TOKEN=change-me \
   -e PUID=$(id -u) \

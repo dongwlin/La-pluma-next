@@ -12,13 +12,13 @@ Node.js 24+、pnpm 12+、Go 1.26.10+，Go 静态分析使用 golangci-lint 2.14.
 PORT=3100 LA_PLUMA_DEV_PORT=5273 pnpm dev
 ```
 
-浏览器打开 `http://localhost:5273`，`/api`、`/game-assets` 与 `/webrtc-signaling` 都代理到该实例的 `http://localhost:3100`。前端端口被占用时启动失败，不自动换端口。
+浏览器打开 `http://localhost:5273`，`/api` 与 `/game-assets` 都代理到该实例的 `http://localhost:3100`。前端端口被占用时启动失败，不自动换端口。
 
 | 环境变量 | 默认值 | 用途 |
 | --- | --- | --- |
 | `PORT` | `3000` | Go 服务端端口，也用于推导开发代理目标 |
 | `LA_PLUMA_DEV_PORT` | `5173` | Vite 开发服务器端口 |
-| `LA_PLUMA_DEV_API_TARGET` | `http://localhost:<PORT>` | 显式指定三路开发代理的后端 HTTP(S) origin，优先于 `PORT` |
+| `LA_PLUMA_DEV_API_TARGET` | `http://localhost:<PORT>` | 显式指定开发代理的后端 HTTP(S) origin，优先于 `PORT` |
 | `LA_PLUMA_DATA_DIR` | `apps/server/data`（仅 `pnpm dev` 脚本） | 开发运行数据目录；生产二进制默认相对 cwd 的 `data/` |
 | `LA_PLUMA_CORE_DIR` / `LA_PLUMA_RESOURCE_DIR` | 空，回退 `MAA_DATA_DIR` | MaaCore 动态库与资源目录 |
 

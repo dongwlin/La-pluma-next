@@ -22,8 +22,9 @@ import (
 type contextKey string
 
 const (
-	requestIDKey contextKey = "lpn.requestId"
-	principalKey contextKey = "lpn.principal"
+	requestIDKey   contextKey = "lpn.requestId"
+	requestHostKey contextKey = "lpn.requestHost"
+	principalKey   contextKey = "lpn.principal"
 )
 
 type Principal struct {
@@ -73,6 +74,7 @@ func requestIDMiddleware(next http.Handler) http.Handler {
 			requestID = id.NewV4()
 		}
 		ctx := context.WithValue(r.Context(), requestIDKey, requestID)
+		ctx = context.WithValue(ctx, requestHostKey, r.Host)
 		w.Header().Set("X-Request-Id", requestID)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

@@ -8,14 +8,14 @@ import (
 	"time"
 )
 
-func configureAgentProcessGroup(cmd *exec.Cmd) {
+func configureProcessGroup(cmd *exec.Cmd) {
 	if cmd == nil {
 		return
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
-func terminateAgentProcessGroup(cmd *exec.Cmd, done <-chan struct{}) {
+func terminateProcessGroup(cmd *exec.Cmd, done <-chan struct{}) {
 	if cmd == nil || cmd.Process == nil {
 		return
 	}
@@ -34,7 +34,7 @@ func terminateAgentProcessGroup(cmd *exec.Cmd, done <-chan struct{}) {
 		case <-done:
 			signalGroup(syscall.SIGKILL)
 			return
-		case <-time.After(agentProcessKillGrace):
+		case <-time.After(processKillGrace):
 		}
 	}
 	signalGroup(syscall.SIGKILL)

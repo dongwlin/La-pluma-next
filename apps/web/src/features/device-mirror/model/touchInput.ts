@@ -4,7 +4,6 @@ interface Geometry { actualW: number; actualH: number; offsetX: number; offsetY:
 interface Gesture {
   video: HTMLVideoElement
   frame: Size
-  space: Size
   x: number
   y: number
   ending?: 1 | 3
@@ -38,10 +37,8 @@ export function isTouchMoveBackpressured(action: number, bufferedAmount: number)
   return action === 2 && bufferedAmount > BACKPRESSURE_BYTES
 }
 
-/** Owns the input space for each gesture, including release during media teardown. */
 export function createTouchInput() {
   let channel: InputChannel | null = null
-  let device: Size | null = null
   let seq = 0
   const gestures = new Map<number, Gesture>()
 
@@ -50,7 +47,7 @@ export function createTouchInput() {
     try {
       channel.send(JSON.stringify({
         type: 'touch', id, seq: ++seq, client_ts_ms: Date.now(), action,
-        x: gesture.x, y: gesture.y, w: gesture.space.width, h: gesture.space.height
+        x: gesture.x, y: gesture.y, w: gesture.frame.width, h: gesture.frame.height
       }))
       return true
     } catch {
@@ -77,15 +74,6 @@ export function createTouchInput() {
     channel = next
   }
 
-  function setDeviceSize(width: unknown, height: unknown) {
-    const next = typeof width === 'number' && typeof height === 'number'
-      && Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0
-      ? { width, height } : null
-    if (device?.width !== next?.width || device?.height !== next?.height) cancelAll()
-    device = next
-    return device !== null
-  }
-
   function sendTouch(action: number, clientX: number, clientY: number, id: number, video: HTMLVideoElement | null) {
     if (!channel || channel.readyState !== 'open' || ![0, 1, 2, 3].includes(action)) return false
     let gesture = gestures.get(id)
@@ -102,7 +90,7 @@ export function createTouchInput() {
     }
     if (action === 3 && gesture) return cancel(id, gesture)
     if (isTouchMoveBackpressured(action, channel.bufferedAmount)) return false
-    if (action === 0 && (!device || !video || !video.videoWidth || !video.videoHeight)) return false
+    if (action === 0 && (!video || !video.videoWidth || !video.videoHeight)) return false
     const target = gesture?.video || video
     const rect = target?.getBoundingClientRect()
     const geometry = target && rect && getRenderedVideoGeometry(rect.width, rect.height, target.videoWidth, target.videoHeight)
@@ -112,19 +100,17 @@ export function createTouchInput() {
       if (action === 0) {
         if (!isPointInsideRenderedVideo(clientX, clientY, rect, geometry)) return false
         if (gesture && !cancel(id, gesture)) return false
-        const rotated = (target!.videoWidth > target!.videoHeight) !== (device!.width > device!.height)
         gesture = {
           video: target!, frame: { width: target!.videoWidth, height: target!.videoHeight },
-          space: rotated ? { width: device!.height, height: device!.width } : { ...device! },
           x: 0, y: 0, stopWatching: () => {}
         }
       }
       if (!gesture) return false
-      gesture.x = Math.max(0, Math.min(gesture.space.width - 1, Math.round(
-        (clientX - rect.left - geometry.offsetX) / geometry.actualW * gesture.space.width
+      gesture.x = Math.max(0, Math.min(gesture.frame.width - 1, Math.round(
+        (clientX - rect.left - geometry.offsetX) / geometry.actualW * gesture.frame.width
       )))
-      gesture.y = Math.max(0, Math.min(gesture.space.height - 1, Math.round(
-        (clientY - rect.top - geometry.offsetY) / geometry.actualH * gesture.space.height
+      gesture.y = Math.max(0, Math.min(gesture.frame.height - 1, Math.round(
+        (clientY - rect.top - geometry.offsetY) / geometry.actualH * gesture.frame.height
       )))
     }
     if (!gesture) return false
@@ -146,5 +132,5 @@ export function createTouchInput() {
     return true
   }
 
-  return { setChannel, setDeviceSize, sendTouch, reset() { cancelAll(); gestures.clear(); channel = null; device = null } }
+  return { setChannel, sendTouch, reset() { cancelAll(); gestures.clear(); channel = null } }
 }

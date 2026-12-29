@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware'
-import { qualityPresets, SNAPSHOT_INTERVAL_SECONDS, type QualityPreset, type QualitySelection } from '../constants'
+import { qualityPresets, type QualityPreset, type QualitySelection } from '../constants'
 
 export type PreviewMode = 'off' | 'snapshot' | 'live'
 
@@ -214,18 +214,10 @@ export function resolveQualitySelection(preferences: QualityPreferences) {
 
 export function buildScrcpyOptions(preferences: QualityPreferences) {
   const { fps, maxSize, bitrateMbps } = resolveQualitySelection(preferences)
-  const bitrate = Math.round(bitrateMbps * 1000000)
-  const preset = preferences.quality === 'custom' ? null : qualityPresets[preferences.quality]
-
   return {
-    max_fps: fps,
-    max_size: maxSize,
-    bitrate,
-    min_bitrate: Math.min(bitrate, Math.max(1000000, Math.round(bitrate * 0.35))),
-    max_bitrate: Math.round(Math.max(bitrateMbps, preset?.maxBitrateMbps ?? bitrateMbps) * 1000000),
-    bwe: true,
-    audio: false,
-    snapshot_interval: SNAPSHOT_INTERVAL_SECONDS,
+    maxFps: fps,
+    maxSize,
+    bitrate: Math.round(bitrateMbps * 1000000),
   }
 }
 

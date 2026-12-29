@@ -10,11 +10,11 @@ docker pull ghcr.io/dongwlin/la-pluma-next:latest
 docker run -d \
   --name la-pluma-next \
   -p 127.0.0.1:3055:3000 \
+  -p 127.0.0.1:50000:50000/udp \
   -v /path/to/data:/app/server/data \
   -v /path/to/config:/app/config/maa \
   -v /path/to/maacore:/app/data/maa \
   -v /path/to/maa-state:/app/state/maa \
-  -v /path/to/webrtc:/app/data/webrtc \
   -e LA_PLUMA_HOST=0.0.0.0 \
   -e LA_PLUMA_TOKEN=change-me \
   -e ADB_ADDRESS=192.168.x.x:5555 \
@@ -23,7 +23,7 @@ docker run -d \
   ghcr.io/dongwlin/la-pluma-next:latest
 ```
 
-容器默认只监听回环地址；通过 Docker 端口映射访问时设置 `LA_PLUMA_HOST=0.0.0.0`，此时必须配置 `LA_PLUMA_TOKEN`。示例只绑定宿主机 `127.0.0.1`；需要手机或局域网访问时，确认 token 足够强并配合防火墙后再改为 `-p 3055:3000`。
+容器默认只监听回环地址；通过 Docker 端口映射访问时设置 `LA_PLUMA_HOST=0.0.0.0`，此时必须配置 `LA_PLUMA_TOKEN`。示例只绑定宿主机 `127.0.0.1`；需要手机或局域网访问时，确认 token 足够强并配合防火墙后再改为 `-p 3055:3000 -p 50000:50000/udp`。实时预览的 WebRTC 媒体流需要发布 UDP 50000（或自定义 `LA_PLUMA_PREVIEW_UDP_PORT` 并同步映射）；服务端把浏览器请求的 Host 解析为 IPv4 写入 ICE 候选，因此反向代理与端口映射必须保留原始 Host。
 
 ### 首次安装 MaaCore 与资源
 
@@ -67,17 +67,16 @@ docker run --rm \
 | MAA 配置 | `/app/config/maa` | 旧 profile TOML（只读迁移输入）、基建排班 JSON、任务文件 |
 | MAA 文件 | `/app/data/maa` | MaaCore 动态库与基础 `resource/`；默认 `LA_PLUMA_CORE_DIR`/`LA_PLUMA_RESOURCE_DIR` |
 | MAA 状态 | `/app/state/maa` | 预留状态目录 |
-| 预览运行时 | `/app/data/webrtc` | ScrcpyOverWebRTC 工作目录、日志与可选信令服务 |
 
-`MAA_CONFIG_DIR`、`MAA_DATA_DIR`、`MAA_STATE_DIR`、`LA_PLUMA_WEBRTC_DIR`、`LA_PLUMA_DATA_DIR` 与 `HOME` 由镜像预设为上述路径；覆盖时必须保证目标目录对 `PUID` 可写。Docker Compose 的主路径是 bind mount（`./docker-data/*`）；named volume 也可使用，但首次创建时入口脚本会修正属主。
+`MAA_CONFIG_DIR`、`MAA_DATA_DIR`、`MAA_STATE_DIR`、`LA_PLUMA_DATA_DIR`、`LA_PLUMA_PREVIEW_UDP_PORT` 与 `HOME` 由镜像预设；覆盖时必须保证目标目录对 `PUID` 可写。镜像内嵌固定版本 scrcpy-server v5.2，同时在 `/usr/share/doc/lpn/LICENSE-scrcpy.txt` 保留其 Apache-2.0 许可证。Docker Compose 的主路径是 bind mount（`./docker-data/*`）；named volume 也可使用，但首次创建时入口脚本会修正属主。
 
 ### 从旧挂载点升级
 
 旧镜像把可变状态放在 `/root` 下并以 root 运行。新镜像不再读取 `/root`，入口脚本检测到旧目录存在内容时会拒绝启动并打印迁移映射，避免在空目录上启动后被误认为配置丢失：
 
 1. 停止并备份旧容器与 `docker-data`（或对应的宿主机目录）。
-2. 按上表移动目录：`/root/.config/maa` → `/app/config/maa`、`/root/.local/share/maa` → `/app/data/maa`、`/root/.local/state/maa` → `/app/state/maa`、`/root/ScrcpyOverWebRTC` → `/app/data/webrtc`；`/app/server/data` 路径不变。
-3. 更新 compose 或 `docker run` 挂载点，补上 `PUID`/`PGID` 与 `LA_PLUMA_HOST`；保留旧数据目录内容，不要删除。
+2. 按上表移动目录：`/root/.config/maa` → `/app/config/maa`、`/root/.local/share/maa` → `/app/data/maa`、`/root/.local/state/maa` → `/app/state/maa`；`/app/server/data` 路径不变。旧 `/root/ScrcpyOverWebRTC` 与 `/app/data/webrtc` 不再使用，可按[迁移手册](migration.md#旧实时预览组件迁移)核对后清理。
+3. 更新 compose 或 `docker run` 挂载点，去掉 `/app/data/webrtc` 挂载并补上 UDP 50000 端口映射、`PUID`/`PGID` 与 `LA_PLUMA_HOST`；保留旧数据目录内容，不要删除。
 4. 先运行 `core verify`；启动新镜像，首次启动自动执行 SQLite 迁移并在数据目录生成 `migration-report.json` 与 pre-migration 备份。切换与回滚步骤见[迁移、回滚与恢复](migration.md)。
 
 `docker-data` 是宿主机目录，用 `mv` 或重新指定挂载源即可；若沿用旧命名卷，先复制卷内容到新挂载点再切换。
@@ -107,8 +106,8 @@ docker run --rm \
 | `LA_PLUMA_TOKEN_FILE` | 多 token JSON 文件路径；与其它 token 变量互斥 | 空 |
 | `LA_PLUMA_CORS_ORIGINS` | 显式 CORS 允许来源列表（逗号分隔）；默认不挂 CORS，不承担鉴权 | 空 |
 | `LA_PLUMA_HTTPS_CERT_PATH` / `LA_PLUMA_HTTPS_KEY_PATH` | HTTPS 证书与私钥，必须同时设置 | 空（HTTP） |
-| `LA_PLUMA_WEBRTC_DIR` / `_PORT` / `_USERNAME` / `_PASSWORD` | 预览工作目录、上游信令端口、上游登录账号密码 | `~/ScrcpyOverWebRTC` / `8443` / `admin` / `admin123` |
-| `LA_PLUMA_WEBRTC_HOST_IP` | 设备端 Agent 回连宿主机的 IPv4；留空按设备所在网段自动选择 | 空（自动选择） |
+| `LA_PLUMA_PREVIEW_UDP_PORT` | 内置实时预览 Pion WebRTC 的固定 UDP 媒体端口；Docker 需映射同一端口，修改后同步 compose/反向代理 | `50000` |
+| `LA_PLUMA_WEBRTC_DIR` / `_PORT` / `_USERNAME` / `_PASSWORD` / `_HOST_IP` | 旧外部 ScrcpyOverWebRTC 变量，已不再使用；设置时启动日志提示清理，迁移见[迁移手册](migration.md#旧实时预览组件迁移) | 忽略 |
 | `LA_PLUMA_GAME_ASSET_DIR` | 本地图标/头像根目录（`item/`、`avatar/`） | 空，读资源 `template` |
 | `LA_PLUMA_PRTS_BASE_URL` | PRTS 作业搜索基地址 | `https://prts.maa.plus` |
 | `LA_PLUMA_ACTIVITY_URL` | 活动表在线来源 URL；本地 `StageActivityV2.json` 存在时仍优先读取本地 | `https://api.maa.plus/MaaAssistantArknights/api/gui/StageActivityV2.json` |
@@ -144,9 +143,9 @@ pnpm start
 
 Docker 部署时把证书只读挂载到容器并同时设置两个变量，例如 `-v /path/to/certs:/app/certs:ro -e LA_PLUMA_HTTPS_CERT_PATH=/app/certs/fullchain.pem -e LA_PLUMA_HTTPS_KEY_PATH=/app/certs/privkey.pem`。证书必须受访问设备信任并覆盖实际域名或 IP；仅在浏览器临时忽略自签名警告不能可靠满足 PWA 安装要求。
 
-实时预览默认走服务端快照：`/api/device/preview?profileId=` 返回状态与快照参数，`/api/device/screenshot?source=preview&profileId=` 在设备对账后按配置间隔（默认 10 秒，设置页可调 1–60 秒）按 profile 缓存最新 PNG，缓存缺失时按需抓取对应 profile。实时模式按需使用预装或外部 ScrcpyOverWebRTC 信令服务：网关只暴露 `/webrtc-signaling/api/login` 与 `/webrtc-signaling/connect_client`，票据一次性、15 秒有效、绑定 deviceId；受管信令优先选择 `assets/v1` 静态目录（否则 `assets/index.html`）。签发前若设备端 Agent 未在线，服务端按活动配置的 ADB 地址执行预装 `agentd/run.sh`（部署脚本会正常退出，ADB/部署/上线等待使用分开预算）拉起 Agent，确认上游 `/devices` 在线与设备端进程后登记所有权；失败/超时或服务关闭时清理本机进程组并经 ADB 清理设备端 `cloudphone-agent`。受管信令服务监听 `0.0.0.0` 供设备回连，其管理面不经本服务暴露，局域网部署应修改上游默认账号或限制 `LA_PLUMA_WEBRTC_PORT` 来源。未配置 `LA_PLUMA_WEBRTC_USERNAME/PASSWORD` 时沿用上游默认 `admin/admin123` 并在启动日志告警；两侧凭据必须一致，只改一侧时网关登录失败返回 503。迁移默认口令时先在 ScrcpyOverWebRTC 修改管理员账号，再同步设置两个变量并重启服务。预览启停不参与设备执行租约；Web 不提供安装/升级预览组件或停止外部信令服务的端点。
+实时预览默认走服务端快照：`/api/device/preview?profileId=` 返回状态与快照参数，`/api/device/screenshot?source=preview&profileId=` 在设备对账后按配置间隔（默认 10 秒，设置页可调 1–60 秒）按 profile 缓存最新 PNG，缓存缺失时按需抓取对应 profile。实时模式由服务端内置实现：`POST /api/device/preview/sessions` 接收浏览器 WebRTC offer 并返回 answer，服务端用 Pion WebRTC（纯 Go，`CGO_ENABLED=0`）收发媒体，并通过 profile 的 ADB 配置向设备部署固定版本内嵌 scrcpy-server v5.2（`/data/local/tmp/la-pluma-scrcpy-server-v5.2.jar`）、管理 reverse/forward 隧道与进程生命周期，解析 H264 帧并注入触控/按键；帧队列有界（最多 12 帧/4 MiB），溢出会请求关键帧；`DELETE /api/device/preview/sessions/{sessionId}` 或断连超时清理设备进程与隧道。不再需要配置 `LA_PLUMA_WEBRTC_DIR`、启动外部信令服务、准备 `agentd/run.sh` 或设置上游账号密码；旧 `LA_PLUMA_WEBRTC_*` 变量会被忽略并在启动日志提示清理。浏览器发起会话时会请求同源 `/api/device/preview/sessions`，媒体经固定 UDP 端口（默认 50000）传输；Docker 需发布该 UDP 端口，反向代理需保留原始 Host，移动端/局域网访问改为映射 `50000:50000/udp` 并限制来源。预览启停不参与设备执行租约；Web 不提供安装/升级预览组件的端点。
 
-反向代理终止 TLS 时，需要把 `/api`、`/health`、`/readiness`、`/game-assets` 与 `/webrtc-signaling` 一并转发，并允许信令路径的 WebSocket Upgrade；保留原始 `Host`。`/game-assets` 提供只读图标/头像，同源可访问且声明 `Cross-Origin-Resource-Policy: same-origin`。
+反向代理终止 TLS 时，需要把 `/api`、`/health`、`/readiness` 与 `/game-assets` 一并转发，并为实时预览发布 UDP 50000（或配置的端口）且保留原始 `Host`；旧 `/webrtc-signaling/*` 已移除并返回 problem+json 404。`/game-assets` 提供只读图标/头像，同源可访问且声明 `Cross-Origin-Resource-Policy: same-origin`。
 
 ### 跨域与访问来源
 
@@ -164,7 +163,7 @@ LA_PLUMA_BASE_PATH=/la-pluma-next/ pnpm start
 docker build --build-arg VITE_BASE_PATH=/la-pluma-next/ -t la-pluma-next:local .
 ```
 
-镜像构建时把 `VITE_BASE_PATH` 同时写入内嵌产物的资源前缀与运行时 `LA_PLUMA_BASE_PATH`，子路径变体与根路径共享镜像代码。反向代理应保留 `/la-pluma-next/` 前缀转发前端与 API，同时继续同源转发根路径 `/api`、`/health`、`/readiness`、`/game-assets` 与 `/webrtc-signaling`（这些路径不随 base path 偏移）；`/` 在子路径模式下返回 problem+json 404，不提供应用壳。
+镜像构建时把 `VITE_BASE_PATH` 同时写入内嵌产物的资源前缀与运行时 `LA_PLUMA_BASE_PATH`，子路径变体与根路径共享镜像代码。反向代理应保留 `/la-pluma-next/` 前缀转发前端与 API，同时继续同源转发根路径 `/api`、`/health`、`/readiness` 与 `/game-assets`（这些路径不随 base path 偏移）并转发实时预览 UDP 端口；`/` 在子路径模式下返回 problem+json 404，不提供应用壳。
 
 ### Docker Compose
 
@@ -178,7 +177,7 @@ docker compose up -d
 docker compose logs -f
 ```
 
-Compose 默认只绑定 `127.0.0.1:3055`，容器内设置 `LA_PLUMA_HOST=0.0.0.0` 并强制要求 `LA_PLUMA_TOKEN`；`restart: unless-stopped` 用于进程异常退出，`stop_grace_period: 45s` 留给 Run 落盘；Core/资源维护更新在进程内重载，不依赖容器重启。持久化 bind mount 为 `./docker-data/server`、`./docker-data/maa-config`、`./docker-data/maa-core`、`./docker-data/maa-state`、`./docker-data/webrtc`。
+Compose 默认只绑定 `127.0.0.1:3055` 与 `127.0.0.1:50000/udp`，容器内设置 `LA_PLUMA_HOST=0.0.0.0` 并强制要求 `LA_PLUMA_TOKEN`；`restart: unless-stopped` 用于进程异常退出，`stop_grace_period: 45s` 留给 Run 落盘；Core/资源维护更新在进程内重载，不依赖容器重启。持久化 bind mount 为 `./docker-data/server`、`./docker-data/maa-config`、`./docker-data/maa-core`、`./docker-data/maa-state`；旧的 `./docker-data/webrtc` 不再使用，可按迁移手册清理。
 
 本地构建镜像时注释 compose 的 `image:`、取消 `build:`，执行 `docker compose up -d --build`；国内网络可传 `--build-arg NPM_REGISTRY=https://registry.npmmirror.com`。`NPM_REGISTRY` 只影响构建时依赖下载，不写入运行环境。ADB 连接在 WebUI 的“配置 → 连接”中填写地址后执行设备对账与连接。
 

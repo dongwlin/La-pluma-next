@@ -61,7 +61,7 @@ function startContainer(name, {
   const args = ['run', '--detach', '--name', name, '--network=none']
   if (dataDirectory) args.push('--mount', `type=bind,source=${dataDirectory},target=/app/server/data`)
   else args.push('--tmpfs', '/app/server/data')
-  for (const path of ['/app/config/maa', '/app/data/maa', '/app/state/maa', '/app/data/webrtc', '/app/home']) {
+  for (const path of ['/app/config/maa', '/app/data/maa', '/app/state/maa', '/app/home']) {
     args.push('--tmpfs', path)
   }
   args.push('--env', `LA_PLUMA_TOKEN=${token}`)
@@ -266,30 +266,45 @@ function assertApiAndSecurity(name, { scheme = 'http', insecure = false } = {}) 
   assert.equal(signaling.status, 404)
   assert.equal(JSON.parse(signaling.body()).code, 'request.not_found')
 
-  const loginNoToken = request(name, 'POST', '/webrtc-signaling/api/login', { ...requestOptions, data: {} })
-  assert.equal(loginNoToken.status, 401)
-  assert.match(loginNoToken.headers['content-type'] || '', /application\/problem\+json/)
-
-  const loginBadOrigin = request(name, 'POST', '/webrtc-signaling/api/login', {
-    ...requestOptions,
-    auth: true,
-    headers: { Origin: 'http://evil.example' },
-    data: {},
-  })
-  assert.equal(loginBadOrigin.status, 403)
-  assert.equal(JSON.parse(loginBadOrigin.body()).code, 'auth.signaling_forbidden')
-
-  const loginUnavailable = request(name, 'POST', '/webrtc-signaling/api/login', {
+  const legacyLogin = request(name, 'POST', '/webrtc-signaling/api/login', {
     ...requestOptions,
     auth: true,
     data: {},
   })
-  assert.equal(loginUnavailable.status, 503)
-  assert.equal(JSON.parse(loginUnavailable.body()).code, 'preview.signaling_unavailable')
+  assert.equal(legacyLogin.status, 404)
+  assert.equal(JSON.parse(legacyLogin.body()).code, 'request.not_found')
 
-  const connectNoTicket = request(name, 'GET', '/webrtc-signaling/connect_client?token=not-a-ticket', requestOptions)
-  assert.equal(connectNoTicket.status, 401)
-  console.log(`API, static assets, CSP, auth and signaling checks passed for ${basePath}`)
+  const legacyConnect = request(name, 'GET', '/webrtc-signaling/connect_client?token=not-a-ticket', requestOptions)
+  assert.equal(legacyConnect.status, 404)
+  assert.equal(JSON.parse(legacyConnect.body()).code, 'request.not_found')
+
+  const preview = request(name, 'GET', '/api/device/preview', { ...requestOptions, auth: true })
+  assert.equal(preview.status, 200)
+  const previewState = JSON.parse(preview.body())
+  assert.equal(previewState.live.serverRunning, true)
+  assert.equal(previewState.live.udpPort, 50000)
+  assert(previewState.defaultMode, 'preview defaultMode missing')
+
+  const previewNoToken = request(name, 'POST', '/api/device/preview/sessions', { ...requestOptions, data: {} })
+  assert.equal(previewNoToken.status, 401)
+  assert.match(previewNoToken.headers['content-type'] || '', /application\/problem\+json/)
+
+  const previewInvalid = request(name, 'POST', '/api/device/preview/sessions', {
+    ...requestOptions,
+    auth: true,
+    data: {},
+  })
+  assert.equal(previewInvalid.status, 422)
+  assert.match(previewInvalid.headers['content-type'] || '', /application\/problem\+json/)
+
+  const previewDelete = request(name, 'DELETE', '/api/device/preview/sessions/missing-session', {
+    ...requestOptions,
+    auth: true,
+  })
+  assert.equal(previewDelete.status, 204)
+
+  checked(['exec', name, 'test', '-s', '/usr/share/doc/lpn/LICENSE-scrcpy.txt'])
+  console.log(`API, static assets, CSP, auth and preview checks passed for ${basePath}`)
 }
 
 function createCertificate(target) {

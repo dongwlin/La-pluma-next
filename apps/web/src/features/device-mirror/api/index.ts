@@ -10,27 +10,31 @@ import {
   parseJsonResponse,
   type ApiResponse,
 } from '@/shared/api'
-import type { WebrtcStatusData } from '../types'
+import type { PreviewScrcpyOptions, PreviewSessionAnswer, WebrtcStatusData } from '../types'
 
-function failure(code: string, message: string, retryable = false): ApiResponse {
-  return apiFailureResponse(new ApiRequestError({ kind: 'api', code, message, retryable }))
+function failure<T = unknown>(code: string, message: string, retryable = false): ApiResponse<T> {
+  return apiFailureResponse<T>(new ApiRequestError({ kind: 'api', code, message, retryable }))
 }
 
 function mapPreviewState(value: unknown): WebrtcStatusData {
   const state = isRecord(value) ? value : {}
   const live = isRecord(state.live) ? state.live : {}
   const snapshot = isRecord(state.snapshot) ? state.snapshot : {}
+  const deviceViewers: Record<string, number> = {}
+  if (isRecord(live.deviceViewers)) {
+    for (const [device, count] of Object.entries(live.deviceViewers)) {
+      if (typeof count === 'number' && Number.isFinite(count) && count > 0) deviceViewers[device] = count
+    }
+  }
   return {
-    installed: true,
-    built: true,
-    runtimeVersion: null,
-    serverRunning: live.serverRunning === true || live.reachable === true,
-    agentRunning: live.reachable === true,
-    signalingUrl: typeof live.signalingUrl === 'string' && live.signalingUrl ? live.signalingUrl : '/webrtc-signaling',
-    directSignalingUrl: typeof live.signalingUrl === 'string' && live.signalingUrl ? live.signalingUrl : '/webrtc-signaling',
-    deviceId: typeof state.defaultMode === 'string' && state.defaultMode ? 'mumu-la-pluma' : undefined,
-    devices: Array.isArray(live.devices) ? live.devices.filter((item): item is string => typeof item === 'string') : [],
-    previewState: state,
+    serverRunning: live.serverRunning === true,
+    devices: Array.isArray(live.devices)
+      ? live.devices.filter((item): item is string => typeof item === 'string')
+      : [],
+    viewers: typeof live.viewers === 'number' && Number.isFinite(live.viewers) ? live.viewers : 0,
+    ...(Object.keys(deviceViewers).length > 0 ? { deviceViewers } : {}),
+    udpPort: typeof live.udpPort === 'number' && Number.isFinite(live.udpPort) ? live.udpPort : 50000,
+    ...(typeof live.note === 'string' && live.note ? { note: live.note } : {}),
     snapshotAvailable: snapshot.available === true,
     defaultMode: typeof state.defaultMode === 'string' ? state.defaultMode : 'snapshot',
     snapshotIntervalSeconds: typeof state.snapshotIntervalSeconds === 'number' ? state.snapshotIntervalSeconds : 10,
@@ -55,51 +59,54 @@ export async function getWebrtcStatus(profileId?: string, signal?: AbortSignal):
   }
 }
 
-export async function startWebrtc(
+export async function createPreviewSession(
   profileId: string,
-  deviceId: string = 'mumu-la-pluma',
+  deviceId: string,
+  scrcpyOptions: PreviewScrcpyOptions,
+  offerSdp: string,
   signal?: AbortSignal,
-): Promise<ApiResponse<WebrtcStatusData>> {
+): Promise<ApiResponse<PreviewSessionAnswer>> {
   try {
-    const ticket = await apiClient.POST('/api/device/preview/ticket', {
-      body: { deviceId },
+    const parsed = await apiClient.POST('/api/device/preview/sessions', {
+      body: {
+        profileId: profileId || undefined,
+        deviceId,
+        offer: { type: 'offer', sdp: offerSdp },
+        scrcpyOptions,
+      },
       signal,
     })
-    if (!ticket.success) return apiFailureResult(ticket)
-    return getWebrtcStatus(profileId, signal)
+    if (!parsed.success) return apiFailureResult<PreviewSessionAnswer>(parsed)
+    const raw: unknown = parsed.data
+    const data = isRecord(raw) ? raw : {}
+    const answer = isRecord(data.answer) ? data.answer : {}
+    if (typeof data.sessionId !== 'string' || !data.sessionId.trim() || typeof answer.sdp !== 'string' || !answer.sdp.trim()) {
+      return failure<PreviewSessionAnswer>('preview.invalid_response', '实时预览服务返回了无效应答')
+    }
+    return {
+      success: true,
+      data: {
+        sessionId: data.sessionId.trim(),
+        answer: { type: typeof answer.type === 'string' ? answer.type : 'answer', sdp: answer.sdp },
+      },
+      meta: parsed.meta,
+    }
   } catch (error) {
     if (isAbortError(error)) throw error
-    return apiFailureResponse<WebrtcStatusData>(new ApiRequestError({
+    return apiFailureResponse<PreviewSessionAnswer>(new ApiRequestError({
       kind: 'transport', code: 'NETWORK_ERROR',
-      message: error instanceof Error ? error.message : '实时预览启动失败', retryable: true,
+      message: error instanceof Error ? error.message : '实时预览会话启动失败', retryable: true,
     }))
   }
 }
 
-export async function installWebrtc(): Promise<ApiResponse> {
-  return failure('request.unsupported', '实时预览组件需预装或由外部服务提供，Web 不再安装/升级组件')
-}
-
-export async function startWebrtcServer(): Promise<ApiResponse> {
-  const status = await getWebrtcStatus()
-  if (!status.success) return status
-  const parsed = await apiClient.POST('/api/device/preview/ticket', {
-    body: { deviceId: 'mumu-la-pluma' },
-  })
-  if (!parsed.success) return parsed
-  return status
-}
-
-export async function stopWebrtcServer(): Promise<ApiResponse> {
-  return failure('request.unsupported', '信令服务由服务端托管，随服务关闭而停止')
-}
-
-export async function startWebrtcAgent(_profileId: string): Promise<ApiResponse> {
-  return startWebrtcServer()
-}
-
-export async function stopWebrtcAgent(): Promise<ApiResponse> {
-  return failure('request.unsupported', '设备端 Agent 由外部或预装服务管理')
+export function closePreviewSession(sessionId: string): void {
+  if (!sessionId) return
+  const request = fetchWithAuth(
+    `${API_BASE_URL}/device/preview/sessions/${encodeURIComponent(sessionId)}`,
+    { method: 'DELETE', keepalive: true },
+  )
+  void request.catch(() => {})
 }
 
 async function blobToDataUrl(blob: Blob): Promise<string> {

@@ -1,0 +1,133 @@
+package preview
+
+import (
+	"context"
+	"errors"
+	"net"
+	"strings"
+	"time"
+
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
+	"github.com/pion/ice/v4"
+	"github.com/pion/webrtc/v4"
+)
+
+func resolveAdvertisedIP(host string) (net.IP, error) {
+	raw := strings.TrimSpace(host)
+	if raw == "" {
+		return nil, errors.New("host is empty")
+	}
+	if hostname, _, err := net.SplitHostPort(raw); err == nil {
+		raw = hostname
+	}
+	raw = strings.Trim(raw, "[]")
+	if ip := net.ParseIP(raw); ip != nil {
+		if ipv4 := ip.To4(); ipv4 != nil {
+			return ipv4, nil
+		}
+		return nil, errors.New("only IPv4 media candidates are supported")
+	}
+	lookupCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	addresses, err := net.DefaultResolver.LookupIPAddr(lookupCtx, raw)
+	if err != nil || len(addresses) == 0 {
+		return nil, errors.New("host cannot resolve to an IPv4 address")
+	}
+	for _, address := range addresses {
+		if ipv4 := address.IP.To4(); ipv4 != nil {
+			return ipv4, nil
+		}
+	}
+	return nil, errors.New("host has no IPv4 address")
+}
+
+func (s *previewSession) startWebRTC(offerSDP string) (string, *fault.Error) {
+	if strings.TrimSpace(offerSDP) == "" {
+		return "", fault.Validation("/offer/sdp", "validation.invalid_argument", "WebRTC offer 不能为空")
+	}
+	setting := webrtc.SettingEngine{}
+	setting.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
+	setting.SetICEUDPMux(s.gateway.udpMux)
+	setting.SetICEMulticastDNSMode(ice.MulticastDNSModeQueryOnly)
+	setting.SetIncludeLoopbackCandidate(true)
+	setting.SetNAT1To1IPs([]string{s.advertisedIP.String()}, webrtc.ICECandidateTypeHost)
+	api := webrtc.NewAPI(webrtc.WithSettingEngine(setting))
+	pc, err := api.NewPeerConnection(webrtc.Configuration{})
+	if err != nil {
+		return "", fault.Unavailable("preview.webrtc_unavailable", "实时预览协商失败", "无法创建 WebRTC 会话")
+	}
+	s.pc = pc
+	pc.OnDataChannel(s.attachInputChannel)
+	pc.OnConnectionStateChange(s.handleConnectionState)
+	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: offerSDP}); err != nil {
+		if s.gateway.logger != nil {
+			s.gateway.logger.Debug("preview offer rejected", "sessionId", s.id, "error", err.Error())
+		}
+		return "", fault.Validation("/offer", "validation.invalid_argument", "WebRTC offer 无法解析")
+	}
+	track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{
+		MimeType: webrtc.MimeTypeH264, ClockRate: 90000,
+	}, "video", "la-pluma-preview")
+	if err != nil {
+		return "", fault.Unavailable("preview.webrtc_unavailable", "实时预览协商失败", "无法创建视频轨道")
+	}
+	if _, err := pc.AddTrack(track); err != nil {
+		return "", fault.Unavailable("preview.webrtc_unavailable", "实时预览协商失败", "无法协商视频轨道")
+	}
+	s.track = track
+	answer, err := pc.CreateAnswer(nil)
+	if err != nil {
+		return "", fault.Unavailable("preview.webrtc_unavailable", "实时预览协商失败", "无法生成 WebRTC 应答")
+	}
+	if err := pc.SetLocalDescription(answer); err != nil {
+		return "", fault.Unavailable("preview.webrtc_unavailable", "实时预览协商失败", "无法应用 WebRTC 应答")
+	}
+	gatherDone := webrtc.GatheringCompletePromise(pc)
+	timer := time.NewTimer(3 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-gatherDone:
+	case <-timer.C:
+	case <-s.ctx.Done():
+		return "", fault.Unavailable("preview.webrtc_unavailable", "实时预览协商失败", "实时预览会话已取消")
+	}
+	local := pc.LocalDescription()
+	if local == nil {
+		return "", fault.Unavailable("preview.webrtc_unavailable", "实时预览协商失败", "无法读取 WebRTC 应答")
+	}
+	return local.SDP, nil
+}
+
+func (s *previewSession) attachInputChannel(channel *webrtc.DataChannel) {
+	if channel.Label() != "input-channel" {
+		_ = channel.Close()
+		return
+	}
+	s.inputChannel = channel
+	channel.OnMessage(func(message webrtc.DataChannelMessage) {
+		if message.IsString {
+			s.handleInputMessage(message.Data)
+		}
+	})
+}
+
+func (s *previewSession) handleConnectionState(state webrtc.PeerConnectionState) {
+	switch state {
+	case webrtc.PeerConnectionStateConnected:
+		s.timerMu.Lock()
+		if s.abandonTimer != nil {
+			s.abandonTimer.Stop()
+			s.abandonTimer = nil
+		}
+		if s.disconnectTimer != nil {
+			s.disconnectTimer.Stop()
+			s.disconnectTimer = nil
+		}
+		s.timerMu.Unlock()
+		s.streamReadyOnce.Do(func() { close(s.streamReady) })
+	case webrtc.PeerConnectionStateDisconnected:
+		s.scheduleDisconnectClose()
+	case webrtc.PeerConnectionStateFailed, webrtc.PeerConnectionStateClosed:
+		s.close()
+	}
+}

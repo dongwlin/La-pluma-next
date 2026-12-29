@@ -4,8 +4,6 @@ import type { PreviewMode } from '../store/previewStore'
 export type PreviewLiveStatus =
   | 'idle'
   | 'connecting'
-  | 'signaling'
-  | 'waiting_offer'
   | 'connecting_webrtc'
   | 'connected'
   | 'disconnected'

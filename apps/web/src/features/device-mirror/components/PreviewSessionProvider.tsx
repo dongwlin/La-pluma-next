@@ -6,7 +6,6 @@ import { usePreviewSnapshotOwner } from '../hooks/usePreviewSnapshotOwner'
 import { usePreviewInfrastructure } from '../hooks/usePreviewInfrastructure'
 import { usePreviewStore } from '../store/previewStore'
 
-/** Keeps media and snapshot sampling alive while workspace views change. */
 export function PreviewSessionProvider({ children }: { children: ReactNode }) {
   const { isAvailable } = useAutomationAvailability()
   const activeVideoRef = useRef<HTMLVideoElement | null>(null)
@@ -15,11 +14,8 @@ export function PreviewSessionProvider({ children }: { children: ReactNode }) {
   const session = usePreviewSessionOwner({
     videoRef: activeVideoRef,
     deviceId: 'mumu-la-pluma',
-    signalingUrl: '/webrtc-signaling',
     automationAvailable: isAvailable,
     infrastructureBusy: infrastructure.view.infrastructureLoading !== null && infrastructure.view.infrastructureLoading !== 'preview',
-    connectionPath: 'auto',
-    ipPreference: 'ipv4',
     startInfrastructure: infrastructure.start,
     cancelInfrastructure: infrastructure.cancel,
   })

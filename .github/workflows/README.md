@@ -35,7 +35,7 @@
 `scripts/ci/smoke-image.mjs IMAGE [--base-path /la-pluma-next/]` 在镜像内验证：
 
 - 运行时内容：镜像以非 root 的 `PUID:PGID` 运行，包含 `lpn-server`、`adb`、`git` 与证书；不要求 Node 运行时；
-- 根路径与子路径：内嵌前端产物位于配置的 base path、深链接回落应用壳、hashed assets 带 immutable 缓存与 CSP、`/health` 200 与 `/readiness` 503（空数据且未连接 Core/设备时的期望结果）、API Bearer 鉴权（401/200）、`problem+json` 错误码、`/api/agent/*` 返回 404、`/webrtc-signaling` 隐藏端点与弱口令拒绝；
+- 根路径与子路径：内嵌前端产物位于配置的 base path、深链接回落应用壳、hashed assets 带 immutable 缓存与 CSP、`/health` 200 与 `/readiness` 503（空数据且未连接 Core/设备时的期望结果）、API Bearer 鉴权（401/200）、`problem+json` 错误码、`/api/agent/*` 与旧 `/webrtc-signaling` 端点返回 404、内置预览状态与 `POST /api/device/preview/sessions` 鉴权/校验、许可证文件存在；
 - HTTPS：自签名证书下重复上述检查，并确认同一端口不再应答明文 HTTP；
 - 旧数据卷：预置旧版用户配置与 Run 存储后启动并自动迁移，通过新 API 读取 profile 与养成队列；优雅停止后旧 JSON 文件字节未改写且 `state.db`、`migration-report.json` 存在；
 - 恢复模式：`--recover` 仅绑定容器回环并显示恢复页；预置连续三次启动失败状态后，新进程进入 `startup.crash_loop` 恢复页且不创建数据库。

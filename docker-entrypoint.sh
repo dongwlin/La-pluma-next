@@ -28,7 +28,7 @@ fi
 # 旧版镜像把可变状态放在 /root 下并以 root 运行。检测到旧数据时直接失败，
 # 避免应用在空目录上启动后看起来“配置全部丢失”。
 legacy_found=""
-for legacy in /root/.config/maa /root/.local/share/maa /root/.local/state/maa /root/ScrcpyOverWebRTC; do
+for legacy in /root/.config/maa /root/.local/share/maa /root/.local/state/maa; do
     if [ -d "$legacy" ] && [ -n "$(ls -A "$legacy" 2>/dev/null)" ]; then
         legacy_found="$legacy_found $legacy"
     fi
@@ -44,7 +44,6 @@ docker run / compose 的挂载点后重新启动（原数据会保留，可先�
   /root/.config/maa         -> /app/config/maa
   /root/.local/share/maa    -> /app/data/maa
   /root/.local/state/maa    -> /app/state/maa
-  /root/ScrcpyOverWebRTC    -> /app/data/webrtc
   /app/server/data          -> /app/server/data（路径不变）
 
 同时按宿主机用户设置 PUID/PGID（示例取当前用户：PUID=\$(id -u) PGID=\$(id -g)）。
@@ -75,7 +74,6 @@ if [ "$(id -u)" = "0" ]; then
     ensure_owned "${MAA_CONFIG_DIR:-/app/config/maa}"
     ensure_owned "${MAA_DATA_DIR:-/app/data/maa}"
     ensure_owned "${MAA_STATE_DIR:-/app/state/maa}"
-    ensure_owned "${LA_PLUMA_WEBRTC_DIR:-/app/data/webrtc}"
     ensure_owned "${HOME:-/app/home}"
     echo "以 ${PUID}:${PGID} 身份运行"
 else

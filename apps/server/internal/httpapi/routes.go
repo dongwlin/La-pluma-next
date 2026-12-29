@@ -222,10 +222,17 @@ func (a *API) registerOperations() error {
 		return err
 	}
 	if err := registerOp(a, operationConfig{
-		OperationID: "device-preview-ticket", Method: http.MethodPost, Path: "/api/device/preview/ticket",
-		Summary: "签发一次性预览信令票据", Role: config.RoleRead, Safety: "read", Idempotency: "none",
-		Errors: []int{http.StatusBadRequest, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
-	}, a.handlePreviewTicket); err != nil {
+		OperationID: "device-preview-session-create", Method: http.MethodPost, Path: "/api/device/preview/sessions",
+		Summary: "建立实时预览 WebRTC 会话", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity, http.StatusServiceUnavailable},
+	}, a.handlePreviewSessionCreate); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "device-preview-session-delete", Method: http.MethodDelete, Path: "/api/device/preview/sessions/{sessionId}",
+		Summary: "关闭实时预览 WebRTC 会话", Role: config.RoleRead, Safety: "read", Idempotency: "idempotent",
+		DefaultStatus: http.StatusNoContent, Errors: []int{http.StatusBadRequest, http.StatusUnprocessableEntity},
+	}, a.handlePreviewSessionDelete); err != nil {
 		return err
 	}
 	if err := registerOp(a, operationConfig{

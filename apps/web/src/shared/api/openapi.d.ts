@@ -306,7 +306,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/device/preview/ticket": {
+    "/api/device/preview/sessions": {
         parameters: {
             query?: never;
             header?: never;
@@ -315,9 +315,26 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 签发一次性预览信令票据 */
-        post: operations["device-preview-ticket"];
+        /** 建立实时预览 WebRTC 会话 */
+        post: operations["device-preview-session-create"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/device/preview/sessions/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 关闭实时预览 WebRTC 会话 */
+        delete: operations["device-preview-session-delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1836,26 +1853,34 @@ export interface components {
             deviceViewers?: {
                 [key: string]: number;
             };
-            managed: boolean;
             note?: string;
-            /** Format: int64 */
-            port: number;
-            reachable: boolean;
             serverRunning: boolean;
-            signalingUrl: string;
+            /** Format: int64 */
+            udpPort: number;
             /** Format: int64 */
             viewers: number;
-            weakCredentials: boolean;
         };
-        PreviewProtocol: {
-            candidatePolicy: string;
-            connectMessage: {
-                [key: string]: unknown;
-            };
-            requestOfferPayload: {
-                [key: string]: unknown;
-            };
-            websocket: string;
+        PreviewScrcpyOptions: {
+            /** Format: int64 */
+            bitrate: number;
+            /** Format: int64 */
+            maxFps: number;
+            /** Format: int64 */
+            maxSize: number;
+        };
+        PreviewSessionAnswer: {
+            answer: components["schemas"]["PreviewSessionDescription"];
+            sessionId: string;
+        };
+        PreviewSessionCreateBody: {
+            deviceId?: string;
+            offer: components["schemas"]["PreviewSessionDescription"];
+            profileId?: string;
+            scrcpyOptions?: components["schemas"]["PreviewScrcpyOptions"];
+        };
+        PreviewSessionDescription: {
+            sdp: string;
+            type: string;
         };
         PreviewSnapshotState: {
             available: boolean;
@@ -1871,22 +1896,9 @@ export interface components {
             defaultMode: string;
             frameUrl: string;
             live: components["schemas"]["PreviewLiveState"];
-            protocol: components["schemas"]["PreviewProtocol"];
             snapshot: components["schemas"]["PreviewSnapshotState"];
             /** Format: int64 */
             snapshotIntervalSeconds: number;
-            /** Format: int64 */
-            ticketTtlMs: number;
-        };
-        PreviewTicket: {
-            deviceId?: string;
-            /** Format: int64 */
-            expiresInMs: number;
-            token: string;
-            websocket: string;
-        };
-        PreviewTicketBody: {
-            deviceId?: string;
         };
         Problem: {
             code: string;
@@ -3616,16 +3628,16 @@ export interface operations {
             };
         };
     };
-    "device-preview-ticket": {
+    "device-preview-session-create": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": components["schemas"]["PreviewTicketBody"];
+                "application/json": components["schemas"]["PreviewSessionCreateBody"];
             };
         };
         responses: {
@@ -3635,11 +3647,20 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PreviewTicket"];
+                    "application/json": components["schemas"]["PreviewSessionAnswer"];
                 };
             };
             /** @description Bad Request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3676,6 +3697,53 @@ export interface operations {
             };
             /** @description Service Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "device-preview-session-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

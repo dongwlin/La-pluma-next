@@ -1,6 +1,6 @@
 # 后端外部集成
 
-本文件拥有 Go 服务端与 MaaCore、ADB、文件/参考数据、维护更新、通知及预览上游之间的边界、失败语义与兼容约束；具体命令与常量以 `apps/server/internal/adapters` 与 `internal/usecase` 代码为准。
+本文件拥有 Go 服务端与 MaaCore、ADB、文件/参考数据、维护更新、通知及内置实时预览之间的边界、失败语义与兼容约束；具体命令与常量以 `apps/server/internal/adapters` 与 `internal/usecase` 代码为准。
 
 ## MaaCore 会话与执行
 
@@ -38,8 +38,8 @@
 - Core 更新后用 `lpn-server core verify` 子进程验证符号、版本与资源；验证通过后由维护 Job 在进程内卸载旧库（超过预算即判失败并标记 Core 不可用）并打开新 Core，成功直接 `succeeded`，失败回滚旧版本或保持 HTTP 在线并标记 Core 不可用，不退出 75。自动更新（`autoUpdate.enabled`）调度器每 6 小时在没有活动 Run/租约/维护 Job 时触发维护 Job：`updateCore=true` 时启动 Core Job（同时同步资源，与 `updateResource` 同开时只跑 Core，保持单飞），仅 `updateResource=true` 时启动资源 Job（MirrorChyan 按检查间隔新鲜度跳过）；失败写 `lastError` 不重试、不阻断启动。旧文档 `resourceSource.autoUpdate`/`warnOnUpdateFailure` 归一化迁移到 `autoUpdate.updateResource`/`warnOnFailure`，旧字段移除。`warnOnFailure=true` 时组件更新 Job 终态失败向已启用通知渠道发送通知（手动与自动统一文案，取消不发，同一 Job 去重，发送失败只记日志）。
 - 首装/手动恢复使用 CLI：`lpn-server core install --version --sha256 --dir`、`lpn-server core verify --dir --resource`、`lpn-server resource install --dir [--source --url --branch --path --cdk --cdk-env --sha256 --force]`。`core install` 要求目标目录空或不存在、校验归档并验证加载；`resource install` 会合并现有基础资源并用 Core 验证，默认拒绝非空 `<dir>/resource`，需 `--force` 替换。
 
-## 通知与预览上游
+## 通知与设备预览
 
 - `NotificationService` 渠道注册顺序固定 `feishu` → `telegram`，配置文档扩展字段原样往返；凭据只存服务端 `settings.notifications`，日志/诊断/错误体不回显。`POST /api/notifications/test` 使用渠道配置发测试消息；`Send` 广播读取 `settings.notifications`，仅顶层 `enabled=true` 且对应渠道 `enabled=true` 时构造渠道发送，单渠道初始化/发送失败或 panic 只记日志并继续其它渠道，不向调用方抛出。自动事件：Run 终态 `succeeded`/`failed`/`interrupted` 经 RunService 在终态持久化成功后异步发送（`stopped` 不通知，终态去重一次）；计划链从 `result.summary`（含 `planName`/`profiles[]`）生成链摘要；维护 Job 失败按 `autoUpdate.warnOnFailure` 发送；训练 `notifyOnComplete` 旧 Node 未消费，当前仅保存设置。
 - 飞书渠道使用企业自建应用 SDK（需应用开启机器人能力并发布，授予 `im:message:send_as_bot`，目标群/用户可见），支持 text/interactive/image；Telegram 为 `botToken`/`chatId` 出站并做有限重试。
-- 预览上游为可选 ScrcpyOverWebRTC 信令服务（默认回环 8443）；`adapters/preview.Gateway` 作为同源反向代理，隐藏管理面，只代理 `connect_client` Upgrade，签发一次性 15 秒票据并注入上游 token，丢弃 `Origin`/`Proxy-Authorization`，记录观看者用于上游状态；受管信令监听 `0.0.0.0` 供设备端 Agent 回连，启动前按目录实际布局选择静态资源（`assets/v1` 优先，否则 `assets/index.html` 所在 `assets`，都缺失返回 503）。签发前 Agent 未在线时按活动配置 ADB 执行预装 `agentd/run.sh`：该脚本是部署脚本会正常退出，ADB 等待/脚本执行/上线轮询使用分开的超时预算，脚本在可取消本机进程组中启动并在失败/超时清理本机进程组；随后确认上游 `/devices` 在线与设备端 `cloudphone-agent` 进程，成功后登记所有权，失败/超时/网关关闭时通过 ADB 清理已确认所有权的设备端 Agent 及辅助进程，外部已有 Agent 不登记也不清理；默认 `admin/admin123` 仍可签发实时票据，状态与启动日志会提示迁移。服务端快照按 profile ID 缓存与按需抓取，独立于信令，按 `preview` 设置间隔抓取 active profile 设备截图。
+- 实时预览由 `adapters/preview.Gateway` 内置实现：Pion WebRTC（纯 Go，`CGO_ENABLED=0`）作为媒体与信令端，固定 UDP 端口默认 50000（`LA_PLUMA_PREVIEW_UDP_PORT`），以浏览器请求 Host 解析的 IPv4 发布 host candidate；二进制内嵌官方 scrcpy-server v5.2 与 Apache-2.0 许可证（`assets/scrcpy-server-v5.2`、`assets/LICENSE-scrcpy.txt`），不读取 `LA_PLUMA_WEBRTC_DIR` 或外部信令/账号。会话使用同源 `POST /api/device/preview/sessions`（offer/answer）与幂等 `DELETE /api/device/preview/sessions/{sessionId}`；会话按 profile 的 ADB 路径/地址执行 `get-state`（host:port 必要时 `adb connect`）、按文件大小判断后推送 `/data/local/tmp/la-pluma-scrcpy-server-v5.2.jar`、启动 `app_process com.genymobile.scrcpy.Server 5.2`（关闭音频、H264、控制），优先 `adb reverse` 隧道并回退 `adb forward`；解析 64 字节设备信息、4 字节 codec id、12 字节 session meta 与 12 字节帧头（v5.2 `config=1<<62`、`key=1<<61`、PTS 掩码），把 SPS/PPS 合并到关键帧后通过 H264 `TrackLocalStaticSample` 推流，输入 `input-channel` JSON 触控/按键编码为 scrcpy 控制消息；服务端到浏览器帧队列有界（12 帧/4 MiB），溢出清队列并节流请求关键帧（`RESET_VIDEO`），控制队列有界（128，触控移动可丢）；关闭 socket、终止 adb 进程组并清理 reverse/forward 规则，断连 5 秒/未连接 30 秒自动回收，并发会话上限 8。旧 `/webrtc-signaling/*` 路由已移除并返回 `404 request.not_found`。服务端快照按 profile ID 缓存与按需抓取，独立于实时预览，按 `preview` 设置间隔抓取 active profile 设备截图。

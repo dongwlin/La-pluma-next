@@ -473,7 +473,7 @@ const previewView = {
   defaultMode: 'off',
   snapshotIntervalSeconds: 10,
   frameUrl: '/api/device/screenshot?source=preview',
-  live: { serverRunning: false, reachable: false, signalingUrl: '/webrtc-signaling', devices: [] },
+  live: { serverRunning: true, devices: [], viewers: 0, udpPort: 50000 },
   snapshot: { available: false },
 }
 

@@ -1,23 +1,33 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import { getErrorMessage } from '@/shared/api'
 import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
-import { startWebrtc } from '../api'
 import { buildScrcpyOptions, usePreviewStore } from '../store/previewStore'
 import { isPageHidden, usePageVisible } from '@/shared/hooks/usePageVisible'
 import { useScrcpyWebRTC } from './useScrcpyWebRTC'
+import type { PreviewScrcpyOptions, PreviewSessionAnswer } from '../types'
+
+type StartInfrastructure = (
+  offerSdp: string,
+  options: PreviewScrcpyOptions,
+  signal?: AbortSignal,
+) => Promise<PreviewSessionAnswer>
 
 type Options = Parameters<typeof useScrcpyWebRTC>[0] & {
   automationAvailable?: boolean
   infrastructureBusy?: boolean
-  startInfrastructure?: (signal: AbortSignal) => Promise<string | undefined>
+  startInfrastructure?: StartInfrastructure
   cancelInfrastructure?: () => void
 }
 
-const CONNECTING_STATUSES = new Set(['connecting', 'signaling', 'waiting_offer', 'connecting_webrtc'])
+const CONNECTING_STATUSES = new Set(['connecting', 'connecting_webrtc'])
 const HIDDEN_PREVIEW_STOP_DELAY_MS = 180_000
 
-/** The application owns one preview independently of workspace Activity effects. */
-export function usePreviewSessionOwner({ automationAvailable = true, infrastructureBusy = false, startInfrastructure, cancelInfrastructure, ...options }: Options) {
+export function usePreviewSessionOwner({
+  automationAvailable = true,
+  infrastructureBusy = false,
+  startInfrastructure,
+  cancelInfrastructure,
+  ...options
+}: Options) {
   const mode = usePreviewStore(state => state.mode)
   const quality = usePreviewStore(state => state.quality)
   const customFps = usePreviewStore(state => state.customFps)
@@ -35,7 +45,13 @@ export function usePreviewSessionOwner({ automationAvailable = true, infrastruct
     () => buildScrcpyOptions({ quality, customFps, customMaxSize, customBitrateMbps }),
     [quality, customFps, customMaxSize, customBitrateMbps],
   )
-  const transport = useScrcpyWebRTC({ ...options, scrcpyOptions, statsEnabled })
+  const transport = useScrcpyWebRTC({
+    ...options,
+    profileId: options.profileId ?? profileId ?? '',
+    scrcpyOptions,
+    statsEnabled,
+    startSession: startInfrastructure,
+  })
   const disconnectTransport = transport.disconnect
   const transportStatus = transport.status
 
@@ -43,18 +59,8 @@ export function usePreviewSessionOwner({ automationAvailable = true, infrastruct
     setStarting(true)
     setStartError(null)
     try {
-      let signalingUrl: string | undefined
-      if (startInfrastructure) {
-        signalingUrl = await startInfrastructure(signal)
-      } else {
-        if (!profileId) throw new Error('请先创建并选择执行配置')
-        const result = await startWebrtc(profileId, options.deviceId, signal)
-        if (!result.success) throw new Error(getErrorMessage(result))
-        signalingUrl = result.data?.signalingUrl
-      }
+      await transport.connect(signal)
       if (signal.aborted) return
-      if (!signalingUrl) throw new Error('预览服务未就绪，请重试')
-      transport.connect(signalingUrl)
       connectionActiveRef.current = true
     } catch (error) {
       if (!signal.aborted) setStartError(error instanceof Error ? error.message : '无法启动实时预览')
@@ -118,7 +124,7 @@ export function usePreviewSessionOwner({ automationAvailable = true, infrastruct
       }
       release()
     }
-  }, [mode, visible, automationAvailable, infrastructureBusy, attempt, options.deviceId, options.signalingUrl, options.connectionPath, options.ipPreference])
+  }, [mode, visible, automationAvailable, infrastructureBusy, attempt, options.deviceId])
 
   useEffect(() => () => {
     if (hiddenStopTimerRef.current !== null) window.clearTimeout(hiddenStopTimerRef.current)
