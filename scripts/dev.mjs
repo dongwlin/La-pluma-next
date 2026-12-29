@@ -2,12 +2,16 @@ import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { choosePreviewUdpPort } from './dev-preview-port.mjs'
 
 const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'
-const tempDir = mkdtempSync(join(tmpdir(), 'la-pluma-next-dev-'))
-const serverBinary = join(tempDir, process.platform === 'win32' ? 'server.exe' : 'server')
 const env = { ...process.env }
 if (!env.LA_PLUMA_DATA_DIR) env.LA_PLUMA_DATA_DIR = 'apps/server/data'
+const previewUdpPort = await choosePreviewUdpPort(env.LA_PLUMA_PREVIEW_UDP_PORT)
+env.LA_PLUMA_PREVIEW_UDP_PORT = String(previewUdpPort)
+console.log(`[preview] media UDP port ${previewUdpPort}`)
+const tempDir = mkdtempSync(join(tmpdir(), 'la-pluma-next-dev-'))
+const serverBinary = join(tempDir, process.platform === 'win32' ? 'server.exe' : 'server')
 
 let buildProcess = null
 let serverProcess = null
