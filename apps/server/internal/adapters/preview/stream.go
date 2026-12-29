@@ -11,6 +11,9 @@ import (
 )
 
 func (s *previewSession) readVideoLoop(conn net.Conn) {
+	if conn == nil {
+		return
+	}
 	header := make([]byte, 12)
 	for {
 		if _, err := io.ReadFull(conn, header); err != nil {

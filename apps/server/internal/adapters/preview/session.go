@@ -83,7 +83,9 @@ func newPreviewSession(gateway *Gateway, request usecase.PreviewSessionRequest, 
 }
 
 func (s *previewSession) start() {
+	s.timerMu.Lock()
 	if s.closed.Load() {
+		s.timerMu.Unlock()
 		return
 	}
 	videoConn := s.videoConn
@@ -92,6 +94,7 @@ func (s *previewSession) start() {
 	track := s.track
 	sender := s.sender
 	pc := s.pc
+	s.timerMu.Unlock()
 	go s.readVideoLoop(videoConn)
 	go s.drainControlLoop(controlConn)
 	go s.writeControlLoop(controlConn)
@@ -140,6 +143,12 @@ func (s *previewSession) close() {
 	s.process = nil
 	s.track = nil
 	s.sender = nil
+	controlConn := s.controlConn
+	s.controlConn = nil
+	videoConn := s.videoConn
+	s.videoConn = nil
+	listener := s.listener
+	s.listener = nil
 	s.timerMu.Unlock()
 
 	s.frames.close()
@@ -149,17 +158,14 @@ func (s *previewSession) close() {
 	if channel != nil {
 		_ = channel.Close()
 	}
-	if s.controlConn != nil {
-		_ = s.controlConn.Close()
-		s.controlConn = nil
+	if controlConn != nil {
+		_ = controlConn.Close()
 	}
-	if s.videoConn != nil {
-		_ = s.videoConn.Close()
-		s.videoConn = nil
+	if videoConn != nil {
+		_ = videoConn.Close()
 	}
-	if s.listener != nil {
-		_ = s.listener.Close()
-		s.listener = nil
+	if listener != nil {
+		_ = listener.Close()
 	}
 	if process != nil {
 		process.stop()
@@ -302,14 +308,14 @@ func (s *previewSession) monitorProcess(process *scrcpyProcess) {
 }
 
 func (s *previewSession) writeControlLoop(conn net.Conn) {
+	if conn == nil {
+		return
+	}
 	for {
 		select {
 		case <-s.ctx.Done():
 			return
 		case message := <-s.controls.queue:
-			if conn == nil {
-				return
-			}
 			_ = conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
 			if _, err := conn.Write(message); err != nil {
 				if s.gateway.logger != nil && s.ctx.Err() == nil {
