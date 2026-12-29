@@ -46,7 +46,10 @@ const stageSuggestions = [
   ['PR-B-2', '狙击/术师芯片组'],
   ['PR-C-2', '先锋/辅助芯片组'],
   ['PR-D-2', '近卫/特种芯片组'],
-  ['Annihilation', '剿灭'],
+  ['Annihilation', '当期剿灭'],
+  ['Chernobog@Annihilation', '切尔诺伯格'],
+  ['LungmenOutskirts@Annihilation', '龙门外环'],
+  ['LungmenDowntown@Annihilation', '龙门市区'],
   ...Array.from({ length: 10 }, (_, index) => [`HD-${index + 1}`, '活动']),
 ] as const
 
