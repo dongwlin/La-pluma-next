@@ -1,24 +1,15 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { getErrorMessage } from '@/shared/api'
-import {
-  getWebrtcStatus,
-  installWebrtc,
-  startWebrtc,
-  startWebrtcAgent,
-  startWebrtcServer,
-  stopWebrtcAgent,
-  stopWebrtcServer,
-} from '../api'
-import type { WebrtcStatusData } from '../types'
+import { closePreviewSession, createPreviewSession, getWebrtcStatus } from '../api'
+import { DEFAULT_PREVIEW_DEVICE_ID } from '../constants'
+import type { PreviewScrcpyOptions, PreviewSessionAnswer, WebrtcStatusData } from '../types'
 import { useAutomationAvailability } from '@/features/runtime-status'
 import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
-import { usePreviewStore } from '../store/previewStore'
 import { usePageVisible } from '@/shared/hooks/usePageVisible'
 
 export function usePreviewInfrastructure() {
   const { isAvailable: automationAvailable, unavailableMessage } = useAutomationAvailability()
   const profileId = useCurrentExecutionProfileId()
-  const previewMode = usePreviewStore(state => state.mode)
   const pageVisible = usePageVisible()
   const [webrtcStatus, setWebrtcStatus] = useState<WebrtcStatusData | null>(null)
   const [webrtcStatusState, setWebrtcStatusState] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -73,49 +64,6 @@ export function usePreviewInfrastructure() {
     void refreshWebrtcStatus()
   }, [automationAvailable, pageVisible, refreshWebrtcStatus])
 
-  useEffect(() => {
-    if (!pageVisible || previewMode === 'live' || !webrtcStatus?.agentRunning) return
-    // Reconcile the service badge after idle cleanup, without permanent polling.
-    const refreshWhenIdle = () => {
-      if (!operationInFlightRef.current) void refreshWebrtcStatus()
-    }
-    const timers = [4000, 18000].map(delay => setTimeout(refreshWhenIdle, delay))
-    return () => timers.forEach(clearTimeout)
-  }, [pageVisible, previewMode, webrtcStatus?.agentRunning, refreshWebrtcStatus])
-
-  const runWebrtcAction = async (action: string, fn: () => Promise<any>, allowWhenUnavailable = false) => {
-    if (operationInFlightRef.current) return
-    if (!automationAvailable && !allowWhenUnavailable) {
-      setWebrtcActionError(unavailableMessage)
-      return
-    }
-    const actionRevision = ++actionRevisionRef.current
-    operationInFlightRef.current = action
-    statusRequestRevisionRef.current += 1
-    setWebrtcLoading(action)
-    setWebrtcActionError(null)
-    try {
-      const result = await fn()
-      if (result?.success === false) throw new Error(getErrorMessage(result))
-      if (!mountedRef.current || actionRevision !== actionRevisionRef.current) return
-      if (result?.data) {
-        setWebrtcStatus(result.data)
-        setWebrtcStatusState('ready')
-        setWebrtcStatusError(null)
-      }
-      await refreshWebrtcStatus()
-    } catch (error) {
-      if (!mountedRef.current || actionRevision !== actionRevisionRef.current) return
-      setWebrtcActionError(error instanceof Error ? error.message : '预览操作失败')
-      await refreshWebrtcStatus()
-    } finally {
-      if (actionRevision === actionRevisionRef.current) {
-        operationInFlightRef.current = null
-        if (mountedRef.current) setWebrtcLoading(null)
-      }
-    }
-  }
-
   const cancelWebrtcStartup = useCallback(() => {
     if (operationInFlightRef.current !== 'preview') return
     actionRevisionRef.current += 1
@@ -124,15 +72,20 @@ export function usePreviewInfrastructure() {
     if (mountedRef.current) setWebrtcLoading(null)
   }, [])
 
-  const startWebrtcInfrastructure = async (signal?: AbortSignal): Promise<string | undefined> => {
-    if (operationInFlightRef.current) return undefined
+  const startPreviewSession = useCallback(async (
+    offerSdp: string,
+    options: PreviewScrcpyOptions,
+    signal?: AbortSignal,
+  ): Promise<PreviewSessionAnswer> => {
+    if (operationInFlightRef.current) throw new Error('实时预览启动操作正在进行')
     if (!automationAvailable) {
       setWebrtcActionError(unavailableMessage)
-      return undefined
+      throw new Error(unavailableMessage)
     }
     if (!profileId) {
-      setWebrtcActionError('请先创建并选择执行配置')
-      return undefined
+      const message = '请先创建并选择执行配置'
+      setWebrtcActionError(message)
+      throw new Error(message)
     }
     const actionRevision = ++actionRevisionRef.current
     operationInFlightRef.current = 'preview'
@@ -140,20 +93,17 @@ export function usePreviewInfrastructure() {
     setWebrtcLoading('preview')
     setWebrtcActionError(null)
     try {
-      const result = await startWebrtc(profileId, 'mumu-la-pluma', signal)
-      if (!result.success) throw new Error(getErrorMessage(result))
-      if (!result.data?.signalingUrl) throw new Error('预览服务未返回信令地址')
-      if (!mountedRef.current || signal?.aborted || actionRevision !== actionRevisionRef.current) return undefined
-      statusRequestRevisionRef.current += 1
-      setWebrtcStatus(result.data)
-      setWebrtcStatusState('ready')
-      setWebrtcStatusError(null)
-      return result.data.signalingUrl
+      const result = await createPreviewSession(profileId, DEFAULT_PREVIEW_DEVICE_ID, options, offerSdp, signal)
+      if (!result.success || !result.data) throw new Error(getErrorMessage(result))
+      if (!mountedRef.current || signal?.aborted || actionRevision !== actionRevisionRef.current) {
+        closePreviewSession(result.data.sessionId)
+        throw new DOMException('Aborted', 'AbortError')
+      }
+      void refreshWebrtcStatus()
+      return result.data
     } catch (error) {
-      if (!mountedRef.current || signal?.aborted || actionRevision !== actionRevisionRef.current) return undefined
-      setWebrtcStatusState('error')
+      if (!mountedRef.current || signal?.aborted || actionRevision !== actionRevisionRef.current) throw error
       setWebrtcActionError(error instanceof Error ? error.message : '无法启动实时预览')
-      await refreshWebrtcStatus()
       throw error
     } finally {
       if (actionRevision === actionRevisionRef.current) {
@@ -161,10 +111,10 @@ export function usePreviewInfrastructure() {
         if (mountedRef.current) setWebrtcLoading(null)
       }
     }
-  }
+  }, [automationAvailable, profileId, refreshWebrtcStatus, unavailableMessage])
 
   return {
-    start: startWebrtcInfrastructure,
+    start: startPreviewSession,
     cancel: cancelWebrtcStartup,
     view: {
       automationAvailable,
@@ -174,30 +124,6 @@ export function usePreviewInfrastructure() {
       infrastructureLoading: webrtcLoading,
       infrastructureError: webrtcActionError || webrtcStatusError,
       onRefreshInfrastructure: () => { void refreshWebrtcStatus() },
-      onInstall: () => runWebrtcAction('install', () => installWebrtc()),
-      onToggleServer: () => runWebrtcAction(
-        'server',
-        () => {
-          if (webrtcStatus?.serverRunning) {
-            usePreviewStore.getState().setMode('off')
-            return stopWebrtcServer()
-          }
-          return startWebrtcServer()
-        },
-        !!webrtcStatus?.serverRunning,
-      ),
-      onToggleAgent: () => runWebrtcAction(
-        'agent',
-        () => {
-          if (webrtcStatus?.agentRunning) {
-            usePreviewStore.getState().setMode('off')
-            return stopWebrtcAgent()
-          }
-          if (!profileId) return Promise.resolve({ success: false, message: '请先创建并选择执行配置' })
-          return startWebrtcAgent(profileId)
-        },
-        !!webrtcStatus?.agentRunning,
-      ),
     },
   }
 }

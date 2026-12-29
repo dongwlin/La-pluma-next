@@ -16,7 +16,7 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 - 应用状态根目录 `LA_PLUMA_DATA_DIR` 默认相对当前工作目录的 `data/`（容器为 `/app/server/data`），包含 `state.db`、迁移备份/报告、日志、结果外置文件、配置、reference 文件与在线活动表缓存。运行期不再生成或写入 `profiles/<uuid>.toml`；旧 TOML 仅作为迁移/导入的只读输入（显式删除 profile 且 `deleteData=true` 时清理该 profile 的旧 TOML）。
 - 参考数据（`materials.json`、`material-formulas.json`、`operator-materials.json`、`penguin-drop-data.json`）由部署侧放到 `LA_PLUMA_DATA_DIR`、其 `reference/` 或资源目录；镜像不内置、仓库不提供抓取脚本，缺失时养成与掉落相关页面为空或显示警告。活动表 `StageActivityV2.json` 无需部署侧准备：本地（数据目录、`reference/` 或资源目录）存在该文件时优先作为覆盖，否则服务端自动从 MAA 活动表 URL 拉取并缓存到 `<LA_PLUMA_DATA_DIR>/cache/StageActivityV2.json`；`LA_PLUMA_ACTIVITY_URL` 可覆盖在线来源地址，刷新失败时保留旧缓存并标记过期。
 - 图标与头像通过同源 `/game-assets/{kind}/{file}` 提供；显式 `LA_PLUMA_GAME_ASSET_DIR` 时读其 `item/`、`avatar/`（头像变体 `<id>_1.png`、`<id>_2.png`），否则读资源 `template/items` 与 `template/avatar`；两种来源都按资源 `gamedata/excel/item_table.json`（缺失或不可解析时回退 `item_index.json` 的 `icon`）双向解析 itemId 与 iconId 别名，未命中别名时仍按请求文件名直连。阿米娅升变形态 `char_1001_amiya2`、`char_1037_amiya3` 缺少独立头像文件时回退到 `char_002_amiya.png`，带 `_1`/`_2` 变体时保留变体后缀回退到对应 `char_002_amiya_1.png`/`char_002_amiya_2.png` 并最终回退基础头像；缺少变体文件时也可回退同 id 基础头像。`/game-assets` 声明同源资源策略。
-- 配置目录、Core/资源/资源资产/预览目录与 HTTPS 路径的相对值按服务端工作目录解析为绝对路径；`lpn-server core verify --dir/--resource`、`core install --dir` 与 `resource install --dir/--path` 的相对参数同样先归一为绝对路径。
+- 配置目录、Core/资源/资源资产与 HTTPS 路径的相对值按服务端工作目录解析为绝对路径；`lpn-server core verify --dir/--resource`、`core install --dir` 与 `resource install --dir/--path` 的相对参数同样先归一为绝对路径。实时预览不再读取或创建本地 ScrcpyOverWebRTC 工作目录，固定版本 scrcpy-server 内嵌在服务端二进制中，媒体 UDP 端口默认 `50000`（`LA_PLUMA_PREVIEW_UDP_PORT` 可覆盖）。
 
 ## 执行配置与连接
 
@@ -45,7 +45,7 @@ MAA 目录与 Core 路径由环境变量和平台默认值解析，路径锚定�
 - “查找设备”调用 `GET /api/device/discover`（要求 `execute` 角色，可带当前草稿 `adbPath`/`address`/`preset`/`clientType`），列出 `adb devices` 的在线/离线/未授权设备、常见本地模拟器端口，以及当前平台的 Waydroid（Linux）或 PlayCover（macOS）运行时发现项；选择结果只回填地址与 ADB 路径。
 - Waydroid/PlayCover 预设由服务端在 Run 执行前按需拉起并自动解析运行时地址（不依赖 `runtimeStart` 的对账开关）：Waydroid 在 Linux 执行 `waydroid status`，未运行时 `waydroid session start` 并等待 ADB/IP，再使用 profile 配置的 ADB 执行 `adb connect` 并等待 `get-state=device`，连接使用 `Config=Waydroid` 与运行时 `IP:5555`；PlayCover 在 macOS 检查/启动 `clientType` 对应 App，默认地址 `127.0.0.1:1717`、忽略 ADB 路径、强制 `touch_mode=MacPlayTools`，并在首次连接时加载资源 `platform_diff/iOS`。运行时已就绪时复用，不重复启动；非对应平台或运行时启动失败会以 `execution.runtime_failed` 失败。
 - 运行时停止由 profile `connection.runtimeStop` 控制：默认 `never` 不主动停止；`onCloseDown` 在本 Run 的 CloseDown 步骤结束后（不论成功/失败）停止 Waydroid 会话或退出 PlayCover 游戏 App。设备对账/连接/服务器退出不触发运行时停止。
-- 实时预览与快照只读取设备截图/信令，不占用设备执行租约；截图失败不影响 Run 终态。
+- 实时预览与快照只读取设备截图与 ADB，不占用设备执行租约；实时预览会通过 profile 的 ADB 路径与地址临时部署固定版本 scrcpy-server 并管理隧道/进程，设备未授权或离线时返回明确错误。截图失败不影响 Run 终态。
 
 ## 日常任务与资源维护
 

@@ -6,20 +6,21 @@ Node.js 24+、pnpm 12+、Go 1.26.10+，Go 静态分析使用 golangci-lint 2.14.
 
 ## 多 worktree 开发
 
-每个 worktree 在自己的仓库根目录安装依赖、运行检查。默认 `pnpm dev` 同时启动 Go 服务端（`scripts/dev.mjs` 临时编译并运行 `./apps/server/cmd/server`，默认端口 3000）与 Vite 前端（5173）；`scripts/dev.mjs` 把默认 `LA_PLUMA_DATA_DIR` 设为当前 worktree 的 `apps/server/data`，可用环境变量覆盖。同时启动另一个 worktree 时指定不同端口：
+每个 worktree 在自己的仓库根目录安装依赖、运行检查。默认 `pnpm dev` 同时启动 Go 服务端（`scripts/dev.mjs` 临时编译并运行 `./apps/server/cmd/server`，默认端口 3000）与 Vite 前端（5173）；`scripts/dev.mjs` 把默认 `LA_PLUMA_DATA_DIR` 设为当前 worktree 的 `apps/server/data`。`pnpm dev` 与 `pnpm dev:server` 启动前会从 `50000`（或 `LA_PLUMA_PREVIEW_UDP_PORT` 指定值）开始探测空闲 UDP 端口，被占用时依次递增，选中的端口打印到终端并传给服务端。同时启动另一个 worktree 时指定不同端口：
 
 ```sh
 PORT=3100 LA_PLUMA_DEV_PORT=5273 pnpm dev
 ```
 
-浏览器打开 `http://localhost:5273`，`/api`、`/game-assets` 与 `/webrtc-signaling` 都代理到该实例的 `http://localhost:3100`。前端端口被占用时启动失败，不自动换端口。
+浏览器打开 `http://localhost:5273`，`/api` 与 `/game-assets` 都代理到该实例的 `http://localhost:3100`。前端端口被占用时启动失败，不自动换端口。实时预览的媒体候选地址取自代理发往服务端的 Host，本机开发默认解析为 IPv4 回环地址；媒体 UDP 端口由开发脚本自动选择空闲端口，因此本机运行默认 Compose 容器占用 UDP `50000` 时会自动改用后续端口。
 
 | 环境变量 | 默认值 | 用途 |
 | --- | --- | --- |
 | `PORT` | `3000` | Go 服务端端口，也用于推导开发代理目标 |
 | `LA_PLUMA_DEV_PORT` | `5173` | Vite 开发服务器端口 |
-| `LA_PLUMA_DEV_API_TARGET` | `http://localhost:<PORT>` | 显式指定三路开发代理的后端 HTTP(S) origin，优先于 `PORT` |
+| `LA_PLUMA_DEV_API_TARGET` | `http://localhost:<PORT>` | 显式指定开发代理的后端 HTTP(S) origin，优先于 `PORT` |
 | `LA_PLUMA_DATA_DIR` | `apps/server/data`（仅 `pnpm dev` 脚本） | 开发运行数据目录；生产二进制默认相对 cwd 的 `data/` |
+| `LA_PLUMA_PREVIEW_UDP_PORT` | `50000`（仅 `pnpm dev` / `pnpm dev:server` 的探测起点） | 实时预览媒体 UDP 端口起点；被占用时自动递增，选中的端口传给服务端；生产二进制与 Docker 默认固定使用 `50000` |
 | `LA_PLUMA_CORE_DIR` / `LA_PLUMA_RESOURCE_DIR` | 空，回退 `MAA_DATA_DIR` | MaaCore 动态库与资源目录 |
 
 开发变量不会注入浏览器代码；子路径仍使用 `VITE_BASE_PATH` 与 `LA_PLUMA_BASE_PATH`，见[部署指南](../guides/deployment.md#子路径部署)。应用数据默认位于各 worktree 自己的目录，不要把 `data` 软链为共享可写目录。MAA 配置、资源、ADB 与设备预览可能使用同一套外部运行时；普通 PR 验证不连接真实设备，真实设备联调由一个指定实例执行。

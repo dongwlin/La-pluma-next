@@ -67,6 +67,10 @@ interface TrackedPointer {
   target: HTMLVideoElement
 }
 
+const preventContextMenu = (event: React.MouseEvent<HTMLElement>) => {
+  event.preventDefault()
+}
+
 export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewProps) {
   const {
     automationAvailable,
@@ -82,15 +86,19 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
   const pointerMoveFrameRef = useRef<number | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [immersiveMode, setImmersiveMode] = useState(false)
+  const [immersiveReady, setImmersiveReady] = useState(false)
   const [immersiveVideoMounted, setImmersiveVideoMounted] = useState(false)
   const webrtc = usePreviewSession({
     videoRef,
   })
   const snapshot = usePreviewSnapshot(automationAvailable)
+  const previewStream = webrtc.mediaStream
   const sendTouchRef = useRef(webrtc.sendTouch)
+  const requestKeyframeRef = useRef(webrtc.requestKeyframe)
   useEffect(() => {
     sendTouchRef.current = webrtc.sendTouch
-  }, [webrtc.sendTouch])
+    requestKeyframeRef.current = webrtc.requestKeyframe
+  }, [webrtc.sendTouch, webrtc.requestKeyframe])
   const previewBusy = infrastructure.infrastructureLoading === 'preview' || webrtc.isConnecting
   const status = derivePreviewStatus({
     mode: webrtc.mode,
@@ -141,6 +149,11 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
   }, [])
 
   const onPointerDown = (event: React.PointerEvent<HTMLVideoElement>) => {
+    if (event.pointerType === 'mouse' && event.button === 2) {
+      event.preventDefault()
+      if (automationAvailable && webrtc.inputReady) sendDeviceCommand('input keyevent 4')
+      return
+    }
     if (!automationAvailable || !webrtc.inputReady) return
     const pointer = { clientX: event.clientX, clientY: event.clientY, target: event.currentTarget }
     if (!webrtc.sendTouch(0, pointer.clientX, pointer.clientY, event.pointerId, pointer.target)) return
@@ -206,6 +219,8 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
   const fullscreen = () => {
     // 不走浏览器真实 fullscreen，直接打开应用内“画面全屏”对话框，手机上更可靠。
     previousFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    webrtc.capturePoster()
+    setImmersiveReady(false)
     if (!immersiveHistoryEntryRef.current) {
       const currentState = window.history.state && typeof window.history.state === 'object'
         ? window.history.state
@@ -240,15 +255,34 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
     const overlayVideo = immersiveVideoRef.current
     if (!mainVideo || !overlayVideo) return
 
-    const sourceStream = webrtc.mediaStream || mainVideo.srcObject as MediaStream | null
+    setImmersiveReady(false)
+    const sourceStream = previewStream || mainVideo.srcObject as MediaStream | null
     if (sourceStream) {
       overlayVideo.srcObject = sourceStream
       void overlayVideo.play().catch(() => {})
     }
+    requestKeyframeRef.current()
+    let frameCallback: number | null = null
+    const checkOverlayFrame = () => {
+      frameCallback = null
+      if (overlayVideo.videoWidth > 0 && overlayVideo.readyState >= 2) {
+        setImmersiveReady(true)
+        return
+      }
+      if (overlayVideo.requestVideoFrameCallback) {
+        frameCallback = overlayVideo.requestVideoFrameCallback(checkOverlayFrame)
+      }
+    }
+    overlayVideo.addEventListener('loadeddata', checkOverlayFrame)
+    overlayVideo.addEventListener('resize', checkOverlayFrame)
+    checkOverlayFrame()
     const pendingPointerMoves = pendingPointerMovesRef.current
     const trackedPointers = trackedPointersRef.current
 
     return () => {
+      overlayVideo.removeEventListener('loadeddata', checkOverlayFrame)
+      overlayVideo.removeEventListener('resize', checkOverlayFrame)
+      if (frameCallback !== null) overlayVideo.cancelVideoFrameCallback?.(frameCallback)
       pendingPointerMoves.forEach((pointer, pointerId) => {
         if (pointer.target === overlayVideo) pendingPointerMoves.delete(pointerId)
       })
@@ -268,12 +302,14 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
       }
       overlayVideo.srcObject = null
     }
-  }, [immersiveMode, immersiveVideoMounted, webrtc.mediaStream])
+  }, [immersiveMode, immersiveVideoMounted, previewStream])
 
   const attachImmersiveVideo = useCallback((node: HTMLVideoElement | null) => {
     immersiveVideoRef.current = node
     setImmersiveVideoMounted(node !== null)
   }, [])
+
+  const immersivePoster = webrtc.capturedPoster ?? webrtc.poster
 
   return (
     <>
@@ -325,6 +361,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
             aria-disabled={!webrtc.inputReady}
             className="w-full h-full object-contain touch-none select-none"
             onPointerDown={onPointerDown}
+            onContextMenu={preventContextMenu}
             onPointerMove={onPointerMove}
             onPointerUp={(event) => finishPointer(event)}
             onPointerCancel={(event) => finishPointer(event, true)}
@@ -436,12 +473,13 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
             aria-disabled={!webrtc.inputReady}
             className="h-full w-full object-contain touch-none select-none"
             onPointerDown={onPointerDown}
+            onContextMenu={preventContextMenu}
             onPointerMove={onPointerMove}
             onPointerUp={(event) => finishPointer(event)}
             onPointerCancel={(event) => finishPointer(event, true)}
             onLostPointerCapture={onLostPointerCapture}
           />
-          {webrtc.poster && <img src={webrtc.poster} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />}
+          {!immersiveReady && immersivePoster && <img src={immersivePoster} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />}
           {!webrtc.inputReady && (
             <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-md bg-black/70 px-2.5 py-1.5 text-xs text-white/90" role="status">
               触控连接中，画面暂不可操作

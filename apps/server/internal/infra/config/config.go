@@ -35,44 +35,38 @@ type LegacyPaths struct {
 }
 
 type Config struct {
-	Host                string
-	Port                int
-	BasePath            string
-	DataDir             string
-	CoreDir             string
-	CoreDirExplicit     bool
-	ResourceDir         string
-	ResourceDirExplicit bool
-	MAAConfigDir        string
-	MAADataDir          string
-	MAAStateDir         string
-	GameAssetDir        string
-	ClientType          string
-	ADBPath             string
-	ADBAddress          string
-	PRTSBaseURL         string
-	ActivityURL         string
-	Tokens              []Token
-	TokenSource         string
-	LocalMode           bool
-	CORSOrigins         []string
-	HTTPS               HTTPSConfig
-	WebRTC              WebRTCConfig
-	Legacy              LegacyPaths
-	AllowLocalAdmin     bool
+	Host                  string
+	Port                  int
+	BasePath              string
+	DataDir               string
+	CoreDir               string
+	CoreDirExplicit       bool
+	ResourceDir           string
+	ResourceDirExplicit   bool
+	MAAConfigDir          string
+	MAADataDir            string
+	MAAStateDir           string
+	GameAssetDir          string
+	ClientType            string
+	ADBPath               string
+	ADBAddress            string
+	PRTSBaseURL           string
+	ActivityURL           string
+	Tokens                []Token
+	TokenSource           string
+	LocalMode             bool
+	CORSOrigins           []string
+	HTTPS                 HTTPSConfig
+	PreviewUDPPort        int
+	PreviewAdvertisedHost string
+	LegacyWebRTCEnv       []string
+	Legacy                LegacyPaths
+	AllowLocalAdmin       bool
 }
 
 type HTTPSConfig struct {
 	CertPath string
 	KeyPath  string
-}
-
-type WebRTCConfig struct {
-	Dir      string
-	Port     int
-	Username string
-	Password string
-	HostIP   string
 }
 
 type Option func(*Config)
@@ -107,33 +101,19 @@ func Load(opts ...Option) (Config, error) {
 			CertPath: absolutePath(os.Getenv("LA_PLUMA_HTTPS_CERT_PATH")),
 			KeyPath:  absolutePath(os.Getenv("LA_PLUMA_HTTPS_KEY_PATH")),
 		},
-		WebRTC: WebRTCConfig{
-			Dir:      absolutePath(os.Getenv("LA_PLUMA_WEBRTC_DIR")),
-			Username: envOr("LA_PLUMA_WEBRTC_USERNAME", "admin"),
-			Password: envOr("LA_PLUMA_WEBRTC_PASSWORD", "admin123"),
-			HostIP:   strings.TrimSpace(os.Getenv("LA_PLUMA_WEBRTC_HOST_IP")),
-		},
+		PreviewAdvertisedHost: envOr("LA_PLUMA_PREVIEW_ADVERTISED_HOST", ""),
+		LegacyWebRTCEnv:       legacyWebRTCEnv(),
 	}
 	port, err := parsePort(envOr("PORT", "3000"))
 	if err != nil {
 		return Config{}, err
 	}
 	c.Port = port
-	if v := os.Getenv("LA_PLUMA_WEBRTC_PORT"); v != "" {
-		p, err := parsePort(v)
-		if err != nil {
-			return Config{}, fmt.Errorf("LA_PLUMA_WEBRTC_PORT: %w", err)
-		}
-		c.WebRTC.Port = p
+	previewPort, err := parsePort(envOr("LA_PLUMA_PREVIEW_UDP_PORT", "50000"))
+	if err != nil {
+		return Config{}, fmt.Errorf("LA_PLUMA_PREVIEW_UDP_PORT: %w", err)
 	}
-	if c.WebRTC.Port == 0 {
-		c.WebRTC.Port = 8443
-	}
-	if c.WebRTC.Dir == "" {
-		if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
-			c.WebRTC.Dir = absolutePath(filepath.Join(home, "ScrcpyOverWebRTC"))
-		}
-	}
+	c.PreviewUDPPort = previewPort
 	dataDir := envOr("LA_PLUMA_DATA_DIR", "data")
 	if abs, err := filepath.Abs(dataDir); err == nil {
 		dataDir = abs
@@ -168,6 +148,22 @@ func Load(opts ...Option) (Config, error) {
 		opt(&c)
 	}
 	return c, nil
+}
+
+func legacyWebRTCEnv() []string {
+	found := make([]string, 0)
+	for _, name := range []string{
+		"LA_PLUMA_WEBRTC_DIR",
+		"LA_PLUMA_WEBRTC_PORT",
+		"LA_PLUMA_WEBRTC_USERNAME",
+		"LA_PLUMA_WEBRTC_PASSWORD",
+		"LA_PLUMA_WEBRTC_HOST_IP",
+	} {
+		if strings.TrimSpace(os.Getenv(name)) != "" {
+			found = append(found, name)
+		}
+	}
+	return found
 }
 
 func (c Config) validate() error {

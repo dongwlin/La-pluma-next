@@ -6,7 +6,7 @@
 
 `apps/server/internal/app.Run` 是唯一组装根，顺序不可拆：
 
-1. `config.Load` 只在此层从环境变量读取配置并校验：端口、Host/token 边界、HTTPS 证书对、维护目录；CLI 子命令 `core`/`resource` 不启动服务。
+1. `config.Load` 只在此层从环境变量读取配置并校验：端口、预览 UDP 端口、Host/token 边界、HTTPS 证书对、维护目录，并识别被忽略的旧 `LA_PLUMA_WEBRTC_*` 变量供启动日志提示；CLI 子命令 `core`/`resource` 不启动服务。
 2. `--recover` 直接进入仅回环静态恢复页；普通启动先准备数据目录、获取 `<LA_PLUMA_DATA_DIR>/server.lock` 单实例锁，再记录 `startup-state.json`（连续 3 次启动失败后进入恢复模式，稳定运行 60 秒或正常退出清除）。
 3. 解析 Core/资源 active 指针（不存在时回退 `LA_PLUMA_CORE_DIR`/`LA_PLUMA_RESOURCE_DIR`），开启 SQLite 并运行 goose 迁移（首次启动自动迁移并写 pre-migration 备份、报告、校验）。迁移失败恢复备份/拒绝启动，写 `recovery-state.json`。
 4. 打开长期存活的 MaaCore（缺失/损坏记录 warning 并返回 unavailable，不阻止 HTTP 启动）；启动时将非终态 Run 转 `interrupted`（`recovery.source=server_restart`、`deviceState=unknown`），不自动续跑。Core/资源更新在维护 Job 内关闭旧 Session、卸载旧库并打开新 Core，进程不退出。
@@ -15,11 +15,11 @@
 
 ## 中间件与路由顺序
 
-`httpapi.New` 在 chi 上挂载中间件，顺序固定：请求 id → 访问日志 → panic 恢复 → 安全头（`nosniff`/`Referrer-Policy`/`X-Frame-Options`，`/api` `no-store`，`/game-assets` 同源 CORP）→ CORS（默认关闭，显式 allowlist）→ Host 边界（无 token 本地模式）→ 信令来源守卫 → 鉴权与角色检查 → 限流。随后注册 `/health`、`/readiness`、`/api/openapi.json`、`/game-assets/{kind}/{file}`、`/webrtc-signaling/*`、Huma `/api/...` operation 与静态 catch-all。新增 API 必须经 `registerOp` 声明 operationId、角色、安全级别与幂等属性，启动自检会核对 operationId 唯一与 OpenAPI 计数一致。
+`httpapi.New` 在 chi 上挂载中间件，顺序固定：请求 id（并记录 Host 供预览媒体候选使用）→ 访问日志 → panic 恢复 → 安全头（`nosniff`/`Referrer-Policy`/`X-Frame-Options`，`/api` `no-store`，`/game-assets` 同源 CORP）→ CORS（默认关闭，显式 allowlist）→ Host 边界（无 token 本地模式）→ 鉴权与角色检查 → 限流。随后注册 `/health`、`/readiness`、`/api/openapi.json`、`/game-assets/{kind}/{file}`、Huma `/api/...` operation 与静态 catch-all；`/webrtc-signaling/*` 仅作为保留前缀返回 problem+json 404。新增 API 必须经 `registerOp` 声明 operationId、角色、安全级别与幂等属性，启动自检会核对 operationId 唯一与 OpenAPI 计数一致。
 
 - **探针**：`/health` 200 `{"status":"ok"}` 不探测设备或外网；`/readiness` 仅在服务已监听、Core 可用且设备已对账（`idle`）时 200 `{"status":"ready"}`，否则 503 `{"status":"not_ready"}`。二者 `Cache-Control: no-store`，不受 token 约束；设备离线不改变已验证状态；设备在线时启动后自动对账，手动 `POST /api/device/reconcile` 同样生效；Core 会话故障或维护重载期间设备回到 `unknown`，关闭调度触发与 readiness。响应不含路径/凭据/底层错误。
-- **静态资源**：前端 `dist` 由 `//go:embed all:web/dist` 内嵌，`scripts/prepare-web-dist.mjs` 在构建前同步；仅 `/api`、探针、`/game-assets` 与信令为保留前缀，其余无扩展名路径回落 `index.html`。`index.html`/`sw.js`/manifest 为 `no-cache`，`assets/*` 为一年 immutable；CSP 从 index 的内联脚本/样式 hash 计算并保留 `style-src-attr 'unsafe-inline'`、`frame-ancestors 'none'`。base path 模式下根路径 `/` 返回 problem+json 404。
-- **信令**：`/webrtc-signaling/api/login` 与 `/webrtc-signaling/connect_client` 是唯一暴露面，其余信令路径 404；票据一次性 15 秒、绑定 deviceId、上限 256；Origin/Host/Sec-Fetch-Site 守卫与签发限流见[设备预览](../specs/domain/device-preview.md)；默认弱口令只在状态与启动日志中提示，不阻断票据签发；签发前设备端 Agent 未在线时自动部署/启动，失败返回 503 `preview.agent_unavailable`。
+- **静态资源**：前端 `dist` 由 `//go:embed all:web/dist` 内嵌，`scripts/prepare-web-dist.mjs` 在构建前同步；仅 `/api`、探针、`/game-assets` 与旧 `/webrtc-signaling` 为保留前缀，其余无扩展名路径回落 `index.html`。`index.html`/`sw.js`/manifest 为 `no-cache`，`assets/*` 为一年 immutable；CSP 从 index 的内联脚本/样式 hash 计算并保留 `style-src-attr 'unsafe-inline'`、`frame-ancestors 'none'`。base path 模式下根路径 `/` 返回 problem+json 404。
+- **实时预览**：同源 `POST /api/device/preview/sessions` 与 `DELETE /api/device/preview/sessions/{sessionId}` 由 `PreviewService` → `adapters/preview.Gateway` 处理；Pion WebRTC UDP port 在启动时绑定并共享，绑定失败不阻止进程启动但 live 状态 `note` 与接口 503 明确提示，快照保持可用；旧 `/webrtc-signaling` 登录/连接端点已删除。
 
 ## 持久化
 

@@ -27,7 +27,7 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:client": "pnpm --filter la-pluma-next-client dev",
-    "dev:server": "go run ./apps/server/cmd/server",
+    "dev:server": "node scripts/dev-server.mjs",
     "build": "pnpm --filter la-pluma-next-client build && node scripts/prepare-web-dist.mjs && CGO_ENABLED=0 go build ./apps/server/...",
     "verify": "pnpm --filter la-pluma-next-client verify && node scripts/prepare-web-dist.mjs && pnpm run verify:go",
     "verify:go": "test -z \"$(gofmt -l packages/maa-go apps/server)\" && pnpm run lint:go && CGO_ENABLED=0 go build ./packages/maa-go/... && CGO_ENABLED=0 go vet ./packages/maa-go/... && CGO_ENABLED=0 go build ./apps/server/... && CGO_ENABLED=0 go vet ./apps/server/... && go run ./apps/server/cmd/archcheck",

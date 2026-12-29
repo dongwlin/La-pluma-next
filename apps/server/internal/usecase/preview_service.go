@@ -11,31 +11,36 @@ import (
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
 )
 
+const (
+	defaultPreviewDeviceID = "mumu-la-pluma"
+	defaultPreviewMaxFPS   = 30
+	defaultPreviewMaxSize  = 1280
+	defaultPreviewBitrate  = 4000000
+)
+
 type PreviewLiveState struct {
-	Reachable       bool           `json:"reachable"`
-	ServerRunning   bool           `json:"serverRunning"`
-	Managed         bool           `json:"managed"`
-	WeakCredentials bool           `json:"weakCredentials"`
-	Devices         []string       `json:"devices"`
-	Viewers         int            `json:"viewers"`
-	DeviceViewers   map[string]int `json:"deviceViewers,omitempty"`
-	Port            int            `json:"port"`
-	SignalingUrl    string         `json:"signalingUrl"`
-	Note            string         `json:"note,omitempty"`
+	ServerRunning bool           `json:"serverRunning"`
+	Devices       []string       `json:"devices"`
+	Viewers       int            `json:"viewers"`
+	DeviceViewers map[string]int `json:"deviceViewers,omitempty"`
+	UDPPort       int            `json:"udpPort"`
+	Note          string         `json:"note,omitempty"`
 }
 
-type PreviewProtocol struct {
-	Websocket       string         `json:"websocket"`
-	ConnectMessage  map[string]any `json:"connectMessage"`
-	RequestOffer    map[string]any `json:"requestOfferPayload"`
-	CandidatePolicy string         `json:"candidatePolicy"`
+type PreviewScrcpyOptions struct {
+	MaxFPS  int `json:"maxFps"`
+	MaxSize int `json:"maxSize"`
+	Bitrate int `json:"bitrate"`
 }
 
-type PreviewTicket struct {
-	Token       string `json:"token"`
-	ExpiresInMs int    `json:"expiresInMs"`
-	Websocket   string `json:"websocket"`
-	DeviceID    string `json:"deviceId,omitempty"`
+type PreviewSessionDescription struct {
+	Type string `json:"type"`
+	SDP  string `json:"sdp"`
+}
+
+type PreviewSessionAnswer struct {
+	SessionID string                    `json:"sessionId"`
+	Answer    PreviewSessionDescription `json:"answer"`
 }
 
 type PreviewIssue struct {
@@ -57,20 +62,22 @@ type PreviewState struct {
 	SnapshotIntervalSeconds int                  `json:"snapshotIntervalSeconds"`
 	Snapshot                PreviewSnapshotState `json:"snapshot"`
 	Live                    PreviewLiveState     `json:"live"`
-	Protocol                PreviewProtocol      `json:"protocol"`
 	FrameUrl                string               `json:"frameUrl"`
-	TicketTtlMs             int                  `json:"ticketTtlMs"`
 }
 
-type PreviewTicketRequest struct {
-	DeviceID string
-	ADBPath  string
-	Address  string
+type PreviewSessionRequest struct {
+	DeviceID       string
+	ADBPath        string
+	Address        string
+	AdvertisedHost string
+	OfferSDP       string
+	Options        PreviewScrcpyOptions
 }
 
 type PreviewLivePort interface {
 	Status(ctx context.Context) PreviewLiveState
-	IssueTicket(ctx context.Context, request PreviewTicketRequest, ttl time.Duration) (PreviewTicket, *fault.Error)
+	OpenSession(ctx context.Context, request PreviewSessionRequest) (PreviewSessionAnswer, *fault.Error)
+	CloseSession(sessionID string)
 	Close()
 }
 
@@ -115,8 +122,6 @@ type PreviewService struct {
 	wg          sync.WaitGroup
 	started     bool
 }
-
-const previewTicketTTL = 15 * time.Second
 
 func NewPreviewService(store SettingsRepository, live PreviewLivePort, c clock.Clock, logger *slog.Logger) *PreviewService {
 	return &PreviewService{
@@ -374,44 +379,79 @@ func (s *PreviewService) Status(ctx context.Context, profileIDs ...string) Previ
 	return PreviewState{
 		DefaultMode: config.DefaultMode, SnapshotIntervalSeconds: config.SnapshotIntervalSeconds,
 		Snapshot: snapshot, Live: live,
-		Protocol: PreviewProtocol{
-			Websocket:       "/webrtc-signaling/connect_client?token=",
-			ConnectMessage:  map[string]any{"message_type": "connect", "device_id": "mumu-la-pluma"},
-			RequestOffer:    map[string]any{"type": "request-offer", "ip_preference": "ipv4"},
-			CandidatePolicy: "relay preferred / ipv4",
-		},
-		FrameUrl: "/api/device/screenshot?source=preview", TicketTtlMs: int(previewTicketTTL / time.Millisecond),
+		FrameUrl: "/api/device/screenshot?source=preview",
 	}
 }
 
-func (s *PreviewService) IssueTicket(ctx context.Context, deviceID string) (PreviewTicket, *fault.Error) {
+func normalizePreviewScrcpyOptions(options PreviewScrcpyOptions) (PreviewScrcpyOptions, *fault.Error) {
+	if options.MaxFPS == 0 {
+		options.MaxFPS = defaultPreviewMaxFPS
+	} else if options.MaxFPS < 1 || options.MaxFPS > 240 {
+		return PreviewScrcpyOptions{}, fault.Validation("/scrcpyOptions/maxFps", "validation.invalid_argument", "maxFps 必须是 1 至 240 的整数")
+	}
+	if options.MaxSize == 0 {
+		options.MaxSize = defaultPreviewMaxSize
+	} else if options.MaxSize < 64 || options.MaxSize > 4096 {
+		return PreviewScrcpyOptions{}, fault.Validation("/scrcpyOptions/maxSize", "validation.invalid_argument", "maxSize 必须是 64 至 4096 的整数")
+	} else {
+		options.MaxSize &^= 7
+	}
+	if options.Bitrate == 0 {
+		options.Bitrate = defaultPreviewBitrate
+	} else if options.Bitrate < 100000 || options.Bitrate > 64000000 {
+		return PreviewScrcpyOptions{}, fault.Validation("/scrcpyOptions/bitrate", "validation.invalid_argument", "bitrate 必须在 100000 至 64000000 之间")
+	}
+	return options, nil
+}
+
+func (s *PreviewService) OpenSession(
+	ctx context.Context, profileID, deviceID, offerSDP, advertisedHost string, options PreviewScrcpyOptions,
+) (PreviewSessionAnswer, *fault.Error) {
 	if s.live == nil {
-		return PreviewTicket{}, fault.Unavailable("preview.signaling_unavailable", "实时预览服务不可用", "未配置实时预览服务")
+		return PreviewSessionAnswer{}, fault.Unavailable("preview.media_unavailable", "实时预览服务不可用", "未配置实时预览服务")
 	}
-	trimmed := deviceID
-	if trimmed == "" {
-		trimmed = "mumu-la-pluma"
+	trimmedDevice := strings.TrimSpace(deviceID)
+	if trimmedDevice == "" {
+		trimmedDevice = defaultPreviewDeviceID
 	}
-	if len(trimmed) > 256 {
-		return PreviewTicket{}, fault.Validation("/deviceId", "validation.invalid_argument", "deviceId 不能超过 256 字符")
+	if len(trimmedDevice) > 256 {
+		return PreviewSessionAnswer{}, fault.Validation("/deviceId", "validation.invalid_argument", "deviceId 不能超过 256 字符")
 	}
-	request := PreviewTicketRequest{DeviceID: trimmed}
+	trimmedOffer := strings.TrimSpace(offerSDP)
+	if trimmedOffer == "" {
+		return PreviewSessionAnswer{}, fault.Validation("/offer/sdp", "validation.invalid_argument", "WebRTC offer 不能为空")
+	}
+	if len(offerSDP) > 512*1024 {
+		return PreviewSessionAnswer{}, fault.Validation("/offer/sdp", "validation.invalid_argument", "WebRTC offer 过大")
+	}
+	normalized, optionsErr := normalizePreviewScrcpyOptions(options)
+	if optionsErr != nil {
+		return PreviewSessionAnswer{}, optionsErr
+	}
+	request := PreviewSessionRequest{
+		DeviceID: trimmedDevice, AdvertisedHost: strings.TrimSpace(advertisedHost),
+		OfferSDP: offerSDP, Options: normalized,
+	}
 	if s.device != nil {
-		adbPath, address, connErr := s.device.PreviewConnection(ctx, "")
+		adbPath, address, connErr := s.device.PreviewConnection(ctx, profileID)
 		if connErr != nil {
-			return PreviewTicket{}, connErr
+			return PreviewSessionAnswer{}, connErr
 		}
 		request.ADBPath = adbPath
 		request.Address = address
 	}
-	ticket, err := s.live.IssueTicket(ctx, request, previewTicketTTL)
-	if err != nil {
-		return PreviewTicket{}, err
+	return s.live.OpenSession(ctx, request)
+}
+
+func (s *PreviewService) CloseSession(sessionID string) *fault.Error {
+	trimmed := strings.TrimSpace(sessionID)
+	if trimmed == "" || len(trimmed) > 128 {
+		return fault.Validation("/sessionId", "validation.invalid_argument", "sessionId 不合法")
 	}
-	if ticket.Websocket == "" {
-		ticket.Websocket = "/webrtc-signaling/connect_client?token=" + ticket.Token
+	if s.live != nil {
+		s.live.CloseSession(trimmed)
 	}
-	return ticket, nil
+	return nil
 }
 
 func pngDimensions(data []byte) (*int, *int) {

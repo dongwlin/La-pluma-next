@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { usePreviewSessionContext } from './previewSessionContext'
 
 interface Options {
@@ -39,8 +39,14 @@ export function usePreviewSession({ videoRef }: Options) {
     }
   }, [activeVideoRef, capturePreviewPoster, stream, videoRef])
 
+  const capturePoster = useCallback(() => {
+    if (videoRef.current) capturePreviewPoster(videoRef.current)
+  }, [capturePreviewPoster, videoRef])
+
   return {
     ...session,
     poster: session.mode === 'live' && stream && posterVisible ? previewPoster : null,
+    capturedPoster: previewPoster,
+    capturePoster,
   }
 }

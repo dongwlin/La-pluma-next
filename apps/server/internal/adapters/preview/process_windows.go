@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-func configureAgentProcessGroup(cmd *exec.Cmd) {}
+func configureProcessGroup(cmd *exec.Cmd) {}
 
-func terminateAgentProcessGroup(cmd *exec.Cmd, done <-chan struct{}) {
+func terminateProcessGroup(cmd *exec.Cmd, done <-chan struct{}) {
 	if cmd == nil || cmd.Process == nil {
 		return
 	}
@@ -18,7 +18,7 @@ func terminateAgentProcessGroup(cmd *exec.Cmd, done <-chan struct{}) {
 		select {
 		case <-done:
 			return
-		case <-time.After(agentProcessKillGrace):
+		case <-time.After(scrcpyProcessKillGrace):
 		}
 		_ = cmd.Process.Kill()
 		select {

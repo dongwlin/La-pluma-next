@@ -56,8 +56,9 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	if opts.Recover {
 		return runRecovery(ctx, cfg, logger)
 	}
-	if strings.TrimSpace(cfg.WebRTC.Username) == "" || cfg.WebRTC.Password == "admin123" {
-		logger.Warn("preview signaling gateway is still using upstream default credentials; update the upstream account and set LA_PLUMA_WEBRTC_USERNAME and LA_PLUMA_WEBRTC_PASSWORD together")
+	if len(cfg.LegacyWebRTCEnv) > 0 {
+		logger.Warn("legacy WebRTC environment variables are ignored; live preview is now built into the server and no external ScrcpyOverWebRTC setup is required; see docs/guides/migration.md for cleanup",
+			"variables", strings.Join(cfg.LegacyWebRTCEnv, ", "))
 	}
 	p := paths.New(cfg.DataDir)
 	if err := p.EnsureDirs(); err != nil {
@@ -157,8 +158,9 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	deviceService.SetInterrupter(runService)
 	deviceService.Start(context.Background())
 	previewGateway := previewadapter.New(previewadapter.Options{
-		Dir: cfg.WebRTC.Dir, Port: cfg.WebRTC.Port, Username: cfg.WebRTC.Username, Password: cfg.WebRTC.Password,
-		HostIP: cfg.WebRTC.HostIP,
+		UDPPort:        cfg.PreviewUDPPort,
+		AdvertisedHost: cfg.PreviewAdvertisedHost,
+		Logger:         logger,
 	})
 	previewService := usecase.NewPreviewService(store, previewGateway, c, logger)
 	previewService.SetDevicePort(deviceService)
@@ -214,8 +216,8 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 		TrainingService: trainingService, CopilotService: copilotService,
 		InfrastService: infrastService, NotificationService: notificationService,
 		MaintenanceService: maintenanceService, PreviewService: previewService,
-		SignalingHandler: previewGateway, TaskCatalog: taskCatalog,
-		Logger: logger, Build: opts.Build,
+		TaskCatalog: taskCatalog,
+		Logger:      logger, Build: opts.Build,
 		Readiness: func() bool {
 			return ready.Load() && core.Available() && deviceService.Reconciled()
 		},

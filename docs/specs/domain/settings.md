@@ -15,9 +15,9 @@
 - 连接/实例 PUT `/api/profiles/{id}` 为部分更新并合并 `connection`/`instanceOptions`：省略的 top-level 字段保留原值，省略的连接字段（含 `preset`/`runtimeStop`/`autoReconnect`/`legacyPreset` 等）保留原值，未知连接字段与实例选项原样保留，`instanceOptions` 按 key 合并而非整份替换；失败返回 problem+json。创建 profile 仍为未提供的连接字段补默认值。删除 profile 不带 `deleteData` 时只删除配置及引用该配置的计划，保留 TOML、`data/profiles/<id>/`、训练队列、每日标记与 SQLite 账户数据；`deleteData=true` 并同时 `confirmDeleteData=true` 时原子删除 SQLite 中该 profile 的 `drop_records`/`recognition_snapshots`/`copilot_progress` 及训练队列/每日标记，并清理旧账户文件与 TOML；文件或 settings 清理失败记录日志并写入响应的 `pendingCleanup`，供前端提示手动清理。资源/维护配置 PUT `/api/config/maintenance` 使用 revision 乐观并发，遇 `config.revision_conflict` 自动重读重试（最多 3 次），凭据字段保存后只回显状态不回显明文。
 - 连接草稿保存失败在卡片内 `InlineAlert` + 带重试 action 的 error toast；自动保存成功与 superseded 静默；个人名片与预览默认配置自动保存失败页内示错并提供重试，保存成功静默；预览保存失败不改变已保存状态。
 - Core/资源更新并发返回 409 `maintenance.update_in_progress`；检查或更新失败只用 toast 提示而不增加常驻错误行或警告标记；Job 失败保留旧 active 指针；成功提示并在服务进程内重载后即时更新行版本；取消接口返回 409 `maintenance.no_active_job`/`maintenance.job_mismatch` 时重读诊断并按终态收敛。Core 渠道保存与组件更新互不假设同步完成。
-- 设置页只提示预览状态，不在浏览器安装/启动/停止预览服务或 Agent；默认弱口令仍可签发实时票据，仅在服务端状态与启动日志中提示迁移。
+- 设置页只提示预览状态，不在浏览器安装/启动/停止预览服务或设备 Agent；实时预览由服务端内置，会话失败在页面显示明确错误，快照模式始终可用。
 - 组件更新失败时是否发送外部通知由维护文档 `autoUpdate.warnOnFailure` 决定（自动更新与手动更新共用同一失败文案）；取消 Job 不算失败且不发送，通知发送失败只记日志，不改变维护 Job 终态、错误响应或页面 toast；同一 Job 失败只通知一次。
 
 ## 验证边界
 
-表单保存、profile 切换、身份刷新、维护 Job 检查、轮询与取消以及设备对账/连接需在浏览器与真实服务核对；真实 Core 下载/资源同步需外网与本地参考数据，真实预览实时画面需预装或外部 ScrcpyOverWebRTC 服务，快照模式只依赖 ADB 截图。临时脚本不构成回归测试。
+表单保存、profile 切换、身份刷新、维护 Job 检查、轮询与取消以及设备对账/连接需在浏览器与真实服务核对；真实 Core 下载/资源同步需外网与本地参考数据，真实预览实时画面需已授权 ADB 设备与服务端内置 scrcpy-server（快照模式只依赖 ADB 截图）。临时脚本不构成回归测试。

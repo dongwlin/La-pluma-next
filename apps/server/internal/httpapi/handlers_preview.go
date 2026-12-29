@@ -2,10 +2,10 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/usecase"
 )
 
@@ -21,51 +21,56 @@ func (a *API) handleDevicePreviewGet(ctx context.Context, in *devicePreviewGetIn
 	return &devicePreviewGetOutput{Body: a.deps.PreviewService.Status(ctx, in.ProfileID)}, nil
 }
 
-type previewTicketBody struct {
-	DeviceID string `json:"deviceId,omitempty"`
+type previewSessionCreateBody struct {
+	ProfileID     string                            `json:"profileId,omitempty"`
+	DeviceID      string                            `json:"deviceId,omitempty"`
+	Offer         usecase.PreviewSessionDescription `json:"offer"`
+	ScrcpyOptions *usecase.PreviewScrcpyOptions     `json:"scrcpyOptions,omitempty"`
 }
 
-type previewTicketInput struct {
-	Body *previewTicketBody `required:"false"`
+type previewSessionCreateInput struct {
+	Body previewSessionCreateBody
 }
 
-type previewTicketOutput struct {
-	Body usecase.PreviewTicket
+type previewSessionCreateOutput struct {
+	Body usecase.PreviewSessionAnswer
 }
 
-func (a *API) handlePreviewTicket(ctx context.Context, in *previewTicketInput) (*previewTicketOutput, error) {
-	deviceID := ""
-	if in.Body != nil {
-		deviceID = strings.TrimSpace(in.Body.DeviceID)
+func requestHostFromContext(ctx context.Context) string {
+	host, _ := ctx.Value(requestHostKey).(string)
+	return host
+}
+
+func (a *API) handlePreviewSessionCreate(ctx context.Context, in *previewSessionCreateInput) (*previewSessionCreateOutput, error) {
+	if !strings.EqualFold(strings.TrimSpace(in.Body.Offer.Type), "offer") {
+		return nil, ProblemFromFault(fault.Validation("/offer/type", "validation.invalid_argument", "offer.type 必须是 offer"))
 	}
-	ticket, err := a.deps.PreviewService.IssueTicket(ctx, deviceID)
+	options := usecase.PreviewScrcpyOptions{}
+	if in.Body.ScrcpyOptions != nil {
+		options = *in.Body.ScrcpyOptions
+	}
+	answer, err := a.deps.PreviewService.OpenSession(
+		ctx, in.Body.ProfileID, in.Body.DeviceID, in.Body.Offer.SDP, requestHostFromContext(ctx), options,
+	)
 	if err != nil {
 		return nil, ProblemFromFault(err)
 	}
-	return &previewTicketOutput{Body: ticket}, nil
+	return &previewSessionCreateOutput{Body: answer}, nil
 }
 
-func (a *API) handleSignalingLogin(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.NotFound(w, r)
-		return
-	}
-	deviceID := strings.TrimSpace(r.URL.Query().Get("deviceId"))
-	ticket, err := a.deps.PreviewService.IssueTicket(r.Context(), deviceID)
-	if err != nil {
-		writeProblem(w, ProblemFromFault(err))
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(ticket)
+type previewSessionDeleteInput struct {
+	SessionID string `path:"sessionId"`
 }
 
-func (a *API) handleSignalingConnect(w http.ResponseWriter, r *http.Request) {
-	if a.deps.SignalingHandler == nil {
-		http.NotFound(w, r)
-		return
+type previewSessionDeleteOutput struct{}
+
+func (a *API) handlePreviewSessionDelete(ctx context.Context, in *previewSessionDeleteInput) (*previewSessionDeleteOutput, error) {
+	if err := a.deps.PreviewService.CloseSession(in.SessionID); err != nil {
+		return nil, ProblemFromFault(err)
 	}
-	a.deps.SignalingHandler.ServeHTTP(w, r)
+	return &previewSessionDeleteOutput{}, nil
+}
+
+func (a *API) handleLegacySignaling(w http.ResponseWriter, r *http.Request) {
+	a.writeWebNotFound(w, r)
 }

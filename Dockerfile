@@ -70,16 +70,18 @@ RUN apt-get update && \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=backend-builder /out/lpn-server /usr/local/bin/lpn-server
+RUN mkdir -p /usr/share/doc/lpn
+COPY apps/server/internal/adapters/preview/assets/LICENSE-scrcpy.txt /usr/share/doc/lpn/LICENSE-scrcpy.txt
 
 # 运行期可写目录全部在 /app 下并归应用用户所有；容器以 root 启动只为修复挂载卷
 # 属主，随后由 entrypoint 用 setpriv 降权，应用进程始终以 PUID:PGID 运行。
-RUN mkdir -p /app/server/data /app/config/maa /app/data/maa /app/state/maa /app/data/webrtc /app/home \
+RUN mkdir -p /app/server/data /app/config/maa /app/data/maa /app/state/maa /app/home \
     && chown -R 1000:1000 /app/server/data /app/config/maa /app/data /app/state /app/home
 
 COPY docker-entrypoint.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
-EXPOSE 3000
+EXPOSE 3000 50000/udp
 
 ENV PORT=3000 \
     LA_PLUMA_BASE_PATH=${VITE_BASE_PATH} \
@@ -87,7 +89,7 @@ ENV PORT=3000 \
     MAA_CONFIG_DIR=/app/config/maa \
     MAA_DATA_DIR=/app/data/maa \
     MAA_STATE_DIR=/app/state/maa \
-    LA_PLUMA_WEBRTC_DIR=/app/data/webrtc \
+    LA_PLUMA_PREVIEW_UDP_PORT=50000 \
     HOME=/app/home
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \

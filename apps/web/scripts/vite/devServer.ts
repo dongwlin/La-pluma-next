@@ -41,13 +41,6 @@ export const createDevServerConfig = (env: DevServerEnv): NonNullable<UserConfig
         target,
         changeOrigin: true,
       },
-      '/webrtc-signaling': {
-        target,
-        // 保留浏览器看到的 Host：信令票据入口在无令牌模式下按 Origin/Host
-        // 主机名限制签发来源，改写 Host 会把同一页面的请求误判为跨源。
-        changeOrigin: false,
-        ws: true,
-      },
     },
   }
 }
