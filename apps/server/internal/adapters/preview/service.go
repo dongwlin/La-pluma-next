@@ -33,6 +33,7 @@ type Gateway struct {
 	udpErr   error
 	mu       sync.Mutex
 	sessions map[string]*previewSession
+	pending  int
 	closed   bool
 	closeOne sync.Once
 }
@@ -111,11 +112,20 @@ func (g *Gateway) OpenSession(ctx context.Context, request usecase.PreviewSessio
 		g.mu.Unlock()
 		return usecase.PreviewSessionAnswer{}, fault.Unavailable("preview.media_unavailable", "实时预览服务不可用", "服务正在关闭")
 	}
-	if len(g.sessions) >= maxPreviewSessions {
+	if len(g.sessions)+g.pending >= maxPreviewSessions {
 		g.mu.Unlock()
 		return usecase.PreviewSessionAnswer{}, fault.Unavailable("preview.session_limit", "实时预览会话已达上限", "并发实时预览会话数已达上限，请先断开关闭其他预览")
 	}
+	g.pending++
 	g.mu.Unlock()
+	reserved := true
+	defer func() {
+		if reserved {
+			g.mu.Lock()
+			g.pending--
+			g.mu.Unlock()
+		}
+	}()
 
 	advertisedIP, err := resolveAdvertisedIP(request.AdvertisedHost)
 	if err != nil {
@@ -135,13 +145,16 @@ func (g *Gateway) OpenSession(ctx context.Context, request usecase.PreviewSessio
 	}
 	sessionID := id.NewV4()
 	session.id = sessionID
-	answer, answerErr := session.startWebRTC(request.OfferSDP)
+	answer, answerErr := session.startWebRTC(request.OfferSDP, setupCtx)
 	if answerErr != nil {
 		session.close()
 		return usecase.PreviewSessionAnswer{}, answerErr
 	}
 
+	session.start()
 	g.mu.Lock()
+	g.pending--
+	reserved = false
 	if g.closed {
 		g.mu.Unlock()
 		session.close()
@@ -150,12 +163,11 @@ func (g *Gateway) OpenSession(ctx context.Context, request usecase.PreviewSessio
 	if len(g.sessions) >= maxPreviewSessions {
 		g.mu.Unlock()
 		session.close()
-		return usecase.PreviewSessionAnswer{}, fault.Unavailable("preview.session_limit", "实时预览会话已达上限", "并发实时预览会话数已达上限，请先断开其他预览")
+		return usecase.PreviewSessionAnswer{}, fault.Unavailable("preview.session_limit", "实时预览会话已达上限", "并发实时预览会话数已达上限，请先断开关闭其他预览")
 	}
 	g.sessions[sessionID] = session
 	g.mu.Unlock()
 
-	session.start()
 	if g.logger != nil {
 		g.logger.Info("preview session opened", "sessionId", sessionID, "deviceId", session.deviceID, "address", session.address)
 	}

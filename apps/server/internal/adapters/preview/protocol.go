@@ -11,7 +11,7 @@ const (
 	controlMessageInjectKeycode        = 0
 	controlMessageInjectTouch          = 2
 	controlMessageResetVideo           = 17
-	frameQueueMaxFrames                = 12
+	frameQueueMaxFrames                = 4
 	frameQueueMaxBytes                 = 4 << 20
 	maxVideoPacketSize                 = frameQueueMaxBytes
 	maxVideoConfigSize                 = 512 << 10
@@ -50,6 +50,7 @@ func (q *videoFrameQueue) wake() {
 }
 
 func (q *videoFrameQueue) clearLocked() {
+	clear(q.frames)
 	q.frames = q.frames[:0]
 	q.bytes = 0
 	q.waitingKeyframe = true
@@ -61,12 +62,8 @@ func (q *videoFrameQueue) push(frame videoFrame, requestKeyframe func()) bool {
 		q.mu.Unlock()
 		return false
 	}
-	if q.waitingKeyframe && !frame.key {
-		q.mu.Unlock()
-		return false
-	}
-	if len(q.frames) >= frameQueueMaxFrames || q.bytes+len(frame.data) > frameQueueMaxBytes {
-		if !frame.key || len(frame.data) > frameQueueMaxBytes {
+	if frame.key {
+		if len(frame.data) > frameQueueMaxBytes {
 			q.clearLocked()
 			q.mu.Unlock()
 			if requestKeyframe != nil {
@@ -74,10 +71,29 @@ func (q *videoFrameQueue) push(frame videoFrame, requestKeyframe func()) bool {
 			}
 			return false
 		}
-		q.frames = q.frames[:0]
-		q.bytes = 0
+		q.clearLocked()
+		q.frames = append(q.frames, frame)
+		q.bytes = len(frame.data)
+		q.waitingKeyframe = false
+		q.mu.Unlock()
+		q.wake()
+		return true
 	}
-	q.waitingKeyframe = false
+	if q.waitingKeyframe {
+		q.mu.Unlock()
+		if requestKeyframe != nil {
+			requestKeyframe()
+		}
+		return false
+	}
+	if len(q.frames) >= frameQueueMaxFrames || q.bytes+len(frame.data) > frameQueueMaxBytes {
+		q.clearLocked()
+		q.mu.Unlock()
+		if requestKeyframe != nil {
+			requestKeyframe()
+		}
+		return false
+	}
 	q.frames = append(q.frames, frame)
 	q.bytes += len(frame.data)
 	q.mu.Unlock()
@@ -90,7 +106,10 @@ func (q *videoFrameQueue) pop(done <-chan struct{}) (videoFrame, bool) {
 		q.mu.Lock()
 		if len(q.frames) > 0 {
 			frame := q.frames[0]
-			q.frames = q.frames[1:]
+			copy(q.frames, q.frames[1:])
+			last := len(q.frames) - 1
+			q.frames[last] = videoFrame{}
+			q.frames = q.frames[:last]
 			q.bytes -= len(frame.data)
 			q.mu.Unlock()
 			return frame, true
@@ -106,6 +125,24 @@ func (q *videoFrameQueue) pop(done <-chan struct{}) (videoFrame, bool) {
 			return videoFrame{}, false
 		}
 	}
+}
+
+func (q *videoFrameQueue) prepareStream(requestKeyframe func()) {
+	q.mu.Lock()
+	if q.closed {
+		q.mu.Unlock()
+		return
+	}
+	if len(q.frames) == 0 || !q.frames[0].key {
+		q.clearLocked()
+		q.mu.Unlock()
+		if requestKeyframe != nil {
+			requestKeyframe()
+		}
+		return
+	}
+	q.waitingKeyframe = false
+	q.mu.Unlock()
 }
 
 func (q *videoFrameQueue) resetForKeyframe() {
@@ -136,18 +173,20 @@ func newControlQueue(done <-chan struct{}) *controlQueue {
 	return &controlQueue{queue: make(chan []byte, controlQueueCapacity), done: done}
 }
 
-func (q *controlQueue) enqueue(message []byte, droppable bool) {
+func (q *controlQueue) enqueue(message []byte, droppable bool) bool {
 	select {
 	case q.queue <- message:
-		return
+		return true
 	default:
 	}
 	if droppable {
-		return
+		return false
 	}
 	select {
 	case q.queue <- message:
+		return true
 	case <-q.done:
+		return false
 	}
 }
 
@@ -203,6 +242,9 @@ func (s *previewSession) handleInputMessage(data []byte) {
 		s.handleTouchInput(data)
 	case "inject_keycode":
 		s.handleKeycodeInput(data)
+	case "request_keyframe":
+		s.frames.resetForKeyframe()
+		s.requestKeyframe()
 	}
 }
 

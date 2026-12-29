@@ -10,13 +10,15 @@ import (
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/usecase"
+	"github.com/pion/rtcp"
 	"github.com/pion/webrtc/v4"
 )
 
 const (
-	scrcpyProcessKillGrace = 500 * time.Millisecond
-	sessionAbandonTimeout  = 30 * time.Second
-	disconnectCloseGrace   = 5 * time.Second
+	scrcpyProcessKillGrace     = 500 * time.Millisecond
+	sessionAbandonTimeout      = 30 * time.Second
+	disconnectCloseGrace       = 5 * time.Second
+	keyframeRequestMinInterval = 250 * time.Millisecond
 )
 
 type previewSession struct {
@@ -51,9 +53,12 @@ type previewSession struct {
 
 	pc              *webrtc.PeerConnection
 	track           *webrtc.TrackLocalStaticSample
+	sender          *webrtc.RTPSender
 	inputChannel    *webrtc.DataChannel
 	streamReady     chan struct{}
 	streamReadyOnce sync.Once
+	connected       atomic.Bool
+	everConnected   atomic.Bool
 	lastKeyframeAt  atomic.Int64
 
 	timerMu         sync.Mutex
@@ -78,14 +83,32 @@ func newPreviewSession(gateway *Gateway, request usecase.PreviewSessionRequest, 
 }
 
 func (s *previewSession) start() {
-	go s.readVideoLoop()
-	go s.drainControlLoop()
-	go s.writeControlLoop()
-	go s.monitorProcess()
-	go s.writeTrackLoop()
+	if s.closed.Load() {
+		return
+	}
+	videoConn := s.videoConn
+	controlConn := s.controlConn
+	process := s.process
+	track := s.track
+	sender := s.sender
+	pc := s.pc
+	go s.readVideoLoop(videoConn)
+	go s.drainControlLoop(controlConn)
+	go s.writeControlLoop(controlConn)
+	go s.monitorProcess(process)
+	go s.writeTrackLoop(track)
+	go s.readRTCPLoop(sender)
+	s.requestKeyframe()
 	s.timerMu.Lock()
+	if s.closed.Load() {
+		s.timerMu.Unlock()
+		return
+	}
 	s.abandonTimer = time.AfterFunc(sessionAbandonTimeout, func() {
-		if s.pc != nil && s.pc.ConnectionState() != webrtc.PeerConnectionStateConnected {
+		if s.closed.Load() {
+			return
+		}
+		if pc != nil && pc.ConnectionState() != webrtc.PeerConnectionStateConnected {
 			if s.gateway.logger != nil {
 				s.gateway.logger.Info("preview session abandoned before connect", "sessionId", s.id)
 			}
@@ -109,16 +132,22 @@ func (s *previewSession) close() {
 		s.disconnectTimer.Stop()
 		s.disconnectTimer = nil
 	}
+	pc := s.pc
+	s.pc = nil
+	channel := s.inputChannel
+	s.inputChannel = nil
+	process := s.process
+	s.process = nil
+	s.track = nil
+	s.sender = nil
 	s.timerMu.Unlock()
 
 	s.frames.close()
-	if s.pc != nil {
-		_ = s.pc.Close()
-		s.pc = nil
+	if pc != nil {
+		_ = pc.Close()
 	}
-	if s.inputChannel != nil {
-		_ = s.inputChannel.Close()
-		s.inputChannel = nil
+	if channel != nil {
+		_ = channel.Close()
 	}
 	if s.controlConn != nil {
 		_ = s.controlConn.Close()
@@ -132,9 +161,8 @@ func (s *previewSession) close() {
 		_ = s.listener.Close()
 		s.listener = nil
 	}
-	if s.process != nil {
-		s.process.stop()
-		s.process = nil
+	if process != nil {
+		process.stop()
 	}
 	s.removeTunnel()
 	s.gateway.removeSession(s)
@@ -211,30 +239,54 @@ func (s *previewSession) withVideoConfig(frame []byte) []byte {
 func (s *previewSession) requestKeyframe() {
 	now := time.Now().UnixNano()
 	last := s.lastKeyframeAt.Load()
-	if last != 0 && now-last < int64(500*time.Millisecond) {
+	if last != 0 && now-last < int64(keyframeRequestMinInterval) {
 		return
 	}
 	if !s.lastKeyframeAt.CompareAndSwap(last, now) {
 		return
 	}
-	s.controls.enqueue([]byte{controlMessageResetVideo}, true)
+	if !s.controls.enqueue([]byte{controlMessageResetVideo}, false) {
+		s.lastKeyframeAt.CompareAndSwap(now, last)
+	}
+}
+
+func (s *previewSession) readRTCPLoop(sender *webrtc.RTPSender) {
+	if sender == nil {
+		return
+	}
+	for {
+		packets, _, err := sender.ReadRTCP()
+		if err != nil {
+			return
+		}
+		for _, packet := range packets {
+			switch packet.(type) {
+			case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
+				s.frames.resetForKeyframe()
+				s.requestKeyframe()
+			}
+		}
+	}
 }
 
 func (s *previewSession) scheduleDisconnectClose() {
 	s.timerMu.Lock()
-	defer s.timerMu.Unlock()
 	if s.disconnectTimer != nil {
 		s.disconnectTimer.Stop()
 	}
+	pc := s.pc
 	s.disconnectTimer = time.AfterFunc(disconnectCloseGrace, func() {
-		if s.pc != nil && s.pc.ConnectionState() != webrtc.PeerConnectionStateConnected {
+		if s.closed.Load() {
+			return
+		}
+		if pc != nil && pc.ConnectionState() != webrtc.PeerConnectionStateConnected {
 			s.close()
 		}
 	})
+	s.timerMu.Unlock()
 }
 
-func (s *previewSession) monitorProcess() {
-	process := s.process
+func (s *previewSession) monitorProcess(process *scrcpyProcess) {
 	if process == nil {
 		return
 	}
@@ -249,8 +301,7 @@ func (s *previewSession) monitorProcess() {
 	s.close()
 }
 
-func (s *previewSession) writeControlLoop() {
-	conn := s.controlConn
+func (s *previewSession) writeControlLoop(conn net.Conn) {
 	for {
 		select {
 		case <-s.ctx.Done():
@@ -271,8 +322,7 @@ func (s *previewSession) writeControlLoop() {
 	}
 }
 
-func (s *previewSession) drainControlLoop() {
-	conn := s.controlConn
+func (s *previewSession) drainControlLoop(conn net.Conn) {
 	if conn == nil {
 		return
 	}

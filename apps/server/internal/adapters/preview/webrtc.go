@@ -41,7 +41,7 @@ func resolveAdvertisedIP(host string) (net.IP, error) {
 	return nil, errors.New("host has no IPv4 address")
 }
 
-func (s *previewSession) startWebRTC(offerSDP string) (string, *fault.Error) {
+func (s *previewSession) startWebRTC(offerSDP string, ctx context.Context) (string, *fault.Error) {
 	if strings.TrimSpace(offerSDP) == "" {
 		return "", fault.Validation("/offer/sdp", "validation.invalid_argument", "WebRTC offer 不能为空")
 	}
@@ -56,7 +56,9 @@ func (s *previewSession) startWebRTC(offerSDP string) (string, *fault.Error) {
 	if err != nil {
 		return "", fault.Unavailable("preview.webrtc_unavailable", "实时预览协商失败", "无法创建 WebRTC 会话")
 	}
+	s.timerMu.Lock()
 	s.pc = pc
+	s.timerMu.Unlock()
 	pc.OnDataChannel(s.attachInputChannel)
 	pc.OnConnectionStateChange(s.handleConnectionState)
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: offerSDP}); err != nil {
@@ -71,10 +73,14 @@ func (s *previewSession) startWebRTC(offerSDP string) (string, *fault.Error) {
 	if err != nil {
 		return "", fault.Unavailable("preview.webrtc_unavailable", "实时预览协商失败", "无法创建视频轨道")
 	}
-	if _, err := pc.AddTrack(track); err != nil {
+	sender, err := pc.AddTrack(track)
+	if err != nil {
 		return "", fault.Unavailable("preview.webrtc_unavailable", "实时预览协商失败", "无法协商视频轨道")
 	}
+	s.timerMu.Lock()
 	s.track = track
+	s.sender = sender
+	s.timerMu.Unlock()
 	answer, err := pc.CreateAnswer(nil)
 	if err != nil {
 		return "", fault.Unavailable("preview.webrtc_unavailable", "实时预览协商失败", "无法生成 WebRTC 应答")
@@ -88,6 +94,8 @@ func (s *previewSession) startWebRTC(offerSDP string) (string, *fault.Error) {
 	select {
 	case <-gatherDone:
 	case <-timer.C:
+	case <-ctx.Done():
+		return "", fault.Unavailable("preview.webrtc_unavailable", "实时预览协商失败", "实时预览会话已取消")
 	case <-s.ctx.Done():
 		return "", fault.Unavailable("preview.webrtc_unavailable", "实时预览协商失败", "实时预览会话已取消")
 	}
@@ -103,7 +111,14 @@ func (s *previewSession) attachInputChannel(channel *webrtc.DataChannel) {
 		_ = channel.Close()
 		return
 	}
+	s.timerMu.Lock()
+	if s.closed.Load() {
+		s.timerMu.Unlock()
+		_ = channel.Close()
+		return
+	}
 	s.inputChannel = channel
+	s.timerMu.Unlock()
 	channel.OnMessage(func(message webrtc.DataChannelMessage) {
 		if message.IsString {
 			s.handleInputMessage(message.Data)
@@ -124,10 +139,19 @@ func (s *previewSession) handleConnectionState(state webrtc.PeerConnectionState)
 			s.disconnectTimer = nil
 		}
 		s.timerMu.Unlock()
-		s.streamReadyOnce.Do(func() { close(s.streamReady) })
+		first := !s.everConnected.Swap(true)
+		wasConnected := s.connected.Swap(true)
+		if first {
+			s.streamReadyOnce.Do(func() { close(s.streamReady) })
+		} else if !wasConnected {
+			s.frames.resetForKeyframe()
+			s.requestKeyframe()
+		}
 	case webrtc.PeerConnectionStateDisconnected:
+		s.connected.Store(false)
 		s.scheduleDisconnectClose()
 	case webrtc.PeerConnectionStateFailed, webrtc.PeerConnectionStateClosed:
+		s.connected.Store(false)
 		s.close()
 	}
 }

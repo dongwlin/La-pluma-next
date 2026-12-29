@@ -3,15 +3,17 @@ package preview
 import (
 	"encoding/binary"
 	"io"
+	"net"
 	"time"
 
+	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
 )
 
-func (s *previewSession) readVideoLoop() {
+func (s *previewSession) readVideoLoop(conn net.Conn) {
 	header := make([]byte, 12)
 	for {
-		if _, err := io.ReadFull(s.videoConn, header); err != nil {
+		if _, err := io.ReadFull(conn, header); err != nil {
 			if !s.closed.Load() {
 				if s.gateway.logger != nil {
 					s.gateway.logger.Debug("preview video stream ended", "sessionId", s.id, "error", err.Error())
@@ -26,6 +28,7 @@ func (s *previewSession) readVideoLoop() {
 			if width > 0 && height > 0 && width <= 0xffff && height <= 0xffff {
 				s.setVideoSize(width, height)
 				s.frames.resetForKeyframe()
+				s.requestKeyframe()
 			}
 			continue
 		}
@@ -39,7 +42,7 @@ func (s *previewSession) readVideoLoop() {
 			return
 		}
 		data := make([]byte, size)
-		if _, err := io.ReadFull(s.videoConn, data); err != nil {
+		if _, err := io.ReadFull(conn, data); err != nil {
 			if !s.closed.Load() {
 				if s.gateway.logger != nil {
 					s.gateway.logger.Debug("preview video packet read failed", "sessionId", s.id, "error", err.Error())
@@ -60,18 +63,16 @@ func (s *previewSession) readVideoLoop() {
 	}
 }
 
-func (s *previewSession) writeTrackLoop() {
+func (s *previewSession) writeTrackLoop(track *webrtc.TrackLocalStaticSample) {
 	select {
 	case <-s.streamReady:
 	case <-s.ctx.Done():
 		return
 	}
-	s.frames.resetForKeyframe()
-	s.requestKeyframe()
-	track := s.track
 	if track == nil {
 		return
 	}
+	s.frames.prepareStream(s.requestKeyframe)
 	var lastWrite time.Time
 	for {
 		frame, ok := s.frames.pop(s.ctx.Done())
@@ -91,8 +92,11 @@ func (s *previewSession) writeTrackLoop() {
 		}
 		lastWrite = now
 		if err := track.WriteSample(media.Sample{Data: frame.data, Duration: duration}); err != nil {
-			if !s.closed.Load() && s.gateway.logger != nil {
-				s.gateway.logger.Debug("preview track write failed", "sessionId", s.id, "error", err.Error())
+			if !s.closed.Load() {
+				if s.gateway.logger != nil {
+					s.gateway.logger.Debug("preview track write failed", "sessionId", s.id, "error", err.Error())
+				}
+				s.close()
 			}
 			return
 		}
