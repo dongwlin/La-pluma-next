@@ -1,9 +1,17 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
-import { SlidersHorizontal } from 'lucide-react'
-import { EmptyState } from '@/shared/components'
+import { useEffect, useState, type RefObject } from 'react'
+import { MoreVertical, SlidersHorizontal } from 'lucide-react'
+import { DialogBody, DialogFrame, DialogFrameFooter, EmptyState } from '@/shared/components'
+import { Button } from '@/shared/ui/button'
 import { Card } from '@/shared/ui/card'
 import { Checkbox } from '@/shared/ui/checkbox'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/shared/ui/dropdown-menu'
 import { Input } from '@/shared/ui/input'
+import { Label } from '@/shared/ui/label'
 import { ToggleGroup, ToggleGroupItem } from '@/shared/ui/toggle-group'
 import AutomationTaskField from './AutomationTaskField'
 import FightAdvancedSettings from './FightAdvancedSettings'
@@ -27,6 +35,15 @@ interface AutomationTaskEditorProps {
   onError: (message: string) => void
 }
 
+type TaskConfigDialog = 'name' | 'repeat' | 'failure'
+
+function normalizeWeekdays(values: readonly string[]): number[] {
+  return values
+    .map(Number)
+    .filter(day => Number.isInteger(day) && day >= 1 && day <= 7)
+    .sort((a, b) => a - b)
+}
+
 export default function AutomationTaskEditor({
   task,
   taskIndex,
@@ -42,12 +59,104 @@ export default function AutomationTaskEditor({
 }: AutomationTaskEditorProps) {
   const usesWideFieldLabels = task?.commandId === 'recruit'
   const taskDisplayName = task ? resolveTaskFlowName(task) : ''
+  const defaultTaskName = task ? normalizeTaskFlowName(task, '') : ''
+  const taskId = task?.id ?? null
+  const [activeDialog, setActiveDialog] = useState<TaskConfigDialog | null>(null)
+  const [nameDraft, setNameDraft] = useState('')
+  const [repeatDays, setRepeatDays] = useState<string[]>([])
+  const [dailyOnceDraft, setDailyOnceDraft] = useState(false)
+  const [requiredDraft, setRequiredDraft] = useState(true)
+
+  useEffect(() => {
+    setActiveDialog(null)
+  }, [isEditingLocked, taskId])
+
+  const closeDialog = () => setActiveDialog(null)
+
+  const openDialog = (dialog: TaskConfigDialog) => {
+    if (!task || isEditingLocked) return
+    if (dialog === 'name') setNameDraft(taskDisplayName)
+    if (dialog === 'repeat') {
+      setRepeatDays((task.daysOfWeek ?? []).map(String))
+      setDailyOnceDraft(task.dailyOnce === true)
+    }
+    if (dialog === 'failure') setRequiredDraft(task.required !== false)
+    setActiveDialog(dialog)
+  }
+
+  const saveName = () => {
+    if (!task || isEditingLocked) return
+    const normalized = normalizeTaskFlowName(task, nameDraft)
+    if (normalized !== task.name) onUpdateTaskMeta(taskIndex, { name: normalized })
+    closeDialog()
+  }
+
+  const saveRepeat = () => {
+    if (!task || isEditingLocked) return
+    const days = normalizeWeekdays(repeatDays)
+    onUpdateTaskMeta(taskIndex, {
+      daysOfWeek: days.length === 0 || days.length === 7 ? undefined : days,
+      dailyOnce: dailyOnceDraft,
+    })
+    closeDialog()
+  }
+
+  const saveFailure = () => {
+    if (!task || isEditingLocked) return
+    onUpdateTaskMeta(taskIndex, { required: requiredDraft ? undefined : false })
+    closeDialog()
+  }
+
+  const handleDialogOpenChange = (open: boolean) => {
+    if (!open) closeDialog()
+  }
 
   return (
     <div ref={containerRef} id="automation-task-editor" className="automation-editor-column" tabIndex={-1} data-monitor-area="editor">
       <Card className="automation-editor-panel gap-0 p-0!">
         <div className="automation-editor-heading">
           <h3><span>任务配置</span></h3>
+          {task && (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label="任务配置操作"
+                    title="任务配置操作"
+                    disabled={isEditingLocked}
+                  />
+                }
+              >
+                <MoreVertical size={16} strokeWidth={2} aria-hidden="true" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" sideOffset={6} className="w-40">
+                <DropdownMenuItem
+                  className="min-h-9"
+                  disabled={isEditingLocked}
+                  onClick={() => openDialog('name')}
+                >
+                  修改名称
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="min-h-9"
+                  disabled={isEditingLocked}
+                  onClick={() => openDialog('repeat')}
+                >
+                  重复设置
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="min-h-9"
+                  disabled={isEditingLocked}
+                  onClick={() => openDialog('failure')}
+                >
+                  失败策略
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
         {!task ? (
           <EmptyState
@@ -63,45 +172,6 @@ export default function AutomationTaskEditor({
               key={task.id}
               className={`automation-task-editor${!task.enabled ? ' is-disabled' : ''}`}
             >
-              <div className="mb-3 flex flex-col gap-2.5 rounded-lg border border-border p-3">
-                <TaskNameField
-                  task={task}
-                  displayName={taskDisplayName}
-                  disabled={isEditingLocked}
-                  onRename={(name) => onUpdateTaskMeta(taskIndex, { name })}
-                />
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-medium text-muted-foreground">每周执行日</span>
-                  <ToggleGroup
-                    multiple
-                    value={(task.daysOfWeek ?? []).map(String)}
-                    onValueChange={(next) => {
-                      const days = next.map(Number).filter(day => Number.isInteger(day) && day >= 1 && day <= 7).sort((a, b) => a - b)
-                      onUpdateTaskMeta(taskIndex, { daysOfWeek: days.length === 0 || days.length === 7 ? undefined : days })
-                    }}
-                    disabled={isEditingLocked}
-                    aria-label={`${taskDisplayName}每周执行日`}
-                  >
-                    {[1, 2, 3, 4, 5, 6, 7].map(day => (
-                      <ToggleGroupItem key={day} value={String(day)} aria-label={`周${'一二三四五六日'[day - 1]}`} disabled={isEditingLocked} className="min-h-8 min-w-8 text-xs">
-                        {'一二三四五六日'[day - 1]}
-                      </ToggleGroupItem>
-                    ))}
-                  </ToggleGroup>
-                  <span className="text-xs text-tertiary">不选表示每天</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-                  <label className="flex items-center gap-1.5">
-                    <Checkbox checked={task.dailyOnce === true} disabled={isEditingLocked} onCheckedChange={checked => onUpdateTaskMeta(taskIndex, { dailyOnce: checked === true })} />
-                    每日仅执行一次
-                  </label>
-                  <label className="flex items-center gap-1.5">
-                    <Checkbox checked={task.required !== false} disabled={isEditingLocked} onCheckedChange={checked => onUpdateTaskMeta(taskIndex, { required: checked === true ? undefined : false })} />
-                    必要任务（失败停止流程）
-                  </label>
-                </div>
-              </div>
-
               {task.paramFields && task.paramFields.length > 0 && (
                 <div className={`automation-param-fields${usesWideFieldLabels ? ' has-wide-field-labels' : ''}`}>
                   {task.paramFields.map(field => (
@@ -159,64 +229,110 @@ export default function AutomationTaskEditor({
             </div>
           </div>
         )}
+        {task && (
+          <>
+            <DialogFrame
+              open={activeDialog === 'name'}
+              onOpenChange={handleDialogOpenChange}
+              title="修改名称"
+            >
+              <DialogBody className="flex flex-col gap-2">
+                <Label htmlFor={`automation-task-name-${task.id}`}>任务名称</Label>
+                <Input
+                  id={`automation-task-name-${task.id}`}
+                  type="text"
+                  autoComplete="off"
+                  value={nameDraft}
+                  placeholder={defaultTaskName}
+                  disabled={isEditingLocked}
+                  autoFocus
+                  onChange={event => setNameDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter') return
+                    event.preventDefault()
+                    saveName()
+                  }}
+                />
+              </DialogBody>
+              <DialogFrameFooter>
+                <Button type="button" variant="secondary" size="sm" onClick={closeDialog}>
+                  取消
+                </Button>
+                <Button type="button" size="sm" disabled={isEditingLocked} onClick={saveName}>
+                  保存
+                </Button>
+              </DialogFrameFooter>
+            </DialogFrame>
+
+            <DialogFrame
+              open={activeDialog === 'repeat'}
+              onOpenChange={handleDialogOpenChange}
+              title="重复设置"
+            >
+              <DialogBody className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-medium text-muted-foreground">每周执行日</span>
+                  <ToggleGroup
+                    multiple
+                    value={repeatDays}
+                    onValueChange={next => setRepeatDays(normalizeWeekdays(next).map(String))}
+                    disabled={isEditingLocked}
+                    aria-label={`${taskDisplayName}每周执行日`}
+                  >
+                    {[1, 2, 3, 4, 5, 6, 7].map(day => (
+                      <ToggleGroupItem key={day} value={String(day)} aria-label={`周${'一二三四五六日'[day - 1]}`} disabled={isEditingLocked} className="min-h-8 min-w-8 text-xs">
+                        {'一二三四五六日'[day - 1]}
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                  <span className="text-xs text-tertiary">不选表示每天</span>
+                </div>
+                <label className="flex w-fit items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={dailyOnceDraft}
+                    disabled={isEditingLocked}
+                    onCheckedChange={checked => setDailyOnceDraft(checked === true)}
+                  />
+                  每日仅执行一次
+                </label>
+              </DialogBody>
+              <DialogFrameFooter>
+                <Button type="button" variant="secondary" size="sm" onClick={closeDialog}>
+                  取消
+                </Button>
+                <Button type="button" size="sm" disabled={isEditingLocked} onClick={saveRepeat}>
+                  保存
+                </Button>
+              </DialogFrameFooter>
+            </DialogFrame>
+
+            <DialogFrame
+              open={activeDialog === 'failure'}
+              onOpenChange={handleDialogOpenChange}
+              title="失败策略"
+            >
+              <DialogBody>
+                <label className="flex w-fit items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={requiredDraft}
+                    disabled={isEditingLocked}
+                    onCheckedChange={checked => setRequiredDraft(checked === true)}
+                  />
+                  必要任务（失败停止流程）
+                </label>
+              </DialogBody>
+              <DialogFrameFooter>
+                <Button type="button" variant="secondary" size="sm" onClick={closeDialog}>
+                  取消
+                </Button>
+                <Button type="button" size="sm" disabled={isEditingLocked} onClick={saveFailure}>
+                  保存
+                </Button>
+              </DialogFrameFooter>
+            </DialogFrame>
+          </>
+        )}
       </Card>
-    </div>
-  )
-}
-
-interface TaskNameFieldProps {
-  task: TaskFlowItem
-  displayName: string
-  disabled: boolean
-  onRename: (name: string) => void
-}
-
-function TaskNameField({
-  task,
-  displayName,
-  disabled,
-  onRename,
-}: TaskNameFieldProps) {
-  const [draft, setDraft] = useState(displayName)
-  const focusedRef = useRef(false)
-  const inputId = `automation-task-name-${task.id}`
-  const defaultName = normalizeTaskFlowName(task, '')
-
-  useEffect(() => {
-    if (disabled || !focusedRef.current) setDraft(displayName)
-  }, [disabled, displayName])
-
-  const commit = (value: string) => {
-    const normalized = normalizeTaskFlowName(task, value)
-    setDraft(normalized)
-    if (normalized !== task.name) onRename(normalized)
-  }
-
-  return (
-    <div className="flex min-w-0 items-center gap-2">
-      <label htmlFor={inputId} className="shrink-0 text-xs font-medium text-muted-foreground">任务名称</label>
-      <Input
-        id={inputId}
-        type="text"
-        autoComplete="off"
-        value={draft}
-        placeholder={defaultName}
-        disabled={disabled}
-        className="min-w-0 flex-1"
-        onChange={event => setDraft(event.target.value)}
-        onFocus={() => {
-          focusedRef.current = true
-        }}
-        onBlur={(event) => {
-          focusedRef.current = false
-          commit(event.currentTarget.value)
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== 'Enter') return
-          event.preventDefault()
-          event.currentTarget.blur()
-        }}
-      />
     </div>
   )
 }
