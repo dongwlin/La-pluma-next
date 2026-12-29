@@ -12,8 +12,8 @@ const (
 	controlMessageInjectTouch          = 2
 	controlMessageResetVideo           = 17
 	frameQueueMaxFrames                = 4
-	frameQueueMaxBytes                 = 4 << 20
-	maxVideoPacketSize                 = frameQueueMaxBytes
+	minVideoPacketBytes                = 4 << 20
+	maxVideoPacketLimit                = 32 << 20
 	maxVideoConfigSize                 = 512 << 10
 	packetFlagConfig            uint64 = 1 << 62
 	packetFlagKeyFrame          uint64 = 1 << 61
@@ -31,13 +31,15 @@ type videoFrameQueue struct {
 	notify          chan struct{}
 	frames          []videoFrame
 	bytes           int
+	maxBytes        int
 	waitingKeyframe bool
 	closed          bool
 }
 
-func newVideoFrameQueue() *videoFrameQueue {
+func newVideoFrameQueue(maxBytes int) *videoFrameQueue {
 	return &videoFrameQueue{
 		notify:          make(chan struct{}, 1),
+		maxBytes:        maxBytes,
 		waitingKeyframe: true,
 	}
 }
@@ -63,7 +65,7 @@ func (q *videoFrameQueue) push(frame videoFrame, requestKeyframe func()) bool {
 		return false
 	}
 	if frame.key {
-		if len(frame.data) > frameQueueMaxBytes {
+		if len(frame.data) > q.maxBytes {
 			q.clearLocked()
 			q.mu.Unlock()
 			if requestKeyframe != nil {
@@ -86,7 +88,7 @@ func (q *videoFrameQueue) push(frame videoFrame, requestKeyframe func()) bool {
 		}
 		return false
 	}
-	if len(q.frames) >= frameQueueMaxFrames || q.bytes+len(frame.data) > frameQueueMaxBytes {
+	if len(q.frames) >= frameQueueMaxFrames || q.bytes+len(frame.data) > q.maxBytes {
 		q.clearLocked()
 		q.mu.Unlock()
 		if requestKeyframe != nil {

@@ -34,6 +34,19 @@ interface VideoStats extends WebRTCStatsMetrics {
   inputReady: boolean
 }
 
+function parseSessionErrorMessage(data: unknown): string | null {
+  if (typeof data !== 'string') return null
+  try {
+    const parsed: unknown = JSON.parse(data)
+    if (typeof parsed !== 'object' || parsed === null) return null
+    const payload = parsed as { type?: unknown; message?: unknown }
+    if (payload.type !== 'error') return null
+    return typeof payload.message === 'string' && payload.message ? payload.message : '实时预览连接异常'
+  } catch {
+    return null
+  }
+}
+
 function isSameVideoStats(previous: VideoStats | null, next: VideoStats): boolean {
   if (!previous) return false
   return previous.fps === next.fps
@@ -197,13 +210,22 @@ export function useScrcpyWebRTC({
     inputChannelRef.current = channel
     touchInput.setChannel(channel)
     let channelOpened = false
-    inputChannelCleanupRef.current = bindInputChannelReadiness(channel, ready => {
+    const cleanupChannel = bindInputChannelReadiness(channel, ready => {
       if (connectionGenerationRef.current !== generation || pcRef.current !== pc || inputChannelRef.current !== channel) return
       if (ready) channelOpened = true
       else if (channelOpened) touchInput.reset()
       setChannelReady(ready)
     })
+    inputChannelCleanupRef.current = () => {
+      channel.onmessage = null
+      cleanupChannel()
+    }
     const isCurrentConnection = () => connectionGenerationRef.current === generation && pcRef.current === pc
+    channel.onmessage = event => {
+      if (!isCurrentConnection()) return
+      const message = parseSessionErrorMessage(event.data)
+      if (message !== null) finishConnection(generation, 'error', message)
+    }
     const markConnected = () => {
       if (!isCurrentConnection()) return
       const peerConnected = pc.connectionState === 'connected' || ['connected', 'completed'].includes(pc.iceConnectionState)

@@ -2,6 +2,7 @@ package preview
 
 import (
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
 	"time"
@@ -10,9 +11,9 @@ import (
 	"github.com/pion/webrtc/v4/pkg/media"
 )
 
-func (s *previewSession) readVideoLoop(conn net.Conn) {
+func (s *previewSession) readVideoLoop(conn net.Conn) error {
 	if conn == nil {
-		return
+		return nil
 	}
 	header := make([]byte, 12)
 	for {
@@ -23,7 +24,7 @@ func (s *previewSession) readVideoLoop(conn net.Conn) {
 				}
 				s.close()
 			}
-			return
+			return nil
 		}
 		if header[0]&sessionHeaderFlagMask != 0 {
 			width := binary.BigEndian.Uint32(header[4:8])
@@ -37,12 +38,8 @@ func (s *previewSession) readVideoLoop(conn net.Conn) {
 		}
 		ptsFlags := binary.BigEndian.Uint64(header[0:8])
 		size := binary.BigEndian.Uint32(header[8:12])
-		if size == 0 || size > maxVideoPacketSize {
-			if s.gateway.logger != nil {
-				s.gateway.logger.Warn("preview video packet size invalid", "sessionId", s.id, "size", size)
-			}
-			s.close()
-			return
+		if size == 0 || int64(size) > int64(s.videoLimits.packetBytes) {
+			return fmt.Errorf("preview video packet size invalid: size=%d limit=%d", size, s.videoLimits.packetBytes)
 		}
 		data := make([]byte, size)
 		if _, err := io.ReadFull(conn, data); err != nil {
@@ -52,15 +49,21 @@ func (s *previewSession) readVideoLoop(conn net.Conn) {
 				}
 				s.close()
 			}
-			return
+			return nil
 		}
 		if ptsFlags&packetFlagConfig != 0 {
-			s.setVideoConfig(data)
+			if err := s.setVideoConfig(data); err != nil {
+				return err
+			}
 			continue
 		}
 		keyframe := ptsFlags&packetFlagKeyFrame != 0
 		if keyframe {
-			data = s.withVideoConfig(data)
+			combined, err := s.withVideoConfig(data)
+			if err != nil {
+				return err
+			}
+			data = combined
 		}
 		s.frames.push(videoFrame{data: data, key: keyframe}, s.requestKeyframe)
 	}

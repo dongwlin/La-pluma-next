@@ -2,6 +2,8 @@ package preview
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net"
 	"strconv"
 	"sync"
@@ -19,7 +21,25 @@ const (
 	sessionAbandonTimeout      = 30 * time.Second
 	disconnectCloseGrace       = 5 * time.Second
 	keyframeRequestMinInterval = 250 * time.Millisecond
+	sessionFailureCloseGrace   = 500 * time.Millisecond
 )
+
+type videoSizeLimits struct {
+	packetBytes int
+	frameBytes  int
+	queueBytes  int
+}
+
+func deriveVideoSizeLimits(options usecase.PreviewScrcpyOptions) videoSizeLimits {
+	bitrateBurst := int64(options.Bitrate/8) * 2
+	uncompressedFrame := int64(options.MaxSize) * int64(options.MaxSize) * 3 / 2
+	packetBytes := max(int64(minVideoPacketBytes), bitrateBurst, uncompressedFrame)
+	if packetBytes > int64(maxVideoPacketLimit) {
+		packetBytes = int64(maxVideoPacketLimit)
+	}
+	frameBytes := int(packetBytes) + maxVideoConfigSize
+	return videoSizeLimits{packetBytes: int(packetBytes), frameBytes: frameBytes, queueBytes: frameBytes * 2}
+}
 
 type previewSession struct {
 	gateway      *Gateway
@@ -51,6 +71,8 @@ type previewSession struct {
 	frames   *videoFrameQueue
 	controls *controlQueue
 
+	videoLimits videoSizeLimits
+
 	pc              *webrtc.PeerConnection
 	track           *webrtc.TrackLocalStaticSample
 	sender          *webrtc.RTPSender
@@ -67,12 +89,14 @@ type previewSession struct {
 }
 
 func newPreviewSession(gateway *Gateway, request usecase.PreviewSessionRequest, advertisedIP net.IP, setupCtx context.Context) (*previewSession, *fault.Error) {
+	limits := deriveVideoSizeLimits(request.Options)
 	ctx, cancel := context.WithCancel(context.Background())
 	session := &previewSession{
 		gateway: gateway, deviceID: request.DeviceID, adbPath: request.ADBPath, address: request.Address,
 		options: request.Options, advertisedIP: advertisedIP,
 		ctx: ctx, cancel: cancel,
-		frames: newVideoFrameQueue(), controls: newControlQueue(ctx.Done()),
+		frames: newVideoFrameQueue(limits.queueBytes), controls: newControlQueue(ctx.Done()),
+		videoLimits: limits,
 		streamReady: make(chan struct{}),
 	}
 	if setupErr := session.setupScrcpy(setupCtx); setupErr != nil {
@@ -95,7 +119,11 @@ func (s *previewSession) start() {
 	sender := s.sender
 	pc := s.pc
 	s.timerMu.Unlock()
-	go s.readVideoLoop(videoConn)
+	go func() {
+		if err := s.readVideoLoop(videoConn); err != nil {
+			s.failSession(err)
+		}
+	}()
 	go s.drainControlLoop(controlConn)
 	go s.writeControlLoop(controlConn)
 	go s.monitorProcess(process)
@@ -218,28 +246,68 @@ func (s *previewSession) setVideoSize(width, height uint32) {
 	s.height.Store(int32(height))
 }
 
-func (s *previewSession) setVideoConfig(config []byte) {
-	if len(config) == 0 || len(config) > maxVideoConfigSize {
-		return
+func (s *previewSession) setVideoConfig(config []byte) error {
+	if len(config) == 0 {
+		return nil
+	}
+	if len(config) > maxVideoConfigSize {
+		return fmt.Errorf("preview video config packet exceeds limit: size=%d limit=%d", len(config), maxVideoConfigSize)
 	}
 	copied := append([]byte(nil), config...)
 	s.configMu.Lock()
 	s.config = copied
 	s.configMu.Unlock()
+	return nil
 }
 
-func (s *previewSession) withVideoConfig(frame []byte) []byte {
+func (s *previewSession) withVideoConfig(frame []byte) ([]byte, error) {
 	s.configMu.Lock()
 	config := s.config
-	if len(config) > 0 && len(config)+len(frame) <= maxVideoPacketSize {
-		combined := make([]byte, 0, len(config)+len(frame))
-		combined = append(combined, config...)
-		combined = append(combined, frame...)
+	if len(config) == 0 {
 		s.configMu.Unlock()
-		return combined
+		return frame, nil
 	}
+	if len(config)+len(frame) > s.videoLimits.frameBytes {
+		s.configMu.Unlock()
+		return nil, fmt.Errorf("preview keyframe with config exceeds limit: frame=%d config=%d limit=%d", len(frame), len(config), s.videoLimits.frameBytes)
+	}
+	combined := make([]byte, 0, len(config)+len(frame))
+	combined = append(combined, config...)
+	combined = append(combined, frame...)
 	s.configMu.Unlock()
-	return frame
+	return combined, nil
+}
+
+func (s *previewSession) failSession(cause error) {
+	if s.closed.Load() {
+		return
+	}
+	if s.gateway.logger != nil {
+		s.gateway.logger.Warn("preview video stream failed",
+			"sessionId", s.id, "deviceId", s.deviceID, "error", cause.Error())
+	}
+	if s.notifyClientError("实时预览视频流异常，请降低画质或码率后重试") {
+		time.AfterFunc(sessionFailureCloseGrace, s.close)
+		return
+	}
+	s.close()
+}
+
+func (s *previewSession) notifyClientError(message string) bool {
+	s.timerMu.Lock()
+	channel := s.inputChannel
+	s.timerMu.Unlock()
+	if channel == nil || channel.ReadyState() != webrtc.DataChannelStateOpen {
+		return false
+	}
+	payload, err := json.Marshal(struct {
+		Type    string `json:"type"`
+		Message string `json:"message"`
+	}{Type: "error", Message: message})
+	if err != nil {
+		return false
+	}
+	return channel.SendText(string(payload)) == nil
 }
 
 func (s *previewSession) requestKeyframe() {
