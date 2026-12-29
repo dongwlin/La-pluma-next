@@ -122,6 +122,12 @@ export default function AutomationWorkspace() {
         profile.id === executionChainProgress.profiles[chainProfileIndex]?.profileId
       )) ?? null
     : null
+  const activeProfile = profiles.find(profile => profile.id === activeProfileId) ?? null
+  const executionProfileName = executionChainProgress
+    ? chainProfile?.name ?? null
+    : isRunning
+      ? activeProfile?.name ?? null
+      : null
   const activeFlow: readonly AutomationTaskFlowItem[] | undefined = chainProfile
     ? chainProfile.taskFlow as readonly AutomationTaskFlowItem[]
     : configDraft?.taskFlow
@@ -576,7 +582,7 @@ export default function AutomationWorkspace() {
                 onPointerDown: sorting.handlePointerDown,
                 onKeyDown: sorting.handleKeyDown,
               }}
-              executionProfileName={executionChainProgress ? chainProfile?.name ?? null : null}
+              executionProfileName={executionProfileName}
               selecting={selectingTasks}
               checkedTaskIds={checkedTaskIds}
               onSelectTask={selectTaskForEditing}

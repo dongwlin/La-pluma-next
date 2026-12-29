@@ -432,13 +432,15 @@ export async function deleteExecutionProfile(
 export async function updateProfileTaskFlow(
   profileId: string,
   taskFlow: readonly unknown[],
+  signal?: AbortSignal,
 ): Promise<ApiResponse<ExecutionProfilesDocument>> {
   const parsed = await apiClient.PUT('/api/profiles/{profileId}', {
     params: { path: { profileId } },
     body: { taskFlow: convertLegacyFlowToWire(taskFlow) },
+    signal,
   })
   if (!parsed.success) return apiFailureResult<ExecutionProfilesDocument>(parsed)
-  return getExecutionProfiles()
+  return getExecutionProfiles(signal)
 }
 
 export async function renameExecutionProfileApi(profileId: string, name: string): Promise<ApiResponse<ExecutionProfilesDocument>> {
@@ -569,38 +571,11 @@ export async function executeProfileTaskFlow(
   options: { idempotencyKey?: string; signal?: AbortSignal } = {},
 ): Promise<ApiResponse> {
   try {
-    const updated = await updateProfileTaskFlow(profileId, taskFlow)
+    const updated = await updateProfileTaskFlow(profileId, taskFlow, options.signal)
     if (!updated.success) return updated
-    const profilesResult = await readProfiles(options.signal)
-    if (!profilesResult.success) return profilesResult
-    const profile = (profilesResult.data?.items ?? []).find(item => item.id === profileId)
-    const plansResult = await readPlans(options.signal)
-    if (!plansResult.success) return plansResult
-    const existing = (plansResult.data?.items ?? []).find(plan => (
-      Array.isArray(plan.profileIds) && plan.profileIds.length === 1 && plan.profileIds[0] === profileId
-    ))
-    let planId = existing?.id ?? ''
-    if (!planId) {
-      const createdParsed = await apiClient.POST('/api/plans', {
-        body: {
-          name: `${profile?.name || '当前配置'} 自动流程`,
-          profileIds: [profileId],
-          failurePolicy: 'stop',
-          schedule: { enabled: false, times: [], pausedTimes: [] },
-          timezoneProfileId: profileId,
-        },
-      })
-      if (!createdParsed.success) return apiFailureResult(createdParsed)
-      planId = createdParsed.data?.id ?? ''
-    }
-    if (!planId) {
-      return apiFailureResponse(new ApiRequestError({
-        kind: 'api', code: 'validation.invalid_argument', message: '无法创建计划资源',
-      }))
-    }
-    const parsed = await apiClient.POST('/api/plans/{planId}/execute', {
+    const parsed = await apiClient.POST('/api/profiles/{profileId}/execute', {
       params: {
-        path: { planId },
+        path: { profileId },
         header: { 'Idempotency-Key': options.idempotencyKey || undefined },
       },
       headers: { 'Content-Type': 'application/json' },

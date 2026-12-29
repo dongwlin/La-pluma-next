@@ -60,13 +60,14 @@ Run `progress` 按步骤投影 `steps[]`、`currentStep`（1 基）、`totalStep
 | `GET/POST /api/profiles` | 列出/创建执行配置；创建返回 `Location` 与资源；`connection` 视图含 `runtimeStart`（`auto`/`manual`，默认 `auto`）与 `runtimeStop`（`never`/`onCloseDown`，默认 `never`） |
 | `GET/PUT/DELETE /api/profiles/{profileId}` | 读取/更新/删除 profile；`PUT` 为部分更新，合并 `connection`/`instanceOptions`，省略字段保留原值、未知连接字段与实例选项保留；删除可选 `deleteData` + `confirmDeleteData`，`deleteData=false` 保留账户数据与 TOML，`deleteData=true` 同时删除该 profile 的 `drop_records`/`recognition_snapshots`/`copilot_progress`、训练队列/每日标记及旧文件/TOML，清理失败项在响应 `pendingCleanup` 返回；连接预设 `Waydroid`/`PlayCover` 的 `runtimeStart` 对账拉起与 `runtimeStop` CloseDown 停止由服务端应用 |
 | `POST /api/profiles/{profileId}/activate` | 切换当前 active profile（至多且至少一个 active） |
+| `POST /api/profiles/{profileId}/execute` | 以 `run_daily_flow` 执行该 profile 当前 `taskFlow` 的独立 Run（不创建或引用计划，不产生 `planId`/`profiles[]` 链进度）；必填幂等键；可选请求体 `{allowResourceConsumption?:true}`；服务端编译周计划/每日一次/伪任务与 Fight 多关卡；编译出的 Fight 含 `medicine>0`/`stone>0` 需 admin token；返回 202 裸 `RunView` 与 `Location` |
 | `GET /api/profiles/import-candidates`、`POST /api/profiles/import` | 列出/导入 MAA 配置目录中非 UUID 的既有 profile TOML（只读输入） |
 | `GET/POST /api/plans`、`GET/PUT/DELETE /api/plans/{planId}` | 计划 CRUD |
 | `GET/PUT /api/plans/{planId}/schedule` | 计划定时（`enabled`、`times`、`pausedTimes` 等） |
 | `POST /api/plans/{planId}/execute` | 以 `run_daily_chain` 执行计划；必填幂等键；可选请求体 `{allowResourceConsumption?:true}` 用于授权运行时动态展开的资源消耗步骤；按 `profileIds` 串行并保留链进度摘要 |
 | `GET/PUT /api/config/{namespace}` | namespace 仅 `ui`、`automation`、`notifications`、`preview`、`maintenance`；PUT 接受 `{document, revision?}`，revision 冲突返回 `config.revision_conflict`；`ui` 校验 `operatorId` 属于可用干员目录（目录缺失/损坏时仅校验非空）且 `displayName`/`signature` 为字符串，`maintenance` 归一资源源（Git 固定系统 git、移除旧 `backend`/libgit2，MirrorChyan `checkInterval` 默认 600 且 0 表示每次检查）、Core 渠道与自动更新（`autoUpdate.enabled`/`updateCore`/`updateResource`/`warnOnFailure`，旧 `resourceSource.autoUpdate`/`warnOnUpdateFailure` 读取时迁移并移除）；凭据不回显在日志/错误 |
 
-计划/任务流中的 `Fight` 条目支持 `params.stages` 数组（字符串或含 `stage`/`times`/`smart`/`pinned`/`trainingOperators` 的对象）；编译为每关一个 Fight Step，Plan 快照保留 `smart`/`pinned`/`trainingOperators` 标记而 Core 参数只含单关字段。`POST /api/runs` 的 `steps` 直接是 Core 任务类型与参数（如 `Fight`、`Recruit`、`Infrast`、`Roguelike`、`Reclamation`、`Copilot`、`SSSCopilot`、`ParadoxCopilot`、`Depot`、`OperBox`、`OperProgress`、`SwitchTheme`、`StartUp`、`CloseDown` 等）。`UserDataUpdate`/`DepotMaintain` 是任务流伪任务，不进入 `/api/task-types`，不能直接提交单步。任务流参数、周计划与 `dailyOnce` 在通过 plan/taskFlow 执行时由计划编译器展开为 Step 与标记。
+计划/任务流中的 `Fight` 条目支持 `params.stages` 数组（字符串或含 `stage`/`times`/`smart`/`pinned`/`trainingOperators` 的对象）；编译为每关一个 Fight Step，Plan 快照保留 `smart`/`pinned`/`trainingOperators` 标记而 Core 参数只含单关字段。`POST /api/runs` 的 `steps` 直接是 Core 任务类型与参数（如 `Fight`、`Recruit`、`Infrast`、`Roguelike`、`Reclamation`、`Copilot`、`SSSCopilot`、`ParadoxCopilot`、`Depot`、`OperBox`、`OperProgress`、`SwitchTheme`、`StartUp`、`CloseDown` 等）。`UserDataUpdate`/`DepotMaintain` 是任务流伪任务，不进入 `/api/task-types`，不能直接提交单步。任务流参数、周计划与 `dailyOnce` 在通过计划或配置 taskFlow 执行时由共享编译器展开为 Step 与标记。
 
 ### 领域端点
 

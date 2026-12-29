@@ -3,7 +3,9 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/usecase"
 )
 
@@ -198,4 +200,42 @@ func (a *API) handleProfileImport(ctx context.Context, in *profileImportInput) (
 		return nil, ProblemFromFault(err)
 	}
 	return &profileImportOutput{Location: "/api/profiles/" + view.ID, Body: view}, nil
+}
+
+type profileExecuteInput struct {
+	ProfileID      string           `path:"profileId"`
+	IdempotencyKey string           `header:"Idempotency-Key"`
+	Body           *PlanExecuteBody `required:"false"`
+}
+
+type profileExecuteOutput struct {
+	Status   int    `internal:"true"`
+	Location string `header:"Location"`
+	Replayed string `header:"Idempotency-Replayed"`
+	Body     json.RawMessage
+}
+
+func (a *API) handleProfileExecute(ctx context.Context, in *profileExecuteInput) (*profileExecuteOutput, error) {
+	principal := principalFromContext(ctx)
+	allowResourceConsumption := false
+	if in.Body != nil {
+		allowResourceConsumption = in.Body.AllowResourceConsumption
+	}
+	result, err := a.deps.PlanService.ExecuteProfileTaskFlow(ctx, in.ProfileID, usecase.PlanExecuteInput{
+		TokenID: principal.TokenID, TokenRole: string(principal.Role),
+		IdempotencyKey:           in.IdempotencyKey,
+		AllowResourceConsumption: allowResourceConsumption,
+	})
+	if err != nil {
+		return nil, ProblemFromFault(err)
+	}
+	encoded, marshalErr := json.Marshal(result.Run)
+	if marshalErr != nil {
+		return nil, ProblemFromFault(fault.Internal("Run 序列化失败"))
+	}
+	output := &profileExecuteOutput{Status: http.StatusAccepted, Location: "/api/runs/" + result.Run.ID, Body: encoded}
+	if result.Replayed {
+		output.Replayed = "true"
+	}
+	return output, nil
 }

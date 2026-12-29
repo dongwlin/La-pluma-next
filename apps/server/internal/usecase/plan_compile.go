@@ -55,41 +55,51 @@ func (s *PlanService) compilePlan(ctx context.Context, item plan.Plan, profileIt
 		})
 	}
 	for _, profileItem := range profileItems {
-		scheduleClientType := profileItem.Connection.ClientTypeOrDefault(s.defaultClientType)
-		day, weekday := gameDay(now, scheduleClientType)
-		local := now.In(fixedZoneForClientType(scheduleClientType)).Add(-4 * time.Hour)
-		year, isoWeek := local.ISOWeek()
-		weekToken := formatYearWeek(year, isoWeek)
-		entries, parseErr := profileItem.ParseTaskFlow()
-		if parseErr != nil {
-			return RunInputSnapshot{}, fault.Validation("/taskFlow", "validation.invalid_argument", parseErr.Error())
+		compiled, compileErr := s.compileProfileTaskFlow(ctx, profileItem, now, marks)
+		if compileErr != nil {
+			return RunInputSnapshot{}, compileErr
 		}
-		flowClientType := resolveTaskFlowClientType(entries)
-		if flowClientType == "" {
-			flowClientType = scheduleClientType
-		}
-		for _, entry := range entries {
-			if !entry.IsEnabled() {
-				continue
-			}
-			skipReason := daySkipReason(entry, weekday)
-			if skipReason == "" && entry.DailyOnce {
-				key := entry.ID
-				if markExists(marks, profileItem.ID, key, day) {
-					skipReason = "daily_once_completed"
-				}
-			}
-			compiled, compileErr := s.compileEntry(ctx, profileItem, flowClientType, entry, day, weekToken, marks, skipReason)
-			if compileErr != nil {
-				return RunInputSnapshot{}, compileErr
-			}
-			snapshot.Steps = append(snapshot.Steps, compiled...)
-		}
+		snapshot.Steps = append(snapshot.Steps, compiled...)
 	}
 	for index := range snapshot.Steps {
 		snapshot.Steps[index].Index = index
 	}
 	return snapshot, nil
+}
+
+func (s *PlanService) compileProfileTaskFlow(ctx context.Context, profileItem profile.Profile, now time.Time, marks map[string]map[string]map[string]bool) ([]RunStepSnapshot, *fault.Error) {
+	scheduleClientType := profileItem.Connection.ClientTypeOrDefault(s.defaultClientType)
+	day, weekday := gameDay(now, scheduleClientType)
+	local := now.In(fixedZoneForClientType(scheduleClientType)).Add(-4 * time.Hour)
+	year, isoWeek := local.ISOWeek()
+	weekToken := formatYearWeek(year, isoWeek)
+	entries, parseErr := profileItem.ParseTaskFlow()
+	if parseErr != nil {
+		return nil, fault.Validation("/taskFlow", "validation.invalid_argument", parseErr.Error())
+	}
+	flowClientType := resolveTaskFlowClientType(entries)
+	if flowClientType == "" {
+		flowClientType = scheduleClientType
+	}
+	var steps []RunStepSnapshot
+	for _, entry := range entries {
+		if !entry.IsEnabled() {
+			continue
+		}
+		skipReason := daySkipReason(entry, weekday)
+		if skipReason == "" && entry.DailyOnce {
+			key := entry.ID
+			if markExists(marks, profileItem.ID, key, day) {
+				skipReason = "daily_once_completed"
+			}
+		}
+		compiled, compileErr := s.compileEntry(ctx, profileItem, flowClientType, entry, day, weekToken, marks, skipReason)
+		if compileErr != nil {
+			return nil, compileErr
+		}
+		steps = append(steps, compiled...)
+	}
+	return steps, nil
 }
 
 func explicitTaskFlowClientType(raw json.RawMessage) string {

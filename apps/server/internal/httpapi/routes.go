@@ -284,6 +284,15 @@ func (a *API) registerOperations() error {
 		return err
 	}
 	if err := registerOp(a, operationConfig{
+		OperationID: "profiles-execute", Method: http.MethodPost, Path: "/api/profiles/{profileId}/execute",
+		Summary: "执行配置任务流程并创建 Run", Role: config.RoleExecute, Safety: "device",
+		Idempotency: "required", DefaultStatus: http.StatusAccepted,
+		Errors:              []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity},
+		PredefinedResponses: map[string]*huma.Response{"202": runResponse},
+	}, a.handleProfileExecute); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
 		OperationID: "profiles-import-candidates", Method: http.MethodGet, Path: "/api/profiles/import-candidates",
 		Summary: "列出可导入的 MAA profile", Role: config.RoleRead, Safety: "read", Idempotency: "none",
 		DefaultStatus: http.StatusOK, Errors: []int{http.StatusInternalServerError},

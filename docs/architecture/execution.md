@@ -20,7 +20,8 @@ Step 状态为 `not_started`、`running`、`succeeded`、`failed`、`skipped`、
 
 - `POST /api/runs` 必须携带 `Idempotency-Key`，作用域按 `tokenId` + `operationId` + profile 隔离；同键同输入跨重启重放原 Run（响应头 `Idempotency-Replayed: true`），同键不同输入返回冲突。步骤直接是 Core 任务类型与参数；`onFailure` 默认 `stop`，`continue` 可继续必填失败后的可选步骤。
 - `dryRun:true` 返回 `PlanPreview`（编译后的步骤、warnings 与资源需求），不落库、不取设备；Fight 的 `medicine`/`stone` 默认 0，非零需 admin 角色与 `allowResourceConsumption:true`（缺失返回 422 `validation.resource_consumption_required`），并写结构化审计事件。设备忙返回 409 `execution.busy` 且不消耗幂等键。
-- 成功创建返回 202 裸 Run 资源与 `Location`；`operationId` 保留领域语义（如任务流 `run_task`、计划链 `run_daily_chain`、手动/单任务等，前端通过适配器映射旧展示模型）。
+- 成功创建返回 202 裸 Run 资源与 `Location`；`operationId` 保留领域语义（如手动任务流程 `run_daily_flow`、通用 `run_task`、计划链 `run_daily_chain` 等，前端通过适配器映射旧展示模型）。
+- `POST /api/profiles/{profileId}/execute` 以 `run_daily_flow` 创建单 profile `taskFlow` 的独立 Run：不创建或引用计划，输入快照不写 `planId`/`planName`/`planRevision`/`profiles[]`，因此不产生链进度；taskFlow 编译与计划共享周计划、每日一次、伪任务与 Fight 多关卡规则，Fight 含 `medicine`/`stone` 时同样要求 admin 角色并写审计日志。
 
 ### 停止与继续
 

@@ -47,6 +47,7 @@ const (
 
 const (
 	OperationRunTask       = "run_task"
+	OperationRunDailyFlow  = "run_daily_flow"
 	OperationRunDailyChain = "run_daily_chain"
 )
 
