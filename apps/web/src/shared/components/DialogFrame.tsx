@@ -6,7 +6,6 @@ import {
   Dialog,
   DialogClose,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -24,7 +23,6 @@ export interface DialogFrameProps {
   open: boolean
   onOpenChange?: (open: boolean) => void
   title: ReactNode
-  description?: ReactNode
   toolbar?: ReactNode
   children: ReactNode
   footer?: ReactNode
@@ -41,7 +39,6 @@ export function DialogFrame({
   open,
   onOpenChange,
   title,
-  description,
   toolbar,
   children,
   footer,
@@ -82,9 +79,6 @@ export function DialogFrame({
         <DialogHeader className="flex-row items-center justify-between gap-3 border-b border-border px-4 py-3">
           <div className="min-w-0 space-y-1">
             <DialogTitle>{title}</DialogTitle>
-            {description && (
-              <DialogDescription>{description}</DialogDescription>
-            )}
           </div>
           <DialogClose
             render={<Button size="icon" variant="ghost" aria-label="关闭对话框" className={closeClassName} disabled={closeDisabled} />}

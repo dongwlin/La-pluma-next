@@ -576,7 +576,6 @@ export default function AutomationPlanCard({
         open={renameOpen}
         onOpenChange={setRenameOpen}
         title="重命名运行计划"
-        description="只修改计划展示名称，配置队列、定时与当前进度不受影响。"
       >
         <DialogBody className="flex flex-col gap-2">
           <Label htmlFor="automation-plan-rename">计划名称</Label>

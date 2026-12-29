@@ -116,7 +116,6 @@ export function useExecutionProfileDialogs({
         open={createOpen}
         onOpenChange={setCreateOpen}
         title="新建执行配置"
-        description="创建后可前往配置页完善该配置的连接与实例选项。"
       >
         <DialogBody className="flex flex-col gap-2">
           <Label htmlFor="execution-profile-name">配置名称</Label>
@@ -155,7 +154,6 @@ export function useExecutionProfileDialogs({
         open={renameOpen}
         onOpenChange={setRenameOpen}
         title="重命名执行配置"
-        description="只修改展示名称，配置 id、连接文件与账户数据不受影响。"
       >
         <DialogBody className="flex flex-col gap-2">
           <Label htmlFor="execution-profile-rename">配置名称</Label>
@@ -194,7 +192,6 @@ export function useExecutionProfileDialogs({
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title="删除执行配置"
-        description={activeProfile ? `即将删除执行配置「${activeProfile.name}」。` : undefined}
       >
         <DialogBody className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">
