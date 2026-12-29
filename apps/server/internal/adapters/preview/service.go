@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,20 +23,22 @@ const (
 )
 
 type Options struct {
-	UDPPort int
-	Logger  *slog.Logger
+	UDPPort        int
+	AdvertisedHost string
+	Logger         *slog.Logger
 }
 
 type Gateway struct {
-	logger   *slog.Logger
-	udpPort  int
-	udpMux   ice.UDPMux
-	udpErr   error
-	mu       sync.Mutex
-	sessions map[string]*previewSession
-	pending  int
-	closed   bool
-	closeOne sync.Once
+	logger         *slog.Logger
+	udpPort        int
+	advertisedHost string
+	udpMux         ice.UDPMux
+	udpErr         error
+	mu             sync.Mutex
+	sessions       map[string]*previewSession
+	pending        int
+	closed         bool
+	closeOne       sync.Once
 }
 
 func New(opts Options) *Gateway {
@@ -44,7 +47,8 @@ func New(opts Options) *Gateway {
 		port = defaultPreviewUDPPort
 	}
 	gateway := &Gateway{
-		logger: opts.Logger, udpPort: port, sessions: map[string]*previewSession{},
+		logger: opts.Logger, udpPort: port, advertisedHost: strings.TrimSpace(opts.AdvertisedHost),
+		sessions: map[string]*previewSession{},
 	}
 	udpConn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero, Port: port})
 	var mux ice.UDPMux
@@ -127,18 +131,24 @@ func (g *Gateway) OpenSession(ctx context.Context, request usecase.PreviewSessio
 		}
 	}()
 
-	advertisedIP, err := resolveAdvertisedIP(request.AdvertisedHost)
+	setupCtx, cancelSetup := context.WithTimeout(ctx, sessionSetupTimeout)
+	defer cancelSetup()
+	advertisedHost := request.AdvertisedHost
+	allowHostname := false
+	if g.advertisedHost != "" {
+		advertisedHost = g.advertisedHost
+		allowHostname = true
+	}
+	advertisedIP, err := resolveAdvertisedIP(setupCtx, advertisedHost, allowHostname)
 	if err != nil {
 		if g.logger != nil {
 			g.logger.Warn("preview advertised host cannot resolve IPv4", "error", err.Error())
 		}
 		return usecase.PreviewSessionAnswer{}, fault.Unavailable(
 			"preview.media_address_unavailable", "实时预览地址不可用",
-			"无法从当前访问地址解析 IPv4 媒体地址，请通过 IPv4 地址访问或保留原始 Host",
+			"无法从当前访问地址解析 IPv4 媒体地址，请通过 IPv4 地址访问或设置 LA_PLUMA_PREVIEW_ADVERTISED_HOST",
 		)
 	}
-	setupCtx, cancelSetup := context.WithTimeout(ctx, sessionSetupTimeout)
-	defer cancelSetup()
 	session, setupErr := newPreviewSession(g, request, advertisedIP, setupCtx)
 	if setupErr != nil {
 		return usecase.PreviewSessionAnswer{}, setupErr

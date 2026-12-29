@@ -12,7 +12,7 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
-func resolveAdvertisedIP(host string) (net.IP, error) {
+func resolveAdvertisedIP(ctx context.Context, host string, allowHostname bool) (net.IP, error) {
 	raw := strings.TrimSpace(host)
 	if raw == "" {
 		return nil, errors.New("host is empty")
@@ -27,9 +27,13 @@ func resolveAdvertisedIP(host string) (net.IP, error) {
 		}
 		return nil, errors.New("only IPv4 media candidates are supported")
 	}
-	lookupCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	addresses, err := net.DefaultResolver.LookupIPAddr(lookupCtx, raw)
+	if strings.EqualFold(raw, "localhost") {
+		return net.IPv4(127, 0, 0, 1), nil
+	}
+	if !allowHostname {
+		return nil, errors.New("host must be an IPv4 literal or match LA_PLUMA_PREVIEW_ADVERTISED_HOST")
+	}
+	addresses, err := net.DefaultResolver.LookupIPAddr(ctx, raw)
 	if err != nil || len(addresses) == 0 {
 		return nil, errors.New("host cannot resolve to an IPv4 address")
 	}
@@ -49,7 +53,7 @@ func (s *previewSession) startWebRTC(offerSDP string, ctx context.Context) (stri
 	setting.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
 	setting.SetICEUDPMux(s.gateway.udpMux)
 	setting.SetICEMulticastDNSMode(ice.MulticastDNSModeQueryOnly)
-	setting.SetIncludeLoopbackCandidate(true)
+	setting.SetIncludeLoopbackCandidate(s.advertisedIP.IsLoopback())
 	setting.SetNAT1To1IPs([]string{s.advertisedIP.String()}, webrtc.ICECandidateTypeHost)
 	api := webrtc.NewAPI(webrtc.WithSettingEngine(setting))
 	pc, err := api.NewPeerConnection(webrtc.Configuration{})

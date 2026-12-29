@@ -157,7 +157,11 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	deviceService.SetRuntime(runtimeAdapter)
 	deviceService.SetInterrupter(runService)
 	deviceService.Start(context.Background())
-	previewGateway := previewadapter.New(previewadapter.Options{UDPPort: cfg.PreviewUDPPort, Logger: logger})
+	previewGateway := previewadapter.New(previewadapter.Options{
+		UDPPort:        cfg.PreviewUDPPort,
+		AdvertisedHost: cfg.PreviewAdvertisedHost,
+		Logger:         logger,
+	})
 	previewService := usecase.NewPreviewService(store, previewGateway, c, logger)
 	previewService.SetDevicePort(deviceService)
 	profileService := usecase.NewProfileService(store, c, defaults, p.DataDir, cfg.MAAConfigDir)

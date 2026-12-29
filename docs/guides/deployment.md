@@ -23,7 +23,7 @@ docker run -d \
   ghcr.io/dongwlin/la-pluma-next:latest
 ```
 
-容器默认只监听回环地址；通过 Docker 端口映射访问时设置 `LA_PLUMA_HOST=0.0.0.0`，此时必须配置 `LA_PLUMA_TOKEN`。示例只绑定宿主机 `127.0.0.1`；需要手机或局域网访问时，确认 token 足够强并配合防火墙后再改为 `-p 3055:3000 -p 50000:50000/udp`。实时预览的 WebRTC 媒体流需要发布 UDP 50000（或自定义 `LA_PLUMA_PREVIEW_UDP_PORT` 并同步映射）；服务端把浏览器请求的 Host 解析为 IPv4 写入 ICE 候选，因此反向代理与端口映射必须保留原始 Host。
+容器默认只监听回环地址；通过 Docker 端口映射访问时设置 `LA_PLUMA_HOST=0.0.0.0`，此时必须配置 `LA_PLUMA_TOKEN`。示例只绑定宿主机 `127.0.0.1`；需要手机或局域网访问时，确认 token 足够强并配合防火墙后再改为 `-p 3055:3000 -p 50000:50000/udp`。实时预览的 WebRTC 媒体流需要发布 UDP 50000（或自定义 `LA_PLUMA_PREVIEW_UDP_PORT` 并同步映射）；服务端默认只接受浏览器请求 Host 的 IPv4 字面量（含 `localhost`）作为 ICE 候选，域名访问需配置 `LA_PLUMA_PREVIEW_ADVERTISED_HOST`，反向代理与端口映射仍需保留原始 Host。
 
 ### 首次安装 MaaCore 与资源
 
@@ -107,6 +107,7 @@ docker run --rm \
 | `LA_PLUMA_CORS_ORIGINS` | 显式 CORS 允许来源列表（逗号分隔）；默认不挂 CORS，不承担鉴权 | 空 |
 | `LA_PLUMA_HTTPS_CERT_PATH` / `LA_PLUMA_HTTPS_KEY_PATH` | HTTPS 证书与私钥，必须同时设置 | 空（HTTP） |
 | `LA_PLUMA_PREVIEW_UDP_PORT` | 内置实时预览 Pion WebRTC 的固定 UDP 媒体端口；Docker 需映射同一端口，修改后同步 compose/反向代理 | `50000` |
+| `LA_PLUMA_PREVIEW_ADVERTISED_HOST` | 实时预览 ICE 候选主机，支持 IPv4 或域名；未设置时请求 Host 必须是 IPv4 字面量（或 `localhost`） | 空（仅接受请求 Host 的 IPv4 字面量） |
 | `LA_PLUMA_WEBRTC_DIR` / `_PORT` / `_USERNAME` / `_PASSWORD` / `_HOST_IP` | 旧外部 ScrcpyOverWebRTC 变量，已不再使用；设置时启动日志提示清理，迁移见[迁移手册](migration.md#旧实时预览组件迁移) | 忽略 |
 | `LA_PLUMA_GAME_ASSET_DIR` | 本地图标/头像根目录（`item/`、`avatar/`） | 空，读资源 `template` |
 | `LA_PLUMA_PRTS_BASE_URL` | PRTS 作业搜索基地址 | `https://prts.maa.plus` |
@@ -143,9 +144,9 @@ pnpm start
 
 Docker 部署时把证书只读挂载到容器并同时设置两个变量，例如 `-v /path/to/certs:/app/certs:ro -e LA_PLUMA_HTTPS_CERT_PATH=/app/certs/fullchain.pem -e LA_PLUMA_HTTPS_KEY_PATH=/app/certs/privkey.pem`。证书必须受访问设备信任并覆盖实际域名或 IP；仅在浏览器临时忽略自签名警告不能可靠满足 PWA 安装要求。
 
-实时预览默认走服务端快照：`/api/device/preview?profileId=` 返回状态与快照参数，`/api/device/screenshot?source=preview&profileId=` 在设备对账后按配置间隔（默认 10 秒，设置页可调 1–60 秒）按 profile 缓存最新 PNG，缓存缺失时按需抓取对应 profile。实时模式由服务端内置实现：`POST /api/device/preview/sessions` 接收浏览器 WebRTC offer 并返回 answer，服务端用 Pion WebRTC（纯 Go，`CGO_ENABLED=0`）收发媒体，并通过 profile 的 ADB 配置向设备部署固定版本内嵌 scrcpy-server v5.2（`/data/local/tmp/la-pluma-scrcpy-server-v5.2.jar`）、管理 reverse/forward 隧道与进程生命周期，解析 H264 帧并注入触控/按键；帧队列有界（最多 4 帧，字节上限按画质参数推导），关键帧抢占旧队列，溢出及 RTCP PLI/FIR 会请求关键帧（`RESET_VIDEO`）；`DELETE /api/device/preview/sessions/{sessionId}` 或断连超时清理设备进程与隧道。不再需要配置 `LA_PLUMA_WEBRTC_DIR`、启动外部信令服务、准备 `agentd/run.sh` 或设置上游账号密码；旧 `LA_PLUMA_WEBRTC_*` 变量会被忽略并在启动日志提示清理。浏览器发起会话时会请求同源 `/api/device/preview/sessions`，媒体经固定 UDP 端口（默认 50000）传输；Docker 需发布该 UDP 端口，反向代理需保留原始 Host，移动端/局域网访问改为映射 `50000:50000/udp` 并限制来源。预览启停不参与设备执行租约；Web 不提供安装/升级预览组件的端点。
+实时预览默认走服务端快照：`/api/device/preview?profileId=` 返回状态与快照参数，`/api/device/screenshot?source=preview&profileId=` 在设备对账后按配置间隔（默认 10 秒，设置页可调 1–60 秒）按 profile 缓存最新 PNG，缓存缺失时按需抓取对应 profile。实时模式由服务端内置实现：`POST /api/device/preview/sessions` 接收浏览器 WebRTC offer 并返回 answer，服务端用 Pion WebRTC（纯 Go，`CGO_ENABLED=0`）收发媒体，并通过 profile 的 ADB 配置向设备部署固定版本内嵌 scrcpy-server v5.2（`/data/local/tmp/la-pluma-scrcpy-server-v5.2.jar`）、管理 reverse/forward 隧道与进程生命周期，解析 H264 帧并注入触控/按键；帧队列有界（最多 4 帧，字节上限按画质参数推导），关键帧抢占旧队列，溢出及 RTCP PLI/FIR 会请求关键帧（`RESET_VIDEO`）；`DELETE /api/device/preview/sessions/{sessionId}` 或断连超时清理设备进程与隧道。不再需要配置 `LA_PLUMA_WEBRTC_DIR`、启动外部信令服务、准备 `agentd/run.sh` 或设置上游账号密码；旧 `LA_PLUMA_WEBRTC_*` 变量会被忽略并在启动日志提示清理。浏览器发起会话时会请求同源 `/api/device/preview/sessions`，媒体经固定 UDP 端口（默认 50000）传输；Docker 需发布该 UDP 端口，反向代理需保留原始 Host（域名访问配置 `LA_PLUMA_PREVIEW_ADVERTISED_HOST`），移动端/局域网访问改为映射 `50000:50000/udp` 并限制来源。预览启停不参与设备执行租约；Web 不提供安装/升级预览组件的端点。
 
-反向代理终止 TLS 时，需要把 `/api`、`/health`、`/readiness` 与 `/game-assets` 一并转发，并为实时预览发布 UDP 50000（或配置的端口）且保留原始 `Host`；旧 `/webrtc-signaling/*` 已移除并返回 problem+json 404。`/game-assets` 提供只读图标/头像，同源可访问且声明 `Cross-Origin-Resource-Policy: same-origin`。
+反向代理终止 TLS 时，需要把 `/api`、`/health`、`/readiness` 与 `/game-assets` 一并转发，并为实时预览发布 UDP 50000（或配置的端口）且保留原始 `Host`（或设置 `LA_PLUMA_PREVIEW_ADVERTISED_HOST`）；旧 `/webrtc-signaling/*` 已移除并返回 problem+json 404。`/game-assets` 提供只读图标/头像，同源可访问且声明 `Cross-Origin-Resource-Policy: same-origin`。
 
 ### 跨域与访问来源
 

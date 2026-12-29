@@ -35,32 +35,33 @@ type LegacyPaths struct {
 }
 
 type Config struct {
-	Host                string
-	Port                int
-	BasePath            string
-	DataDir             string
-	CoreDir             string
-	CoreDirExplicit     bool
-	ResourceDir         string
-	ResourceDirExplicit bool
-	MAAConfigDir        string
-	MAADataDir          string
-	MAAStateDir         string
-	GameAssetDir        string
-	ClientType          string
-	ADBPath             string
-	ADBAddress          string
-	PRTSBaseURL         string
-	ActivityURL         string
-	Tokens              []Token
-	TokenSource         string
-	LocalMode           bool
-	CORSOrigins         []string
-	HTTPS               HTTPSConfig
-	PreviewUDPPort      int
-	LegacyWebRTCEnv     []string
-	Legacy              LegacyPaths
-	AllowLocalAdmin     bool
+	Host                  string
+	Port                  int
+	BasePath              string
+	DataDir               string
+	CoreDir               string
+	CoreDirExplicit       bool
+	ResourceDir           string
+	ResourceDirExplicit   bool
+	MAAConfigDir          string
+	MAADataDir            string
+	MAAStateDir           string
+	GameAssetDir          string
+	ClientType            string
+	ADBPath               string
+	ADBAddress            string
+	PRTSBaseURL           string
+	ActivityURL           string
+	Tokens                []Token
+	TokenSource           string
+	LocalMode             bool
+	CORSOrigins           []string
+	HTTPS                 HTTPSConfig
+	PreviewUDPPort        int
+	PreviewAdvertisedHost string
+	LegacyWebRTCEnv       []string
+	Legacy                LegacyPaths
+	AllowLocalAdmin       bool
 }
 
 type HTTPSConfig struct {
@@ -100,7 +101,8 @@ func Load(opts ...Option) (Config, error) {
 			CertPath: absolutePath(os.Getenv("LA_PLUMA_HTTPS_CERT_PATH")),
 			KeyPath:  absolutePath(os.Getenv("LA_PLUMA_HTTPS_KEY_PATH")),
 		},
-		LegacyWebRTCEnv: legacyWebRTCEnv(),
+		PreviewAdvertisedHost: envOr("LA_PLUMA_PREVIEW_ADVERTISED_HOST", ""),
+		LegacyWebRTCEnv:       legacyWebRTCEnv(),
 	}
 	port, err := parsePort(envOr("PORT", "3000"))
 	if err != nil {
