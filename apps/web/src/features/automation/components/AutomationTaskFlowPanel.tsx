@@ -363,8 +363,7 @@ function TaskFlowRow({
         aria-controls={isCheckedMode ? undefined : 'automation-task-editor'}
         aria-pressed={isCheckedMode ? isChecked : isSelectedTask}
         aria-current={isCurrentStep ? 'step' : undefined}
-        disabled={editingLocked && !isCheckedMode}
-        className="automation-sequence-select h-auto w-full justify-start px-0 text-left font-normal disabled:opacity-100"
+        className="automation-sequence-select h-auto w-full justify-start px-0 text-left font-normal"
       >
         <span className="automation-sequence-copy">
           <strong data-automation-sequence-name>{task.name}</strong>

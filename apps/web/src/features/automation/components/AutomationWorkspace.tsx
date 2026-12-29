@@ -211,7 +211,6 @@ export default function AutomationWorkspace() {
   const activeTask = activeTaskIndex >= 0 ? displayedTaskFlow[activeTaskIndex] ?? null : null
 
   const selectTaskForEditing = (taskId: string) => {
-    if (isFlowEditingLockedRef.current) return
     setSelectedTaskId(taskId)
     if (!window.matchMedia?.(`(width < ${BREAKPOINTS.workbench}px)`).matches) return
 
