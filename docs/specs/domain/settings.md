@@ -1,10 +1,18 @@
 # 设置
 
-本域拥有设置页区块组合、配置草稿与保存、设备命令、预览/身份配置、组件更新与自动更新；服务端字段见 [配置与跨平台支持](../../guides/configuration.md)。
+本域拥有设置页页面布局、区块组合、配置草稿与保存、设备命令、预览/身份配置、组件更新与自动更新；服务端字段见 [配置与跨平台支持](../../guides/configuration.md)。
+
+## 页面布局
+
+- 路由页 `ConfigManager` 使用 `PageShell`（`pageKind="config"`、`layout="workspace"`、`surface="borderless"`）挂载 `SettingsWorkspace`；工作区编排设置区块与页内目录，并负责设置域导航、设备活动清理与按 profile 缓存的 owner 清理。
+- 工作区根节点居中并限制局部宽度：`max-w-6xl`（72rem）、`gap-6`（1.5rem）；`xl` 及以上为内容列 `minmax(0,1fr)` 加 `13rem` 目录列，采用 `items-start` 与 `gap-10`（2.5rem），小于 `xl` 保持单列并隐藏目录。内容列自身纵向区块间距为 `gap-10`。
+- 每个区块由 `SettingsSection` 输出 `settings-section-<id>` 锚点、`scroll-mt-(--layout-content-sticky-top)` 与卡片外的 `h2.app-section-title`，内容容器在其下 `mt-3`（0.75rem）。区块 ID、标题与目录顺序由 `SETTINGS_SECTION_IDS`/`SETTINGS_SECTION_LABELS` 维护（基础项来自 `CONFIG_SECTION_IDS`）；页面实际渲染顺序由 `SettingsWorkspace` 中 `SettingsSection` 的排列决定，当前为连接、资源、实例、外观、个人名片、实时预览、组件更新。
+- 页内目录 `SettingsSectionNav` 仅在 `xl` 显示并 sticky 于 `--layout-content-sticky-top`；目录列表使用左侧 1px 边框，链接 `min-h-8`、`border-l-2`，当前项 `border-primary font-medium text-foreground`，其余 `border-transparent text-muted-foreground`；不设可见标题、图标、描述或胶囊底。
+- 多行卡片通过 `CardContent.app-stack-card` 提供 `0.875rem` 间距（`ConfigEditorCard` 与 `SettingsUpdatesPanel`）。
 
 ## 页面与面板
 
-- 页面由 `SettingsWorkspace` 组合 7 个区块：连接、资源、实例、外观、个人名片、预览、组件更新。连接/资源/实例/个人名片/实时预览面板各自持有草稿与反馈，同时挂载互不覆盖。
+- 页面由 `SettingsWorkspace` 组合上述区块；连接/资源/实例/个人名片/实时预览面板各自持有草稿与反馈，同时挂载互不覆盖。
 - 草稿统一走 `ConfigDraftOwner` + `useAutoSave`（防抖、失焦/隐藏/卸载冲刷）；连接与实例选项读/写当前 profile（`connection` 与 `instanceOptions`），资源源读/写 `/config/maintenance` 的 `resourceSource`。页面不直接访问 API、Query、状态所有者或 localStorage；切换 profile 时按 UUID 重建对应草稿所有者并释放旧命令。
 - 设备命令 `DeviceConnectionOwner` 不进入 Query、不自动重试，同一时刻一条在途；Activity 隐藏/卸载取消本地等待但不撤销服务端动作。`DeviceConnectionPanel` 的“查找设备”调用 `GET /api/device/discover`（携带当前连接草稿的 `adbPath`/`address`/`preset`/`clientType`），展示 ADB 设备、本地模拟器端口与 Waydroid/PlayCover 运行时发现项，选择后回填 `adb_path`/`address` 并测试；服务端发现不启动运行时或改设备状态。`DeviceConnectionPanel` 的“测试连接”调用设备对账与 Core 连接（`POST /api/device/reconcile` + `/api/device/connect`），结果用固定通知 id 展示；连接表单另提供 `runtime_start`（`auto`/`manual`，默认 `auto`）与 `runtime_stop`（`never`/`onCloseDown`）下拉，仅在连接预设为 Waydroid/PlayCover 时显示。
 - 组件更新与自动更新各自订阅、互不重渲染：`ComponentUpdatePanel` 按自动更新、检查更新、MaaCore 渠道、MaaCore 当前版本、游戏资源当前版本（显示原始版本号）、LPN 版本（开发环境为 `dev`，构建时取根 `package.json` 版本）排列；保存 Core 渠道（`config/maintenance.coreChannel`），通过 `POST /api/maintenance/check-update` 手动检查更新，结果仅保存在当前组件会话（刷新或重新挂载后默认无更新图标），并在 Core/资源两行常驻固定图标槽位中仅在确认可更新时显示更新按钮；更新提交 `core-update`/`resource-update` 维护 Job，轮询 `GET /api/maintenance/diagnostics` 恢复活动 Job 并按阶段与可选 `progressPercent` 显示确定或不确定进度环，悬停、聚焦或点击槽位可取消（`POST /api/maintenance/cancel`），仅由 `succeeded`/`failed`/`canceled` 终态收敛并用 toast 反馈，成功后即时更新所在行版本与图标（Core 成功同时更新资源行）；不提供 CLI 更新、最近任务行、资源就绪徽标或底部更新按钮。`AutoUpdateConfigPanel` 编辑维护文档 `autoUpdate` 的 `enabled`、`updateCore`、`updateResource` 与 `warnOnFailure`：启用后展示“更新 MaaCore”“更新游戏资源”与“更新失败时通知”，服务端每 6 小时检查，仅无活动 Run/设备租约/维护 Job 时触发；更新 MaaCore 会同步资源，仅开启更新游戏资源时执行资源 Job。时间点设置已移除；资源卡片不再提供自动更新或失败告警控件，Git 固定使用系统 `git`。
