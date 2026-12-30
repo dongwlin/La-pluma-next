@@ -92,10 +92,16 @@
   }
 
   .data-statistics-scroll-area {
-    max-height: 60svh;
+    max-height: 60vh;
     overflow: hidden auto;
     overscroll-behavior: contain;
     scrollbar-width: none;
+  }
+
+  @supports (height: 60svh) {
+    .data-statistics-scroll-area {
+      max-height: 60svh;
+    }
   }
 
   .data-statistics-scroll-area::-webkit-scrollbar {
