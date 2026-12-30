@@ -14,7 +14,17 @@ import { Button } from '@/shared/ui/button'
 import { Card, CardAction, CardHeader, CardTitle } from '@/shared/ui/card'
 import { EmptyState, Loading, UnavailableAction } from '@/shared/components'
 import { getDepotTypeLabel, summarizeDepot } from '../model/depotSummary'
+import {
+  DEPOT_EXPORT_FILENAMES,
+  buildArkPlannerDepotExport,
+  buildDepotCsvExport,
+  buildDepotMarkdownExport,
+  buildLoliconDepotExport,
+  getDepotExportItems,
+} from '../model/depotExport'
+import { copyTextToClipboard, downloadTextFile } from '../utils/exportDelivery'
 import { usePanelScrollTop } from '../hooks/usePanelScrollTop'
+import StatisticsExportMenu, { type StatisticsExportOption } from './StatisticsExportMenu'
 import StatisticsQueryError from './StatisticsQueryError'
 import type { StatisticsCommands } from '../hooks/useStatisticsCommands'
 
@@ -57,6 +67,10 @@ export default function DepotPanel({ isActive, command }: DepotPanelProps) {
   const depotDataRefreshing = depotQuery.isFetching
   const depotDataError = depotQuery.isError ? DEPOT_READ_ERROR : null
   const overview = useMemo(() => summarizeDepot(depotData), [depotData])
+  const exportItems = useMemo(
+    () => getDepotExportItems(depotData?.items ?? []),
+    [depotData],
+  )
 
   if (failedDepotImagesVersion !== itemIconVersion) {
     setFailedDepotImagesVersion(itemIconVersion)
@@ -75,6 +89,53 @@ export default function DepotPanel({ isActive, command }: DepotPanelProps) {
   const latestRecognition = depotData?.timestamp
     ? new Date(depotData.timestamp).toLocaleString('zh-CN')
     : '-'
+  const canExportDepot = exportItems.length > 0
+  const exportOptions: StatisticsExportOption[] = [
+    {
+      value: 'arkplanner',
+      label: '企鹅物流刷图规划',
+      onSelect: () => {
+        void copyTextToClipboard(
+          buildArkPlannerDepotExport(exportItems),
+          '已复制 ArkPlanner 格式到剪贴板',
+        )
+      },
+    },
+    {
+      value: 'lolicon',
+      label: '明日方舟工具箱',
+      onSelect: () => {
+        void copyTextToClipboard(
+          buildLoliconDepotExport(exportItems),
+          '已复制 Lolicon 格式到剪贴板',
+        )
+      },
+    },
+    {
+      value: 'markdown',
+      label: 'Markdown',
+      onSelect: () => {
+        downloadTextFile(
+          DEPOT_EXPORT_FILENAMES.markdown,
+          buildDepotMarkdownExport(exportItems),
+          'text/markdown;charset=utf-8',
+          '已导出仓库 Markdown 文件',
+        )
+      },
+    },
+    {
+      value: 'csv',
+      label: 'CSV',
+      onSelect: () => {
+        downloadTextFile(
+          DEPOT_EXPORT_FILENAMES.csv,
+          buildDepotCsvExport(exportItems),
+          'text/csv;charset=utf-8',
+          '已导出仓库 CSV 文件',
+        )
+      },
+    },
+  ]
 
   return (
     <motion.div
@@ -89,7 +150,7 @@ export default function DepotPanel({ isActive, command }: DepotPanelProps) {
         data-scroll-clip="panel"
         className={`${taskPanelClass(command.activeTask === 'depot')} overflow-clip`}
       >
-        <CardHeader className="px-4 pt-4 pb-0">
+        <CardHeader className="px-4 pt-4 pb-0 max-sm:gap-3">
           <CardTitle
             id="depot-panel-title"
             role="heading"
@@ -98,7 +159,12 @@ export default function DepotPanel({ isActive, command }: DepotPanelProps) {
           >
             仓库识别
           </CardTitle>
-          <CardAction>
+          <CardAction className="flex flex-wrap items-center justify-end gap-2 max-sm:col-span-2 max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-2 max-sm:w-full max-sm:justify-start max-sm:justify-self-stretch">
+            <StatisticsExportMenu
+              ariaLabel="导出仓库数据"
+              disabled={!canExportDepot}
+              options={exportOptions}
+            />
             {isRecognizing
               ? (
                 <Button

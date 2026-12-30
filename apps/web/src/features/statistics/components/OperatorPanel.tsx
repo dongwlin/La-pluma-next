@@ -32,9 +32,18 @@ import {
   type OperatorFilters,
   type SortBy,
 } from '../model/operatorFilters'
+import {
+  OPER_BOX_EXPORT_FILENAMES,
+  buildOperBoxCsvExport,
+  buildOperBoxExportList,
+  buildOperBoxJsonExport,
+  buildOperBoxMarkdownExport,
+} from '../model/operBoxExport'
 import { describeOperBoxRecognitionHint } from '../model/operatorRecognition'
+import { copyTextToClipboard, downloadTextFile } from '../utils/exportDelivery'
 import { usePanelScrollTop } from '../hooks/usePanelScrollTop'
 import OperatorFilterMenu, { type FilterMenuOption } from './OperatorFilterMenu'
+import StatisticsExportMenu, { type StatisticsExportOption } from './StatisticsExportMenu'
 import StatisticsQueryError from './StatisticsQueryError'
 import type { StatisticsCommands } from '../hooks/useStatisticsCommands'
 import type { OpenMenu } from '../types'
@@ -185,6 +194,10 @@ export default function OperatorPanel({ isActive, command }: OperatorPanelProps)
     () => buildOwnedOperatorIdSet(operBoxData),
     [operBoxData],
   )
+  const operBoxExportList = useMemo(
+    () => buildOperBoxExportList(operBoxData),
+    [operBoxData],
+  )
 
   const knownOperatorIds = useMemo(
     () => buildKnownOperatorIdSet(operBoxData),
@@ -243,6 +256,55 @@ export default function OperatorPanel({ isActive, command }: OperatorPanelProps)
       : node
   )
   const hasOperBoxRows = Boolean(operBoxData?.data && operBoxData.data.length > 0)
+  const canExportOperBox = operBoxExportList.length > 0
+  const operBoxExportOptions: StatisticsExportOption[] = [
+    {
+      value: 'json',
+      label: 'JSON',
+      onSelect: () => {
+        downloadTextFile(
+          OPER_BOX_EXPORT_FILENAMES.json,
+          buildOperBoxJsonExport(operBoxExportList),
+          'application/json;charset=utf-8',
+          '已导出干员 JSON 文件',
+        )
+      },
+    },
+    {
+      value: 'clipboard',
+      label: 'JSON（剪贴板）',
+      onSelect: () => {
+        void copyTextToClipboard(
+          buildOperBoxJsonExport(operBoxExportList),
+          '已复制干员 JSON 到剪贴板',
+        )
+      },
+    },
+    {
+      value: 'markdown',
+      label: 'Markdown',
+      onSelect: () => {
+        downloadTextFile(
+          OPER_BOX_EXPORT_FILENAMES.markdown,
+          buildOperBoxMarkdownExport(operBoxExportList),
+          'text/markdown;charset=utf-8',
+          '已导出干员 Markdown 文件',
+        )
+      },
+    },
+    {
+      value: 'csv',
+      label: 'CSV',
+      onSelect: () => {
+        downloadTextFile(
+          OPER_BOX_EXPORT_FILENAMES.csv,
+          buildOperBoxCsvExport(operBoxExportList),
+          'text/csv;charset=utf-8',
+          '已导出干员 CSV 文件',
+        )
+      },
+    },
+  ]
   const showLoading = operatorDataLoading && !hasOperBoxRows
   const showErrorPlaceholder = !showLoading && Boolean(operatorDataError) && !hasOperBoxRows
   const showErrorBanner = !showLoading && Boolean(operatorDataError) && hasOperBoxRows
@@ -304,6 +366,11 @@ export default function OperatorPanel({ isActive, command }: OperatorPanelProps)
                   获取材料数据
                 </Button>
               ))}
+            <StatisticsExportMenu
+              ariaLabel="导出干员数据"
+              disabled={!canExportOperBox}
+              options={operBoxExportOptions}
+            />
             {isRecognizing
               ? (
                 <Button

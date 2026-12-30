@@ -3,6 +3,7 @@ import { detectNoticeType, type NoticeType } from './noticeType'
 
 export const EXECUTION_NOTICE_ID = 'execution'
 export const STATISTICS_NOTICE_ID = 'statistics'
+export const STATISTICS_EXPORT_NOTICE_ID = 'statistics-export'
 export const SETTINGS_UPDATE_NOTICE_ID = 'settings-update'
 export const SETTINGS_UPDATE_CHANNEL_NOTICE_ID = 'settings-update-channel'
 export const SETTINGS_AUTO_UPDATE_NOTICE_ID = 'settings-auto-update'

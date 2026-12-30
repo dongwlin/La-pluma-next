@@ -21,6 +21,7 @@ export {
   SETTINGS_CONNECTION_TEST_NOTICE_ID,
   SETTINGS_UPDATE_CHANNEL_NOTICE_ID,
   SETTINGS_UPDATE_NOTICE_ID,
+  STATISTICS_EXPORT_NOTICE_ID,
   STATISTICS_NOTICE_ID,
 } from './notify'
 export type { NoticeOptions, Notify } from './notify'
