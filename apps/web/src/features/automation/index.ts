@@ -20,15 +20,6 @@ export {
   isActivityEntry,
   normalizeActivityPayload,
 } from './model/activity'
-export {
-  cloneNotificationConfig,
-  emptyNotificationConfig,
-  normalizeNotificationConfig,
-} from './model/notificationConfig'
-export type {
-  NotificationConfig,
-  TelegramConfig,
-} from './model/notificationConfig'
 export type { AutomationResource } from './model/queryKeys'
 export type {
   ActivityFailure,

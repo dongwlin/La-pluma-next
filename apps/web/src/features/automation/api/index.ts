@@ -255,53 +255,6 @@ export async function executeScheduleNow(
   })
 }
 
-export async function getNotificationConfig(signal?: AbortSignal): Promise<ApiResponse> {
-  try {
-    const parsed = await apiClient.GET('/api/notifications', { signal })
-    if (!parsed.success) return parsed
-    const raw: unknown = parsed.data
-    const document = isRecord(raw) && 'document' in raw ? raw.document : raw
-    return { success: true, data: document, meta: { ...(parsed.meta ?? {}), revision: parsed.data?.revision } }
-  } catch (error) {
-    if (isAbortError(error)) throw error
-    return apiFailureResponse(new ApiRequestError({
-      kind: 'transport', code: 'NETWORK_ERROR', message: error instanceof Error ? error.message : '通知配置读取失败', retryable: true,
-    }))
-  }
-}
-
-export async function saveNotificationConfig(
-  config: unknown,
-  signal?: AbortSignal,
-): Promise<ApiResponse> {
-  const parsed = await apiClient.PUT('/api/notifications', {
-    body: { document: config },
-    signal,
-  })
-  if (!parsed.success) return parsed
-  return { success: true, data: parsed.data?.document ?? parsed.data, meta: parsed.meta }
-}
-
-export async function testNotificationChannel(
-  channel: string,
-  config: unknown,
-  signal?: AbortSignal,
-): Promise<ApiResponse> {
-  const payload = { channel, config }
-  const parsed = await apiClient.POST('/api/notifications/test', {
-    body: isRecord(config) ? { channel, config } : { channel },
-    bodySerializer: () => JSON.stringify(payload),
-    signal,
-  })
-  if (!parsed.success) return parsed
-  const data = record(parsed.data)
-  return {
-    success: data.success !== false,
-    data: { success: data.success !== false, message: typeof data.message === 'string' ? data.message : '' },
-    message: typeof data.message === 'string' ? data.message : undefined,
-  }
-}
-
 export async function listInfrastSchedules(signal?: AbortSignal): Promise<ApiResponse> {
   try {
     const parsed = await apiClient.GET('/api/infrast/schedules', { signal })

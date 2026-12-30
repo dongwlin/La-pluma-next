@@ -29,13 +29,13 @@
 | 文档 | 内容 |
 | --- | --- |
 | [总览](specs/domain/dashboard.md) | 区域订阅、完整快照与刷新调度 |
-| [自动化](specs/domain/automation.md) | 流程编辑、排序、定时、执行摘要、通知与基建排班编辑 |
+| [自动化](specs/domain/automation.md) | 流程编辑、排序、定时、执行摘要与基建排班编辑 |
 | [作业](specs/domain/combat.md) | 面板组合、搜索与预览、作业集视图、本地作业队列与执行接线 |
 | [肉鸽](specs/domain/roguelike.md) | 模式与字段、Core 参数构造、执行进度 |
 | [统计与识别](specs/domain/statistics.md) | 四类资源读取、筛选与掉落周期、识别与材料命令 |
 | [养成](specs/domain/training.md) | 队列命令、设置版本、计划有效期与编排 |
 | [日志](specs/domain/logs.md) | 页面交互、实时流、历史会话与清理 |
-| [设置](specs/domain/settings.md) | 配置编辑与保存、设备连接、系统资源、组件更新与自动更新 |
+| [设置](specs/domain/settings.md) | 配置编辑与保存、通知渠道、设备连接、系统资源、预览/身份、组件更新与自动更新 |
 | [设备预览](specs/domain/device-preview.md) | 共享画面会话、状态模型、预览设置与服务端信令运行时 |
 | [日常流程与定时触发](specs/domain/scheduling.md) | 计划构建、步骤编排、cron 注册、通知与养成回写 |
 

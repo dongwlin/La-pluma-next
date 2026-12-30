@@ -791,52 +791,6 @@
     color: var(--primary);
   }
 
-  .automation-notification-channel {
-    display: grid;
-    gap: 0.75rem;
-    padding: 0.875rem 1rem;
-  }
-
-  .automation-notification-channel.is-parent-disabled {
-    opacity: 0.55;
-  }
-
-  .automation-notification-channel-heading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-  }
-
-  .automation-notification-channel-heading > div {
-    display: grid;
-    min-width: 0;
-    gap: 0.1rem;
-  }
-
-  .automation-notification-channel-heading strong {
-    color: var(--foreground);
-    font-size: 0.875rem;
-    font-weight: 600;
-  }
-
-  .automation-notification-channel-heading small {
-    color: var(--tertiary-foreground);
-    font-size: 0.75rem;
-  }
-
-  .automation-notification-details {
-    display: grid;
-    gap: 0.625rem;
-  }
-
-  .automation-notification-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.625rem;
-  }
-
   .automation-editor-empty {
     min-height: 22rem;
     padding: 2rem;
@@ -1146,7 +1100,6 @@
     .automation-side-card-heading,
     .automation-side-card-footer,
     .automation-sequence-footer,
-    .automation-notification-channel,
     [aria-label="最近执行结果"]
   ) {
     /* S3: 自动化分组使用更淡的发丝线，压过 border-border。 */

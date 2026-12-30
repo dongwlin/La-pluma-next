@@ -19,7 +19,6 @@ import AutomationPlanCard from './AutomationPlanCard'
 import AutomationTaskEditor from './AutomationTaskEditor'
 import AutomationRunOutcomeCard from './AutomationRunOutcomeCard'
 import AutomationTaskFlowPanel from './AutomationTaskFlowPanel'
-import NotificationSettings from './NotificationSettings'
 import { AVAILABLE_TASKS } from './automationTaskCatalog'
 import { useAutomationExecution } from '../hooks/useAutomationExecution'
 import { useListSorting } from '../hooks/useListSorting'
@@ -622,25 +621,22 @@ export default function AutomationWorkspace() {
           />
         )}
         support={(
-          <>
-            <AutomationPlanCard
-              plans={plans}
-              profiles={profiles}
-              selectedPlanId={selectedPlanId}
-              locked={isFlowEditingLocked}
-              saving={planActions.busy}
-              chainProgress={executionChainProgress}
-              onSelectPlan={setSelectedPlanId}
-              onCreatePlan={createPlan}
-              onDeletePlan={deletePlan}
-              onChangePlan={applyPlanChange}
-              onRunPlan={runPlan}
-              onStopPlan={stopTaskFlow}
-              isStoppingPlan={isStopping}
-              onError={showError}
-            />
-            <NotificationSettings />
-          </>
+          <AutomationPlanCard
+            plans={plans}
+            profiles={profiles}
+            selectedPlanId={selectedPlanId}
+            locked={isFlowEditingLocked}
+            saving={planActions.busy}
+            chainProgress={executionChainProgress}
+            onSelectPlan={setSelectedPlanId}
+            onCreatePlan={createPlan}
+            onDeletePlan={deletePlan}
+            onChangePlan={applyPlanChange}
+            onRunPlan={runPlan}
+            onStopPlan={stopTaskFlow}
+            isStoppingPlan={isStopping}
+            onError={showError}
+          />
         )}
     />
   )

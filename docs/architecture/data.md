@@ -94,13 +94,13 @@ wire 内容未变的 `setDraft` 会被跳过（默认对 `encodeDraft` 结果做
 | 加载迁移 | `app`→`cli`；copilot raid `1`/`2`→`raid`/`both` | `advancedParams.reclamation.mode` 缺失或空值按当前主题补合法首项（沙洲遗闻 `1`、重启锚点 `16`），不单独触发保存 | 旧 task flow 参数补齐；旧本地键与旧 pending 标记迁入当前 profile |
 | 完整提交 | `saveUserConfig` | `saveUserConfig` | `PUT /execution-profiles`（带 `expectedRevision`，冲突时重读后重试一次） |
 
-- 通知配置同样使用该协调器：配置 key `notifications`、本地草稿 `notificationConfigDraft`、pending 键 `notificationConfigSyncPending`、300ms 提交去抖；`fetch` 为 `GET /api/notifications`，`commit` 为 `PUT /api/notifications`，wire 为完整配置并保留未知扩展字段。开关与选择等离散变更立即 `flush()`，文本输入去抖并在失焦、页面隐藏或卸载时冲刷；保存失败 toast 提供重试入口，保存成功静默，加载失败 toast 提供重新加载入口并在卡片内显示不可用提示。
+- 通知配置同样使用该协调器：配置 key `notifications`、本地草稿 `notificationConfigDraft`、pending 键 `notificationConfigSyncPending`、300ms 提交去抖；模型、适配器与 API 归 settings 域，`fetch` 为 `GET /api/notifications`，`commit` 为 `PUT /api/notifications`，wire 为完整配置并保留未知扩展字段。开关与选择等离散变更立即 `flush()`，文本输入去抖并在失焦、页面隐藏或卸载时冲刷；保存失败在卡片内与固定 id toast 提供重试入口，保存成功静默，加载失败在卡片内呈现错误与“重新读取”并提供全局错误 toast。
 - wire 形状：combat 为 `{taskInputs, advancedParams, autoFormation, copilotSetExecutionMode, copilotSetSelections}`；roguelike 为 `{taskInputs, advancedParams}`；automation 为当前配置的 `taskFlow` 数组（去掉 `icon`/`paramFields`，保留旧字段），作为执行配置文档的一部分提交。
 - 服务端载荷只有不可恢复形状（非对象、task flow 非数组、条目缺 `id`、字段存在但类型不合法）才整份回退本地草稿；单条任务的可恢复字段缺失由归一化补齐，显式值与未知扩展字段原样保留。
 - automation 的 `fingerprint` 只比较 task flow；`commit` 读取最新执行配置文档，替换当前 profile 的 `taskFlow` 后按 `expectedRevision` 保存，保存成功用响应文档写回 `execution-profiles` Query。
 - 计划应用前 training 用当前 profile 调用 `settle([executionProfileTaskFlowConfigKey(profileId)])`（附带旧 `automation-tasks` pending 检查），仍有 pending 时拒绝覆盖；`automation-config` 失效到达后，页面先 `flush()` 再 `reload({force:true})`，`loaded` 采用服务端副本，`local-draft`/`stale` 保留本地并提示。
-- 通知由页面通过固定 id 的 `notify` 发送：automation 使用 `automation-config-save`，通知设置使用 `automation-notification-load`/`automation-notification-save`/`automation-notification-test`，成功清除错误后关闭同 id toast；roguelike 使用 `roguelike-config-save`；combat 保留页内 `role="alert"`。协调器不直接写 `statusStore` 或通知器。
-- 设置页 MAA connection 不属于该协调器；其读取令牌与草稿语义见[设置配置编辑与保存](../specs/domain/settings.md#配置编辑与保存)，自动保存由 `useAutoSave` 在 `ConfigDraftOwner` 上防抖与冲刷，不建立第二份草稿、revision 或保存队列。
+- 通知由页面通过固定 id 的 `notify` 发送：automation 使用 `automation-config-save`，设置页通知配置使用 `settings-config:notification`（保存失败/重试）与 `settings-notification-test`（测试结果），成功清除错误后关闭同 id toast；roguelike 使用 `roguelike-config-save`；combat 保留页内 `role="alert"`。协调器不直接写 `statusStore` 或通知器。
+- 设置页除通知配置外不接入该协调器；MAA connection 等配置的读取令牌与草稿语义见[设置配置编辑与保存](../specs/domain/settings.md#配置编辑与保存)，自动保存由 `useAutoSave` 在 `ConfigDraftOwner` 上防抖与冲刷，不建立第二份草稿、revision 或保存队列。
 
 ## 2. Query 缓存
 

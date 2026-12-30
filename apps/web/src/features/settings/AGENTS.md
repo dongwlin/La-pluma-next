@@ -21,7 +21,7 @@
 ## 禁止项
 
 - 禁止为配置卡片添加手动保存按钮、底部保存条或独立的 Save/Cancel 操作区；保存走既有自动保存链路。
-- 禁止在卡片内新建配置草稿、保存队列、普通只读 Query 或浏览器存储。新增配置编辑通过 settings 域的模块级 owner hook 与 `ConfigDraftOwner` + `useAutoSave` 完成；显式设备/维护命令沿既有 owner/hook 与领域 API 边界处理，不新增第二份轮询、重试或取消状态机，命令结果不放进 Query 缓存，展示组件不复制 draft/revision/pending 或跨面板共享可变状态。
+- 禁止在卡片内新建配置草稿、保存队列、普通只读 Query 或浏览器存储。新增配置编辑通过 settings 域的模块级 owner hook 与 `ConfigDraftOwner` + `useAutoSave` 完成；通知配置沿用 `user-config` 协调器的 `notifications` 通道（模型、适配器与 API 归 settings 域），不另建草稿或保存队列；显式设备/维护命令沿既有 owner/hook 与领域 API 边界处理，不新增第二份轮询、重试或取消状态机，命令结果不放进 Query 缓存，展示组件不复制 draft/revision/pending 或跨面板共享可变状态。
 - 禁止绕开既有反馈：自动保存反馈使用 `useConfigDraftPanel` + `ConfigEditorCard`，设备命令与更新使用既有固定通知 id；保存成功保持静默，失败沿用页内错误/重试或 toast action，不新增常驻状态行、成功提示或警告徽标。
 - 禁止恢复领域文档已列出的已移除入口与部署细节（CLI 更新、配置目录、资源卡片自动更新/告警、外部预览服务控制、最近任务行、资源就绪徽标、底部更新按钮等）。
 

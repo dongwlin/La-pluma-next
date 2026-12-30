@@ -5,6 +5,7 @@ import { useSettingsOwnerCleanup } from '../hooks/useSettingsOwnerCleanup'
 import AppearanceCard from './AppearanceCard'
 import ConnectionConfigPanel from './ConnectionConfigPanel'
 import InstanceOptionsPanel from './InstanceOptionsPanel'
+import NotificationConfigPanel from './NotificationConfigPanel'
 import OperatorIdentityPanel from './OperatorIdentityPanel'
 import PreviewConfigPanel from './PreviewConfigPanel'
 import ResourceSourcePanel from './ResourceSourcePanel'
@@ -29,6 +30,9 @@ export default function SettingsWorkspace() {
         </SettingsSection>
         <SettingsSection id="instance">
           <InstanceOptionsPanel />
+        </SettingsSection>
+        <SettingsSection id="notification">
+          <NotificationConfigPanel />
         </SettingsSection>
         <SettingsSection id="appearance">
           <AppearanceCard />

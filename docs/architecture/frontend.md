@@ -24,9 +24,9 @@
 | Run 身份、生命周期和终态 | 服务端 Run；前端 `ExecutionController` 持有提交意图、持久化身份、观察与按身份停止 | 页面订阅控制器；不从请求结束、断网、页面隐藏或旧进程字段推断完成 |
 | 后端健康与全局运行展示 | `runtime-status` 的健康探针写连接健康；`useRunStatusProjection` 从控制器写 `statusStore.runStatus` | 健康与运行分开；`tasks/status.isRunning` 不写运行字段 |
 | 运行环境诊断 | `runtime-status` 的诊断会话与面板 | 保留能力，当前无页面挂载；重新接入时沿用懒加载、单在途、可取消，且不进入 Query、`statusStore` 或持久化 |
-| 自动化、作业和肉鸽配置草稿与提交 | `user-config` 协调器按 key 管理通道，域适配器负责 wire 编解码与完整提交 | 页面不建第二份串行队列；自动化按当前执行配置 UUID 建通道，提交只写该配置的 taskFlow |
+| 自动化、作业、肉鸽与通知配置草稿与提交 | `user-config` 协调器按 key 管理通道，域适配器负责 wire 编解码与完整提交（通知模型与适配器归 settings 域） | 页面不建第二份串行队列；自动化按当前执行配置 UUID 建通道，提交只写该配置的 taskFlow |
 | 执行配置文档与当前配置 | `execution-profiles` 的文档 Query、命令与顶栏切换器 | 页面、Zustand 与设置面板不复制当前配置或 profile 列表；切换写服务端 `activeProfileId` 并发布 `profile` 作用域 |
-| 设置与养成配置、命令 | settings 的 `connectionConfig`、`autoUpdateConfig`、`deviceConnection`、`updateCommands`；training 的 `queueCommands`、`settingsCommands`、`planCommands`、`planValidity` | 模块级所有者裁决迟到结果、pending 与计划前提；表单只编辑、订阅、发送意图；设置草稿按 profile UUID 分所有者 |
+| 设置与养成配置、命令 | settings 的 `connectionConfig`、`autoUpdateConfig`、`deviceConnection`、`notificationConfig`、`updateCommands`；training 的 `queueCommands`、`settingsCommands`、`planCommands`、`planValidity` | 模块级所有者裁决迟到结果、pending 与计划前提；表单只编辑、订阅、发送意图；设置草稿按 profile UUID 分所有者 |
 | 服务端只读资源 | 所属领域的 Query 定义与 key | 不在页面或 Zustand 再存一份可写资源；配置草稿、Run、日志与 WebRTC 会话不放进 Query |
 | Dashboard 完整展示快照 | `snapshotRefresher`、`snapshot` 与 `dashboardStore` 投影 | 五路业务读取全部成功且载荷有效才原子提交；单路失败保留上一份完整快照 |
 | 实时与历史日志 | `realtimeLogStream`、`historyLogSession` 与日志命令 | 页面不另建轮询或缓冲；过滤、折叠与导出是独立纯模型 |
@@ -46,7 +46,7 @@
 - 执行提交同时把当前 `profileId` 写入请求体与执行身份；作业集、作业队列、通用任务与肉鸽按该配置解析连接与账户进度。执行身份记录的 `profileId` 参与页面归属判断：战斗、肉鸽与 Dashboard 只观察、继续和停止当前配置发起的 run，切换配置后上一配置的 run 不再出现在本页执行投影中。
 - Dashboard 从 Run 快照的 `activeRuns` 读取全部活动 run，并按 Run 的 `profileId`（链式执行回退到 `progress.profiles[].profileName`）展示各配置的并发状态与进度；当前配置的 run 单独标记，其它配置的 run 不阻止当前配置启动，设备冲突由服务端按设备租约拒绝。
 - `automation` 持有活动与 schedule 执行投影；Dashboard 经领域 Query 并发读取活动、schedule 执行、队列、今日掉落、今日开放关卡，协调读取强制新鲜且不叠加重试。
-- `settings` 持有连接、实例选项、资源源、版本与诊断状态；连接/实例选项按当前 profile UUID 分所有者并写服务端 profile，资源源/渠道/自动更新写维护配置文档；`device-mirror` 持有预览会话、快照与基础设施状态。
+- `settings` 持有连接、实例选项、资源源、通知配置模型与适配器、版本与诊断状态；连接/实例选项按当前 profile UUID 分所有者并写服务端 profile，资源源/渠道/自动更新与通知配置写维护/设置文档；`device-mirror` 持有预览会话、快照与基础设施状态。
 
 配置与命令写入不经过只读 Query 生命周期。写成功后领域命令刷新自己的缓存并经失效端口通知受影响资源，失败不发布虚假成功。失效 hook 在 Activity 隐藏时注销，恢复后按 revision 补发隐藏期间错过的失效；完整作用域映射见[前端数据层](data.md#4-共享资源归属与失效端口)。
 
