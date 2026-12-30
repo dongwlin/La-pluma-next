@@ -1,6 +1,6 @@
 # 日常流程与定时触发
 
-本域拥有任务流模型、计划编译/执行、cron 调度、每日/每周标记与配置 owner 边界；HTTP 字段见 [HTTP API](../api/http.md)，Run 终态语义见[执行身份与生命周期](../../architecture/execution.md)。
+本域拥有任务流模型、计划编译/执行、cron 调度、每日/每周标记与配置 owner 边界；HTTP 字段见 [HTTP API](../../api/http.md)，Run 终态语义见[执行身份与生命周期](../../architecture/execution.md)。
 
 ## 所有者与数据
 
