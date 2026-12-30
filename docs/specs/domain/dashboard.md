@@ -4,9 +4,9 @@
 
 ## 页面与读取
 
-- 五路业务读取：活动/开放关卡（`GET /api/data/activity`、`/api/data/stages/open`）、计划/调度执行投影（`GET /api/runs?state=active&limit=50` + `/state=terminal&limit=1` 与计划列表）、养成队列（`GET /api/training/queue`）、今日掉落（`GET /api/data/drops` + open stages gameDate）、当前活动 Run/快照（`GET /api/runs` 两路）。全部取得有效载荷才原子提交完整快照；单路失败保留旧快照、旧缓存与上次更新时间，只更新尝试时间与运行期错误信息。`ApiRequestError` 与取消不记控制台错误。
-- `dashboardSnapshotRefresher` 单例：同一时刻一个读取，非 force 复用 promise，force 等待后补一次覆盖在途期间失效；离线不发业务请求但记录尝试；`dashboardStore` 做第二道形状校验并写入 `la-pluma-dashboard-cache` v1。首屏/5 分钟过期/缓存缺 status 触发刷新；订阅 `dashboard-snapshot` 等失效作用源；Activity 隐藏清理观察，恢复按补发失效刷新；网络恢复 force 刷新。
-- 活动 Run 列表来自 `activeRuns`，按 `profileId`（链式回退 profile 名）展示配置名；其它配置的 run 不阻止当前配置启动，同设备冲突由服务端 `execution.busy` 拒绝。当前配置的执行卡展示服务端 Run 进度与停止操作，失败/终态只以 Run 为准。
+- 五路业务读取：活动（`GET /api/data/activity`）、今日开放关卡（`GET /api/data/stages/open`）、计划/调度执行投影（`scheduleExecutionQueryOptions`，全局投影）、养成队列（`GET /api/training/queue`）、今日掉落（`GET /api/data/drops` + open stages gameDate）。全部取得有效载荷才原子提交完整快照；单路失败保留旧快照、旧缓存与上次更新时间，只更新尝试时间与运行期错误信息。`ApiRequestError` 与取消不记控制台错误。
+- `dashboardSnapshotRefresher` 单例：同一时刻一个读取，非 force 复用 promise，force 等待后补一次覆盖在途期间失效；离线不发业务请求但记录尝试；`dashboardStore` 做第二道形状校验并写入 `la-pluma-dashboard-cache` v2。首屏/5 分钟过期/缓存缺 status 触发刷新；订阅 `dashboard-snapshot` 等失效作用源；Activity 隐藏清理观察，恢复按补发失效刷新；网络恢复 force 刷新。
+- 活动 Run 列表来自 `activeRuns`，按 `profileId`（链式回退 profile 名）展示配置名；其它配置的 run 不阻止当前配置启动，同设备冲突由服务端 `execution.busy` 拒绝。当前配置的执行卡展示服务端 Run 进度，不提供停止操作；等待态提示回发起页继续或停止，失败/终态只以 Run 为准。
 
 ## 设备预览
 

@@ -31,8 +31,8 @@
 
 | 关注点 | 手段 |
 | --- | --- |
-| 分层方向、依赖环、公开面、页面职责、样式作用域、壳层锚点 | `guardrails`（两个包） |
-| 类型 | `tsc -b` / `typecheck` |
+| 分层方向、依赖环、公开面、页面职责、样式作用域、壳层锚点 | `guardrails`（客户端 `apps/web`）/ `archcheck`（服务端） |
+| 类型 | `tsc -b` / `type-check` |
 | Lint 与格式 | `oxlint` / `stylelint` |
 | 客户端构建与预缓存 | `build`、`check-precache` |
 | 服务端静态检查 | `gofmt`、`golangci-lint`（staticcheck/unused/unparam）、`go build`、`go vet`、`archcheck` |

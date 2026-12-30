@@ -4,7 +4,7 @@
 
 ## 环境与常用命令
 
-使用 Node.js 24+、pnpm 12+ 与 Go 1.26.10+；Go 静态分析使用 golangci-lint 2.14.0。依赖只在仓库根目录安装，只保留根 `pnpm-lock.yaml`，不引入子包锁文件。Go 代码按 module 各自持有 `go.mod`、`go.sum`，根 `go.work` 只用于本地串联，不合并依赖文件。以下命令均在仓库根目录执行。
+使用 Node.js 24+、pnpm 12+ 与 Go 1.26.10+（`packages/maa-go` 保持 `go 1.25.0` 语言下限与 `toolchain go1.26.9` 的独立 module 兼容窗口）；Go 静态分析使用 golangci-lint 2.14.0。依赖只在仓库根目录安装，只保留根 `pnpm-lock.yaml`，不引入子包锁文件。Go 代码按 module 各自持有 `go.mod`、`go.sum`，根 `go.work` 只用于本地串联，不合并依赖文件。以下命令均在仓库根目录执行。
 
 | 目的 | 命令 |
 | --- | --- |
@@ -26,7 +26,7 @@
 
 ## 全局约束
 
-- 保持对外标识不变：环境变量、CSS 类名与 localStorage key、HTTP 头、Agent API 标识与 UI 主题存储 key 的既有前缀，重命名不能顺带改这些约定。
+- 保持对外标识不变：环境变量、CSS 类名与 localStorage key、HTTP 头与 UI 主题存储 key 的既有前缀，重命名不能顺带改这些约定。
 - 真实设备链路依赖 MaaCore 及资源、ADB；临时复现与浏览器核对不能证明设备侧可用。
 - 执行是否完成只由 Run 终态决定：HTTP 返回、子进程 idle、断网或页面卸载都不构成完成信号。
 

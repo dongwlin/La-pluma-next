@@ -63,10 +63,10 @@ docker run --rm \
 
 | 用途 | 容器内路径 | 说明 |
 | --- | --- | --- |
-| 应用数据 | `/app/server/data` | `state.db`、迁移备份/报告、配置、identify、训练与参考数据、在线活动表缓存、日志 JSONL、Run 结果外置文件；在线更新的 `core-versions/`、`resource-versions/` 与 `core-active.json`/`resource-active.json` 也在此目录 |
-| MAA 配置 | `/app/config/maa` | 旧 profile TOML（只读迁移输入）、基建排班 JSON、任务文件 |
+| 应用数据 | `/app/server/data` | `state.db`、迁移备份/报告、`logs/`、`results/`、`quarantine/`、`profiles/` 与 `user-configs/`（旧数据/账户文件）、`reference/` 与 `cache/`（参考数据与活动表）、`copilot-imports/`，以及在线更新的 `core-versions/`、`resource-versions/` 与 `core-active.json`/`resource-active.json` |
+| MAA 配置 | `/app/config/maa` | 旧 profile TOML（只读迁移输入）、基建排班 JSON、旧 `cli.toml`（只读迁移输入） |
 | MAA 文件 | `/app/data/maa` | MaaCore 动态库与基础 `resource/`；默认 `LA_PLUMA_CORE_DIR`/`LA_PLUMA_RESOURCE_DIR` |
-| MAA 状态 | `/app/state/maa` | 预留状态目录 |
+| MAA 状态 | `/app/state/maa` | 既有状态目录挂载点；服务端当前不对其做业务数据定位 |
 
 `MAA_CONFIG_DIR`、`MAA_DATA_DIR`、`MAA_STATE_DIR`、`LA_PLUMA_DATA_DIR`、`LA_PLUMA_PREVIEW_UDP_PORT` 与 `HOME` 由镜像预设；覆盖时必须保证目标目录对 `PUID` 可写。镜像内嵌固定版本 scrcpy-server v5.2，同时在 `/usr/share/doc/lpn/LICENSE-scrcpy.txt` 保留其 Apache-2.0 许可证。Docker Compose 的主路径是 bind mount（`./docker-data/*`）；named volume 也可使用，但首次创建时入口脚本会修正属主。
 
@@ -91,15 +91,15 @@ docker run --rm \
 | --- | --- | --- |
 | `PORT` | HTTP 监听端口；必须为 1–65535 整数，否则拒绝启动 | `3000` |
 | `LA_PLUMA_HOST` | 监听地址；非回环地址必须配置 token，否则启动失败 | `127.0.0.1` |
-| `LA_PLUMA_BASE_PATH` | 前端与 API 挂载路径，需与构建时 `VITE_BASE_PATH` 一致 | `/`（镜像按构建参数写入） |
+| `LA_PLUMA_BASE_PATH` | 前端壳挂载路径，需与构建时 `VITE_BASE_PATH` 一致；API、探针与资产仍在根路径 | `/`（镜像按构建参数写入） |
 | `LA_PLUMA_DATA_DIR` | 应用数据根目录，包含 `state.db`、日志、备份 | `data`（镜像 `/app/server/data`） |
 | `LA_PLUMA_CORE_DIR` | MaaCore 动态库目录或文件；未设置时取 `MAA_DATA_DIR` | 空，回退 `MAA_DATA_DIR` |
 | `LA_PLUMA_RESOURCE_DIR` | 资源根目录（含 `resource/`）；未设置时跟随 Core 目录 | 空，回退 Core 目录 |
 | `MAA_CONFIG_DIR` | MAA 配置目录（旧 profile TOML、基建排班） | 空（平台默认） |
 | `MAA_DATA_DIR` | MAA 数据/资源目录 | XDG/Linux `~/.local/share/maa` |
-| `MAA_STATE_DIR` | MAA 状态目录 | XDG/Linux `~/.local/state/maa` |
+| `MAA_STATE_DIR` | MAA 状态目录；仅保留环境变量读取与挂载约定，无平台默认解析 | 空 |
 | `MAA_CLIENT_TYPE` | 默认客户端类型 | `Official` |
-| `ADB_PATH` | ADB 可执行文件路径；命令名/相对路径会解析为绝对路径，PlayCover 忽略且不要求本机 ADB | Linux `/usr/bin/adb`，Windows `adb.exe`（从 PATH 解析） |
+| `ADB_PATH` | ADB 可执行文件路径；命令名/相对路径会解析为绝对路径，PlayCover 忽略且不要求本机 ADB | Linux `/usr/bin/adb`，macOS `/opt/homebrew/bin/adb`，Windows `adb.exe`（从 PATH 解析） |
 | `ADB_ADDRESS` | 默认 ADB 设备地址 | `127.0.0.1:16384` |
 | `LA_PLUMA_TOKEN` | 单 admin token；非回环监听必配 | 空（仅回环本地模式） |
 | `LA_PLUMA_TOKENS` | 多 token JSON：`{"tokens":[{"id","token","role"}]}`；与其它 token 变量互斥 | 空 |
@@ -112,17 +112,17 @@ docker run --rm \
 | `LA_PLUMA_GAME_ASSET_DIR` | 本地图标/头像根目录（`item/`、`avatar/`） | 空，读资源 `template` |
 | `LA_PLUMA_PRTS_BASE_URL` | PRTS 作业搜索基地址 | `https://prts.maa.plus` |
 | `LA_PLUMA_ACTIVITY_URL` | 活动表在线来源 URL；本地 `StageActivityV2.json` 存在时仍优先读取本地 | `https://api.maa.plus/MaaAssistantArknights/api/gui/StageActivityV2.json` |
-| 旧数据重定向变量 | `LA_PLUMA_AGENT_RUN_STORE`、`LA_PLUMA_DROP_RECORDS_DIR`、`LA_PLUMA_TRAINING_DATA_DIR`、`LA_PLUMA_COPILOT_PROGRESS_STORE`、`LA_PLUMA_ACTIVITY_COPILOT_PROGRESS_STORE`、`LA_PLUMA_MAA_LOCK_FILE` | 旧数据根下默认文件 |
+| 旧数据重定向变量 | `LA_PLUMA_AGENT_RUN_STORE`、`LA_PLUMA_DROP_RECORDS_DIR`、`LA_PLUMA_TRAINING_DATA_DIR`、`LA_PLUMA_COPILOT_PROGRESS_STORE`、`LA_PLUMA_MAA_LOCK_FILE` | 旧数据根下默认文件 |
 | `PUID` / `PGID` | 入口脚本降权后的运行用户/组，须与宿主机挂载目录属主一致 | `1000` / `1000` |
 
-注意：`DOCKER_ENV`、`LA_PLUMA_MAINTENANCE_TIMEOUT_MS`、WebRTC 超时/归档变量等旧变量已删除；`MAA_CONFIG_DIR` / `MAA_DATA_DIR` / `MAA_STATE_DIR` 仍保留用于目录定位和旧数据迁移。
+注意：`DOCKER_ENV`、`LA_PLUMA_MAINTENANCE_TIMEOUT_MS`、WebRTC 超时/归档变量等旧变量已删除；`MAA_CONFIG_DIR` / `MAA_DATA_DIR` 仍保留用于目录定位和旧数据迁移，`MAA_STATE_DIR` 仅保留环境变量读取与挂载兼容。
 
 ### 存活、就绪与恢复模式
 
 - `/health` 只表示进程在应答，返回 `{"status":"ok"}`，`Cache-Control: no-store`，不受 token 约束。
 - `/readiness` 要求服务已监听、Core 可用且设备已完成对账（`idle`），满足时 200 `{"status":"ready"}`；启动后后台自动对账并每 5 秒重试，启动初始化、Core 未安装/损坏、设备尚未对账、服务关闭中或迁移失败时 503 `{"status":"not_ready"}`，同样 `no-store`。设备离线不会主动翻转已验证的对账状态；核心会话故障会令设备回到 `unknown` 并关闭调度触发与 readiness，Run 创建不依赖手动对账。
 - 反向代理与编排应把 `/readiness` 用于摘流量，不要用它重启容器：优雅关闭期间 `/health` 仍应答，服务在等待 Run 落盘。
-- 启动/迁移失败自动生成 `recovery-state.json`；连续 3 次启动未成功（`startup-state.json`）后，进程只绑定回环并提供静态恢复页，展示错误码、失败步骤、备份与迁移报告路径。人工恢复页可用 `lpn-server --recover` 启动；修复后删除 `startup-state.json` 再重启。恢复页不提供业务 API，不碰设备。
+- 迁移失败写入 `recovery-state.json`；其他启动失败记录 `startup-state.json`，连续 3 次启动未成功后进程只绑定回环并提供静态恢复页，展示错误码、失败步骤、最近错误、备份与迁移报告路径。人工恢复页可用 `lpn-server --recover` 启动；修复后删除 `startup-state.json` 再重启。恢复页不提供业务 API，不碰设备。
 - 详细备份、恢复与回滚流程见[迁移、回滚与恢复](migration.md)。
 
 ### PWA、HTTPS 与实时预览
@@ -144,14 +144,14 @@ pnpm start
 
 Docker 部署时把证书只读挂载到容器并同时设置两个变量，例如 `-v /path/to/certs:/app/certs:ro -e LA_PLUMA_HTTPS_CERT_PATH=/app/certs/fullchain.pem -e LA_PLUMA_HTTPS_KEY_PATH=/app/certs/privkey.pem`。证书必须受访问设备信任并覆盖实际域名或 IP；仅在浏览器临时忽略自签名警告不能可靠满足 PWA 安装要求。
 
-实时预览默认走服务端快照：`/api/device/preview?profileId=` 返回状态与快照参数，`/api/device/screenshot?source=preview&profileId=` 在设备对账后按配置间隔（默认 10 秒，设置页可调 1–60 秒）按 profile 缓存最新 PNG，缓存缺失时按需抓取对应 profile。实时模式由服务端内置实现：`POST /api/device/preview/sessions` 接收浏览器 WebRTC offer 并返回 answer，服务端用 Pion WebRTC（纯 Go，`CGO_ENABLED=0`）收发媒体，并通过 profile 的 ADB 配置向设备部署固定版本内嵌 scrcpy-server v5.2（`/data/local/tmp/la-pluma-scrcpy-server-v5.2.jar`）、管理 reverse/forward 隧道与进程生命周期，解析 H264 帧并注入触控/按键；帧队列有界（最多 4 帧，字节上限按画质参数推导），关键帧抢占旧队列，溢出及 RTCP PLI/FIR 会请求关键帧（`RESET_VIDEO`）；`DELETE /api/device/preview/sessions/{sessionId}` 或断连超时清理设备进程与隧道。不再需要配置 `LA_PLUMA_WEBRTC_DIR`、启动外部信令服务、准备 `agentd/run.sh` 或设置上游账号密码；旧 `LA_PLUMA_WEBRTC_*` 变量会被忽略并在启动日志提示清理。浏览器发起会话时会请求同源 `/api/device/preview/sessions`，媒体经固定 UDP 端口（默认 50000）传输；Docker 需发布该 UDP 端口，反向代理需保留原始 Host（域名访问配置 `LA_PLUMA_PREVIEW_ADVERTISED_HOST`），移动端/局域网访问改为映射 `50000:50000/udp` 并限制来源。预览启停不参与设备执行租约；Web 不提供安装/升级预览组件的端点。
+实时预览默认走服务端快照：`/api/device/preview?profileId=` 返回状态与快照参数，`/api/device/screenshot?source=preview&profileId=` 在设备对账后按配置间隔（默认 10 秒，设置页可调 1–60 秒）只定期缓存 active profile 的最新 PNG，其他 profile 在请求时按需抓取并缓存。实时模式由服务端内置实现：`POST /api/device/preview/sessions` 接收浏览器 WebRTC offer 并返回 answer，服务端用 Pion WebRTC（纯 Go，`CGO_ENABLED=0`）收发媒体，并通过 profile 的 ADB 配置向设备部署固定版本内嵌 scrcpy-server v5.2（`/data/local/tmp/la-pluma-scrcpy-server-v5.2.jar`）、管理 reverse/forward 隧道与进程生命周期，解析 H264 帧并注入触控/按键；帧队列有界（最多 4 帧，字节上限按画质参数推导），关键帧抢占旧队列，溢出及 RTCP PLI/FIR 会请求关键帧（`RESET_VIDEO`）；`DELETE /api/device/preview/sessions/{sessionId}` 或断连超时清理设备进程与隧道。不再需要配置 `LA_PLUMA_WEBRTC_DIR`、启动外部信令服务、准备 `agentd/run.sh` 或设置上游账号密码；旧 `LA_PLUMA_WEBRTC_*` 变量会被忽略并在启动日志提示清理。浏览器发起会话时会请求同源 `/api/device/preview/sessions`，媒体经固定 UDP 端口（默认 50000）传输；Docker 需发布该 UDP 端口，反向代理需保留原始 Host（域名访问配置 `LA_PLUMA_PREVIEW_ADVERTISED_HOST`），移动端/局域网访问改为映射 `50000:50000/udp` 并限制来源。预览启停不参与设备占用判定；Web 不提供安装/升级预览组件的端点。
 
 反向代理终止 TLS 时，需要把 `/api`、`/health`、`/readiness` 与 `/game-assets` 一并转发，并为实时预览发布 UDP 50000（或配置的端口）且保留原始 `Host`（或设置 `LA_PLUMA_PREVIEW_ADVERTISED_HOST`）；旧 `/webrtc-signaling/*` 已移除并返回 problem+json 404。`/game-assets` 提供只读图标/头像，同源可访问且声明 `Cross-Origin-Resource-Policy: same-origin`。
 
 ### 跨域与访问来源
 
 - 默认不挂 CORS；只有设置 `LA_PLUMA_CORS_ORIGINS` 才启用 allowlist，且不返回 credentials。CORS 不构成鉴权边界。
-- `/api` 使用 `Authorization: Bearer <token>` 单方案，按操作声明 `admin`/`execute`/`read` 角色；常量时间比较，失败返回 401 `auth.unauthorized` 并带 `WWW-Authenticate: Bearer`。认证失败与信令签发按来源限流。
+- `/api` 使用 `Authorization: Bearer <token>` 单方案，按操作声明 `admin`/`execute`/`read` 角色；常量时间比较，失败返回 401 `auth.unauthorized` 并带 `WWW-Authenticate: Bearer`。认证失败直接返回，不进入按来源限流；已鉴权请求受每来源限流。
 - 无 token 的本地模式只接受回环 `RemoteAddr`、字面回环 `Host`（`localhost`、`127.0.0.1`、`[::1]`）且无 `Forwarded`/`X-Forwarded-For`/`X-Real-IP`；同机反代以其它 Host 或转发头访问时返回 403 `auth.local_boundary`，须配置 token 或显式 `--allow-local-admin`。
 - `/api` 响应统一 `Cache-Control: no-store`；错误为 `application/problem+json`。
 
@@ -164,7 +164,7 @@ LA_PLUMA_BASE_PATH=/la-pluma-next/ pnpm start
 docker build --build-arg VITE_BASE_PATH=/la-pluma-next/ -t la-pluma-next:local .
 ```
 
-镜像构建时把 `VITE_BASE_PATH` 同时写入内嵌产物的资源前缀与运行时 `LA_PLUMA_BASE_PATH`，子路径变体与根路径共享镜像代码。反向代理应保留 `/la-pluma-next/` 前缀转发前端与 API，同时继续同源转发根路径 `/api`、`/health`、`/readiness` 与 `/game-assets`（这些路径不随 base path 偏移）并转发实时预览 UDP 端口；`/` 在子路径模式下返回 problem+json 404，不提供应用壳。
+镜像构建时把 `VITE_BASE_PATH` 同时写入内嵌产物的资源前缀与运行时 `LA_PLUMA_BASE_PATH`，子路径变体与根路径共享镜像代码。反向代理应保留 `/la-pluma-next/` 前缀转发前端壳，同时继续同源转发根路径 `/api`、`/health`、`/readiness` 与 `/game-assets`（这些路径不随 base path 偏移）并转发实时预览 UDP 端口；`/` 在子路径模式下返回 problem+json 404，不提供应用壳。
 
 ### Docker Compose
 
@@ -184,7 +184,7 @@ Compose 默认只绑定 `127.0.0.1:3055` 与 `127.0.0.1:50000/udp`，容器内�
 
 ### 参考数据与运行数据
 
-镜像只包含程序与前端，不包含游戏参考数据：`materials.json`、`material-formulas.json`、`operator-materials.json`、`penguin-drop-data.json` 都不随仓库或镜像发布。缺失时养成与掉落相关页面为空；入口脚本打印缺失警告但不自动联网生成。把准备好的文件放进 `LA_PLUMA_DATA_DIR`（Compose 默认 `./docker-data/server/`）或候选资源目录即可，仓库不提供抓取脚本。活动表 `StageActivityV2.json` 由服务端自动在线获取并缓存到数据卷 `cache/StageActivityV2.json`，无需部署侧预置；若在 `LA_PLUMA_DATA_DIR`、`reference/` 或资源目录放置本地 `StageActivityV2.json`，则优先读取本地覆盖，在线刷新失败时保留旧缓存并显示过期状态。
+镜像只包含程序与前端，不包含游戏参考数据：`materials.json`、`material-formulas.json`、`operator-materials.json`、`penguin-drop-data.json` 都不随仓库或镜像发布。缺失时养成与掉落相关页面为空；入口脚本只检查 `LA_PLUMA_DATA_DIR` 根目录并打印缺失警告，不会自动联网生成；服务端同时会读取数据目录的 `reference/` 与候选资源目录，文件放在这些位置仍可生效，但入口脚本的警告可能仍出现。把准备好的文件放进 `LA_PLUMA_DATA_DIR`（Compose 默认 `./docker-data/server/`）、其 `reference/` 或候选资源目录即可，仓库不提供抓取脚本。活动表 `StageActivityV2.json` 由服务端自动在线获取并缓存到数据卷 `cache/StageActivityV2.json`，无需部署侧预置；若在 `LA_PLUMA_DATA_DIR`、`reference/` 或资源目录放置本地 `StageActivityV2.json`，则优先读取本地覆盖，在线刷新失败时保留旧缓存并显示过期状态。
 
 `state.db`、`migration-report.json`、日志、结果外置文件、配置快照和识别数据属于运行数据，只应通过数据卷持久化和备份；不要把用户运行数据打进自定义镜像。默认支持 `linux/amd64` 与 `linux/arm64`；镜像 CI 在两个原生 runner 上构建并运行启动检查。
 

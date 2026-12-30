@@ -10,7 +10,7 @@ La Pluma Next 是面向《明日方舟》自动化的本地 Web 控制台：前�
 
 ## 技术栈
 
-前端使用 React 19、TypeScript、Vite 8、Tailwind CSS v4（`@tailwindcss/vite`）、Framer Motion、React Router 7、Zustand、TanStack Query 5 与 PWA `autoUpdate`。后端使用 Go 1.26.10+（`CGO_ENABLED=0` 构建）、`packages/maa-go` purego 绑定、chi、Huma v2、Pion WebRTC（纯 Go）、`modernc.org/sqlite` + Bun ORM + goose 迁移、robfig/cron/v3、飞书 Go SDK。依赖版本以各 `go.mod` 与 `package.json` 为准。
+前端使用 React 19、TypeScript、Vite 8、Tailwind CSS v4（`@tailwindcss/vite`）、Framer Motion、React Router 7、Zustand、TanStack Query 5 与 PWA `autoUpdate`。后端使用 Go 1.26.10+（`CGO_ENABLED=0` 构建）、`packages/maa-go` purego 绑定、chi、Huma v2、Pion WebRTC（纯 Go）、`modernc.org/sqlite` + Bun ORM + goose 迁移、robfig/cron/v3、飞书 Go SDK。依赖版本以各 `go.mod` 与 `package.json` 为准；`packages/maa-go` 保持独立 module 的 `go 1.25.0` 语言下限与 `toolchain go1.26.9` 兼容窗口，`apps/server`、`go.work` 与 CI 固定 Go 1.26.10。
 
 ## 代码边界
 

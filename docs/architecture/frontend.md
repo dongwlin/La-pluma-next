@@ -22,7 +22,7 @@
 | 状态或资源 | 所有者 | 消费方边界 |
 | --- | --- | --- |
 | Run 身份、生命周期和终态 | 服务端 Run；前端 `ExecutionController` 持有提交意图、持久化身份、观察与按身份停止 | 页面订阅控制器；不从请求结束、断网、页面隐藏或旧进程字段推断完成 |
-| 后端健康与全局运行展示 | `runtime-status` 的健康探针写连接健康；`useRunStatusProjection` 从控制器写 `statusStore.runStatus` | 健康与运行分开；`tasks/status.isRunning` 不写运行字段 |
+| 后端健康与全局运行展示 | `runtime-status` 的健康探针写连接健康；`useRunStatusProjection` 从控制器写 `statusStore.runStatus` | 健康与运行分开；`GET /api/version` 探针不写运行字段 |
 | 运行环境诊断 | `runtime-status` 的诊断会话与面板 | 保留能力，当前无页面挂载；重新接入时沿用懒加载、单在途、可取消，且不进入 Query、`statusStore` 或持久化 |
 | 自动化、作业、肉鸽与通知配置草稿与提交 | `user-config` 协调器按 key 管理通道，域适配器负责 wire 编解码与完整提交（通知模型与适配器归 settings 域） | 页面不建第二份串行队列；自动化按当前执行配置 UUID 建通道，提交只写该配置的 taskFlow |
 | 执行配置文档与当前配置 | `execution-profiles` 的文档 Query、命令与顶栏切换器 | 页面、Zustand 与设置面板不复制当前配置或 profile 列表；切换写服务端 `activeProfileId` 并发布 `profile` 作用域 |
@@ -41,10 +41,10 @@
 - `execution-profiles` 唯一持有服务端执行配置文档、profile 列表与当前 `activeProfileId`，并负责创建/切换与当前配置 taskFlow 落盘；其他域只读取当前 UUID 或经其公开命令修改。
 - `game-data` 唯一持有仓库、持有干员、干员目录与图标版本；training 与 statistics 共用其公开面。
 - `training` 持有队列、候选、状态计数、设置、计划与材料命令；`statistics` 持有掉落、开放关卡与识别命令编排。
-- 账户级 Query（仓库、持有干员、目录、掉落、队列、候选/计数、活动、schedule 投影与总览快照）的 key 带当前 `profileId`；请求同时把该 `profileId` 传给服务端，切换配置后以新 key 读取，不展示上一配置的缓存。`placeholderData` 只复用同一 profile 的旧值。
+- 账户级 Query（仓库、持有干员、目录、掉落、队列、候选/计数、活动与总览快照）的 key 带当前 `profileId`；请求同时把该 `profileId` 传给服务端，切换配置后以新 key 读取，不展示上一配置的缓存。`placeholderData` 只复用同一 profile 的旧值。`schedule-execution` 执行投影是进程级全局键，不带 `profileId`，需要区分配置的字段由消费方按自身 `profileId` 过滤。
 - 账户级命令（识别解析、队列增删排序与设置、计划生成/应用/同步、训练候选读取）同样绑定当前 `profileId`；没有当前配置时不提交写入。掉落、材料与干员报价等游戏级读取保持全局。
-- 执行提交同时把当前 `profileId` 写入请求体与执行身份；作业集、作业队列、通用任务与肉鸽按该配置解析连接与账户进度。执行身份记录的 `profileId` 参与页面归属判断：战斗、肉鸽与 Dashboard 只观察、继续和停止当前配置发起的 run，切换配置后上一配置的 run 不再出现在本页执行投影中。
-- Dashboard 从 Run 快照的 `activeRuns` 读取全部活动 run，并按 Run 的 `profileId`（链式执行回退到 `progress.profiles[].profileName`）展示各配置的并发状态与进度；当前配置的 run 单独标记，其它配置的 run 不阻止当前配置启动，设备冲突由服务端按设备租约拒绝。
+- 执行提交同时把当前 `profileId` 写入请求体与执行身份；作业集、作业队列、通用任务与肉鸽按该配置解析连接与账户进度。执行身份记录的 `profileId` 参与页面归属判断：战斗、肉鸽与 Dashboard 只观察、继续和停止当前配置发起的 run，切换配置后上一配置的 run 不再出现在本页执行投影中；链式 Run（`run_daily_chain`）按计划而非当前配置归属，自动化和 Dashboard 按 scope 与 operationId 认领，切换配置后仍继续观察和停止该链，其它配置的普通 Run 仍在服务端继续。`schedule-execution` 这类全局投影由消费方按自身配置过滤。
+- Dashboard 从 Run 快照的 `activeRuns` 读取全部活动 run，并按 Run 的 `profileId`（链式执行回退到 `progress.profiles[].profileName`）展示各配置的并发状态与进度；当前配置的 run 单独标记，其它配置的 run 不阻止当前配置启动，设备冲突由服务端按 `deviceKey` 占用检查返回 `execution.busy` 拒绝。
 - `automation` 持有活动与 schedule 执行投影；Dashboard 经领域 Query 并发读取活动、schedule 执行、队列、今日掉落、今日开放关卡，协调读取强制新鲜且不叠加重试。
 - `settings` 持有连接、实例选项、资源源、通知配置模型与适配器、版本与诊断状态；连接/实例选项按当前 profile UUID 分所有者并写服务端 profile，资源源/渠道/自动更新与通知配置写维护/设置文档；`device-mirror` 持有预览会话、快照与基础设施状态。
 
@@ -62,7 +62,7 @@ Activity 隐藏保留页面 React 状态并清理 Effects；它与真正卸载�
 | 模块级配置和命令所有者 | 草稿、串行提交、更新与计划命令继续由原所有者持有 | 订阅恢复；迟到响应仍须通过 revision 或版本裁决 |
 | Query 观察者 | 随 Effect 注销；取消行为由具体 Query 与 signal 决定 | 按缓存新鲜度重取，不另建请求 |
 | 日志会话 | 实时流取消在途读取、停止计时并保留缓冲；历史会话取消读取并保留选择 | 立即重读实时；历史重读列表并重试被取消的读取；手动暂停不被恢复事件清除 |
-| 设备预览 | 应用级 `PreviewSessionProvider` 保持连接、采样与基础设施操作；页面只解除视频绑定并截留最后一帧 | 复用同一视频流并先以截留帧占位，直到新视频元素渲染首帧；文档隐藏时 live 连接（含建立中）保留 3 分钟缓冲，超时释放并在可见时重连；等待启动接口返回时立即中止，snapshot 立即暂停并在可见时重拍 |
+| 设备预览 | 应用级 `PreviewSessionProvider` 保持连接、采样与基础设施操作；页面只解除视频绑定并截留最后一帧 | 复用同一视频流并先以截留帧占位，直到新视频元素渲染首帧；文档隐藏时已建立的 live 连接保留 3 分钟缓冲，超时释放并在可见时重连；等待启动接口返回期间隐藏立即中止，snapshot 立即暂停并在可见时重拍 |
 | 排序与模态交互 | 清理 document 事件、pointer/rAF、焦点与滚动副作用 | 保留的 UI 状态由所属面板恢复，不能留下后台监听 |
 
 默认 Query 策略不意味着所有会话都随 `document.hidden` 停止；日志、预览与业务刷新各有契约。
@@ -79,7 +79,7 @@ Activity 隐藏保留页面 React 状态并清理 Effects；它与真正卸载�
 | 作业集 `app`/`cli` 模式别名 | 前端映射为 `continuous`，`manual` 保留逐项 `paused` + `continue`/`skip`；本地元数据 key `la-pluma-combat-run-meta-v1` 仅作展示映射，服务端 Run 是终态唯一来源 |
 | `la-pluma-copilot-queue-v1` 本地作业队列 | 保留 `{version:1,entries:[...]}` 信封、版本校验与 50 项上限，不清空损坏/未知版本旧数据；升级须新增版本或迁移 |
 | `maa-task-flow-execution` 旧断点 | 仅由 `useAutomationExecution` 首份快照后只读迁移一次，接受 24 小时内既有 Run 关联，不触发启动或重试 |
-| `maa-task-flow`、`maa-schedule` 旧草稿 | 仅在旧 `maa-execution-profiles-v2` 不存在时读取并迁入当前配置，随后从本地移除 |
+| `maa-task-flow`、`maa-schedule` 旧草稿 | `maa-task-flow` 仅在旧 `maa-execution-profiles-v2` 不存在时读取并迁入当前配置，随后从本地移除；`maa-schedule` 保留原键（承载本机暂停时间点），不随任务流迁移或删除 |
 | 旧 `automation-tasks` 配置 | 仅服务端迁移输入；新写入走 profile taskFlow，不再调用旧 `/config/automation` 保存任务流 |
 | 旧 SQLite/JSON 数据 | 旧 JSON 只读迁移（见[迁移手册](../guides/migration.md)）；历史 Run 的旧 operation/错误码字段缺失按展示缺省处理，不推断成功 |
 | 旧 `/api/agent` 调用方 | 不保留兼容路由；按 [HTTP API](../api/http.md) 迁移到 `/api/*`，未定义路由返回 `request.not_found` |
@@ -106,7 +106,7 @@ Activity 隐藏保留页面 React 状态并清理 Effects；它与真正卸载�
 
 Tier 3 红线：不改 DOM、不动交互度量，只动视觉材质（背景、边框、阴影、`backdrop-filter`、圆角、字重、图标线宽）；不得新增页面级类名，也不得要求页面增加包装元素。
 
-主题包形态与卸载契约：
+主题包形态与卸载契约（新增主题时约定，当前只注册 `default`）：
 
 1. 目录 `apps/web/src/themes/<id>/tokens.css` 与 `skin.css`；
 2. `registry.ts` 中恰好一条 `ThemeDefinition`；

@@ -100,7 +100,7 @@ wire 内容未变的 `setDraft` 会被跳过（默认对 `encodeDraft` 结果做
 - automation 的 `fingerprint` 只比较 task flow；`commit` 读取最新执行配置文档，替换当前 profile 的 `taskFlow` 后按 `expectedRevision` 保存，保存成功用响应文档写回 `execution-profiles` Query。
 - 计划应用前 training 用当前 profile 调用 `settle([executionProfileTaskFlowConfigKey(profileId)])`（附带旧 `automation-tasks` pending 检查），仍有 pending 时拒绝覆盖；`automation-config` 失效到达后，页面先 `flush()` 再 `reload({force:true})`，`loaded` 采用服务端副本，`local-draft`/`stale` 保留本地并提示。
 - 通知由页面通过固定 id 的 `notify` 发送：automation 使用 `automation-config-save`，设置页通知配置使用 `settings-config:notification`（保存失败/重试）与 `settings-notification-test`（测试结果），成功清除错误后关闭同 id toast；roguelike 使用 `roguelike-config-save`；combat 保留页内 `role="alert"`。协调器不直接写 `statusStore` 或通知器。
-- 设置页除通知配置外不接入该协调器；MAA connection 等配置的读取令牌与草稿语义见[设置配置编辑与保存](../specs/domain/settings.md#配置编辑与保存)，自动保存由 `useAutoSave` 在 `ConfigDraftOwner` 上防抖与冲刷，不建立第二份草稿、revision 或保存队列。
+- 设置页除通知配置外不接入该协调器；MAA connection 等配置的读取令牌与草稿语义见[设置配置编辑与保存](../specs/domain/settings.md#页面与面板)，自动保存由 `useAutoSave` 在 `ConfigDraftOwner` 上防抖与冲刷，不建立第二份草稿、revision 或保存队列。
 
 ## 2. Query 缓存
 
@@ -111,7 +111,7 @@ Query 只保存服务端只读资源的最近一次成功结果，不拥有可�
 | 客户端、默认策略、key 工厂、Provider | `shared/query/`、`app/providers/` | 本节 |
 | 各域资源的 key、queryFn、启用条件与失效触发 | 资源所属 feature/微域 | 用 `defineQueryKeys` 创建，经域公开面导出 |
 | 配置草稿、pending、提交队列 | `user-config` 协调器 | 不进入 Query；提交成功后再失效 |
-| 运行身份、快照观察、停止与恢复 | `task-execution` 控制器 | 不进入 Query；`runs/current`、`tasks/status` 不是普通资源 |
+| 运行身份、快照观察、停止与恢复 | `task-execution` 控制器 | 不进入 Query；`GET /api/runs` 由执行控制器观察、`/api/version` 由健康探针读取 |
 | 跨页客户端状态（主题、连接健康、运行投影、预览偏好、面板选择） | 对应 Zustand store 或域内状态 | 不复制 Query 数据 |
 | Dashboard 完整业务快照 | Dashboard 刷新协调器 + `dashboardStore` | 可读 Query，只在完整快照通过校验后原子提交 |
 | 实时/历史日志、WebRTC 信令等会话 | 对应会话所有者 | 不因接入 Query 改变暂停、恢复与选择裁决 |
@@ -188,7 +188,7 @@ key 只放服务端资源身份：筛选/排序等影响响应的输入放 `para
 | 版本 | `['settings','version']` | 默认 |
 | 作业搜索 / 关卡目录 / 悖论搜索 | `['combat','copilot-search',...]`、`['combat','copilot-stages']`、`['combat','paradox-search',name]` | 显式搜索 `staleTime:0`；目录 30 分钟新鲜期，打开发现时按需读取 |
 | 单作业 / 作业集 / 作业集计划 | `['combat','copilot',id]`、`['combat','copilot-set',id]`、`['combat','copilot-set-plan',id,raid,profileId]` | 强制预览读 `staleTime:0`；计划读取带当前 profileId，进度按 profile/set 存服务端；重置进度后按 id 前缀失效 |
-| 活动 / schedule 投影 | `['automation','activity',profileId,clientType ?? 'profile']`、`['automation','schedule-execution',profileId]` | 活动不硬编码 `Official`，目前只由总览快照消费；活动载荷不含完成进度字段 |
+| 活动 / schedule 投影 | `['automation','activity',profileId,clientType ?? 'profile']`、`['automation','schedule-execution']` | 活动不硬编码 `Official`，目前只由总览快照消费；活动载荷不含完成进度字段；`schedule-execution` 是进程级全局键，请求不带 `profileId`，消费方按自身配置过滤 |
 | 完整快照 | `['dashboard','snapshot',profileId]` | `staleTime:0`、`gcTime:0`、`retry:false`；五路领域读取同样强制新鲜且不重试；持久化缓存记录 profileId，切换时清空 |
 | 预览服务状态 | `['device-mirror','webrtc-status']` | 保留 key，当前无独立观察者 |
 
@@ -238,7 +238,7 @@ const resourceQueryOptions = (profileId: string) => queryOptions({
 
 `shared/api/apiClient.ts` 的 `apiClient` 基于 `openapi-fetch` 与生成契约 `shared/api/openapi.d.ts`，提供 `GET`/`POST`/`PUT`/`DELETE`：路径、路径/查询参数、请求体与成功载荷类型受 OpenAPI 约束，并沿用 `fetchWithAuth` 的鉴权与取消语义。响应统一包装为 `{success:true,data,meta}`（空响应体为 `data:null`），非 2xx 的 RFC 9457 problem+json 与坏 JSON 包装为带 `errorInfo` 的失败结果；`shared/api/readApi.ts` 的 `ApiRequestError`、`apiFailureResponse` 与 `unwrapApiResponse` 供领域适配器和 Query 统一失败形状。`shared/api` 不承载业务端点，端点选择、wire 载荷解析与领域校验归各域 `features/<domain>/api/`；`pnpm generate:api` 从运行中的 `GET /api/openapi.json` 重新生成契约。截图二进制与 WebRTC 信令等不在 OpenAPI JSON 契约内的请求保留 `fetchWithAuth` 原始调用。
 
-本契约只覆盖只读资源读取（`GET` 与返回资源快照的读取函数）。执行命令、停止、配置提交、通知保存、截图等写操作不在范围内；运行快照由执行控制器观察，`tasks/status` 由健康探针读取。
+本契约只覆盖只读资源读取（`GET` 与返回资源快照的读取函数）。执行命令、停止、配置提交、通知保存、截图等写操作不在范围内；运行快照由执行控制器观察，`/api/version` 由健康探针读取。
 
 | 入口 | 成功 | 失败 | 取消 |
 | --- | --- | --- | --- |
@@ -267,7 +267,7 @@ const resourceQueryOptions = (profileId: string) => queryOptions({
 
 ### 3.1 只读端点与校验
 
-所有函数保留原位置参数，只在末尾追加 `signal?: AbortSignal`。账户级读取在既有筛选参数之后、`signal` 之前接收 `profileId`，并以查询参数 `profileId=` 传给 Go API；省略时服务端解析 active profile。游戏级读取（`/api/data/operators`、`/api/training/operators`）不接收 `profileId`。
+所有函数保留原位置参数，只在末尾追加 `signal?: AbortSignal`。账户级读取在既有筛选参数之后、`signal` 之前接收 `profileId`，并以查询参数 `profileId=` 传给 Go API；省略时服务端解析 active profile。游戏级读取（`/api/data/operators`）不接收 `profileId`；`/api/training/operators` 可携带 `profileId` 读取该配置的识别快照。
 
 | 域 | 端点 | 载荷校验要点 |
 | --- | --- | --- |
@@ -278,7 +278,7 @@ const resourceQueryOptions = (profileId: string) => queryOptions({
 | settings | `GET /api/version`、`/api/device`、`/api/maintenance/diagnostics`、`/api/config/maintenance`、`/api/profiles` | 版本/设备/诊断组合为版本与核心状态；连接与实例来自 active profile；资源源来自维护文档 |
 | logs | `GET /api/logs?limit=&runId=`、`/api/runs?limit=50` | 实时/历史均为 `{items,nextCursor}`；历史文件列表由 Run 列表合成，内容按 runId 读日志 |
 | combat | `GET /api/copilots?document=&level=&operator=&orderBy=&page=&limit=`、`/api/copilots/:id`、`/api/copilots/stages`、`/api/copilot-sets/:id?raid=&profileId=`、`POST /api/copilot-sets/:id/reset-progress?profileId=`、`POST /api/copilots/import` | `copilots`/内容/`items`/`entries` 对象；关卡目录为数组；导入返回受管路径；重置返回 `{setId, profileId}` |
-| device-mirror | `GET /api/device/preview`、`/api/device/screenshot?source=preview`、`POST /api/device/preview/ticket` | 对象 |
+| device-mirror | `GET /api/device/preview`、`/api/device/screenshot?source=preview`、`POST /api/device/preview/sessions`、`DELETE /api/device/preview/sessions/{sessionId}` | 预览状态为对象；截图为 PNG 二进制；会话建立/关闭为 JSON |
 
 设备对账/连接测试、识别命令与截图是显式命令或动作，不建立 Query，也不自动重试；识别结果读取才进入只读 Query。图标与头像 helper 只构造同源 `/game-assets` URL，带 `?v=<epoch>`，由浏览器缓存，不进入 Query；epoch 存 `laPlumaItemIconVersion`，资源更新成功后推进。
 
@@ -354,7 +354,7 @@ publishResourceInvalidation({
 | 资源/热更新成功 | `catalog`、`materials`、`training-plan`、`dashboard-snapshot` | settings 更新所有者 |
 | 切换当前执行配置成功 | `profile` | execution-profiles 命令（带 `cause:'profile-switch'` 与 `detail.profileId`） |
 
-`detail` 可选，接收方不得依赖未声明字段；`detail.source='training-queue-command'`/`'training-settings-owner'` 用于本页忽略自己的发布。core 更新与渠道切换同时同步资源并推进图标 epoch；CLI 更新只改版本，不发布作用域也不推进 epoch；失败、取消与参数校验失败不发布。
+`detail` 可选，接收方不得依赖未声明字段；`detail.source='training-queue-command'`/`'training-settings-owner'` 用于本页忽略自己的发布。core 更新与渠道切换同时同步资源并推进图标 epoch；失败、取消与参数校验失败不发布。
 
 ### 4.3 各页面接收
 

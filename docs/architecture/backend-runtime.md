@@ -23,7 +23,7 @@
 
 ## 持久化
 
-- 唯一应用状态库是 `<LA_PLUMA_DATA_DIR>/state.db`（`modernc.org/sqlite` 单写连接、WAL 若文件系统不支持则回退 DELETE、`synchronous=FULL`、`foreign_keys`、`busy_timeout`、写探针与 `quick_check`）。`goose_db_version` 是唯一 schema 版本源，前向迁移 v1–v6 冻结在 `internal/adapters/sqlite/migrations` 与 `legacy`；任何版本不可回改。
+- 唯一应用状态库是 `<LA_PLUMA_DATA_DIR>/state.db`（`modernc.org/sqlite` 单写连接、WAL 若文件系统不支持则回退 DELETE、`synchronous=FULL`、`foreign_keys`、`busy_timeout`、写探针与 `quick_check`）。`goose_db_version` 是唯一 schema 版本源，前向迁移 v1–v6 冻结：v1 SQL 位于 `internal/adapters/sqlite/migrations/`，v2–v6 Go migration 注册在 `internal/adapters/sqlite/migrate.go`，导入逻辑在 `internal/adapters/sqlite/legacy/`；任何版本不可回改。
 - 旧 JSON 只读、不移动、不改写；唯一例外是 v3 回放成功后清理 `.execution-profiles-migration.json`。迁移前备份 `state.db`（`VACUUM INTO`）及旧数据/`MAA_CONFIG_DIR` 文件到 `<LA_PLUMA_DATA_DIR>/backups/pre-migration-*`，失败恢复备份并写 `recovery-state.json`；报告写 `migration-report.json`（steps、skipped/quarantined、fieldDrops、warnings、校验和）。坏输入分类为 recovery 或 quarantine，不静默迁空。详见[迁移手册](../guides/migration.md)。
 - 表覆盖 `profiles`、`plans`、`plan_profiles`、`plan_schedules`、`runs`、`run_events`、`idempotency`、`settings`、`drop_records`、`recognition_snapshots`、`copilot_progress`；`profiles.active` 至多一行且至少一 profile 时恰好一行（迁移校验）。`runs` 状态变更、`revision` 与 `run_events.seq` 同源事务写入；`paused` 是服务端持久状态，关闭页面/断网不会自动完成或重启续跑。
 - `settings` 对外 namespace 固定 `ui`/`automation`/`notifications`/`preview`/`maintenance`，另存内部 `training`、`daily_task_marks`（写入后排除 API 直接访问）；`revision` 乐观并发，冲突返回 `config.revision_conflict`/`training.revision_conflict`。凭据（token/CDK/通知密钥等）只存设置文档，不进日志/诊断/错误体。

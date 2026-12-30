@@ -75,5 +75,5 @@
 ## 首次发布后的运行基线
 
 1. 检查 `state.db`、`migration-report.json`、`logs/`、配置快照与文件权限属于运行用户（`PUID:PGID`）。
-2. 备份策略覆盖：`LA_PLUMA_DATA_DIR/state.db`（以及 WAL/SHM，停机备份最安全）、`state.db` 所在目录的 pre-migration 备份、`user-configs`、`profiles`、MAA 配置/状态、MAA 配置与 Core/资源目录、预览工作目录；迁移到 Core/资源版本目录后，一并备份 `core-versions/`、`resource-versions/`、`core-active.json`、`resource-active.json`。
+2. 备份策略覆盖：`LA_PLUMA_DATA_DIR/state.db`（以及 WAL/SHM，停机备份最安全）、`state.db` 所在目录的 pre-migration 备份、`user-configs`、`profiles`（旧只读输入/账户文件）、MAA 配置/状态与 Core/资源目录；迁移到 Core/资源版本目录后，一并备份 `core-versions/`、`resource-versions/`、`core-active.json`、`resource-active.json`。
 3. 上线后 72 小时内保持旧镜像、数据备份与回滚人可联系；完成长稳观察与真机矩阵后再删除旧镜像 tag。

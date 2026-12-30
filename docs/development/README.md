@@ -1,8 +1,10 @@
 # 开发指南
 
+本文件拥有多 worktree 开发、样式治理、文件类型与检查入口约定；不拥有设计规则、领域契约与发布流程。
+
 ## 环境
 
-Node.js 24+、pnpm 12+、Go 1.26.10+，Go 静态分析使用 golangci-lint 2.14.0（`go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0`）；本地构建与浏览器检查不要求 MaaCore，真实任务联调需要 MaaCore 动态库、游戏资源与 ADB。依赖只在仓库根目录安装，只保留根 `pnpm-lock.yaml`；Go 依赖按 module 保存在 `apps/server/go.mod`、`packages/maa-go/go.mod`，根 `go.work` 只做本地串联。
+Node.js 24+、pnpm 12+、Go 1.26.10+（`packages/maa-go` 保持 `go 1.25.0` 语言下限与 `toolchain go1.26.9` 的独立 module 兼容窗口），Go 静态分析使用 golangci-lint 2.14.0（`go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0`）；本地构建与浏览器检查不要求 MaaCore，真实任务联调需要 MaaCore 动态库、游戏资源与 ADB。依赖只在仓库根目录安装，只保留根 `pnpm-lock.yaml`；Go 依赖按 module 保存在 `apps/server/go.mod`、`packages/maa-go/go.mod`，根 `go.work` 只做本地串联。
 
 ## 多 worktree 开发
 
@@ -21,7 +23,8 @@ PORT=3100 LA_PLUMA_DEV_PORT=5273 pnpm dev
 | `LA_PLUMA_DEV_API_TARGET` | `http://localhost:<PORT>` | 显式指定开发代理的后端 HTTP(S) origin，优先于 `PORT` |
 | `LA_PLUMA_DATA_DIR` | `apps/server/data`（仅 `pnpm dev` 脚本） | 开发运行数据目录；生产二进制默认相对 cwd 的 `data/` |
 | `LA_PLUMA_PREVIEW_UDP_PORT` | `50000`（仅 `pnpm dev` / `pnpm dev:server` 的探测起点） | 实时预览媒体 UDP 端口起点；被占用时自动递增，选中的端口传给服务端；生产二进制与 Docker 默认固定使用 `50000` |
-| `LA_PLUMA_CORE_DIR` / `LA_PLUMA_RESOURCE_DIR` | 空，回退 `MAA_DATA_DIR` | MaaCore 动态库与资源目录 |
+| `LA_PLUMA_CORE_DIR` | 空，回退 `MAA_DATA_DIR`（按平台默认解析） | MaaCore 动态库目录 |
+| `LA_PLUMA_RESOURCE_DIR` | 空，跟随 Core 目录 | MaaCore 资源目录 |
 
 开发变量不会注入浏览器代码；子路径仍使用 `VITE_BASE_PATH` 与 `LA_PLUMA_BASE_PATH`，见[部署指南](../guides/deployment.md#子路径部署)。应用数据默认位于各 worktree 自己的目录，不要把 `data` 软链为共享可写目录。MAA 配置、资源、ADB 与设备预览可能使用同一套外部运行时；普通 PR 验证不连接真实设备，真实设备联调由一个指定实例执行。
 
@@ -51,10 +54,10 @@ pnpm --filter la-pluma-next-client stylelint
 
 ### README 界面截图
 
-README 的“界面预览”由 `apps/web/scripts/browser/screenshots/` 单独生成，只输出浅色主题；复用 `visual/` 的确定性 harness、固定 fixture、固定时间与 Playwright 镜像，不读取本机配置。该工具依赖旧 API fixture 与新 Go API 的同步维护；当前 `pnpm screenshots:readme` 入口保留，使用前先核对其 mock 端点与真实 Go API 一致。
+README 的“界面预览”由 `apps/web/scripts/browser/screenshots/` 单独生成，只输出浅色主题；复用 `visual/` 的确定性 harness、固定 fixture、固定时间与 Playwright 镜像，不读取本机配置。mock 端点需与当前 Go API 保持同步，使用前先核对；当前 `pnpm screenshots:readme` 入口保留。
 
 - 桌面 1440×900 输出 `screenshots/automation-web-light.png`；移动 440×956 输出 `automation-mobile-light.png`。
-- 截图展示“无最近执行”的空闲状态；桌面侧栏身份固定为阿米娅，头像用 `screenshots/assets/amiya.png`，不依赖外部图片网络。
+- 截图展示“无最近执行”的空闲状态；桌面侧栏身份固定为阿米娅，头像用 `apps/web/scripts/browser/screenshots/assets/amiya.png`，不依赖外部图片网络。
 - 这是文档资产生成器，不加入 `pnpm verify`，没有 CI 截图门禁；更新后审阅图片差异并随文档提交。
 
 ## 文件类型
@@ -75,4 +78,4 @@ Go 服务端通过 `go run ./apps/server/cmd/archcheck` 校验分层、依赖方
 | `pnpm dev` / `pnpm dev:client` / `pnpm dev:server` | 同时或分别启动开发进程 |
 | `pnpm start` | 以当前嵌入产物启动 Go 服务端（需先构建） |
 
-测试边界、验证归属与修 Bug 留痕要求见[测试规范](../specs/dev/testing.md)；不提交 `_test.go` 与临时验证脚本，临时脚本放仓库外并在交付说明记录结论。
+测试边界、验证归属与修 Bug 留痕要求见[测试规范](../specs/dev/testing.md)；不提交 `_test.go` 与临时验证脚本，临时测试写入不进入版本控制的路径、用完即删，结论记录在交付说明。

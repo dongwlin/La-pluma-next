@@ -7,8 +7,8 @@
 - 模块是独立 Go module，经根 `go.work` 串联；入口 `cmd/server` 只解析参数并调用 `internal/app`；`internal/app` 是唯一组装根，拥有配置装配、实例锁、迁移、恢复模式、信号与关闭顺序。
 - 依赖方向：`cmd/server → app`；`app → httpapi/usecase/adapters/infra`；`httpapi → usecase + infra`；`adapters → usecase + domain + infra`；`usecase → domain + infra`；`domain → domain + infra/{clock,id,fault}`；`infra → infra`。adapter 之间不跨族 import；`httpapi` 不直接访问 DB/Core/ADB。`domain` 与 `usecase` 不 import `net/http`、`database/sql`、`bun`、`os/exec`；`httpapi` 不 import `database/sql`、`os/exec`、`bun`、`maa-go`；`infra` 不 import `database/sql`、`os/exec`。
 - `os.Getenv`/`LookupEnv`/`Environ` 只允许出现在 `internal/infra/config`；`os/exec` 只允许在 `adapters`；`cmd/archcheck` 用 `go list` 与 AST 强制上述规则并拒绝临时 package；仓库约定不提交 `_test.go`。
-- `domain/run` 是 Run/Step 状态与终态判定的唯一所有者；`usecase` 只编排状态迁移、设备租约、Core 调用与投影。HTTP、Core 回调、子进程 idle 或断网都不是完成信号。
-- 单文件软上限 500 行；超过先拆文件，不先拆包。临时验证脚本放仓库外，结论写入交付说明。
+- `domain/run` 是 Run/Step 状态与终态判定的唯一所有者；`usecase` 只编排状态迁移、设备占用、Core 调用与投影。HTTP、Core 回调、子进程 idle 或断网都不是完成信号。
+- 单文件软上限 500 行；超过先拆文件，不先拆包。临时验证脚本不提交，结论写入交付说明。
 
 ## CorePort 与适配器
 
@@ -50,7 +50,7 @@
 | --- | --- |
 | [服务端运行时与持久化](../../docs/architecture/backend-runtime.md) | 调整装配顺序、就绪/恢复/关闭、执行准入、SQLite 持久化或迁移边界时 |
 | [后端外部集成](../../docs/architecture/backend-integrations.md) | 调整 MaaCore、ADB、设备运行时、文件/资源、维护/通知或内置预览边界时 |
-| [执行身份与生命周期](../../docs/architecture/execution.md) | 修改 Run 状态机、停止/继续/跳过、计划链、设备租约或恢复语义时 |
+| [执行身份与生命周期](../../docs/architecture/execution.md) | 修改 Run 状态机、停止/继续/跳过、计划链、设备占用或恢复语义时 |
 | [日常流程与定时触发](../../docs/specs/domain/scheduling.md) | 修改任务流编译、计划执行、cron 注册或每日/每周跳过时 |
 | [设备预览](../../docs/specs/domain/device-preview.md) | 修改快照轮询或内置 WebRTC/scrcpy 会话时 |
 | [HTTP API 与 OpenAPI](../../docs/api/http.md) | 新增或修改公开端点、字段契约、错误码、鉴权与幂等时 |

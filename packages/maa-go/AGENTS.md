@@ -10,7 +10,7 @@
 
 - ABI 检查使用显式头文件或有来源的未版本化快照，不固定发行版本。
 - raw 字段名对应 C 符号去掉 `Asst` 前缀；保持 C 宽度、参数顺序、指针角色和 void 返回语义，不用 Go `bool` / `int` 替换 ABI 类型。
-- `api.go`、`symbols.go`、`callback_types.go` 必须无条件参与构建。
+- `internal/native/api.go`、`internal/native/symbols.go`、`internal/native/callback_types.go` 必须无条件参与构建。
 - required 符号缺失 fail-fast 并返回带 `Op` / `Path` / `Symbol` 的 `LoadError`；optional 符号缺失只关闭对应 capability。
 - 不绑定同步的 `AsstConnect`、`AsstAttachWindow`（上游注释已标废弃，由 Async 版本取代）与 `AsstCreate`（实例只经 `AsstCreateEx` 创建）。
 - 窗口绑定符号只在 Windows 解析；`AsstGetMapLevelKey`、`AsstGetItemName` 等 optional 能力无稳定兼容保证，按 capability 判定，不用版本字符串猜测。
