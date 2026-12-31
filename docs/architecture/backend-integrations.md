@@ -1,45 +1,50 @@
 # 后端外部集成
 
-本文件拥有 Go 服务端与 MaaCore、ADB、文件/参考数据、维护更新、通知及内置实时预览之间的边界、失败语义与兼容约束；具体命令与常量以 `apps/server/internal/adapters` 与 `internal/usecase` 代码为准。
+本文件拥有 Go 服务端与 MaaCore、ADB、参考数据、PRTS、维护更新、通知及内置实时预览之间的边界、失败语义与兼容约束；不拥有 HTTP 字段、领域页面契约与实现细节。
 
 ## MaaCore 会话与执行
 
-- `adapters/maacore` 通过 `packages/maa-go` 的 purego 绑定维护一个长期存活的 `Core`/`Session`：启动时 Open 一次并加载基础资源；首次连接 PlayCover 预设时向同一 Core 追加加载资源 `platform_diff/iOS`（缺失会令连接失败）；任务执行前按 profile 连接参数确保 Session 连接；不在每个 Run 创建/销毁 Core。Core 不可用（未安装、符号缺失、加载失败）由 `NewManager` 返回带 `loadErr` 的占位 Core，经 `LoadError()`/`Available()` 表示不可用并记录 warning，不阻止控制面启动，但 `/readiness` 503。生产路径不包含 fake Core。
-- Core 回调只经绑定事件泵转成副本；`SessionFault` 会标记 Core 毒化、设备 `unknown`、中断活动 Run 且不自动重连设备或重试 Run。`adapters/maacore` 会在故障后尝试重建新的 native Session 并清除 `poisoned`，但不自动 `Connect` 设备、不自动续跑或重试任务。Run 的 Core 任务串行：一次只 append/start 一个任务，成功来自 `TaskChainCompleted` 加 idle 屏障；重复/越级/非法事件不被当作终态。`SubTaskStart` 且 `details.task=OfflineConfirm` 时按当前步骤 profile 的 `connection.autoReconnect`（缺省 `true`）处理：`false` 复用现有停止流程（标记 `stopping`、调用 Core stop，最终让 Run 进入 `stopped`）；`true` 不额外停止或强制重连。
-- 任务参数在 `usecase` 与 `domain/task` 归一化并校验（客户端类型、别名、枚举、数组、范围）；`POST /api/runs` 只接受 Core 任务类型，`UserDataUpdate`/`DepotMaintain` 等伪任务只经计划/任务流编译器展开。直接 `POST /api/runs` 的 `Fight.medicine`/`stone` >0 需 admin 与显式 `allowResourceConsumption`，并记录资源消耗审计日志；profile/plan 执行编译出的静态资源消耗步骤要求 admin，运行时动态展开的 `DepotMaintain` 还要求 `allowResourceConsumption`。
-- Run 进度由 Core 事件流投影：Fight 关卡/理智/掉落、Recruit/Infrast/Mall/Award、Roguelike/Reclamation/BlackFlow、Copilot 条目与操作、OperProgress、SwitchTheme、Depot/OperBox；未观测字段缺省而不是伪造 0，终态只由 Run 状态机判定。投影细节归 `internal/usecase/projection_*.go` 与 `progress_build*.go`。
-- 每 Run 结构化日志写入内存 ring 与 `<LA_PLUMA_DATA_DIR>/logs/<runId>.jsonl`；`logs` 保留 7 天/500 MB，不把大字段写数据库。`GET /api/logs` 无 cursor 返回最近 N 条匹配记录（来源顺序、窗口内由旧到新），带 `cursor` 时按游标编码的序号返回该序号之后的增量记录；JSONL 与内存 ring 语义一致。大 Run 结果外置到 `results/<runId>.json.gz` 并记录校验和，结果大小不改变终态。
+- `adapters/maacore` 通过 `packages/maa-go` 的 purego 绑定维护长期存活的 `Core`/`Session`：启动时打开一次并加载基础资源；首次连接 PlayCover 预设时向同一 Core 追加加载 iOS 平台差异资源（缺失会令连接失败）；执行前按 profile 连接参数确保 Session 连接；生产路径不包含 fake Core。
+- Core 不可用（未安装、符号缺失、加载失败）返回不可用占位并记录 warning，不阻止控制面启动，但 `/readiness` 为未就绪。Core 回调经绑定事件泵复制；会话故障会标记 Core 毒化、设备回到未知并中断活动 Run，不自动重连设备或重试 Run；故障后可重建 native Session，但不自动连接设备或续跑。
+- Run 的 Core 任务串行：一次只启动一个任务，成功以任务完成事件加 idle 屏障判定；重复、越级或非法事件不当作终态。`OfflineConfirm` 子任务按当前步骤 profile 的自动重连设置处理：关闭时复用停止流程让 Run 进入 `stopped`；开启（缺省）不额外停止或强制重连。
+- 任务参数在 `usecase` 与 `domain/task` 归一化并校验；`POST /api/runs` 只接受 Core 任务类型，伪任务只经计划/任务流编译器展开。资源消耗需 admin 与显式资源消耗许可并写审计日志（静态编译步骤与运行期动态展开的要求见[执行身份与生命周期](execution.md)与[日常流程与定时触发](../specs/domain/scheduling.md)）。
+- 进度由 Core 事件流投影，未观测字段缺省而不是伪造 0；终态只由 Run 状态机判定；投影与字段细节归实现。结构化日志写入有界内存与按 Run JSONL，保留策略由代码维护；大结果外置不改变终态（存储边界见[服务端运行时与持久化](backend-runtime.md)）。
 
 ## 设备与 ADB
 
-- `adapters/adb` 执行 ADB 探活（`adb -s <address> get-state`）、截图（`exec-out screencap -p`）与设备发现（`adb devices` 与常见本地模拟器端口 TCP 探测），不持有 Run、设备占用或任务状态；ADB 路径/地址来自 profile 连接或环境默认值，命令名（`adb`/`adb.exe`）与相对路径经 `exec.LookPath` + `filepath.Abs` 归一化为绝对路径，不存在/不可执行返回明确错误。`packages/maa-go` 的 `Session.Connect` 仅对 `TouchMode=MacPlayTools`（PlayTools）显式允许空 `ADBPath`，普通 ADB 仍要求绝对路径；服务端对 PlayCover 连接传空 ADB 路径且不要求本机 ADB。
-- `adapters/emulator` 管理 Waydroid/PlayCover 外部运行时：Waydroid 仅 Linux，执行 `waydroid status`、运行 `waydroid session start` 并等待会话 IP，再用 profile 配置的 ADB 执行 `adb connect IP:5555` 并等待 `get-state=device`，连接使用 `Config=Waydroid` 与运行时 `IP:5555`；PlayCover 仅 macOS，检查/启动客户端类型对应游戏 App，默认地址 `127.0.0.1:1717`、忽略 ADB 路径并强制触控模式 `MacPlayTools`。对账在 `connection.runtimeStart=auto`（缺省/缺失同 `auto`）且运行时未运行时调用 `Prepare` 启动并等待状态，已运行只探测不重复启动；`manual` 时只探测状态、不启动。Run 执行连接前仍按需准备运行时，已就绪时复用；CloseDown 步骤结束后按 profile `connection.runtimeStop=onCloseDown` 停止 Waydroid 会话或退出 PlayCover 游戏 App，默认 `never` 不停止，且 `runtimeStop` 语义不受 `runtimeStart` 影响。
-- `usecase.DeviceService` 状态只有 `unknown` 与 `idle`：启动、Core 会话故障与未对账为 `unknown`；启动后后台自动对账并按 5 秒重试至成功，`POST /api/device/reconcile` 也可手动触发（ADB 预设解析 ADB 路径后做探活与截图并置 `idle`；Waydroid 按 `runtimeStart` 启动/探测运行时并取地址后探活与截图；PlayCover 按 `runtimeStart` 启动/探测运行时并以 TCP 状态判定，不要求 ADB、不执行 ADB 探活/截图；均不调用 Core），`POST /api/device/connect` 负责 Core 连接并在成功后置 `idle`；对账成功前 `/readiness` 503 且调度触发关闭，但 Run 创建与执行不要求手动对账（执行前按 profile 确保 Core 连接）。`GET /api/device/screenshot` 返回 PNG（`source=preview` 按请求 profile 取/抓取缓存快照；PlayCover 预设返回 503），PlayCover 的 ADB 设备预览同样返回 503。`GET /api/device/discover` 需要 execute 角色，汇总 `adb devices`、常见本地模拟器端口与当前平台的 Waydroid/PlayCover 运行时发现项，不启动运行时、不改设备状态。
-- 设备执行权按解析后的连接地址派生的 `deviceKey` 分片（Waydroid 使用稳定的 `waydroid` key，PlayCover 使用解析后的 PlayTools 地址）；同一设备忙返回 409 `execution.busy` 且不消耗幂等键；不同 deviceKey 因单 Core 串行排队。执行连接解析优先 Run 快照/profile 的连接参数，其次当前 active profile；预设连接语义（Waydroid/PlayCover）在 Run 执行前由服务端适配，旧 `tools/` 自管理运行时语义不再存在。
+- `adapters/adb` 执行 ADB 探活、截图与设备/本地端口发现，不持有 Run、设备占用或任务状态；ADB 路径可来自 profile 连接或默认值，解析为绝对路径，找不到或不可执行返回明确错误。PlayCover 预设忽略 ADB 路径且不要求本机 ADB。
+- `adapters/emulator` 管理 Waydroid/PlayCover 外部运行时：按 profile 的连接预设与运行时启动时机决定对账时是否按需拉起；手动启动时机只探测不拉起；Run 执行连接前仍按需准备运行时，已就绪时复用；CloseDown 步骤结束后按运行时停止时机决定是否停止 Waydroid 会话或退出 PlayCover 游戏 App，默认不停止；运行时停止策略不受启动时机影响。非对应平台或运行时启动失败返回执行失败。
+- 设备状态只有 `unknown` 与 `idle`：启动、Core 会话故障或未对账为未知；后台自动对账重试，手动对账/连接接口也能置为已对账；对账成功前 readiness 503 且调度触发关闭；执行前按 profile 确保 Core 连接，不要求先手动对账。
+- 设备执行权按解析后的连接地址派生 `deviceKey` 分片（预设使用稳定 key）；同一设备忙返回冲突且不消耗幂等键；不同 deviceKey 因单 Core 串行排队。设备发现只返回候选项，不启动运行时、不改设备状态。
+- 截图与设备预览只读设备状态与截图，不占用设备执行权；设备未授权或离线返回明确错误，截图失败不影响 Run 终态；PlayCover 预设的 ADB 截图/预览返回不可用。预览边界与契约详见[设备预览](../specs/domain/device-preview.md)。
 
 ## 文件、参考数据与资产
 
-- `adapters/files.ReferenceStore` 按 `LA_PLUMA_DATA_DIR`（含 `reference/`）与资源目录（`resource/` 与其根）的顺序读取 `materials.json`、`material-formulas.json`、`operator-materials.json`、`penguin-drop-data.json`；本地存在 `StageActivityV2.json` 时同样优先读取（`source=local`），否则按 `LA_PLUMA_ACTIVITY_URL`（默认 `https://api.maa.plus/MaaAssistantArknights/api/gui/StageActivityV2.json`）在线拉取（`source=maa`）并原子缓存到 `<LA_PLUMA_DATA_DIR>/cache/StageActivityV2.json`。活动表缓存 10 分钟内直接复用，过期刷新携带 ETag/If-None-Match；请求失败后 1 分钟退避，已有缓存时返回 `stale` 与 failure 文本，无缓存或本地读取失败时返回 `unavailable` 与 failure 文本，不阻塞服务启动；响应上限 4 MiB、单次请求 10 秒超时并校验非空 JSON 对象。资源读取同时使用 `item_index.json`、`item_table.json`、`stages.json`、`battle_data.json` 与服务端资源覆盖顺序。缺失不报错到阻断服务，对应页面显示空/不可用；干员目录缺失/损坏时不返回内置伪目录，资源重载后 `AssetService` 目录缓存失效。
-- Copilot 作业文件经 `POST /api/copilots/import` 写入受管目录（2 MiB 上限，解析非空 `stage_name`）；源路径信息与内部错误不回显，响应只返回受管目录中的 `path`。取消、清空不会删除磁盘导入文件。
-- 基建排班 JSON 位于 `MAA_CONFIG_DIR/infrast/`，路径解析用 `realpath` + 目录边界（`infrast` 根目录 realpath 也须位于 MAA 配置目录内），拒绝 `..`、非 `.json` 与符号链接逃逸；保存走临时文件原子替换，未知扩展字段保留。
-- `LA_PLUMA_GAME_ASSET_DIR` 或资源 `template/` 提供 `/game-assets/item/*`、`/game-assets/avatar/*` 只读同源资产，声明 `Cross-Origin-Resource-Policy: same-origin`；物品图标按 `item_table.json`（回退 `item_index.json`）在 itemId/iconId 间双向解析别名，头像支持升变形态与 `_1`/`_2` 变体回退。
+- 参考数据与游戏资源按数据目录、reference 目录与资源目录的顺序读取；缺失不阻断服务，对应页面显示空或警告。干员目录、掉落与材料等独立来源在资源重载后更新缓存，不伪造内置数据。
+- 活动表 `StageActivityV2.json` 本地文件优先作为覆盖；否则从配置的活动表 URL 在线拉取并缓存到数据目录，缓存按有效期复用并支持条件刷新；刷新失败时保留旧缓存或返回过期/不可用，不伪造活动。详见[统计与识别](../specs/domain/statistics.md)与[配置与跨平台支持](../guides/configuration.md)。
+- Copilot 作业导入写入服务端受管目录并限制大小与字段；源路径、内部错误不回显，取消或清空不删除磁盘导入文件；作业集进度由成功步骤写回（语义见[作业](../specs/domain/combat.md)）。
+- 基建排班 JSON 位于 MAA 配置目录的 `infrast/` 下：路径解析使用 realpath 与目录边界，拒绝 `..`、非 `.json` 与符号链接逃逸；保存走临时文件原子替换，未知扩展字段保留。
+- 游戏资产通过同源 `/game-assets` 提供只读图标/头像，按资源元数据解析别名；旧来源缺失时按兼容回退，具体映射以代码为准。
 
 ## PRTS 作业站
 
-- `adapters/prts` 只向 PRTS 作业站发起只读 GET（`/copilot/query`、`/copilot/get/{id}`、`/set/get`、`/arknights/level`）；默认 `LA_PLUMA_PRTS_BASE_URL=https://prts.maa.plus`，单次尝试 15 秒超时，最多 2 次重试，重试基础退避 500ms 按指数增长（500ms、1s）。
-- 仅网络错误、超时和 HTTP 408/429/502/503/504 重试，普通 4xx 不重试；调用 ctx 取消或截止时立即停止请求/退避，不重试。查询层对上游 `status_code` 非 200 的处理不触发传输层重试。
-- 搜索 `orderBy=latest` 映射上游 `order_by=id`（`hot`/`views` 同名透传）；关卡目录缓存 30 分钟并在刷新失败时保留旧快照，过期后按 60 秒退避重试；Copilot 作业集进度由 Run 成功步骤写回 `copilot_progress`（按 profile + set + `itemIndex:copilotId:mode`），重置端点清空对应记录。
+- `adapters/prts` 只向 PRTS 作业站发起只读 GET，支持部署覆盖基础地址；单次请求有超时与有限重试，仅网络错误、超时与可重试 HTTP 状态重试，普通 4xx 不重试；调用取消或截止时立即停止请求与退避。
+- 搜索排序映射、关卡目录缓存与短时旧快照回退、作业集展开等由服务层缓存并返回；上游不可用返回明确错误，不伪造结果。字段级契约见 [HTTP API 与 OpenAPI](../api/http.md)。
 
-## 在线更新与限制
+## 在线更新与维护
 
-- 维护 Job 由 `usecase.MaintenanceService` 单飞（并发 409 `maintenance.update_in_progress`），阶段依次为 `queued|downloading|verifying|extracting|switching|reloading|succeeded|failed|canceled`；最近结果持久化在 `settings.maintenance.lastJob`，进程启动时遗留 `reloading` 若对应 active 指针已提交则记为 `succeeded`，否则标为 `failed`；旧数据 `restarting` 视为 `succeeded`，`canceled` 为终态，均不自动重试。`POST /api/maintenance/cancel` 是协作式取消：仅 `queued|downloading|verifying|extracting` 阶段真正取消 Job ctx，进入 `switching`（含不可逆版本目录发布）或 `reloading` 后的取消只记录不中断，以最终 `succeeded`/`failed` 为准；切换前取消保留旧 active 指针与运行目录并清理暂存目录，已发布后的重载失败仍按原有回滚。下载阶段通过可选 `progressPercent`（0–100）暴露可测量进度，阶段切换与终态清除，仅更新诊断态而不逐块落盘。
-- `POST /api/maintenance/check-update` 只检查不下载：Core 按 `coreChannel` 解析版本清单，当前版本优先取运行中 Core 版本并回退 `core-active.json`；资源按 `resourceSource.source` 读取版本（`mirrorchyan` 带当前已安装版本查询 CDK 最新版本并刷新本地检查标记，`local` 读 `resource/version.json` 或 `version.json`，`git` 本地路径直接读、远端以带 ctx 的浅克隆读取临时目录）；两侧独立返回 `currentVersion`/`latestVersion`/`available`/`error`，单侧失败仍返回 200。手动检查始终立即执行，不受 `checkInterval` 限制。
-- `adapters/maintenance` 从版本源/显式版本下载 Core 归档（按平台选择资产、可选 SHA-256、tar.gz/zip 安全检查）；资源源支持 `git`（固定系统 `git`，含本地路径/`file://`，配置不再保留 `backend`/libgit2，旧数据归一化移除该字段）、`local` 与 `mirrorchyan`（CDK 支持 `false`/明文/`{env}`/`{cmd}`，错误不回显凭据）。MirrorChyan `checkInterval` 以 `<LA_PLUMA_DATA_DIR>/resource-check.json` 原子持久化上次成功检查时间与快照版本，重启保留：自动资源更新在当前已安装版本快照距上次成功检查不足 `checkInterval` 秒时跳过（默认 600，0 禁用跳过）；手动检查/手动资源更新始终检查，更新或检查成功后刷新标记；查询携带当前版本，版本相同只刷新标记并直接成功、不下载（显式 SHA-256 校验仍下载校验）。资源发布目录含基础资源合并、结构校验与 Core 实际加载校验；资源更新以资源源优先，Core 更新以新 Core 自带资源优先并重建已激活的资源版本；版本目录与 `core-active.json`/`resource-active.json` 原子切换；失败保留旧指针。启动时若资源指针的 manifest 与当前 Core 不一致，则忽略该资源指针，回退到 Core 自带或配置的资源目录，待下一次资源任务重建。
-- Core 更新后用 `lpn-server core verify` 子进程验证符号、版本与资源；验证通过后由维护 Job 在进程内卸载旧库（超过预算即判失败并标记 Core 不可用）并打开新 Core，成功直接 `succeeded`，失败回滚旧版本或保持 HTTP 在线并标记 Core 不可用，不退出进程。自动更新（`autoUpdate.enabled`）调度器每 6 小时在没有活动 Run 或维护 Job 时触发维护 Job：`updateCore=true` 时启动 Core Job（同时同步资源，与 `updateResource` 同开时只跑 Core，保持单飞），仅 `updateResource=true` 时启动资源 Job（MirrorChyan 按检查间隔新鲜度跳过）；失败写 `lastError` 不重试、不阻断启动。旧文档 `resourceSource.autoUpdate`/`warnOnUpdateFailure` 归一化迁移到 `autoUpdate.updateResource`/`warnOnFailure`，旧字段移除。`warnOnFailure=true` 时组件更新 Job 终态失败向已启用通知渠道发送通知（手动与自动统一文案，取消不发，同一 Job 去重，发送失败只记日志）。
-- 首装/手动恢复使用 CLI：`lpn-server core install --version --sha256 --dir`、`lpn-server core verify --dir --resource`、`lpn-server resource install --dir [--source --url --branch --path --cdk --cdk-env --sha256 --force]`。`core install` 要求目标目录空或不存在、校验归档并验证加载；`resource install` 会合并现有基础资源并用 Core 验证，默认拒绝非空 `<dir>/resource`，需 `--force` 替换。
+- 维护任务由 `usecase.MaintenanceService` 单飞：并发启动返回冲突；阶段从排队到终态，终态为成功/失败/取消；最近结果持久化在维护设置中，进程启动时根据已提交的 active 指针恢复未完成记录；取消是协作式，仅切换前阶段真正取消，切换及重载阶段只记录，不中断已发布版本的提交；失败保留旧 active 指针或进入 Core 不可用降级态，不退出进程，不自动重试。
+- 检查更新只检查不下载：Core 与资源两侧独立返回当前/最新/是否可用/错误，单侧失败仍返回成功；资源源支持 Git（系统 `git`）、本地目录与 MirrorChyan（CDK 可为关闭/明文/环境变量/命令，错误不回显凭据）；MirrorChyan 的检查间隔新鲜度跳过自动检查但手动检查/更新不受限制，版本相同只刷新标记不下载。
+- Core/资源更新成功后进程内重载并验证；失败回滚旧版本或保留 HTTP 在线并标记 Core 不可用。自动更新在无活动 Run 与维护任务时按间隔触发，Core 更新同时同步资源；失败写配置错误，不阻断启动。失败通知由 `autoUpdate.warnOnFailure` 控制，手动与自动统一文案，取消不发，同一任务只通知一次，发送失败只记日志。
+- 首装与手动恢复使用服务端 CLI（`lpn-server core install/verify`、`resource install`），参数与部署细节见[部署指南](../guides/deployment.md)；维护接口语义见 [HTTP API 与 OpenAPI](../api/http.md)。
 
-## 通知与设备预览
+## 通知
 
-- `NotificationService` 渠道注册顺序固定 `feishu` → `telegram`，配置文档扩展字段原样往返；凭据只存服务端 `settings.notifications`，日志/诊断/错误体不回显。`POST /api/notifications/test` 使用渠道配置发测试消息；`Send` 广播读取 `settings.notifications`，仅顶层 `enabled=true` 且对应渠道 `enabled=true` 时构造渠道发送，单渠道初始化/发送失败或 panic 只记日志并继续其它渠道，不向调用方抛出。自动事件：Run 终态 `succeeded`/`failed`/`interrupted` 经 RunService 在终态持久化成功后异步发送（`stopped` 不通知，终态去重一次）；计划链从 `result.summary`（含 `planName`/`profiles[]`）生成链摘要；维护 Job 失败按 `autoUpdate.warnOnFailure` 发送；训练 `notifyOnComplete` 当前仅保存设置，不触发通知。
-- 飞书渠道使用企业自建应用 SDK（需应用开启机器人能力并发布，授予 `im:message:send_as_bot`，目标群/用户可见），支持 text/interactive/image；Telegram 为 `botToken`/`chatId` 出站并做有限重试。
-- 实时预览由 `adapters/preview.Gateway` 内置实现：Pion WebRTC（纯 Go，`CGO_ENABLED=0`）作为媒体与信令端，固定 UDP 端口默认 50000（`LA_PLUMA_PREVIEW_UDP_PORT`），IPv4 host candidate 默认仅接受请求 Host 的 IPv4 字面量或 `localhost`，域名需显式配置 `LA_PLUMA_PREVIEW_ADVERTISED_HOST` 并在会话 setup 上下文内解析；二进制内嵌官方 scrcpy-server v5.2 与 Apache-2.0 许可证（`assets/scrcpy-server-v5.2`、`assets/LICENSE-scrcpy.txt`），不读取 `LA_PLUMA_WEBRTC_DIR` 或外部信令/账号。会话使用同源 `POST /api/device/preview/sessions`（offer/answer）与幂等 `DELETE /api/device/preview/sessions/{sessionId}`；会话按 profile 的 ADB 路径/地址执行 `get-state`（host:port 必要时 `adb connect`）、按文件大小判断后推送 `/data/local/tmp/la-pluma-scrcpy-server-v5.2.jar`、启动 `app_process com.genymobile.scrcpy.Server 5.2`（关闭音频、H264、控制），优先 `adb reverse` 隧道并回退 `adb forward`；解析 64 字节设备信息、4 字节 codec id、12 字节 session meta 与 12 字节帧头（v5.2 `config=1<<62`、`key=1<<61`、PTS 掩码），把 SPS/PPS 合并到关键帧后通过 H264 `TrackLocalStaticSample` 推流，输入 `input-channel` JSON 触控/按键/关键帧请求编码为 scrcpy 控制消息；读取发送端 RTCP，处理 PLI/FIR 触发 `RESET_VIDEO`，服务端到浏览器帧队列有界（4 帧，字节上限按 `maxSize`/`bitrate` 推导），关键帧抢占旧队列，溢出或等待关键帧时清队列并节流重试请求关键帧（`RESET_VIDEO`），视频流超限通过 `input-channel` 错误消息通知并关闭会话；控制队列有界（128，触控移动可丢）；关闭 socket、终止 adb 进程组并清理 reverse/forward 规则，断连 5 秒（浏览器保留 4 秒恢复窗口）/未连接 30 秒自动回收，并发会话上限 8。旧 `/webrtc-signaling/*` 路由已移除并返回 `404 request.not_found`。服务端快照按 profile ID 缓存与按需抓取，独立于实时预览，只按 `preview` 设置间隔定期抓取 active profile 设备截图，其他 profile 在请求时按需抓取。
+- `NotificationService` 渠道注册顺序固定为 `feishu` → `telegram`；配置扩展字段原样往返；凭据只存服务端设置文档，日志、诊断与错误体不回显；单渠道初始化/发送失败或 panic 只记日志并继续其它渠道，不向调用方抛出。
+- 自动事件：Run 终态在终态持久化成功后异步通知已启用的出站渠道（成功/失败/中断发送，用户停止不发送，终态按 Run ID 去重一次）；计划链从结果摘要生成链摘要；维护任务失败按配置发送；训练 `notifyOnComplete` 当前仅保存设置，不触发通知。顶层与渠道开关同时启用才发送，发送失败不回滚业务终态。
+
+## 内置实时预览
+
+- 实时预览由 `adapters/preview.Gateway` 内置实现：使用纯 Go Pion WebRTC 作为媒体/信令端，二进制内嵌固定版本官方 scrcpy-server 与 Apache-2.0 许可证，不依赖外部信令服务、Agent 或上游账号密码；旧外部预览环境变量被忽略并在启动日志提示清理。
+- 会话使用同源 `POST /api/device/preview/sessions` 与幂等 `DELETE /api/device/preview/sessions/{sessionId}`；服务端按 profile 的 ADB 配置验证授权/在线、必要时推送内置 scrcpy-server、经 adb reverse 优先并回退 forward 启动与管理设备端进程，关闭时清理 socket、进程组与隧道；协议帧解析、帧队列有界、关键帧请求、输入编码与超时/并发回收细节归代码；失败以 `preview.*` problem+json 返回，不阻止 HTTP 启动，快照模式保持可用。
+- 快照缓存按 active profile 与请求 profile 隔离，缓存与信令独立；缺失时在设备已对账下按需抓取并合并同 profile 并发；未对账或无可用 profile 返回 `preview.snapshot_unavailable`；不同 profile 不复用画面。Host/IP 候选与端口可由部署环境变量约束。

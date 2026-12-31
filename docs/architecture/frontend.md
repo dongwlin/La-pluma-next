@@ -13,7 +13,7 @@
 | `features/<domain>/` | 自持领域组件、hooks、纯模型、API、类型、样式与状态所有者 | 以 `index.ts` 为唯一对外入口；域内相对 import；不依赖 `pages` 或 `app` |
 | `shared/` | 通用 UI、协议传输、Query 基础设施、路由词汇、通用 hooks 与纯函数 | 不感知业务域；`shared/api` 不新增业务端点，`shared/query` 不持有领域资源 |
 
-页面域为 [总览](../specs/domain/dashboard.md)、[自动化](../specs/domain/automation.md)、[作业](../specs/domain/combat.md)、[肉鸽](../specs/domain/roguelike.md)、[养成](../specs/domain/training.md)、[统计与识别](../specs/domain/statistics.md)、[日志](../specs/domain/logs.md)、[设置](../specs/domain/settings.md)，各域的面板、模型、命令与回归入口集中在对应文档。跨页能力是非页面微域：`execution-profiles`、`task-execution`、`user-config`、`game-data`、`resource-invalidation`、`runtime-status`、[device-mirror](../specs/domain/device-preview.md)、`operator-quotes`；非页面域仍有明确业务边界，不能成为任意端点的集合。
+页面域为 [总览](../specs/domain/dashboard.md)、[自动化](../specs/domain/automation.md)、[作业](../specs/domain/combat.md)、[肉鸽](../specs/domain/roguelike.md)、[养成](../specs/domain/training.md)、[统计与识别](../specs/domain/statistics.md)、[日志](../specs/domain/logs.md)、[设置](../specs/domain/settings.md)，各域的契约与边界集中在对应文档。跨页能力是非页面微域：`execution-profiles`、`task-execution`、`user-config`、`game-data`、`resource-invalidation`、`runtime-status`、[device-mirror](../specs/domain/device-preview.md)、`operator-quotes`；非页面域仍有明确业务边界，不能成为任意端点的集合。
 
 允许领域之间按公开面单向协作，例如 `statistics → training` 使用队列与材料命令、`runtime-status → task-execution` 消费运行投影；不要求领域之间零 import。`task-execution` 是特殊下层，只能依赖自身与 `shared`。分层与页面职责约束以实现 `apps/web/scripts/guardrails.ts` 为准。
 
@@ -28,7 +28,7 @@
 | 执行配置文档与当前配置 | `execution-profiles` 的文档 Query、命令与顶栏切换器 | 页面、Zustand 与设置面板不复制当前配置或 profile 列表；切换写服务端 `activeProfileId` 并发布 `profile` 作用域 |
 | 设置与养成配置、命令 | settings 的 `connectionConfig`、`autoUpdateConfig`、`deviceConnection`、`notificationConfig`、`updateCommands`；training 的 `queueCommands`、`settingsCommands`、`planCommands`、`planValidity` | 模块级所有者裁决迟到结果、pending 与计划前提；表单只编辑、订阅、发送意图；设置草稿按 profile UUID 分所有者 |
 | 服务端只读资源 | 所属领域的 Query 定义与 key | 不在页面或 Zustand 再存一份可写资源；配置草稿、Run、日志与 WebRTC 会话不放进 Query |
-| Dashboard 完整展示快照 | `snapshotRefresher`、`snapshot` 与 `dashboardStore` 投影 | 五路业务读取全部成功且载荷有效才原子提交；单路失败保留上一份完整快照 |
+| Dashboard 完整展示快照 | `snapshotRefresher`、`snapshot` 与 `dashboardStore` 投影 | 各项业务读取全部成功且载荷有效才原子提交；单路失败保留上一份完整快照 |
 | 实时与历史日志 | `realtimeLogStream`、`historyLogSession` 与日志命令 | 页面不另建轮询或缓冲；过滤、折叠与导出是独立纯模型 |
 | 设备预览 | `device-mirror` 的预览会话、transport、截图快照与基础设施操作 | 预览暂停或断连不等于停止任务；Dashboard 仅消费共享预览会话与快照 |
 | 跨域写后刷新 | `resource-invalidation` 端口 | 写成功后发布精确作用域；端口不传数据、不持有缓存，消费域决定刷新方式 |
@@ -36,19 +36,14 @@
 
 ## 读取、缓存与写后刷新
 
-`QueryProvider` 注入应用级唯一 QueryClient，页面重挂载不重建缓存。默认值、重试分类、各资源 key 与覆盖策略见[前端数据层](data.md)。
+`QueryProvider` 注入应用级唯一 QueryClient，页面重挂载不重建缓存；默认策略、资源归属与失效契约见[前端数据层](data.md)。
 
-- `execution-profiles` 唯一持有服务端执行配置文档、profile 列表与当前 `activeProfileId`，并负责创建/切换与当前配置 taskFlow 落盘；其他域只读取当前 UUID 或经其公开命令修改。
-- `game-data` 唯一持有仓库、持有干员、干员目录与图标版本；training 与 statistics 共用其公开面。
-- `training` 持有队列、候选、状态计数、设置、计划与材料命令；`statistics` 持有掉落、开放关卡与识别命令编排。
-- 账户级 Query（仓库、持有干员、目录、掉落、队列、候选/计数、活动与总览快照）的 key 带当前 `profileId`；请求同时把该 `profileId` 传给服务端，切换配置后以新 key 读取，不展示上一配置的缓存。`placeholderData` 只复用同一 profile 的旧值。`schedule-execution` 执行投影是进程级全局键，不带 `profileId`，需要区分配置的字段由消费方按自身 `profileId` 过滤。
-- 账户级命令（识别解析、队列增删排序与设置、计划生成/应用/同步、训练候选读取）同样绑定当前 `profileId`；没有当前配置时不提交写入。掉落、材料与干员报价等游戏级读取保持全局。
-- 执行提交同时把当前 `profileId` 写入请求体与执行身份；作业集、作业队列、通用任务与肉鸽按该配置解析连接与账户进度。执行身份记录的 `profileId` 参与页面归属判断：战斗、肉鸽与 Dashboard 只观察、继续和停止当前配置发起的 run，切换配置后上一配置的 run 不再出现在本页执行投影中；链式 Run（`run_daily_chain`）按计划而非当前配置归属，自动化和 Dashboard 按 scope 与 operationId 认领，切换配置后仍继续观察和停止该链，其它配置的普通 Run 仍在服务端继续。`schedule-execution` 这类全局投影由消费方按自身配置过滤。
-- Dashboard 从 Run 快照的 `activeRuns` 读取全部活动 run，并按 Run 的 `profileId`（链式执行回退到 `progress.profiles[].profileName`）展示各配置的并发状态与进度；当前配置的 run 单独标记，其它配置的 run 不阻止当前配置启动，设备冲突由服务端按 `deviceKey` 占用检查返回 `execution.busy` 拒绝。
-- `automation` 持有活动与 schedule 执行投影；Dashboard 经领域 Query 并发读取活动、schedule 执行、队列、今日掉落、今日开放关卡，协调读取强制新鲜且不叠加重试。
-- `settings` 持有连接、实例选项、资源源、通知配置模型与适配器、版本与诊断状态；连接/实例选项按当前 profile UUID 分所有者并写服务端 profile，资源源/渠道/自动更新与通知配置写维护/设置文档；`device-mirror` 持有预览会话、快照与基础设施状态。
-
-配置与命令写入不经过只读 Query 生命周期。写成功后领域命令刷新自己的缓存并经失效端口通知受影响资源，失败不发布虚假成功。失效 hook 在 Activity 隐藏时注销，恢复后按 revision 补发隐藏期间错过的失效；完整作用域映射见[前端数据层](data.md#4-共享资源归属与失效端口)。
+- `execution-profiles` 唯一持有服务端执行配置文档、profile 列表与当前 active profile，并负责创建/切换与当前配置 taskFlow 落盘；其他域只读当前 UUID 或经其公开命令修改。
+- `game-data` 唯一持有仓库、持有干员、干员目录与图标版本，training 与 statistics 共用其公开面；`training` 持有队列、候选、状态计数、设置、计划与材料命令；`statistics` 持有掉落、开放关卡与识别命令编排。
+- 账户级 Query 与命令绑定当前 profileId，切换配置后使用新 key 读取，不展示上一配置的缓存；进程级全局投影由消费方按自身配置过滤；没有当前配置时不提交账户级写入。
+- 执行提交把当前 profileId 写入请求体与执行身份；页面按 profile 归属观察、继续和停止当前配置的 Run，切换配置后上一配置的普通 Run 不在本页投影中但仍在服务端继续；链式 Run 按计划与操作身份归属，可跨配置继续观察和停止。
+- Dashboard 从活动 Run 列表读取所有配置的并发状态并按 profile 展示，当前配置单独标记；其他配置的 Run 不阻止当前配置启动，设备冲突由服务端按 deviceKey 占用拒绝。
+- 配置与命令写入不经过只读 Query 生命周期。写成功后领域命令刷新自己的缓存并经失效端口通知受影响资源，失败不发布虚假成功；失效 hook 在 Activity 隐藏时注销，恢复后按 revision 补发隐藏期间错过的失效（共享资源归属与失效原则见[前端数据层](data.md#共享资源归属与失效端口)）。
 
 ## URL、保活与副作用生命周期
 
@@ -62,7 +57,7 @@ Activity 隐藏保留页面 React 状态并清理 Effects；它与真正卸载�
 | 模块级配置和命令所有者 | 草稿、串行提交、更新与计划命令继续由原所有者持有 | 订阅恢复；迟到响应仍须通过 revision 或版本裁决 |
 | Query 观察者 | 随 Effect 注销；取消行为由具体 Query 与 signal 决定 | 按缓存新鲜度重取，不另建请求 |
 | 日志会话 | 实时流取消在途读取、停止计时并保留缓冲；历史会话取消读取并保留选择 | 立即重读实时；历史重读列表并重试被取消的读取；手动暂停不被恢复事件清除 |
-| 设备预览 | 应用级 `PreviewSessionProvider` 保持连接、采样与基础设施操作；页面只解除视频绑定并截留最后一帧 | 复用同一视频流并先以截留帧占位，直到新视频元素渲染首帧；文档隐藏时已建立的 live 连接保留 3 分钟缓冲，超时释放并在可见时重连；等待启动接口返回期间隐藏立即中止，snapshot 立即暂停并在可见时重拍 |
+| 设备预览 | 应用级 `PreviewSessionProvider` 保持连接、采样与基础设施操作；页面只解除视频绑定并截留最后一帧 | 复用同一视频流并先以截留帧占位，直到新视频元素渲染首帧；文档隐藏与恢复按预览域规则保留/释放会话并恢复轮询，契约见[设备预览](../specs/domain/device-preview.md) |
 | 排序与模态交互 | 清理 document 事件、pointer/rAF、焦点与滚动副作用 | 保留的 UI 状态由所属面板恢复，不能留下后台监听 |
 
 默认 Query 策略不意味着所有会话都随 `document.hidden` 停止；日志、预览与业务刷新各有契约。
