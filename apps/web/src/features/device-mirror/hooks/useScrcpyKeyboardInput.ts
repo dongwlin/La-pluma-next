@@ -137,6 +137,15 @@ export function useScrcpyKeyboardInput({
     return () => window.removeEventListener('blur', handleWindowBlur)
   }, [resetKeyboardState])
 
+  useEffect(() => {
+    const handlePageHide = () => {
+      releasePressedKeys()
+      clearTextInputs()
+    }
+    window.addEventListener('pagehide', handlePageHide)
+    return () => window.removeEventListener('pagehide', handlePageHide)
+  }, [clearTextInputs, releasePressedKeys])
+
   useEffect(() => () => {
     releasePressedKeys()
     clearTextInputs()

@@ -170,6 +170,9 @@ export function androidMetaState(event: Pick<KeyboardEventLike, 'altKey' | 'ctrl
 }
 
 export function resolveKeyboardEvent(event: KeyboardEventLike): KeyboardAction | null {
+  if (event.code === 'NumpadEnter') {
+    return { type: 'keycode', keycode: 160, meta: androidMetaState(event) }
+  }
   if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) return null
   const specialKeycode = SPECIAL_KEYCODES[event.key]
   if (specialKeycode !== undefined) {
