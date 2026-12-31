@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -61,7 +60,6 @@ type Config struct {
 	PreviewAdvertisedHost string
 	LegacyWebRTCEnv       []string
 	Legacy                LegacyPaths
-	AllowLocalAdmin       bool
 }
 
 type HTTPSConfig struct {
@@ -69,15 +67,7 @@ type HTTPSConfig struct {
 	KeyPath  string
 }
 
-type Option func(*Config)
-
-func WithAllowLocalAdmin(allow bool) Option {
-	return func(c *Config) {
-		c.AllowLocalAdmin = allow
-	}
-}
-
-func Load(opts ...Option) (Config, error) {
+func Load() (Config, error) {
 	c := Config{
 		Host:         envOr("LA_PLUMA_HOST", "127.0.0.1"),
 		BasePath:     normalizeBasePath(envOr("LA_PLUMA_BASE_PATH", "")),
@@ -144,9 +134,6 @@ func Load(opts ...Option) (Config, error) {
 	if err := c.validate(); err != nil {
 		return Config{}, err
 	}
-	for _, opt := range opts {
-		opt(&c)
-	}
 	return c, nil
 }
 
@@ -172,9 +159,6 @@ func (c Config) validate() error {
 	}
 	if c.Port < 1 || c.Port > 65535 {
 		return fmt.Errorf("invalid port %d", c.Port)
-	}
-	if !isLoopbackHost(c.Host) && len(c.Tokens) == 0 {
-		return fmt.Errorf("non-loopback host %q requires LA_PLUMA_TOKEN, LA_PLUMA_TOKENS, or LA_PLUMA_TOKEN_FILE", c.Host)
 	}
 	if (c.HTTPS.CertPath == "") != (c.HTTPS.KeyPath == "") {
 		return errors.New("LA_PLUMA_HTTPS_CERT_PATH and LA_PLUMA_HTTPS_KEY_PATH must be set together")
@@ -353,17 +337,6 @@ func absolutePathLike(value string) string {
 		return absolutePath(trimmed)
 	}
 	return trimmed
-}
-
-func isLoopbackHost(host string) bool {
-	h := strings.TrimSpace(strings.ToLower(host))
-	if h == "localhost" {
-		return true
-	}
-	if ip := net.ParseIP(strings.Trim(h, "[]")); ip != nil {
-		return ip.IsLoopback()
-	}
-	return false
 }
 
 func parsePort(value string) (int, error) {

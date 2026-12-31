@@ -163,59 +163,6 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-func hostBoundaryMiddleware(cfg config.Config) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if cfg.LocalMode && r.URL.Path != "/health" && r.URL.Path != "/readiness" {
-				if err := checkLocalAdmin(r, cfg.AllowLocalAdmin); err != nil {
-					writeProblem(w, &Problem{
-						Type: problemType("auth.local_boundary"), Title: "本地管理员边界不满足", Status: http.StatusForbidden,
-						Detail: "无 token 模式只允许回环本地请求", Code: "auth.local_boundary",
-						RequestID: requestIDFromContext(r.Context()), Instance: r.URL.Path, Retryable: false,
-					})
-					return
-				}
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
-func checkLocalAdmin(r *http.Request, allowLocalAdmin bool) error {
-	if !remoteIsLoopback(r.RemoteAddr) {
-		return errors.New("remote is not loopback")
-	}
-	if allowLocalAdmin {
-		return nil
-	}
-	if r.Header.Get("Forwarded") != "" || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Real-IP") != "" {
-		return errors.New("forwarded headers present")
-	}
-	host := r.Host
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-	host = strings.Trim(strings.ToLower(strings.TrimSpace(host)), "[]")
-	switch host {
-	case "localhost", "127.0.0.1", "::1":
-		return nil
-	}
-	return errors.New("host is not literal loopback")
-}
-
-func remoteIsLoopback(address string) bool {
-	host := address
-	if h, _, err := net.SplitHostPort(address); err == nil {
-		host = h
-	}
-	host = strings.Trim(host, "[]")
-	if host == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
-}
-
 func corsMiddleware(origins []string) func(http.Handler) http.Handler {
 	allowed := map[string]struct{}{}
 	for _, origin := range origins {

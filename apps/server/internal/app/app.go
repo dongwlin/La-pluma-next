@@ -34,9 +34,8 @@ import (
 )
 
 type Options struct {
-	Recover         bool
-	AllowLocalAdmin bool
-	Build           string
+	Recover bool
+	Build   string
 }
 
 type recoveryState struct {
@@ -48,7 +47,7 @@ type recoveryState struct {
 }
 
 func Run(ctx context.Context, opts Options) (runErr error) {
-	cfg, err := config.Load(config.WithAllowLocalAdmin(opts.AllowLocalAdmin))
+	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}

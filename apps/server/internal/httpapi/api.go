@@ -61,7 +61,6 @@ func New(deps Dependencies) (*API, error) {
 	router.Use(recoverMiddleware(deps.Logger))
 	router.Use(securityHeadersMiddleware)
 	router.Use(corsMiddleware(deps.Config.CORSOrigins))
-	router.Use(hostBoundaryMiddleware(deps.Config))
 	router.Use(authMiddleware(deps.Config, registry))
 	router.Use(rateLimitMiddleware(newRateLimiter(600, 10)))
 
