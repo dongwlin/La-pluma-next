@@ -177,7 +177,7 @@ docker compose up -d
 docker compose logs -f
 ```
 
-Compose 默认发布 `3055:3000` 与 `50000:50000/udp` 到宿主机所有网络接口，容器内设置 `LA_PLUMA_HOST=0.0.0.0`；未配置 token 也可直接访问，`LA_PLUMA_TOKEN` 为可选保护，建议按需配合防火墙限制来源；`restart: unless-stopped` 用于进程异常退出，`stop_grace_period: 45s` 留给 Run 落盘；Core/资源维护更新在进程内重载，不依赖容器重启。持久化 bind mount 为 `./docker-data/server`、`./docker-data/maa-config`、`./docker-data/maa-core`、`./docker-data/maa-state`；旧的 `./docker-data/webrtc` 不再使用，可按迁移手册清理。
+Compose 默认发布 `3055:3000` 与 `50000:50000/udp` 到宿主机所有网络接口，容器内设置 `LA_PLUMA_HOST=0.0.0.0`；`LA_PLUMA_TOKEN` 为可选保护，建议按需配合防火墙限制来源；`restart: unless-stopped` 用于进程异常退出，`stop_grace_period: 45s` 留给 Run 落盘；Core/资源维护更新在进程内重载，不依赖容器重启。持久化 bind mount 为 `./docker-data/server`、`./docker-data/maa-config`、`./docker-data/maa-core`、`./docker-data/maa-state`；旧的 `./docker-data/webrtc` 不再使用，可按迁移手册清理。
 
 本地构建镜像时注释 compose 的 `image:`、取消 `build:`，执行 `docker compose up -d --build`；国内网络可传 `--build-arg NPM_REGISTRY=https://registry.npmmirror.com`。`NPM_REGISTRY` 只影响构建时依赖下载，不写入运行环境。ADB 连接在 WebUI 的“配置 → 连接”中填写地址后执行设备对账与连接。
 
