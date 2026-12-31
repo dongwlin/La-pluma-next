@@ -96,6 +96,7 @@ export interface ResourceSourceDraft {
 
 export interface AutoUpdateConfig {
   enabled: boolean
+  intervalMinutes: number
   updateCore: boolean
   updateResource: boolean
   warnOnFailure: boolean

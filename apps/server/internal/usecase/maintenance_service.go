@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/clock"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
@@ -22,7 +21,6 @@ type MaintenanceOptions struct {
 	ResourceDir      string
 	BaseResourceDir  string
 	ResourceExplicit bool
-	UpdateInterval   time.Duration
 	Defaults         map[string]string
 	CoreVersion      func() string
 }
@@ -38,7 +36,6 @@ type MaintenanceService struct {
 	resourceDir      string
 	baseResourceDir  string
 	resourceExplicit bool
-	updateInterval   time.Duration
 	reloader         MaintenanceReloader
 	coreVersion      func() string
 
@@ -53,14 +50,10 @@ type MaintenanceService struct {
 }
 
 func NewMaintenanceService(store SettingsRepository, port MaintenancePort, c clock.Clock, logger *slog.Logger, opts MaintenanceOptions) *MaintenanceService {
-	interval := opts.UpdateInterval
-	if interval <= 0 {
-		interval = 6 * time.Hour
-	}
 	return &MaintenanceService{
 		store: store, port: port, clock: c, logger: logger,
 		dataDir: opts.DataDir, coreDir: opts.CoreDir, resourceDir: opts.ResourceDir,
-		baseResourceDir: opts.BaseResourceDir, resourceExplicit: opts.ResourceExplicit, updateInterval: interval,
+		baseResourceDir: opts.BaseResourceDir, resourceExplicit: opts.ResourceExplicit,
 		coreVersion: opts.CoreVersion,
 	}
 }

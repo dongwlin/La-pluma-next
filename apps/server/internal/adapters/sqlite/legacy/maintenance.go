@@ -14,6 +14,7 @@ const officialResourceGitURL = "https://github.com/MaaAssistantArknights/MaaReso
 func (im *Importer) normalizeMaintenance() (map[string]any, error) {
 	autoUpdate := map[string]any{
 		"enabled": false, "updateCore": true, "updateResource": false, "warnOnFailure": false,
+		"intervalMinutes": 30,
 	}
 	if path := filepath.Join(im.userConfigsDir(), "auto-update.json"); fileExists(path) {
 		obj, err := readJSONObject(path)

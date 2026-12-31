@@ -186,6 +186,7 @@ func (s *MaintenanceService) finishJob(jobID string, stage string, jobErr *Maint
 		if settings == nil {
 			settings = map[string]any{
 				"enabled": false, "updateCore": true, "updateResource": false, "warnOnFailure": false,
+				"intervalMinutes": defaultAutoUpdateIntervalMinutes,
 			}
 			document["autoUpdate"] = settings
 		}

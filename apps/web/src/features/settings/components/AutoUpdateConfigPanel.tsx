@@ -1,8 +1,13 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { ConfigFieldCheckbox } from './ConfigFieldControls'
+import { ConfigFieldCheckbox, ConfigFieldInput } from './ConfigFieldControls'
 import SwitchSettingRow from './SwitchSettingRow'
 import { notify } from '@/shared/notifications'
 import { useSettingsAutoUpdate } from '../hooks/useSettingsAutoUpdate'
+import {
+  AUTO_UPDATE_INTERVAL_MINUTES_MAX,
+  AUTO_UPDATE_INTERVAL_MINUTES_MIN,
+  normalizeAutoUpdateIntervalMinutes,
+} from '../model/configNormalization'
 import type { AutoUpdateConfig } from '../types'
 
 export default function AutoUpdateConfigPanel() {
@@ -36,6 +41,20 @@ export default function AutoUpdateConfigPanel() {
             transition={{ duration: shouldReduceMotion ? 0.12 : 0.2 }}
           >
             <div className="mt-3.5 flex flex-col gap-3.5">
+              <ConfigFieldInput
+                id="auto-update-interval"
+                label="检查间隔（分钟）"
+                type="number"
+                min={AUTO_UPDATE_INTERVAL_MINUTES_MIN}
+                max={AUTO_UPDATE_INTERVAL_MINUTES_MAX}
+                step={1}
+                value={autoUpdate.intervalMinutes}
+                onChange={(event) => {
+                  updateAutoUpdate({
+                    intervalMinutes: normalizeAutoUpdateIntervalMinutes(Number.parseInt(event.target.value, 10)),
+                  })
+                }}
+              />
               <ConfigFieldCheckbox
                 id="auto-update-core"
                 checked={autoUpdate.updateCore}
@@ -54,9 +73,6 @@ export default function AutoUpdateConfigPanel() {
                 checked={autoUpdate.warnOnFailure}
                 onCheckedChange={(checked: boolean) => applyUpdate({ warnOnFailure: checked })}
               />
-              <p className="text-xs leading-5 text-tertiary">
-                自动更新由服务端每 6 小时检查一次，仅在设备空闲且没有活动 Run 时触发；更新 MaaCore 时会同步更新游戏资源。组件更新失败时，若开启“更新失败时通知”，会向已启用的通知渠道发送提醒。
-              </p>
             </div>
           </motion.div>
         )}

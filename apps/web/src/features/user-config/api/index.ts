@@ -99,6 +99,7 @@ export async function saveUserConfig(configType: string, data: any): Promise<Api
           autoUpdate: {
             ...previous,
             enabled: input.enabled === true,
+            intervalMinutes: typeof input.intervalMinutes === 'number' ? input.intervalMinutes : 30,
             updateCore: input.updateCore !== false,
             updateResource: input.updateResource === true,
             warnOnFailure: input.warnOnFailure === true,
@@ -142,6 +143,7 @@ export async function loadUserConfig(configType: string, signal?: AbortSignal): 
       success: true,
       data: {
         enabled: autoUpdate.enabled === true,
+        intervalMinutes: typeof autoUpdate.intervalMinutes === 'number' ? autoUpdate.intervalMinutes : 30,
         updateCore: autoUpdate.updateCore !== false,
         updateResource: autoUpdate.updateResource === true,
         warnOnFailure: autoUpdate.warnOnFailure === true,

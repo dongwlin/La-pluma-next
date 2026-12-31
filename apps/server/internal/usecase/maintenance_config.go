@@ -6,7 +6,12 @@ import (
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
 )
 
-const officialResourceGitURL = "https://github.com/MaaAssistantArknights/MaaResource.git"
+const (
+	officialResourceGitURL           = "https://github.com/MaaAssistantArknights/MaaResource.git"
+	defaultAutoUpdateIntervalMinutes = 30
+	minAutoUpdateIntervalMinutes     = 1
+	maxAutoUpdateIntervalMinutes     = 525600
+)
 
 func DefaultMaintenanceDocument() map[string]any {
 	return map[string]any{
@@ -22,6 +27,7 @@ func DefaultMaintenanceDocument() map[string]any {
 		},
 		"autoUpdate": map[string]any{
 			"enabled": false, "updateCore": true, "updateResource": false, "warnOnFailure": false,
+			"intervalMinutes": defaultAutoUpdateIntervalMinutes,
 		},
 		"lastJob": nil,
 	}
@@ -275,6 +281,13 @@ func normalizeAutoUpdateDocument(value any, legacy legacyAutoUpdateMigration) (m
 		default:
 			settings["warnOnFailure"] = false
 		}
+	}
+	if raw, exists := settings["intervalMinutes"]; !exists || raw == nil {
+		settings["intervalMinutes"] = defaultAutoUpdateIntervalMinutes
+	} else if n, ok := jsonInt(raw); !ok || n < minAutoUpdateIntervalMinutes || n > maxAutoUpdateIntervalMinutes {
+		return nil, fault.Validation("/autoUpdate/intervalMinutes", "validation.invalid_argument", "intervalMinutes 必须是 1 到 525600 之间的整数")
+	} else {
+		settings["intervalMinutes"] = n
 	}
 	if raw, exists := settings["lastError"]; exists && raw != nil {
 		if _, ok := raw.(string); !ok {

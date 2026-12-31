@@ -16,7 +16,7 @@
 - 表单行优先复用 `ConfigFieldInput`、`ConfigFieldSelect`、`ConfigFieldCheckbox`、`SwitchSettingRow`：统一左标签右控件的 `min-h-11` 横向结构，不重新手写 `Field`/`Input`/`Select` 组合。需要说明时只在 `hint` 写无法从标签或布局推断的限制（范围、留空/0 的含义等）。
 - 卡片内部行间距由 `app-stack-card` 提供，区块间距与标题位置由 `SettingsWorkspace`/`SettingsSection` 提供；不另加卡片级 margin、gap 或宽度覆盖。新增或调整卡片时保持深浅主题、移动端单列与 `xl` 双列行为一致。
 - 卡片不使用 `CardHeader`、`CardTitle`、`CardDescription` 或 `CardAction`，不在卡片内重复区块标题、副标题或介绍段落；卡片内部确有子组时用行标签或必要的行内小标题，不用卡片头壳层。区块标题在卡片外，卡片只承载内容。
-- 不写复述控件用途或操作结果说明，也不把已被行标签、状态行或 toast 表达的信息再写成常驻段落；只有无法从界面推断且未在别处展示的行为限制（如自动更新的服务端触发条件）才保留短提示。
+- 不写复述控件用途或操作结果说明，也不把已被行标签、状态行或 toast 表达的信息再写成常驻段落；只有无法从界面推断且未在别处展示的行为限制才保留短提示。
 
 ## 禁止项
 

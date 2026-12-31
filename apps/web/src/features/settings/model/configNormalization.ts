@@ -37,8 +37,12 @@ export const DEFAULT_INSTANCE_OPTIONS: MaaInstanceOptions = {
   kill_adb_on_exit: false,
 }
 
+export const AUTO_UPDATE_INTERVAL_MINUTES_MIN = 1
+export const AUTO_UPDATE_INTERVAL_MINUTES_MAX = 525600
+
 export const DEFAULT_AUTO_UPDATE_CONFIG: AutoUpdateConfig = {
   enabled: false,
+  intervalMinutes: 30,
   updateCore: true,
   updateResource: false,
   warnOnFailure: false,
@@ -129,11 +133,21 @@ export const normalizeInstanceOptionsConfig = (value: unknown): MaaInstanceOptio
  * 归一化自动更新设置。非对象载荷返回 `null`；缺失或类型不合法字段沿用
  * 页面原有默认值。该形状与本地 `autoUpdateConfig` 回退格式一致。
  */
+export const normalizeAutoUpdateIntervalMinutes = (value: number): number => {
+  if (!Number.isFinite(value) || value < AUTO_UPDATE_INTERVAL_MINUTES_MIN) {
+    return DEFAULT_AUTO_UPDATE_CONFIG.intervalMinutes
+  }
+  return Math.min(AUTO_UPDATE_INTERVAL_MINUTES_MAX, Math.trunc(value))
+}
+
 export const normalizeAutoUpdateConfig = (value: unknown): AutoUpdateConfig | null => {
   if (!isRecord(value)) return null
 
   return {
     enabled: typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_AUTO_UPDATE_CONFIG.enabled,
+    intervalMinutes: typeof value.intervalMinutes === 'number'
+      ? normalizeAutoUpdateIntervalMinutes(value.intervalMinutes)
+      : DEFAULT_AUTO_UPDATE_CONFIG.intervalMinutes,
     updateCore: typeof value.updateCore === 'boolean' ? value.updateCore : DEFAULT_AUTO_UPDATE_CONFIG.updateCore,
     updateResource: typeof value.updateResource === 'boolean'
       ? value.updateResource

@@ -198,6 +198,7 @@ export class AutoUpdateConfigOwner {
     const next = { ...this.state.draft, ...patch }
     if (
       next.enabled === this.state.draft.enabled
+      && next.intervalMinutes === this.state.draft.intervalMinutes
       && next.updateCore === this.state.draft.updateCore
       && next.updateResource === this.state.draft.updateResource
       && next.warnOnFailure === this.state.draft.warnOnFailure
@@ -252,7 +253,7 @@ export class AutoUpdateConfigOwner {
       if (schedulerSucceeded) {
         if (savedRevision === this.revision) {
           const message = config.enabled
-            ? '自动更新已启用（每 6 小时检查一次）'
+            ? `自动更新已启用（每 ${config.intervalMinutes} 分钟检查一次）`
             : '自动更新已禁用'
           this.writeLocal(JSON.stringify(config))
           // 已确认的保存使此前的读取令牌失效，并允许下一次显式读取采用

@@ -442,6 +442,7 @@ export async function setupAutoUpdate(config: AutoUpdateConfig): Promise<ApiResp
       autoUpdate: {
         ...previous,
         enabled: config.enabled === true,
+        intervalMinutes: config.intervalMinutes,
         updateCore: config.updateCore !== false,
         updateResource: config.updateResource === true,
         warnOnFailure: config.warnOnFailure === true,
