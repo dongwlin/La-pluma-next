@@ -34,6 +34,16 @@ interface VideoStats extends WebRTCStatsMetrics {
   inputReady: boolean
 }
 
+function sendInputPayload(channel: RTCDataChannel | null, payload: unknown) {
+  if (!channel || channel.readyState !== 'open') return false
+  try {
+    channel.send(JSON.stringify(payload))
+    return true
+  } catch {
+    return false
+  }
+}
+
 function parseSessionErrorMessage(data: unknown): string | null {
   if (typeof data !== 'string') return null
   try {
@@ -380,35 +390,37 @@ export function useScrcpyWebRTC({
   }, [touchInput, videoRef])
 
   const requestKeyframe = useCallback(() => {
-    const channel = inputChannelRef.current
-    if (channel?.readyState !== 'open') return false
-    try {
-      channel.send(JSON.stringify({ type: 'request_keyframe' }))
-      return true
-    } catch {
-      return false
-    }
+    return sendInputPayload(inputChannelRef.current, { type: 'request_keyframe' })
   }, [])
 
   const sendCommand = useCallback((command: string) => {
     const keycode = command === 'input keyevent 3' ? 3
       : command === 'input keyevent 4' ? 4
         : command === 'input keyevent 187' ? 187 : null
+    if (keycode === null) return false
     const channel = inputChannelRef.current
-    if (keycode === null || channel?.readyState !== 'open') return false
-    const sendKey = (action: number) => channel.send(JSON.stringify({ type: 'inject_keycode', action, keycode, repeat: 0, meta: 0 }))
-    let downSent = false
-    try {
-      sendKey(0)
-      downSent = true
-      sendKey(1)
-      return true
-    } catch {
-      if (downSent) {
-        try { sendKey(1) } catch { return false }
-      }
+    if (!sendInputPayload(channel, { type: 'inject_keycode', action: 0, keycode, repeat: 0, meta: 0 })) return false
+    if (!sendInputPayload(channel, { type: 'inject_keycode', action: 1, keycode, repeat: 0, meta: 0 })) {
+      sendInputPayload(channel, { type: 'inject_keycode', action: 1, keycode, repeat: 0, meta: 0 })
       return false
     }
+    return true
+  }, [])
+
+  const sendKey = useCallback((action: number, keycode: number, repeat = 0, meta = 0) => {
+    return sendInputPayload(inputChannelRef.current, { type: 'inject_keycode', action, keycode, repeat, meta })
+  }, [])
+
+  const sendText = useCallback((text: string) => {
+    if (!text) return false
+    return sendInputPayload(inputChannelRef.current, { type: 'inject_text', text })
+  }, [])
+
+  const sendClipboardPaste = useCallback((text: string) => {
+    if (!text) return false
+    const channel = inputChannelRef.current
+    if (!channel || channel.readyState !== 'open' || channel.bufferedAmount > INPUT_CHANNEL_BACKPRESSURE_BYTES) return false
+    return sendInputPayload(channel, { type: 'set_clipboard', paste: true, text })
   }, [])
   useEffect(() => {
     if (!statsEnabled || !mediaStream) {
@@ -451,5 +463,5 @@ export function useScrcpyWebRTC({
 
   useEffect(() => disconnect, [disconnect])
 
-  return { status, error, stats, inputReady, mediaStream, connect, disconnect, sendTouch, sendCommand, requestKeyframe }
+  return { status, error, stats, inputReady, mediaStream, connect, disconnect, sendTouch, sendCommand, sendKey, sendText, sendClipboardPaste, requestKeyframe }
 }
