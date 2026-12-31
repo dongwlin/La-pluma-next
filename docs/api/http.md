@@ -7,7 +7,7 @@
 - Base path 默认 `/`；设置 `LA_PLUMA_BASE_PATH` 后前端壳挂在 base path 下，API 与探针仍在根路径 `/api`、`/health`、`/readiness`、`/game-assets`；旧 `/webrtc-signaling` 前缀保留为 problem+json 404，其他未定义路径返回 `request.not_found`。
 - 成功响应 `2xx` 返回裸资源（无 `{success,data}` envelope）；错误统一 `application/problem+json`（RFC 9457），包含 `type`、`title`、`status`、`detail?`、`instance`、`code`、`requestId`、`retryable`、可选 `errors[]`（仅 `pointer`/`code`/`message`，不回显请求值）与可选 `details`（服务端生成的结构化原因）。所有 `/api` 响应 `Cache-Control: no-store`，成功与失败都带 `X-Request-Id`。
 - 稳定错误码按域命名空间区分（鉴权、校验、配置/训练、Run、执行占用、维护、预览等）；具体码、状态与 `retryable` 以 OpenAPI 与服务端错误定义为准。训练计划过期等结构化原因通过 problem+json 的 `details` 传递，客户端按原因分支而非解析文案。
-- 鉴权使用 `Authorization: Bearer <token>`。`LA_PLUMA_TOKEN` 等价于单个 admin token；也可由 `LA_PLUMA_TOKENS` 或 `LA_PLUMA_TOKEN_FILE` 提供多 token 与 `admin`/`execute`/`read` 角色。非回环监听必须配置 token；无 token 的本地模式只允许回环来源、字面回环 Host 且无转发头；显式允许同机反向代理时仍要求回环来源。
+- 鉴权使用 `Authorization: Bearer <token>`。`LA_PLUMA_TOKEN` 等价于单个 admin token；也可由 `LA_PLUMA_TOKENS` 或 `LA_PLUMA_TOKEN_FILE` 提供多 token 与 `admin`/`execute`/`read` 角色。token 为可选保护：未配置任何 token 时不校验令牌，所有请求按本地管理员访问；配置 token 后缺少或无效 token 返回 401 `auth.unauthorized`，角色不足返回 403 `auth.forbidden`。
 - 默认不启用 CORS；显式 `LA_PLUMA_CORS_ORIGINS` 仅启用 allowlist 且不带凭据，CORS 不是鉴权。
 - 角色要求在每个 operation 声明：`read` 只读，`execute` 可创建/停止 Run 与设备操作，`admin` 可改配置、计划、通知、维护更新等。任务目录与 OpenAPI 接口返回 Core 任务类型、参数 schema、安全级别与结果类型，标为 deferred 的类型不进入前端目录；OpenAPI operation 带角色、安全级别与幂等属性元数据，字段级契约以它为准。
 

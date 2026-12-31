@@ -14,8 +14,8 @@
 ## 访问边界与探针
 
 - `/health` 只表示进程存活，不探测设备或外网；`/readiness` 仅在服务已监听、Core 可用且设备已对账时返回就绪，否则 503；二者不要求 token、响应不含路径/凭据/底层错误。设备离线不自动翻转已对账状态；Core 会话故障或维护重载期间回到未知并关闭调度准入与 readiness。Run 创建不要求先手动对账，执行前按 profile 确保连接（集成边界见[后端外部集成](backend-integrations.md)）。
-- 无 token 的本地模式只允许回环来源、字面回环 Host 且无转发头；非回环监听必须配置 token；角色检查在每个 HTTP operation 声明。CORS 默认关闭，仅显式 allowlist 启用且不带凭据。
-- 访问日志、请求 id、panic 恢复、安全头、Host 边界、鉴权/角色与限流构成固定中间件边界；新增 API 必须声明 operationId、角色、安全级别与幂等属性，启动自检核对 operationId 唯一与 OpenAPI 一致。接口契约见[HTTP API 与 OpenAPI](../api/http.md)。
+- 无 token 模式不限制来源、Host 或转发头，所有请求按本地管理员访问；token 为可选保护，配置后按 Bearer 与角色校验。角色检查在每个 HTTP operation 声明。CORS 默认关闭，仅显式 allowlist 启用且不带凭据。
+- 访问日志、请求 id、panic 恢复、安全头、鉴权/角色与限流构成固定中间件边界；新增 API 必须声明 operationId、角色、安全级别与幂等属性，启动自检核对 operationId 唯一与 OpenAPI 一致。接口契约见[HTTP API 与 OpenAPI](../api/http.md)。
 - 前端构建产物内嵌提供静态资源，API、探针、游戏资产与旧 `/webrtc-signaling` 保留前缀不受 SPA 回落影响；旧前缀返回 problem+json 404；静态资源按类型设置缓存与 CSP，具体头与哈希以代码为准。
 
 ## 持久化

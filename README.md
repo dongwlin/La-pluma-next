@@ -22,18 +22,19 @@
 ```bash
 docker run -d \
   --name la-pluma-next \
-  -p 127.0.0.1:3055:3000 \
-  -p 127.0.0.1:50000:50000/udp \
+  -p 3055:3000 \
+  -p 50000:50000/udp \
   -v /path/to/data:/app/server/data \
   -v /path/to/config:/app/config/maa \
   -v /path/to/maacore:/app/data/maa \
   -v /path/to/maa-state:/app/state/maa \
   -e LA_PLUMA_HOST=0.0.0.0 \
-  -e LA_PLUMA_TOKEN=change-me \
   -e PUID=$(id -u) \
   -e PGID=$(id -g) \
   ghcr.io/dongwlin/la-pluma-next:latest
 ```
+
+默认发布 `3055/tcp` 与 `50000/udp` 到宿主机所有网络接口，未设置 `LA_PLUMA_TOKEN` 时无需访问令牌即可使用；需要保护时可在命令中追加 `-e LA_PLUMA_TOKEN=change-me`（或取消 `.env.example` 中对应注释），并建议按需配合防火墙限制来源。
 
 浏览器打开 [http://localhost:3055](http://localhost:3055)。
 

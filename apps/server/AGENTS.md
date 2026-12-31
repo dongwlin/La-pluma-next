@@ -22,7 +22,7 @@
 ## HTTP 与安全
 
 - HTTP 栈固定为 chi + Huma v2；Huma `/api/...` operation 必须经 `registerOp` 声明 operationId、角色、安全级别与幂等属性，`GET /api/openapi.json` 由 Huma 生成并在启动自检中校验唯一性与计数；前端构建产物内嵌到 `internal/httpapi/web/dist`，未定义 API 路径与原 `/api/agent`、`/webrtc-signaling` 前缀返回 problem+json 404。
-- 错误统一 `application/problem+json`，`errors[]` 只含 `pointer`/`code`/`message` 且不回显请求值；绑定地址、token/角色、本地回环边界、CORS、`no-store`、幂等键与资源消耗审计按 HTTP API 与运行时契约，不得在实现中放宽。
+- 错误统一 `application/problem+json`，`errors[]` 只含 `pointer`/`code`/`message` 且不回显请求值；绑定地址、可选 token/角色、CORS、`no-store`、幂等键与资源消耗审计按 HTTP API 与运行时契约实现。无 token 开放本地管理员访问、配置 token 后的 Bearer 与角色校验及 401/403 行为均属于对外契约，不得改动。
 
 ## 发布与部署
 

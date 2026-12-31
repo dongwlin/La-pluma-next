@@ -13,7 +13,7 @@
 ## 切换步骤
 
 1. 停旧容器/进程，确认无活动执行；如果旧进程写入 JSON 文件，等待文件落盘并完成备份。
-2. 用新的 Go 镜像与同一组数据/配置/状态卷启动容器，设置 `LA_PLUMA_HOST`、`LA_PLUMA_TOKEN`（非回环监听必配）、`PUID`/`PGID`、`LA_PLUMA_DATA_DIR=/app/server/data`。保留旧版本镜像 tag 以便回滚。
+2. 用新的 Go 镜像与同一组数据/配置/状态卷启动容器，设置 `LA_PLUMA_HOST`、`PUID`/`PGID`、`LA_PLUMA_DATA_DIR=/app/server/data`；需要 token 保护时再配置 `LA_PLUMA_TOKEN`（可选）。保留旧版本镜像 tag 以便回滚。
 3. 首次启动执行 SQLite 迁移：
    - 实例锁 → preflight → `VACUUM INTO` 与旧 JSON 副本备份 → goose v1–v6 前向迁移 → 校验 → 打开服务；
    - 迁移报告写 `<LA_PLUMA_DATA_DIR>/migration-report.json`，备份位于 `<LA_PLUMA_DATA_DIR>/backups/pre-migration-*`；
@@ -68,7 +68,7 @@
 1. 停止旧外部信令服务（若独立运行）并解除旧容器对 `/app/data/webrtc` 或 `/root/ScrcpyOverWebRTC` 的挂载；这些目录只含旧服务二进制、日志与设备端 Agent 文件，核对后可按需备份并删除。
 2. 从 `.env`、Compose 或部署环境中移除 `LA_PLUMA_WEBRTC_DIR`、`LA_PLUMA_WEBRTC_PORT`、`LA_PLUMA_WEBRTC_USERNAME`、`LA_PLUMA_WEBRTC_PASSWORD` 与 `LA_PLUMA_WEBRTC_HOST_IP`；旧变量仍被忽略但启动日志会提示，确认清理后不再告警。
 3. 设备端无需运行 `cloudphone-agent`；旧进程如仍存在可在设备上结束，新服务在首次实时预览时按需把内嵌 `scrcpy-server-v5.2` 推送到 `/data/local/tmp/la-pluma-scrcpy-server-v5.2.jar` 并按会话启停。
-4. Docker 部署改为发布媒体 UDP 端口（默认 `127.0.0.1:50000:50000/udp`；局域网访问改为 `50000:50000/udp` 并配置 token/防火墙），移除旧的 `/app/data/webrtc` 卷；反向代理需转发 `/api` 并保留原始 Host，同时允许浏览器到 UDP 50000 的直连（`LA_PLUMA_PREVIEW_UDP_PORT` 可改成其他端口）。
+4. Docker 部署改为发布媒体 UDP 端口（默认示例发布 `50000:50000/udp`；按需配置 token 或限制来源），移除旧的 `/app/data/webrtc` 卷；反向代理需转发 `/api` 并保留原始 Host，同时允许浏览器到 UDP 50000 的直连（`LA_PLUMA_PREVIEW_UDP_PORT` 可改成其他端口）。
 5. 浏览器无需手工清理 `preview-storage`；旧版遗留的 `scrcpy_webrtc_auth_token` localStorage 已不再使用，可在站点数据中删除。重启服务后进入“配置 → 连接”确认 ADB 路径与设备地址已授权在线，再切换到实时预览验证画面与触控/按键。
 6. 旧外部组件与目录在确认新实时预览正常前可保留作回滚准备；新服务不读取它们，回滚旧版本时再恢复外部服务、账号与设备 Agent。
 

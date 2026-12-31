@@ -9,21 +9,20 @@ docker pull ghcr.io/dongwlin/la-pluma-next:latest
 
 docker run -d \
   --name la-pluma-next \
-  -p 127.0.0.1:3055:3000 \
-  -p 127.0.0.1:50000:50000/udp \
+  -p 3055:3000 \
+  -p 50000:50000/udp \
   -v /path/to/data:/app/server/data \
   -v /path/to/config:/app/config/maa \
   -v /path/to/maacore:/app/data/maa \
   -v /path/to/maa-state:/app/state/maa \
   -e LA_PLUMA_HOST=0.0.0.0 \
-  -e LA_PLUMA_TOKEN=change-me \
   -e ADB_ADDRESS=192.168.x.x:5555 \
   -e PUID=$(id -u) \
   -e PGID=$(id -g) \
   ghcr.io/dongwlin/la-pluma-next:latest
 ```
 
-容器默认只监听回环地址；通过 Docker 端口映射访问时设置 `LA_PLUMA_HOST=0.0.0.0`，此时必须配置 `LA_PLUMA_TOKEN`。示例只绑定宿主机 `127.0.0.1`；需要手机或局域网访问时，确认 token 足够强并配合防火墙后再改为 `-p 3055:3000 -p 50000:50000/udp`。实时预览的 WebRTC 媒体流需要发布 UDP 50000（或自定义 `LA_PLUMA_PREVIEW_UDP_PORT` 并同步映射）；服务端默认只接受浏览器请求 Host 的 IPv4 字面量（含 `localhost`）作为 ICE 候选，域名访问需配置 `LA_PLUMA_PREVIEW_ADVERTISED_HOST`，反向代理与端口映射仍需保留原始 Host。
+容器默认只监听回环地址；通过 Docker 端口映射访问时设置 `LA_PLUMA_HOST=0.0.0.0`，未配置任何 token 时无需访问令牌即可直接访问。示例默认发布 `3055/tcp` 与 `50000/udp` 到宿主机所有网络接口，局域网设备可直接访问，建议按需配合防火墙限制来源。需要保护 API 时可配置 `LA_PLUMA_TOKEN`（或 `LA_PLUMA_TOKENS`/`LA_PLUMA_TOKEN_FILE`）：配置后首次打开 WebUI 会显示访问令牌输入门控，输入正确 token 后进入控制台，并可在“配置 → 访问令牌”区块清除或更换 token。实时预览的 WebRTC 媒体流需要发布 UDP 50000（或自定义 `LA_PLUMA_PREVIEW_UDP_PORT` 并同步映射）；服务端默认只接受浏览器请求 Host 的 IPv4 字面量（含 `localhost`）作为 ICE 候选，域名访问需配置 `LA_PLUMA_PREVIEW_ADVERTISED_HOST`，反向代理与端口映射仍需保留原始 Host。
 
 ### 首次安装 MaaCore 与资源
 
@@ -90,7 +89,7 @@ docker run --rm \
 | 变量 | 说明 | 默认值 |
 | --- | --- | --- |
 | `PORT` | HTTP 监听端口；必须为 1–65535 整数，否则拒绝启动 | `3000` |
-| `LA_PLUMA_HOST` | 监听地址；非回环地址必须配置 token，否则启动失败 | `127.0.0.1` |
+| `LA_PLUMA_HOST` | 监听地址；非回环地址也可在没有 token 时启动 | `127.0.0.1` |
 | `LA_PLUMA_BASE_PATH` | 前端壳挂载路径，需与构建时 `VITE_BASE_PATH` 一致；API、探针与资产仍在根路径 | `/`（镜像按构建参数写入） |
 | `LA_PLUMA_DATA_DIR` | 应用数据根目录，包含 `state.db`、日志、备份 | `data`（镜像 `/app/server/data`） |
 | `LA_PLUMA_CORE_DIR` | MaaCore 动态库目录或文件；未设置时取 `MAA_DATA_DIR` | 空，回退 `MAA_DATA_DIR` |
@@ -101,9 +100,9 @@ docker run --rm \
 | `MAA_CLIENT_TYPE` | 默认客户端类型 | `Official` |
 | `ADB_PATH` | ADB 可执行文件路径；命令名/相对路径会解析为绝对路径，PlayCover 忽略且不要求本机 ADB | Linux `/usr/bin/adb`，macOS `/opt/homebrew/bin/adb`，Windows `adb.exe`（从 PATH 解析） |
 | `ADB_ADDRESS` | 默认 ADB 设备地址 | `127.0.0.1:16384` |
-| `LA_PLUMA_TOKEN` | 单 admin token；非回环监听必配 | 空（仅回环本地模式） |
-| `LA_PLUMA_TOKENS` | 多 token JSON：`{"tokens":[{"id","token","role"}]}`；与其它 token 变量互斥 | 空 |
-| `LA_PLUMA_TOKEN_FILE` | 多 token JSON 文件路径；与其它 token 变量互斥 | 空 |
+| `LA_PLUMA_TOKEN` | 可选：单 admin token；设置后 `/api/*` 要求 Bearer 鉴权 | 空（无 token 开放访问） |
+| `LA_PLUMA_TOKENS` | 可选：多 token JSON：`{"tokens":[{"id","token","role"}]}`；与其它 token 变量互斥 | 空 |
+| `LA_PLUMA_TOKEN_FILE` | 可选：多 token JSON 文件路径；与其它 token 变量互斥 | 空 |
 | `LA_PLUMA_CORS_ORIGINS` | 显式 CORS 允许来源列表（逗号分隔）；默认不挂 CORS，不承担鉴权 | 空 |
 | `LA_PLUMA_HTTPS_CERT_PATH` / `LA_PLUMA_HTTPS_KEY_PATH` | HTTPS 证书与私钥，必须同时设置 | 空（HTTP） |
 | `LA_PLUMA_PREVIEW_UDP_PORT` | 内置实时预览 Pion WebRTC 的固定 UDP 媒体端口；Docker 需映射同一端口，修改后同步 compose/反向代理 | `50000` |
@@ -144,15 +143,15 @@ pnpm start
 
 Docker 部署时把证书只读挂载到容器并同时设置两个变量，例如 `-v /path/to/certs:/app/certs:ro -e LA_PLUMA_HTTPS_CERT_PATH=/app/certs/fullchain.pem -e LA_PLUMA_HTTPS_KEY_PATH=/app/certs/privkey.pem`。证书必须受访问设备信任并覆盖实际域名或 IP；仅在浏览器临时忽略自签名警告不能可靠满足 PWA 安装要求。
 
-实时预览默认走服务端快照：服务端按配置间隔（默认 10 秒，设置页可调 1–60 秒）缓存 active profile 的最新截图，其他 profile 在请求时按需抓取并缓存。实时模式由服务端内置实现：浏览器通过同源会话接口发起 WebRTC 连接，服务端按 profile 的 ADB 配置向设备部署并启动内嵌 scrcpy-server v5.2，管理隧道与进程生命周期，会话关闭或断连超时后清理。不再需要配置 `LA_PLUMA_WEBRTC_DIR`、启动外部信令服务、准备 `agentd/run.sh` 或设置上游账号密码；旧 `LA_PLUMA_WEBRTC_*` 变量会被忽略并在启动日志提示清理。媒体经固定 UDP 端口（默认 50000）传输；Docker 需发布该 UDP 端口，反向代理需保留原始 Host，域名访问需配置 `LA_PLUMA_PREVIEW_ADVERTISED_HOST`，移动端/局域网访问改为映射 `50000:50000/udp` 并限制来源。预览启停不参与设备占用判定；Web 不提供安装/升级预览组件的端点。
+实时预览默认走服务端快照：服务端按配置间隔（默认 10 秒，设置页可调 1–60 秒）缓存 active profile 的最新截图，其他 profile 在请求时按需抓取并缓存。实时模式由服务端内置实现：浏览器通过同源会话接口发起 WebRTC 连接，服务端按 profile 的 ADB 配置向设备部署并启动内嵌 scrcpy-server v5.2，管理隧道与进程生命周期，会话关闭或断连超时后清理。不再需要配置 `LA_PLUMA_WEBRTC_DIR`、启动外部信令服务、准备 `agentd/run.sh` 或设置上游账号密码；旧 `LA_PLUMA_WEBRTC_*` 变量会被忽略并在启动日志提示清理。媒体经固定 UDP 端口（默认 50000）传输；Docker 需发布该 UDP 端口，反向代理需保留原始 Host，域名访问需配置 `LA_PLUMA_PREVIEW_ADVERTISED_HOST`，移动端/局域网访问需发布 `50000:50000/udp` 并建议按需限制来源。预览启停不参与设备占用判定；Web 不提供安装/升级预览组件的端点。
 
 反向代理终止 TLS 时，需要把 `/api`、`/health`、`/readiness` 与 `/game-assets` 一并转发，并为实时预览发布 UDP 50000（或配置的端口）且保留原始 `Host`（或设置 `LA_PLUMA_PREVIEW_ADVERTISED_HOST`）；旧 `/webrtc-signaling/*` 已移除并返回 problem+json 404。`/game-assets` 提供只读图标/头像，同源可访问且声明 `Cross-Origin-Resource-Policy: same-origin`。
 
 ### 跨域与访问来源
 
 - 默认不挂 CORS；只有设置 `LA_PLUMA_CORS_ORIGINS` 才启用 allowlist，且不返回 credentials。CORS 不构成鉴权边界。
-- `/api` 使用 `Authorization: Bearer <token>` 单方案，按操作声明 `admin`/`execute`/`read` 角色；常量时间比较，失败返回 401 `auth.unauthorized` 并带 `WWW-Authenticate: Bearer`。认证失败直接返回，不进入按来源限流；已鉴权请求受每来源限流。
-- 无 token 的本地模式只接受回环 `RemoteAddr`、字面回环 `Host`（`localhost`、`127.0.0.1`、`[::1]`）且无 `Forwarded`/`X-Forwarded-For`/`X-Real-IP`；同机反代以其它 Host 或转发头访问时返回 403 `auth.local_boundary`，须配置 token 或显式 `--allow-local-admin`。
+- 配置 token 后，`/api` 使用 `Authorization: Bearer <token>` 单方案，按操作声明 `admin`/`execute`/`read` 角色；常量时间比较，失败返回 401 `auth.unauthorized` 并带 `WWW-Authenticate: Bearer`。认证失败直接返回，不进入按来源限流；已鉴权请求受每来源限流。
+- token 是可选保护：未配置任何 token 时不校验令牌，所有来源（含端口映射、局域网 IP、反向代理 Host 与带 `Forwarded`/`X-Forwarded-For`/`X-Real-IP` 的请求）均按本地管理员访问；配置 `LA_PLUMA_TOKEN`（或 `LA_PLUMA_TOKENS`/`LA_PLUMA_TOKEN_FILE`）后按上述 Bearer 与角色规则鉴权。
 - `/api` 响应统一 `Cache-Control: no-store`；错误为 `application/problem+json`。
 
 ### 子路径部署
@@ -178,7 +177,7 @@ docker compose up -d
 docker compose logs -f
 ```
 
-Compose 默认只绑定 `127.0.0.1:3055` 与 `127.0.0.1:50000/udp`，容器内设置 `LA_PLUMA_HOST=0.0.0.0` 并强制要求 `LA_PLUMA_TOKEN`；`restart: unless-stopped` 用于进程异常退出，`stop_grace_period: 45s` 留给 Run 落盘；Core/资源维护更新在进程内重载，不依赖容器重启。持久化 bind mount 为 `./docker-data/server`、`./docker-data/maa-config`、`./docker-data/maa-core`、`./docker-data/maa-state`；旧的 `./docker-data/webrtc` 不再使用，可按迁移手册清理。
+Compose 默认发布 `3055:3000` 与 `50000:50000/udp` 到宿主机所有网络接口，容器内设置 `LA_PLUMA_HOST=0.0.0.0`；未配置 token 也可直接访问，`LA_PLUMA_TOKEN` 为可选保护，建议按需配合防火墙限制来源；`restart: unless-stopped` 用于进程异常退出，`stop_grace_period: 45s` 留给 Run 落盘；Core/资源维护更新在进程内重载，不依赖容器重启。持久化 bind mount 为 `./docker-data/server`、`./docker-data/maa-config`、`./docker-data/maa-core`、`./docker-data/maa-state`；旧的 `./docker-data/webrtc` 不再使用，可按迁移手册清理。
 
 本地构建镜像时注释 compose 的 `image:`、取消 `build:`，执行 `docker compose up -d --build`；国内网络可传 `--build-arg NPM_REGISTRY=https://registry.npmmirror.com`。`NPM_REGISTRY` 只影响构建时依赖下载，不写入运行环境。ADB 连接在 WebUI 的“配置 → 连接”中填写地址后执行设备对账与连接。
 
