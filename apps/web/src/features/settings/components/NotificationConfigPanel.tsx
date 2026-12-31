@@ -38,7 +38,6 @@ const isFeishuMessageType = (value: string): value is FeishuConfig['msgType'] =>
 interface ChannelHeadingProps {
   readonly id: string
   readonly title: string
-  readonly description: string
   readonly switchLabel: string
   readonly enabled: boolean
   readonly disabled: boolean
@@ -48,7 +47,6 @@ interface ChannelHeadingProps {
 function ChannelHeading({
   id,
   title,
-  description,
   switchLabel,
   enabled,
   disabled,
@@ -58,7 +56,6 @@ function ChannelHeading({
     <div className="flex min-h-11 items-center justify-between gap-3.5">
       <div className="min-w-0">
         <h3 id={`${id}-heading`} className="text-sm leading-snug font-medium text-foreground">{title}</h3>
-        <p className="text-xs leading-5 text-muted-foreground">{description}</p>
       </div>
       <Switch
         id={id}
@@ -210,7 +207,6 @@ export default function NotificationConfigPanel() {
             <ChannelHeading
               id="settings-notification-feishu-enabled"
               title="飞书"
-              description="企业自建应用机器人（主渠道）"
               switchLabel="启用飞书"
               enabled={feishu.enabled}
               disabled={!config.enabled}
@@ -291,7 +287,6 @@ export default function NotificationConfigPanel() {
             <ChannelHeading
               id="settings-notification-telegram-enabled"
               title="Telegram"
-              description="出站 Bot API，不接入站内命令"
               switchLabel="启用 Telegram"
               enabled={telegram.enabled}
               disabled={!config.enabled}
