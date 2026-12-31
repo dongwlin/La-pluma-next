@@ -73,15 +73,16 @@ type previewSession struct {
 
 	videoLimits videoSizeLimits
 
-	pc              *webrtc.PeerConnection
-	track           *videoTrack
-	sender          *webrtc.RTPSender
-	inputChannel    *webrtc.DataChannel
-	streamReady     chan struct{}
-	streamReadyOnce sync.Once
-	connected       atomic.Bool
-	everConnected   atomic.Bool
-	lastKeyframeAt  atomic.Int64
+	pc                *webrtc.PeerConnection
+	track             *videoTrack
+	sender            *webrtc.RTPSender
+	inputChannel      *webrtc.DataChannel
+	streamReady       chan struct{}
+	streamReadyOnce   sync.Once
+	connected         atomic.Bool
+	everConnected     atomic.Bool
+	lastKeyframeAt    atomic.Int64
+	clipboardSequence atomic.Uint64
 
 	timerMu         sync.Mutex
 	abandonTimer    *time.Timer

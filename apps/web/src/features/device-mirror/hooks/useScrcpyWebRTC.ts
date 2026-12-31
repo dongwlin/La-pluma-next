@@ -410,6 +410,41 @@ export function useScrcpyWebRTC({
       return false
     }
   }, [])
+
+  const sendKey = useCallback((action: number, keycode: number, repeat = 0, meta = 0) => {
+    const channel = inputChannelRef.current
+    if (channel?.readyState !== 'open') return false
+    try {
+      channel.send(JSON.stringify({ type: 'inject_keycode', action, keycode, repeat, meta }))
+      return true
+    } catch {
+      return false
+    }
+  }, [])
+
+  const sendText = useCallback((text: string) => {
+    if (!text) return false
+    const channel = inputChannelRef.current
+    if (channel?.readyState !== 'open') return false
+    try {
+      channel.send(JSON.stringify({ type: 'inject_text', text }))
+      return true
+    } catch {
+      return false
+    }
+  }, [])
+
+  const sendClipboardPaste = useCallback((text: string) => {
+    if (!text) return false
+    const channel = inputChannelRef.current
+    if (channel?.readyState !== 'open') return false
+    try {
+      channel.send(JSON.stringify({ type: 'set_clipboard', paste: true, text }))
+      return true
+    } catch {
+      return false
+    }
+  }, [])
   useEffect(() => {
     if (!statsEnabled || !mediaStream) {
       prevStatsRef.current = null
@@ -451,5 +486,5 @@ export function useScrcpyWebRTC({
 
   useEffect(() => disconnect, [disconnect])
 
-  return { status, error, stats, inputReady, mediaStream, connect, disconnect, sendTouch, sendCommand, requestKeyframe }
+  return { status, error, stats, inputReady, mediaStream, connect, disconnect, sendTouch, sendCommand, sendKey, sendText, sendClipboardPaste, requestKeyframe }
 }

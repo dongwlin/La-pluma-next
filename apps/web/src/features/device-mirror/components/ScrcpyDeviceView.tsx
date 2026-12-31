@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { cn } from 'cn'
-import { ArrowLeft, Home, Maximize2, Minimize2, PanelsTopLeft, SlidersHorizontal, Smartphone } from 'lucide-react'
+import { ArrowLeft, Home, Keyboard, Maximize2, Minimize2, PanelsTopLeft, SlidersHorizontal, Smartphone } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/shared/ui/alert'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
@@ -9,6 +9,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import { EmptyState } from '@/shared/components'
 import { usePreviewSession } from '../hooks/usePreviewSession'
 import { usePreviewSnapshot } from '../hooks/usePreviewSnapshot'
+import { useScrcpyKeyboardInput } from '../hooks/useScrcpyKeyboardInput'
 import { derivePreviewStatus, type PreviewLiveStatus } from '../model/previewStatus'
 import type { usePreviewInfrastructureView } from '../hooks/usePreviewInfrastructureView'
 import { PreviewModeSegmented } from './PreviewModeSegmented'
@@ -61,6 +62,53 @@ function DeviceNavigationButtons({
   ))
 }
 
+function DeviceKeyboardButton({
+  enabled,
+  active,
+  immersive = false,
+  onOpen,
+  onClose,
+}: {
+  enabled: boolean
+  active: boolean
+  immersive?: boolean
+  onOpen: () => void
+  onClose: () => void
+}) {
+  const activeBeforePointerRef = useRef(false)
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={(
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            disabled={!enabled}
+            aria-label={active ? '收起键盘' : '键盘输入'}
+            aria-pressed={active}
+            onPointerDown={() => {
+              activeBeforePointerRef.current = active
+            }}
+            onClick={(event) => {
+              const shouldClose = event.detail === 0 ? active : activeBeforePointerRef.current
+              activeBeforePointerRef.current = false
+              if (shouldClose) onClose()
+              else onOpen()
+            }}
+            className={immersive
+              ? 'size-11 rounded-full border border-white/30 bg-black/50 text-white hover:bg-black/70 aria-pressed:bg-white/20'
+              : 'size-11 rounded-full text-muted-foreground hover:text-primary aria-pressed:bg-muted aria-pressed:text-primary'}
+          >
+            <Keyboard aria-hidden="true" strokeWidth={1.8} />
+          </Button>
+        )}
+      />
+      <TooltipContent>{active ? '收起键盘' : '键盘输入'}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 interface TrackedPointer {
   clientX: number
   clientY: number
@@ -91,6 +139,18 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
   const webrtc = usePreviewSession({
     videoRef,
   })
+  const keyboardEnabled = automationAvailable
+    && webrtc.mode === 'live'
+    && webrtc.status === 'connected'
+    && webrtc.inputReady
+    && !webrtc.paused
+  const keyboard = useScrcpyKeyboardInput({
+    enabled: keyboardEnabled,
+    sendKey: webrtc.sendKey,
+    sendText: webrtc.sendText,
+    sendClipboardPaste: webrtc.sendClipboardPaste,
+  })
+  const resetKeyboardState = keyboard.resetKeyboardState
   const snapshot = usePreviewSnapshot(automationAvailable)
   const previewStream = webrtc.mediaStream
   const sendTouchRef = useRef(webrtc.sendTouch)
@@ -154,6 +214,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
       if (automationAvailable && webrtc.inputReady) sendDeviceCommand('input keyevent 4')
       return
     }
+    if (keyboardEnabled) event.currentTarget.focus({ preventScroll: true })
     if (!automationAvailable || !webrtc.inputReady) return
     const pointer = { clientX: event.clientX, clientY: event.clientY, target: event.currentTarget }
     if (!webrtc.sendTouch(0, pointer.clientX, pointer.clientY, event.pointerId, pointer.target)) return
@@ -247,6 +308,15 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
     window.addEventListener('popstate', handlePopState)
     return () => window.removeEventListener('popstate', handlePopState)
   }, [immersiveMode])
+
+  useEffect(() => {
+    resetKeyboardState()
+  }, [immersiveMode, resetKeyboardState])
+
+  useEffect(() => {
+    if (!immersiveMode || !keyboardEnabled) return
+    immersiveVideoRef.current?.focus({ preventScroll: true })
+  }, [immersiveMode, immersiveVideoMounted, keyboardEnabled])
 
   useEffect(() => {
     if (!immersiveMode || !immersiveVideoMounted) return
@@ -357,15 +427,30 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
             autoPlay
             playsInline
             muted
+            tabIndex={keyboardEnabled ? 0 : -1}
             aria-label="模拟器实时画面"
             aria-disabled={!webrtc.inputReady}
-            className="w-full h-full object-contain touch-none select-none"
+            className="h-full w-full touch-none object-contain select-none outline-hidden focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
+            {...keyboard.keyboardHandlers}
             onPointerDown={onPointerDown}
             onContextMenu={preventContextMenu}
             onPointerMove={onPointerMove}
             onPointerUp={(event) => finishPointer(event)}
             onPointerCancel={(event) => finishPointer(event, true)}
             onLostPointerCapture={onLostPointerCapture}
+          />
+          <input
+            ref={keyboard.mainInputRef}
+            type="text"
+            inputMode="text"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            tabIndex={-1}
+            aria-label="设备键盘输入"
+            className="sr-only"
+            {...keyboard.textInputHandlers}
           />
           {webrtc.poster && <img src={webrtc.poster} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />}
           {snapshot.image && <img src={snapshot.image} alt="模拟器画面快照" className="pointer-events-none absolute inset-0 h-full w-full object-contain" />}
@@ -395,12 +480,18 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
             />
           )}
         </div>
-        <div className="scrcpy-preview-toolbar flex items-center justify-center" role="toolbar" aria-label="模拟器导航">
+        <div className="scrcpy-preview-toolbar flex flex-wrap items-center justify-center" role="toolbar" aria-label="模拟器导航">
           <DeviceNavigationButtons
             connected={webrtc.status === 'connected'}
             automationAvailable={automationAvailable}
             automationUnavailableMessage={automationUnavailableMessage}
             onCommand={sendDeviceCommand}
+          />
+          <DeviceKeyboardButton
+            enabled={keyboardEnabled}
+            active={keyboard.textInputActive}
+            onOpen={() => keyboard.openTextInput('main')}
+            onClose={keyboard.closeTextInput}
           />
           <Tooltip>
             <TooltipTrigger
@@ -469,15 +560,30 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
             autoPlay
             playsInline
             muted
+            tabIndex={keyboardEnabled ? 0 : -1}
             aria-label="模拟器沉浸画面"
             aria-disabled={!webrtc.inputReady}
-            className="h-full w-full object-contain touch-none select-none"
+            className="h-full w-full touch-none object-contain select-none outline-hidden focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-inset"
+            {...keyboard.keyboardHandlers}
             onPointerDown={onPointerDown}
             onContextMenu={preventContextMenu}
             onPointerMove={onPointerMove}
             onPointerUp={(event) => finishPointer(event)}
             onPointerCancel={(event) => finishPointer(event, true)}
             onLostPointerCapture={onLostPointerCapture}
+          />
+          <input
+            ref={keyboard.immersiveInputRef}
+            type="text"
+            inputMode="text"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            tabIndex={-1}
+            aria-label="设备键盘输入"
+            className="sr-only"
+            {...keyboard.textInputHandlers}
           />
           {!immersiveReady && immersivePoster && <img src={immersivePoster} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />}
           {!webrtc.inputReady && (
@@ -486,13 +592,20 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
             </div>
           )}
         </div>
-        <div className="flex shrink-0 items-center justify-center gap-2 landscape:flex-col" role="toolbar" aria-label="沉浸预览控制">
+        <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 landscape:flex-col" role="toolbar" aria-label="沉浸预览控制">
           <DeviceNavigationButtons
             connected={webrtc.status === 'connected'}
             automationAvailable={automationAvailable}
             automationUnavailableMessage={automationUnavailableMessage}
             immersive
             onCommand={sendDeviceCommand}
+          />
+          <DeviceKeyboardButton
+            enabled={keyboardEnabled}
+            active={keyboard.textInputActive}
+            immersive
+            onOpen={() => keyboard.openTextInput('immersive')}
+            onClose={keyboard.closeTextInput}
           />
           <Tooltip>
             <TooltipTrigger

@@ -5,12 +5,17 @@ import (
 	"encoding/json"
 	"math"
 	"sync"
+	"unicode/utf8"
 )
 
 const (
 	controlMessageInjectKeycode        = 0
+	controlMessageInjectText           = 1
 	controlMessageInjectTouch          = 2
+	controlMessageSetClipboard         = 9
 	controlMessageResetVideo           = 17
+	injectTextMaxBytes                 = 300
+	clipboardTextMaxBytes              = 262130
 	frameQueueMaxFrames                = 4
 	minVideoPacketBytes                = 4 << 20
 	maxVideoPacketLimit                = 32 << 20
@@ -208,6 +213,74 @@ func buildKeycodeMessage(action, keycode, repeat, meta int64) []byte {
 	return buffer
 }
 
+func utf8PrefixLength(text string, limit int) int {
+	if limit <= 0 {
+		return 0
+	}
+	if len(text) <= limit {
+		return len(text)
+	}
+	end := limit
+	for end > 0 && !utf8.RuneStart(text[end]) {
+		end--
+	}
+	return end
+}
+
+func buildInjectTextMessage(text string) []byte {
+	if text == "" || !utf8.ValidString(text) {
+		return nil
+	}
+	text = text[:utf8PrefixLength(text, injectTextMaxBytes)]
+	if text == "" {
+		return nil
+	}
+	buffer := make([]byte, 5+len(text))
+	buffer[0] = controlMessageInjectText
+	binary.BigEndian.PutUint32(buffer[1:5], uint32(len(text)))
+	copy(buffer[5:], text)
+	return buffer
+}
+
+func buildInjectTextMessages(text string) [][]byte {
+	if text == "" || !utf8.ValidString(text) {
+		return nil
+	}
+	messages := make([][]byte, 0, (len(text)+injectTextMaxBytes-1)/injectTextMaxBytes)
+	for len(text) > 0 {
+		end := utf8PrefixLength(text, injectTextMaxBytes)
+		if end == 0 {
+			break
+		}
+		message := buildInjectTextMessage(text[:end])
+		if message == nil {
+			break
+		}
+		messages = append(messages, message)
+		text = text[end:]
+	}
+	return messages
+}
+
+func buildClipboardMessage(sequence uint64, paste bool, text string) []byte {
+	if text == "" || !utf8.ValidString(text) {
+		return nil
+	}
+	text = text[:utf8PrefixLength(text, clipboardTextMaxBytes)]
+	if text == "" {
+		return nil
+	}
+	buffer := make([]byte, 14+len(text))
+	buffer[0] = controlMessageSetClipboard
+	binary.BigEndian.PutUint64(buffer[1:9], sequence)
+	if paste {
+		buffer[9] = 1
+	}
+	binary.BigEndian.PutUint32(buffer[10:14], uint32(len(text)))
+	copy(buffer[14:], text)
+	return buffer
+}
+
 func buildTouchMessage(action int, x, y int, width, height uint16, pointerID uint64, released bool) []byte {
 	if action < 0 || action > 3 || width == 0 || height == 0 {
 		return nil
@@ -244,6 +317,10 @@ func (s *previewSession) handleInputMessage(data []byte) {
 		s.handleTouchInput(data)
 	case "inject_keycode":
 		s.handleKeycodeInput(data)
+	case "inject_text":
+		s.handleTextInput(data)
+	case "set_clipboard":
+		s.handleClipboardInput(data)
 	case "request_keyframe":
 		s.frames.resetForKeyframe()
 		s.requestKeyframe()
@@ -303,6 +380,34 @@ func (s *previewSession) handleKeycodeInput(data []byte) {
 		return
 	}
 	control := buildKeycodeMessage(message.Action, message.Keycode, message.Repeat, message.Meta)
+	if control != nil {
+		s.controls.enqueue(control, false)
+	}
+}
+
+func (s *previewSession) handleTextInput(data []byte) {
+	var message struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(data, &message) != nil || message.Text == "" {
+		return
+	}
+	for _, control := range buildInjectTextMessages(message.Text) {
+		if !s.controls.enqueue(control, false) {
+			return
+		}
+	}
+}
+
+func (s *previewSession) handleClipboardInput(data []byte) {
+	var message struct {
+		Text  string `json:"text"`
+		Paste bool   `json:"paste"`
+	}
+	if json.Unmarshal(data, &message) != nil || message.Text == "" {
+		return
+	}
+	control := buildClipboardMessage(s.clipboardSequence.Add(1), message.Paste, message.Text)
 	if control != nil {
 		s.controls.enqueue(control, false)
 	}
