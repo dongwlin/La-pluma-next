@@ -48,9 +48,9 @@ func utf8PrefixLength(text string, limit int) int {
 	return end
 }
 
-func isASCIIString(text string) bool {
+func isPrintableASCIIString(text string) bool {
 	for index := 0; index < len(text); index++ {
-		if text[index] > 0x7f {
+		if text[index] < 0x20 || text[index] > 0x7e {
 			return false
 		}
 	}
@@ -58,7 +58,7 @@ func isASCIIString(text string) bool {
 }
 
 func buildInjectTextMessage(text string) []byte {
-	if text == "" || len(text) > injectTextMaxBytes || !utf8.ValidString(text) || !isASCIIString(text) {
+	if text == "" || len(text) > injectTextMaxBytes || !utf8.ValidString(text) || !isPrintableASCIIString(text) {
 		return nil
 	}
 	buffer := make([]byte, 5+len(text))
@@ -201,7 +201,7 @@ func (s *previewSession) handleTextInput(data []byte) {
 	if json.Unmarshal(data, &message) != nil || message.Text == "" {
 		return
 	}
-	if len(message.Text) > maxInjectTextInputBytes || !isASCIIString(message.Text) {
+	if len(message.Text) > maxInjectTextInputBytes || !isPrintableASCIIString(message.Text) {
 		return
 	}
 	for text := message.Text; len(text) > 0; {

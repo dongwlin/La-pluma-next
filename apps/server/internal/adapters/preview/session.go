@@ -22,11 +22,6 @@ const (
 	disconnectCloseGrace       = 5 * time.Second
 	keyframeRequestMinInterval = 250 * time.Millisecond
 	sessionFailureCloseGrace   = 500 * time.Millisecond
-	controlWriteTimeoutBase    = 2 * time.Second
-	controlWriteTimeoutMax     = 10 * time.Second
-	controlWriteChunkBytes     = 32 << 10
-	controlWriteChunkDuration  = time.Second
-	clipboardPasteInjectGrace  = 200 * time.Millisecond
 )
 
 type videoSizeLimits struct {
@@ -88,6 +83,7 @@ type previewSession struct {
 	everConnected     atomic.Bool
 	lastKeyframeAt    atomic.Int64
 	clipboardSequence atomic.Uint64
+	clipboardAck      chan uint64
 
 	timerMu         sync.Mutex
 	abandonTimer    *time.Timer
@@ -102,8 +98,9 @@ func newPreviewSession(gateway *Gateway, request usecase.PreviewSessionRequest, 
 		options: request.Options, advertisedIP: advertisedIP,
 		ctx: ctx, cancel: cancel,
 		frames: newVideoFrameQueue(limits.queueBytes), controls: newControlQueue(ctx.Done()),
-		videoLimits: limits,
-		streamReady: make(chan struct{}),
+		clipboardAck: make(chan uint64, clipboardAckCapacity),
+		videoLimits:  limits,
+		streamReady:  make(chan struct{}),
 	}
 	if setupErr := session.setupScrcpy(setupCtx); setupErr != nil {
 		session.close()
@@ -379,67 +376,4 @@ func (s *previewSession) monitorProcess(process *scrcpyProcess) {
 			"sessionId", s.id, "deviceId", s.deviceID, "output", process.message())
 	}
 	s.close()
-}
-
-func controlWriteTimeout(messageSize int) time.Duration {
-	if messageSize <= controlWriteChunkBytes {
-		return controlWriteTimeoutBase
-	}
-	timeout := controlWriteTimeoutBase + time.Duration(messageSize/controlWriteChunkBytes)*controlWriteChunkDuration
-	if timeout > controlWriteTimeoutMax {
-		return controlWriteTimeoutMax
-	}
-	return timeout
-}
-
-func (s *previewSession) pauseAfterClipboardPaste() bool {
-	timer := time.NewTimer(clipboardPasteInjectGrace)
-	defer timer.Stop()
-	select {
-	case <-s.ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
-}
-
-func (s *previewSession) writeControlLoop(conn net.Conn) {
-	if conn == nil {
-		return
-	}
-	for {
-		select {
-		case <-s.ctx.Done():
-			return
-		case message := <-s.controls.queue:
-			_ = conn.SetWriteDeadline(time.Now().Add(controlWriteTimeout(len(message))))
-			if _, err := conn.Write(message); err != nil {
-				if s.gateway.logger != nil && s.ctx.Err() == nil {
-					s.gateway.logger.Debug("preview control write failed", "sessionId", s.id, "error", err.Error())
-				}
-				s.close()
-				return
-			}
-			if len(message) > 9 && message[0] == controlMessageSetClipboard && message[9] != 0 {
-				if !s.pauseAfterClipboardPaste() {
-					return
-				}
-			}
-		}
-	}
-}
-
-func (s *previewSession) drainControlLoop(conn net.Conn) {
-	if conn == nil {
-		return
-	}
-	buffer := make([]byte, 1024)
-	for {
-		if _, err := conn.Read(buffer); err != nil {
-			if !s.closed.Load() {
-				s.close()
-			}
-			return
-		}
-	}
 }
