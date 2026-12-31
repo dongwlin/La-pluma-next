@@ -29,7 +29,7 @@ export default function AccessTokenCard() {
             <FieldLabel className="text-sm font-medium whitespace-nowrap text-foreground">会话</FieldLabel>
             <Button
               type="button"
-              variant="outline"
+              variant="destructive"
               size="sm"
               className="shrink-0"
               aria-label="退出登录"
