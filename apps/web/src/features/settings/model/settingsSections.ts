@@ -16,7 +16,7 @@ export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number]
 
 export const SETTINGS_SECTION_LABELS: Record<SettingsSectionId, string> = {
   connection: '连接',
-  'access-token': '访问令牌',
+  'access-token': '认证',
   resource: '资源',
   instance: '实例',
   notification: '通知',
