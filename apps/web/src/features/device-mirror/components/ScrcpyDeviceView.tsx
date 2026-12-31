@@ -146,6 +146,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
     && !webrtc.paused
   const keyboard = useScrcpyKeyboardInput({
     enabled: keyboardEnabled,
+    exitOnEscape: immersiveMode,
     sendKey: webrtc.sendKey,
     sendText: webrtc.sendText,
     sendClipboardPaste: webrtc.sendClipboardPaste,
@@ -449,7 +450,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
             spellCheck={false}
             tabIndex={-1}
             aria-label="设备键盘输入"
-            className="sr-only"
+            className="sr-only text-base"
             {...keyboard.textInputHandlers}
           />
           {webrtc.poster && <img src={webrtc.poster} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />}
@@ -582,7 +583,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
             spellCheck={false}
             tabIndex={-1}
             aria-label="设备键盘输入"
-            className="sr-only"
+            className="sr-only text-base"
             {...keyboard.textInputHandlers}
           />
           {!immersiveReady && immersivePoster && <img src={immersivePoster} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />}

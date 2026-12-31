@@ -6,12 +6,22 @@ import {
   type ChangeEvent,
   type CompositionEvent,
   type FocusEvent,
+  type FormEvent,
   type KeyboardEvent,
 } from 'react'
-import { isAsciiText, resolveKeyboardEvent } from '../model/keyboardInput'
+import {
+  ANDROID_KEYCODE,
+  isAsciiText,
+  MAX_CLIPBOARD_TEXT_BYTES,
+  MAX_INJECT_TEXT_BYTES,
+  resolveKeyboardEvent,
+  truncateUtf8Text,
+  utf8ByteLength,
+} from '../model/keyboardInput'
 
 interface Options {
   enabled: boolean
+  exitOnEscape?: boolean
   sendKey: (action: number, keycode: number, repeat?: number, meta?: number) => boolean
   sendText: (text: string) => boolean
   sendClipboardPaste: (text: string) => boolean
@@ -36,6 +46,7 @@ function isComposingNativeEvent(event: Event) {
 
 export function useScrcpyKeyboardInput({
   enabled,
+  exitOnEscape = false,
   sendKey,
   sendText,
   sendClipboardPaste,
@@ -58,7 +69,16 @@ export function useScrcpyKeyboardInput({
 
   const sendTextInput = useCallback((text: string) => {
     if (!text) return false
-    return isAsciiText(text) ? sendTextRef.current(text) : sendClipboardPasteRef.current(text)
+    if (isAsciiText(text) && utf8ByteLength(text) <= MAX_INJECT_TEXT_BYTES) {
+      return sendTextRef.current(text)
+    }
+    return sendClipboardPasteRef.current(truncateUtf8Text(text, MAX_CLIPBOARD_TEXT_BYTES))
+  }, [])
+
+  const tapKeycode = useCallback((keycode: number) => {
+    if (!sendKeyRef.current(0, keycode, 0, 0)) return false
+    sendKeyRef.current(1, keycode, 0, 0)
+    return true
   }, [])
 
   const releasePressedKeys = useCallback(() => {
@@ -120,7 +140,8 @@ export function useScrcpyKeyboardInput({
   const handleKeyDown = useCallback((event: KeyboardEvent<HTMLElement>) => {
     if (!enabled) return
     const native = event.nativeEvent
-    if (native.isComposing || composingRef.current || native.keyCode === 229) return
+    if (native.isComposing || composingRef.current) return
+    if (exitOnEscape && native.key === 'Escape') return
     const resolved = resolveKeyboardEvent({
       key: native.key,
       code: native.code,
@@ -131,6 +152,7 @@ export function useScrcpyKeyboardInput({
       altGraph: native.getModifierState('AltGraph'),
     })
     if (!resolved) return
+    if (native.keyCode === 229 && resolved.type === 'text') return
     event.preventDefault()
     if (resolved.type === 'text') {
       sendTextInput(resolved.text)
@@ -141,7 +163,7 @@ export function useScrcpyKeyboardInput({
     const repeat = previous ? Math.min(previous.repeat + 1, MAX_REPEAT) : 0
     if (!sendKeyRef.current(0, resolved.keycode, repeat, resolved.meta)) return
     pressedKeysRef.current.set(identity, { keycode: resolved.keycode, meta: resolved.meta, repeat })
-  }, [enabled, sendTextInput])
+  }, [enabled, exitOnEscape, sendTextInput])
 
   const handleKeyUp = useCallback((event: KeyboardEvent<HTMLElement>) => {
     if (!enabled) return
@@ -162,7 +184,6 @@ export function useScrcpyKeyboardInput({
     if (!enabled) return
     event.currentTarget.value = ''
     composingRef.current = false
-    suppressCompositionEndRef.current = false
     setTextInputActive(true)
   }, [enabled])
 
@@ -182,15 +203,32 @@ export function useScrcpyKeyboardInput({
   }, [enabled])
 
   const handleCompositionEnd = useCallback((event: CompositionEvent<HTMLInputElement>) => {
-    composingRef.current = false
-    const suppressed = suppressCompositionEndRef.current
-    suppressCompositionEndRef.current = false
     const input = event.currentTarget
+    const active = composingRef.current && !suppressCompositionEndRef.current
+    composingRef.current = false
+    suppressCompositionEndRef.current = false
     const text = input.value || event.data || ''
     input.value = ''
-    if (suppressed || !enabled) return
+    if (!active || !enabled || document.activeElement !== input) return
     sendTextInput(text)
   }, [enabled, sendTextInput])
+
+  const handleBeforeInput = useCallback((event: FormEvent<HTMLInputElement>) => {
+    if (!enabled || composingRef.current) return
+    const native = event.nativeEvent
+    const inputType = 'inputType' in native ? (native as InputEvent).inputType : ''
+    let keycode: number | null = null
+    if (inputType === 'deleteContentBackward' || inputType === 'deleteSoftLineBackward' || inputType === 'deleteWordBackward') {
+      keycode = ANDROID_KEYCODE.DEL
+    } else if (inputType === 'deleteContentForward' || inputType === 'deleteHardLineForward' || inputType === 'deleteWordForward') {
+      keycode = ANDROID_KEYCODE.FORWARD_DEL
+    } else if (inputType === 'insertLineBreak' || inputType === 'insertParagraph') {
+      keycode = ANDROID_KEYCODE.ENTER
+    }
+    if (keycode === null) return
+    event.preventDefault()
+    tapKeycode(keycode)
+  }, [enabled, tapKeycode])
 
   return {
     mainInputRef,
@@ -209,6 +247,7 @@ export function useScrcpyKeyboardInput({
       onBlur: handleBlur,
       onKeyDown: handleKeyDown,
       onKeyUp: handleKeyUp,
+      onBeforeInput: handleBeforeInput,
       onCompositionStart: handleCompositionStart,
       onCompositionEnd: handleCompositionEnd,
       onChange: handleTextInputChange,

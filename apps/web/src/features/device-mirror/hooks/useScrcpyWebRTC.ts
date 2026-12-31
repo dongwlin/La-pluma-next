@@ -437,7 +437,7 @@ export function useScrcpyWebRTC({
   const sendClipboardPaste = useCallback((text: string) => {
     if (!text) return false
     const channel = inputChannelRef.current
-    if (channel?.readyState !== 'open') return false
+    if (channel?.readyState !== 'open' || channel.bufferedAmount > INPUT_CHANNEL_BACKPRESSURE_BYTES) return false
     try {
       channel.send(JSON.stringify({ type: 'set_clipboard', paste: true, text }))
       return true

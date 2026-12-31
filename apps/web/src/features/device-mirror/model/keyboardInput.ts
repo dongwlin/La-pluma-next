@@ -12,10 +12,19 @@ export type KeyboardAction =
   | { type: 'keycode'; keycode: number; meta: number }
   | { type: 'text'; text: string }
 
+export const ANDROID_KEYCODE = {
+  DEL: 67,
+  ENTER: 66,
+  FORWARD_DEL: 112,
+} as const
+
+export const MAX_INJECT_TEXT_BYTES = 16 * 1024
+export const MAX_CLIPBOARD_TEXT_BYTES = 262130
+
 const SPECIAL_KEYCODES: Record<string, number> = {
-  Enter: 66,
-  Backspace: 67,
-  Delete: 112,
+  Enter: ANDROID_KEYCODE.ENTER,
+  Backspace: ANDROID_KEYCODE.DEL,
+  Delete: ANDROID_KEYCODE.FORWARD_DEL,
   Tab: 61,
   Escape: 111,
   ArrowUp: 19,
@@ -161,13 +170,15 @@ export function androidMetaState(event: Pick<KeyboardEventLike, 'altKey' | 'ctrl
 }
 
 export function resolveKeyboardEvent(event: KeyboardEventLike): KeyboardAction | null {
+  if (event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) return null
   const specialKeycode = SPECIAL_KEYCODES[event.key]
   if (specialKeycode !== undefined) {
     return { type: 'keycode', keycode: specialKeycode, meta: androidMetaState(event) }
   }
+  const altGraph = event.altGraph === true
   if (isPrintableAscii(event.key)) {
     const hasShortcutModifier = event.ctrlKey || event.altKey || event.metaKey
-    if (hasShortcutModifier && !event.altGraph) {
+    if (hasShortcutModifier && !altGraph) {
       const keycode = shortcutKeycode(event.key, event.code)
       if (keycode !== null) {
         return { type: 'keycode', keycode, meta: androidMetaState(event) }
@@ -175,15 +186,43 @@ export function resolveKeyboardEvent(event: KeyboardEventLike): KeyboardAction |
     }
     return { type: 'text', text: event.key }
   }
-  if (isSingleCharacter(event.key) && !event.ctrlKey && !event.altKey && !event.metaKey) {
+  if (isSingleCharacter(event.key) && (altGraph || (event.altKey && !event.ctrlKey && !event.metaKey))) {
     return { type: 'text', text: event.key }
   }
   return null
 }
 
+function utf8CharBytes(char: string) {
+  const code = char.codePointAt(0) ?? 0
+  if (code <= 0x7f) return 1
+  if (code <= 0x7ff) return 2
+  if (code <= 0xffff) return 3
+  return 4
+}
+
+export function utf8ByteLength(text: string) {
+  let bytes = 0
+  for (const char of text) bytes += utf8CharBytes(char)
+  return bytes
+}
+
+export function truncateUtf8Text(text: string, maxBytes: number) {
+  if (maxBytes <= 0) return ''
+  let bytes = 0
+  let end = 0
+  for (const char of text) {
+    const size = utf8CharBytes(char)
+    if (bytes + size > maxBytes) break
+    bytes += size
+    end += char.length
+  }
+  return end === text.length ? text : text.slice(0, end)
+}
+
 export function isAsciiText(text: string) {
   for (let index = 0; index < text.length; index += 1) {
-    if (text.charCodeAt(index) > 0x7f) return false
+    const code = text.charCodeAt(index)
+    if (code < 0x20 || code > 0x7e) return false
   }
   return true
 }
