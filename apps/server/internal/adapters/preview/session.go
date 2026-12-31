@@ -22,6 +22,11 @@ const (
 	disconnectCloseGrace       = 5 * time.Second
 	keyframeRequestMinInterval = 250 * time.Millisecond
 	sessionFailureCloseGrace   = 500 * time.Millisecond
+	controlWriteTimeoutBase    = 2 * time.Second
+	controlWriteTimeoutMax     = 10 * time.Second
+	controlWriteChunkBytes     = 32 << 10
+	controlWriteChunkDuration  = time.Second
+	clipboardPasteInjectGrace  = 200 * time.Millisecond
 )
 
 type videoSizeLimits struct {
@@ -376,6 +381,28 @@ func (s *previewSession) monitorProcess(process *scrcpyProcess) {
 	s.close()
 }
 
+func controlWriteTimeout(messageSize int) time.Duration {
+	if messageSize <= controlWriteChunkBytes {
+		return controlWriteTimeoutBase
+	}
+	timeout := controlWriteTimeoutBase + time.Duration(messageSize/controlWriteChunkBytes)*controlWriteChunkDuration
+	if timeout > controlWriteTimeoutMax {
+		return controlWriteTimeoutMax
+	}
+	return timeout
+}
+
+func (s *previewSession) pauseAfterClipboardPaste() bool {
+	timer := time.NewTimer(clipboardPasteInjectGrace)
+	defer timer.Stop()
+	select {
+	case <-s.ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
 func (s *previewSession) writeControlLoop(conn net.Conn) {
 	if conn == nil {
 		return
@@ -385,13 +412,18 @@ func (s *previewSession) writeControlLoop(conn net.Conn) {
 		case <-s.ctx.Done():
 			return
 		case message := <-s.controls.queue:
-			_ = conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
+			_ = conn.SetWriteDeadline(time.Now().Add(controlWriteTimeout(len(message))))
 			if _, err := conn.Write(message); err != nil {
 				if s.gateway.logger != nil && s.ctx.Err() == nil {
 					s.gateway.logger.Debug("preview control write failed", "sessionId", s.id, "error", err.Error())
 				}
 				s.close()
 				return
+			}
+			if len(message) > 9 && message[0] == controlMessageSetClipboard && message[9] != 0 {
+				if !s.pauseAfterClipboardPaste() {
+					return
+				}
 			}
 		}
 	}
