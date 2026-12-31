@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import { useEffect, type RefObject } from 'react'
 import type { useScrcpyKeyboardInput } from '../hooks/useScrcpyKeyboardInput'
 
 type TextInputHandlers = ReturnType<typeof useScrcpyKeyboardInput>['textInputHandlers']
@@ -7,9 +7,18 @@ interface DeviceKeyboardInputProps {
   inputRef: RefObject<HTMLInputElement | null>
   enabled: boolean
   handlers: TextInputHandlers
+  onBeforeInput: (event: InputEvent) => void
 }
 
-export function DeviceKeyboardInput({ inputRef, enabled, handlers }: DeviceKeyboardInputProps) {
+export function DeviceKeyboardInput({ inputRef, enabled, handlers, onBeforeInput }: DeviceKeyboardInputProps) {
+  useEffect(() => {
+    const input = inputRef.current
+    if (!input) return undefined
+    const listener = (event: Event) => onBeforeInput(event as InputEvent)
+    input.addEventListener('beforeinput', listener)
+    return () => input.removeEventListener('beforeinput', listener)
+  }, [inputRef, onBeforeInput])
+
   return (
     <input
       ref={inputRef}

@@ -424,6 +424,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
             inputRef={keyboard.mainInputRef}
             enabled={keyboardEnabled}
             handlers={keyboard.textInputHandlers}
+            onBeforeInput={keyboard.handleNativeBeforeInput}
           />
           {webrtc.poster && <img src={webrtc.poster} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />}
           {snapshot.image && <img src={snapshot.image} alt="模拟器画面快照" className="pointer-events-none absolute inset-0 h-full w-full object-contain" />}
@@ -553,6 +554,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
             inputRef={keyboard.immersiveInputRef}
             enabled={keyboardEnabled}
             handlers={keyboard.textInputHandlers}
+            onBeforeInput={keyboard.handleNativeBeforeInput}
           />
           {!immersiveReady && immersivePoster && <img src={immersivePoster} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />}
           {!webrtc.inputReady && (

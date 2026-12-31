@@ -6,7 +6,6 @@ import {
   type ChangeEvent,
   type CompositionEvent,
   type FocusEvent,
-  type FormEvent,
   type KeyboardEvent,
 } from 'react'
 import { notify, PREVIEW_INPUT_NOTICE_ID } from '@/shared/notifications'
@@ -244,10 +243,9 @@ export function useScrcpyKeyboardInput({
     sendTextInput(text)
   }, [enabled, sendTextInput])
 
-  const handleBeforeInput = useCallback((event: FormEvent<HTMLInputElement>) => {
+  const handleNativeBeforeInput = useCallback((event: InputEvent) => {
     if (!enabled || composingRef.current) return
-    const native = event.nativeEvent
-    const inputType = 'inputType' in native ? (native as InputEvent).inputType : ''
+    const inputType = event.inputType
     let keycode: number | null = null
     if (inputType === 'deleteContentBackward' || inputType === 'deleteSoftLineBackward' || inputType === 'deleteWordBackward') {
       keycode = ANDROID_KEYCODE.DEL
@@ -267,6 +265,7 @@ export function useScrcpyKeyboardInput({
     textInputActive,
     openTextInput,
     closeTextInput,
+    handleNativeBeforeInput,
     resetKeyboardState,
     keyboardHandlers: {
       onKeyDown: handleKeyDown,
@@ -278,7 +277,6 @@ export function useScrcpyKeyboardInput({
       onBlur: handleBlur,
       onKeyDown: handleKeyDown,
       onKeyUp: handleKeyUp,
-      onBeforeInput: handleBeforeInput,
       onCompositionStart: handleCompositionStart,
       onCompositionEnd: handleCompositionEnd,
       onChange: handleTextInputChange,
