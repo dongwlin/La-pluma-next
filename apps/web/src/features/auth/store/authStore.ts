@@ -16,6 +16,10 @@ import { probeConfigUi } from '../api'
 export type AuthStatus = 'resolving' | 'local' | 'gate' | 'authenticated'
 export type AuthGateReason = 'invalid' | 'connection'
 
+export type ReplaceAccessTokenResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly message: string }
+
 export interface AuthState {
   readonly status: AuthStatus
   readonly gateReason: AuthGateReason | null
@@ -245,4 +249,31 @@ export function useAuthTokenMode(): boolean {
 
 export function clearAccessToken(): void {
   useAuthStore.getState().clearAccessToken()
+}
+
+export async function replaceAccessToken(rawToken: string): Promise<ReplaceAccessTokenResult> {
+  const normalized = normalizeToken(rawToken)
+  if (!normalized) return { ok: false, message: '请输入访问令牌' }
+  const current = useAuthStore.getState()
+  if (current.status !== 'authenticated') {
+    return { ok: false, message: '当前未处于已认证状态' }
+  }
+
+  const result = await probeConfigUi({ token: normalized })
+  if (result.kind === 'ok') {
+    const latest = useAuthStore.getState()
+    if (latest.status === 'authenticated') {
+      setAuthToken(normalized)
+      return { ok: true }
+    }
+    if (latest.status === 'gate') {
+      completeAuthentication(normalized)
+      return { ok: true }
+    }
+    return { ok: false, message: '当前未处于已认证状态' }
+  }
+  if (result.kind === 'unavailable') {
+    return { ok: false, message: result.message }
+  }
+  return { ok: false, message: '访问令牌无效，请重新输入' }
 }
