@@ -51,6 +51,7 @@ func (s *previewSession) startWebRTC(offerSDP string, ctx context.Context) (stri
 	}
 	setting := webrtc.SettingEngine{}
 	setting.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
+	setting.SetSCTPMaxMessageSize(maxInputMessageBytes)
 	setting.SetICEUDPMux(s.gateway.udpMux)
 	setting.SetICEMulticastDNSMode(ice.MulticastDNSModeQueryOnly)
 	setting.SetIncludeLoopbackCandidate(s.advertisedIP.IsLoopback())

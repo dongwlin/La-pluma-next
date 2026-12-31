@@ -15,7 +15,9 @@ const (
 	controlMessageSetClipboard         = 9
 	controlMessageResetVideo           = 17
 	injectTextMaxBytes                 = 300
+	maxInjectTextInputBytes            = 16 << 10
 	clipboardTextMaxBytes              = 262130
+	maxInputMessageBytes               = 2 << 20
 	frameQueueMaxFrames                = 4
 	minVideoPacketBytes                = 4 << 20
 	maxVideoPacketLimit                = 32 << 20
@@ -227,12 +229,17 @@ func utf8PrefixLength(text string, limit int) int {
 	return end
 }
 
-func buildInjectTextMessage(text string) []byte {
-	if text == "" || !utf8.ValidString(text) {
-		return nil
+func isASCIIString(text string) bool {
+	for index := 0; index < len(text); index++ {
+		if text[index] > 0x7f {
+			return false
+		}
 	}
-	text = text[:utf8PrefixLength(text, injectTextMaxBytes)]
-	if text == "" {
+	return true
+}
+
+func buildInjectTextMessage(text string) []byte {
+	if text == "" || len(text) > injectTextMaxBytes || !utf8.ValidString(text) || !isASCIIString(text) {
 		return nil
 	}
 	buffer := make([]byte, 5+len(text))
@@ -240,26 +247,6 @@ func buildInjectTextMessage(text string) []byte {
 	binary.BigEndian.PutUint32(buffer[1:5], uint32(len(text)))
 	copy(buffer[5:], text)
 	return buffer
-}
-
-func buildInjectTextMessages(text string) [][]byte {
-	if text == "" || !utf8.ValidString(text) {
-		return nil
-	}
-	messages := make([][]byte, 0, (len(text)+injectTextMaxBytes-1)/injectTextMaxBytes)
-	for len(text) > 0 {
-		end := utf8PrefixLength(text, injectTextMaxBytes)
-		if end == 0 {
-			break
-		}
-		message := buildInjectTextMessage(text[:end])
-		if message == nil {
-			break
-		}
-		messages = append(messages, message)
-		text = text[end:]
-	}
-	return messages
 }
 
 func buildClipboardMessage(sequence uint64, paste bool, text string) []byte {
@@ -306,6 +293,9 @@ func buildTouchMessage(action int, x, y int, width, height uint16, pointerID uin
 }
 
 func (s *previewSession) handleInputMessage(data []byte) {
+	if len(data) == 0 || len(data) > maxInputMessageBytes {
+		return
+	}
 	var envelope struct {
 		Type string `json:"type"`
 	}
@@ -392,10 +382,19 @@ func (s *previewSession) handleTextInput(data []byte) {
 	if json.Unmarshal(data, &message) != nil || message.Text == "" {
 		return
 	}
-	for _, control := range buildInjectTextMessages(message.Text) {
-		if !s.controls.enqueue(control, false) {
+	if len(message.Text) > maxInjectTextInputBytes || !isASCIIString(message.Text) {
+		return
+	}
+	for text := message.Text; len(text) > 0; {
+		end := len(text)
+		if end > injectTextMaxBytes {
+			end = injectTextMaxBytes
+		}
+		control := buildInjectTextMessage(text[:end])
+		if control == nil || !s.controls.enqueue(control, false) {
 			return
 		}
+		text = text[end:]
 	}
 }
 
