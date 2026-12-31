@@ -65,46 +65,47 @@ function DeviceNavigationButtons({
 function DeviceKeyboardButton({
   enabled,
   active,
+  disabledReason,
   immersive = false,
   onOpen,
   onClose,
 }: {
   enabled: boolean
   active: boolean
+  disabledReason: string
   immersive?: boolean
   onOpen: () => void
   onClose: () => void
 }) {
   const activeBeforePointerRef = useRef(false)
+  const tooltip = !enabled ? disabledReason || '键盘输入' : active ? '收起键盘' : '键盘输入'
   return (
     <Tooltip>
-      <TooltipTrigger
-        render={(
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            disabled={!enabled}
-            aria-label={active ? '收起键盘' : '键盘输入'}
-            aria-pressed={active}
-            onPointerDown={() => {
-              activeBeforePointerRef.current = active
-            }}
-            onClick={(event) => {
-              const shouldClose = event.detail === 0 ? active : activeBeforePointerRef.current
-              activeBeforePointerRef.current = false
-              if (shouldClose) onClose()
-              else onOpen()
-            }}
-            className={immersive
-              ? 'size-11 rounded-full border border-white/30 bg-black/50 text-white hover:bg-black/70 aria-pressed:bg-white/20'
-              : 'size-11 rounded-full text-muted-foreground hover:text-primary aria-pressed:bg-muted aria-pressed:text-primary'}
-          >
-            <Keyboard aria-hidden="true" strokeWidth={1.8} />
-          </Button>
-        )}
-      />
-      <TooltipContent>{active ? '收起键盘' : '键盘输入'}</TooltipContent>
+      <TooltipTrigger render={<span className="inline-flex" />}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          disabled={!enabled}
+          aria-label="键盘输入"
+          aria-pressed={active}
+          onPointerDown={() => {
+            activeBeforePointerRef.current = active
+          }}
+          onClick={(event) => {
+            const shouldClose = event.detail === 0 ? active : activeBeforePointerRef.current
+            activeBeforePointerRef.current = false
+            if (shouldClose) onClose()
+            else onOpen()
+          }}
+          className={immersive
+            ? 'size-11 rounded-full border border-white/30 bg-black/50 text-white hover:bg-black/70 aria-pressed:bg-white/20'
+            : 'size-11 rounded-full text-muted-foreground hover:text-primary aria-pressed:bg-muted aria-pressed:text-primary'}
+        >
+          <Keyboard aria-hidden="true" strokeWidth={1.8} />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{tooltip}</TooltipContent>
     </Tooltip>
   )
 }
@@ -144,6 +145,17 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
     && webrtc.status === 'connected'
     && webrtc.inputReady
     && !webrtc.paused
+  const keyboardDisabledReason = !automationAvailable
+    ? automationUnavailableMessage
+    : webrtc.mode !== 'live'
+      ? '切换到实时预览后可用'
+      : webrtc.status !== 'connected'
+        ? '连接实时预览后可用'
+        : !webrtc.inputReady
+          ? '等待输入通道就绪'
+          : webrtc.paused
+            ? '页面隐藏时暂停输入'
+            : ''
   const keyboard = useScrcpyKeyboardInput({
     enabled: keyboardEnabled,
     exitOnEscape: immersiveMode,
@@ -215,7 +227,14 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
       if (automationAvailable && webrtc.inputReady) sendDeviceCommand('input keyevent 4')
       return
     }
-    if (keyboardEnabled) event.currentTarget.focus({ preventScroll: true })
+    if (keyboardEnabled) {
+      if (event.pointerType === 'mouse' && event.button === 0) {
+        event.preventDefault()
+        keyboard.openTextInput(event.currentTarget === immersiveVideoRef.current ? 'immersive' : 'main')
+      } else {
+        event.currentTarget.focus({ preventScroll: true })
+      }
+    }
     if (!automationAvailable || !webrtc.inputReady) return
     const pointer = { clientX: event.clientX, clientY: event.clientY, target: event.currentTarget }
     if (!webrtc.sendTouch(0, pointer.clientX, pointer.clientY, event.pointerId, pointer.target)) return
@@ -420,6 +439,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
           'scrcpy-video-frame status-border-beam relative flex aspect-video items-center justify-center overflow-hidden',
           previewBusy && 'is-active',
           status.hasFrame ? 'is-connected bg-black' : 'is-empty ring-1 ring-inset ring-border',
+          keyboard.textInputActive && 'ring-2 ring-primary ring-inset',
         )}
         aria-busy={previewBusy}
       >
@@ -449,6 +469,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
             autoCapitalize="off"
             spellCheck={false}
             tabIndex={-1}
+            disabled={!keyboardEnabled}
             aria-label="设备键盘输入"
             className="sr-only text-base"
             {...keyboard.textInputHandlers}
@@ -491,6 +512,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
           <DeviceKeyboardButton
             enabled={keyboardEnabled}
             active={keyboard.textInputActive}
+            disabledReason={keyboardDisabledReason}
             onOpen={() => keyboard.openTextInput('main')}
             onClose={keyboard.closeTextInput}
           />
@@ -555,7 +577,10 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
         }}
       >
         <DialogTitle className="sr-only">模拟器沉浸预览</DialogTitle>
-        <div className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center self-stretch">
+        <div className={cn(
+          'relative flex min-h-0 min-w-0 flex-1 items-center justify-center self-stretch',
+          keyboard.textInputActive && 'ring-2 ring-primary/80 ring-inset',
+        )}>
           <video
             ref={attachImmersiveVideo}
             autoPlay
@@ -582,6 +607,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
             autoCapitalize="off"
             spellCheck={false}
             tabIndex={-1}
+            disabled={!keyboardEnabled}
             aria-label="设备键盘输入"
             className="sr-only text-base"
             {...keyboard.textInputHandlers}
@@ -604,6 +630,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
           <DeviceKeyboardButton
             enabled={keyboardEnabled}
             active={keyboard.textInputActive}
+            disabledReason={keyboardDisabledReason}
             immersive
             onOpen={() => keyboard.openTextInput('immersive')}
             onClose={keyboard.closeTextInput}

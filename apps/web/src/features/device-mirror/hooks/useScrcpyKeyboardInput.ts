@@ -9,6 +9,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react'
+import { notify, PREVIEW_INPUT_NOTICE_ID } from '@/shared/notifications'
 import {
   ANDROID_KEYCODE,
   isAsciiText,
@@ -34,6 +35,10 @@ interface PressedKey {
 }
 
 const MAX_REPEAT = 0xffffffff
+
+function notifyInputFailure() {
+  notify('键盘文本发送失败，请稍后重试', 'warning', { id: PREVIEW_INPUT_NOTICE_ID })
+}
 
 function keyIdentity(key: string, code: string) {
   if (code) return code
@@ -70,13 +75,27 @@ export function useScrcpyKeyboardInput({
   const sendTextInput = useCallback((text: string) => {
     if (!text) return false
     if (isAsciiText(text) && utf8ByteLength(text) <= MAX_INJECT_TEXT_BYTES) {
-      return sendTextRef.current(text)
+      if (sendTextRef.current(text)) return true
+      notifyInputFailure()
+      return false
     }
-    return sendClipboardPasteRef.current(truncateUtf8Text(text, MAX_CLIPBOARD_TEXT_BYTES))
+    const truncated = utf8ByteLength(text) > MAX_CLIPBOARD_TEXT_BYTES
+    const limited = truncateUtf8Text(text, MAX_CLIPBOARD_TEXT_BYTES)
+    if (!sendClipboardPasteRef.current(limited)) {
+      notifyInputFailure()
+      return false
+    }
+    if (truncated) {
+      notify('文本超过粘贴上限，已截断后发送', 'warning', { id: PREVIEW_INPUT_NOTICE_ID })
+    }
+    return true
   }, [])
 
   const tapKeycode = useCallback((keycode: number) => {
-    if (!sendKeyRef.current(0, keycode, 0, 0)) return false
+    if (!sendKeyRef.current(0, keycode, 0, 0)) {
+      notifyInputFailure()
+      return false
+    }
     sendKeyRef.current(1, keycode, 0, 0)
     return true
   }, [])
@@ -142,6 +161,9 @@ export function useScrcpyKeyboardInput({
     const native = event.nativeEvent
     if (native.isComposing || composingRef.current) return
     if (exitOnEscape && native.key === 'Escape') return
+    if (event.currentTarget.tagName === 'INPUT' && (native.ctrlKey || native.metaKey) && !native.altKey && native.key.toLowerCase() === 'v') {
+      return
+    }
     const resolved = resolveKeyboardEvent({
       key: native.key,
       code: native.code,
