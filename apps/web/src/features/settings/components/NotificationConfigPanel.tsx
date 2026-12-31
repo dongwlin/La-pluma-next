@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { LoaderCircle, Send } from 'lucide-react'
 import { cn } from 'cn'
 import type { ApiResponse } from '@/shared/api'
-import { InlineAlert, Loading } from '@/shared/components'
+import { Loading } from '@/shared/components'
 import { Button } from '@/shared/ui/button'
 import { Switch } from '@/shared/ui/switch'
 import {
@@ -42,6 +42,7 @@ interface ChannelHeadingProps {
   readonly enabled: boolean
   readonly disabled: boolean
   readonly onToggle: (enabled: boolean) => void
+  readonly action?: ReactNode
 }
 
 function ChannelHeading({
@@ -51,19 +52,23 @@ function ChannelHeading({
   enabled,
   disabled,
   onToggle,
+  action,
 }: ChannelHeadingProps) {
   return (
-    <div className="flex min-h-11 items-center justify-between gap-3.5">
+    <div className="flex min-h-11 flex-wrap items-center justify-between gap-3.5">
       <div className="min-w-0">
         <h3 id={`${id}-heading`} className="text-sm leading-snug font-medium text-foreground">{title}</h3>
       </div>
-      <Switch
-        id={id}
-        aria-label={switchLabel}
-        checked={enabled}
-        onCheckedChange={onToggle}
-        disabled={disabled}
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        {action}
+        <Switch
+          id={id}
+          aria-label={switchLabel}
+          checked={enabled}
+          onCheckedChange={onToggle}
+          disabled={disabled}
+        />
+      </div>
     </div>
   )
 }
@@ -211,6 +216,21 @@ export default function NotificationConfigPanel() {
               enabled={feishu.enabled}
               disabled={!config.enabled}
               onToggle={(enabled) => updateFeishu({ enabled }, true)}
+              action={feishu.enabled && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="shrink-0"
+                  onClick={() => void testNotification('feishu')}
+                  disabled={!config.enabled || testingChannel !== null || !feishuReady}
+                  aria-busy={testingChannel === 'feishu' || undefined}
+                >
+                  {testingChannel === 'feishu'
+                    ? <><LoaderCircle className="animate-spin" aria-hidden="true" />发送中</>
+                    : <><Send size={14} aria-hidden="true" />发送测试消息</>}
+                </Button>
+              )}
             />
             {feishu.enabled && (
               <>
@@ -259,23 +279,6 @@ export default function NotificationConfigPanel() {
                 />
               </>
             )}
-            {config.enabled && feishu.enabled && !feishuReady && (
-              <InlineAlert tone="warning" showIcon={false}>飞书凭据不完整，不会发送</InlineAlert>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                onClick={() => void testNotification('feishu')}
-                disabled={!config.enabled || testingChannel !== null || !feishuReady}
-                aria-busy={testingChannel === 'feishu' || undefined}
-              >
-                {testingChannel === 'feishu'
-                  ? <><LoaderCircle className="animate-spin" aria-hidden="true" />发送中</>
-                  : <><Send size={14} aria-hidden="true" />发送测试消息</>}
-              </Button>
-            </div>
           </section>
 
           <div className="border-t border-border" aria-hidden="true" />
@@ -291,6 +294,21 @@ export default function NotificationConfigPanel() {
               enabled={telegram.enabled}
               disabled={!config.enabled}
               onToggle={(enabled) => updateTelegram({ enabled }, true)}
+              action={telegram.enabled && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="shrink-0"
+                  onClick={() => void testNotification('telegram')}
+                  disabled={!config.enabled || testingChannel !== null || !telegramReady}
+                  aria-busy={testingChannel === 'telegram' || undefined}
+                >
+                  {testingChannel === 'telegram'
+                    ? <><LoaderCircle className="animate-spin" aria-hidden="true" />发送中</>
+                    : <><Send size={14} aria-hidden="true" />发送测试消息</>}
+                </Button>
+              )}
             />
             {telegram.enabled && (
               <>
@@ -312,23 +330,6 @@ export default function NotificationConfigPanel() {
                 />
               </>
             )}
-            {config.enabled && telegram.enabled && !telegramReady && (
-              <InlineAlert tone="warning" showIcon={false}>Telegram 凭据不完整，不会发送</InlineAlert>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                onClick={() => void testNotification('telegram')}
-                disabled={!config.enabled || testingChannel !== null || !telegramReady}
-                aria-busy={testingChannel === 'telegram' || undefined}
-              >
-                {testingChannel === 'telegram'
-                  ? <><LoaderCircle className="animate-spin" aria-hidden="true" />发送中</>
-                  : <><Send size={14} aria-hidden="true" />发送测试消息</>}
-              </Button>
-            </div>
           </section>
         </>
       )}
