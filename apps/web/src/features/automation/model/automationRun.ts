@@ -262,6 +262,9 @@ export function readAutomationFlowProgress(
     && schedule.runId === run.runId
     ? schedule
     : null
+  const scheduleTaskResults = matchedSchedule
+    ? readScheduleTaskResults(matchedSchedule.taskResults)
+    : []
 
   return {
     currentStep: matchedSchedule?.currentStep ?? progress.currentStep ?? null,
@@ -270,8 +273,8 @@ export function readAutomationFlowProgress(
     currentTask: nonEmptyString(matchedSchedule?.currentTask)
       ?? nonEmptyString(progress.currentTask),
     totalSteps: progress.totalSteps ?? matchedSchedule?.totalSteps ?? null,
-    taskResults: matchedSchedule
-      ? readScheduleTaskResults(matchedSchedule.taskResults)
+    taskResults: scheduleTaskResults.length > 0
+      ? scheduleTaskResults
       : readScheduleTaskResults(progress.taskResults),
     message: progress.message
       || (matchedSchedule ? matchedSchedule.message ?? null : null),
