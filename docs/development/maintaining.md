@@ -11,13 +11,13 @@ La Pluma Next 是 [mps233/La-pluma](https://github.com/mps233/La-pluma) 的社�
 
 ## 发布流程
 
-1. 在主题分支提升根目录 `package.json` 版本，通过 Pull Request 合入 `main`。子包不参与发布，保持 `0.0.0`。先只改版本、不建 tag，避免 squash 合并后 tag 指向未进入 main 的旧提交：
+1. 在主题分支提前写好根目录 `RELEASE_NOTE.md`，覆盖更新为本次版本面向用户的发布说明（该文件后续长期保留，每次发版前改写并提交）；同时提升根目录 `package.json` 版本，通过 Pull Request 一起合入 `main`。子包不参与发布，保持 `0.0.0`。先只改版本与发布说明、不建 tag，避免 squash 合并后 tag 指向未进入 main 的旧提交：
 
    ```bash
    pnpm version patch --no-git-tag-version
    ```
 
-   也可显式指定版本（如 `pnpm version 0.1.0-rc.1 --no-git-tag-version`）。
+   也可显式指定版本（如 `pnpm version 0.1.0-rc.1 --no-git-tag-version`）。版本上线前还需确认 `RELEASE_NOTE.md` 已包含未验证项、不可回滚点与 RPO 等发布说明要求。
 
 2. 合并后更新本地 main，再为该提交创建并推送 annotated tag：
 
@@ -30,7 +30,7 @@ La Pluma Next 是 [mps233/La-pluma](https://github.com/mps233/La-pluma) 的社�
    ```
 
 3. CI 校验根版本及 main 归属，并行运行源码校验和原生双架构构建、启动检查。`verify` 汇总通过后发布多架构镜像。正式版更新完整版本、主次版本别名及 `latest`；预发布只产生完整版本标签。标签可覆盖，补发旧正式版本也会更新别名。
-4. 在 GitHub Releases 补充变更说明。
+4. 镜像合并成功后，CI 的 `release` 任务以 `RELEASE_NOTE.md` 为正文创建或更新 GitHub Release：正式 tag 直接发布，带预发布后缀的 tag 自动标记为 prerelease；`RELEASE_NOTE.md` 缺失或为空时回退到 GitHub 自动生成的 release notes。重复运行或覆盖 tag 会更新已有 Release，无需再手工在 GitHub Releases 补充说明。
 
 检查、权限、缓存与发布标签的规则见[工作流说明](../../.github/workflows/README.md)。main 推送不发布镜像，手动运行分支也只验证。
 

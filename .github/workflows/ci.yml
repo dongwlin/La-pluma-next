@@ -230,3 +230,42 @@ jobs:
           sources=()
           for digest in *; do sources+=("$image@sha256:$digest"); done
           docker buildx imagetools create "${args[@]}" "${sources[@]}"
+
+  release:
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Create or update the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          release_args=(--title "$RELEASE_TAG" --draft=false)
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            release_args+=(--prerelease=true --latest=false)
+          else
+            release_args+=(--prerelease=false --latest=true)
+          fi
+          if [[ -s RELEASE_NOTE.md ]] && grep -q '[^[:space:]]' RELEASE_NOTE.md; then
+            notes_args=(--notes-file RELEASE_NOTE.md)
+          else
+            echo "::warning::RELEASE_NOTE.md is missing or empty; falling back to generated release notes."
+            notes_args=(--generate-notes)
+          fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            if [[ "${notes_args[0]}" = "--generate-notes" ]]; then
+              gh api -X POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+                -f tag_name="$RELEASE_TAG" --jq .body > "${RUNNER_TEMP}/release-notes.md"
+              notes_args=(--notes-file "${RUNNER_TEMP}/release-notes.md")
+            fi
+            gh release edit "$RELEASE_TAG" "${release_args[@]}" "${notes_args[@]}"
+          else
+            gh release create "$RELEASE_TAG" --verify-tag "${release_args[@]}" "${notes_args[@]}"
+          fi

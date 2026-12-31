@@ -8,7 +8,7 @@
 | --- | --- |
 | PR、手动运行分支 | 源码、独立类型门禁、样式检查；并行构建及启动 amd64、arm64 镜像，不推送 |
 | main 推送 | 源码、独立类型门禁与样式检查，不构建镜像 |
-| `v*` tag | 源码校验与原生双架构构建并行；启动检查和 `verify` 通过后合并并发布镜像 |
+| `v*` tag | 源码校验与原生双架构构建并行；启动检查和 `verify` 通过后合并并发布镜像，镜像发布成功后创建或更新 GitHub Release |
 
 `push`（main）通过 `paths-ignore` 排除 `docs/**`、`screenshots/**`、`**.md` 和 `LICENSE`；仅这些文件变更时不触发工作流。PR、tag 推送和手动运行不受路径过滤影响。
 
@@ -18,7 +18,9 @@
 
 分支保护继续要求 **`verify`**。它要求各必需源码检查成功；PR/手动分支运行要求普通双架构构建成功，tag 要求发布双架构构建成功。任何必需任务失败、取消或意外跳过均阻止通过。PR 新提交取消旧运行；tag 发布不自动取消正在执行的同 tag 运行。
 
-`checks` 校验发布 tag 与根 `package.json` 版本一致、提交已进入 `origin/main`。版本提升和打 tag 的步骤见[维护说明](../../docs/development/maintaining.md#发布流程)。
+`checks` 校验发布 tag 与根 `package.json` 版本一致、提交已进入 `origin/main`。版本提升、`RELEASE_NOTE.md` 编写和打 tag 的步骤见[维护说明](../../docs/development/maintaining.md#发布流程)。
+
+tag 发布在 `publish` 成功后运行 `release` 任务：GitHub Release 正文取自根目录 `RELEASE_NOTE.md`，缺失或为空时回退为 GitHub 自动生成的 release notes；正式 tag 直接发布，带预发布后缀的 tag 标记为 prerelease。任务按 tag 更新已有 Release，不重复创建；`--verify-tag` 确保不会凭空创建 tag。
 
 ## 镜像标签
 
@@ -26,7 +28,7 @@
 
 发布使用 `docker buildx imagetools create` 合并两个已验证的平台 digest。遵循 Docker 的普通可变标签语义，重跑会重新构建并更新对应标签；补发旧正式版本也会更新 `latest` 等别名。需要固定具体内容时使用 digest。
 
-默认仅有 `contents: read`，只有 `release-build` 和 `publish` 申请 `packages: write`，使用内置 `GITHUB_TOKEN`，无需额外 secret。
+默认仅有 `contents: read`，`release-build` 和 `publish` 申请 `packages: write`，`release` 申请 `contents: write` 用于创建或更新 GitHub Release；均使用内置 `GITHUB_TOKEN`，无需额外 secret。
 
 ## 容器与缓存
 
