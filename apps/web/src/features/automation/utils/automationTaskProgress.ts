@@ -64,8 +64,7 @@ export function resolveExecutionStep(
   progress: { currentStep: number | null; currentTaskId: string | null },
 ): number {
   if (progress.currentTaskId) {
-    const matched = flow.findIndex(task => task.id === progress.currentTaskId)
-    if (matched >= 0) return matched
+    return flow.findIndex(task => task.id === progress.currentTaskId)
   }
   const enabledTask = flow.filter(task => task.enabled)[progress.currentStep ?? -1]
   return enabledTask ? flow.findIndex(task => task.id === enabledTask.id) : -1

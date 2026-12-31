@@ -149,6 +149,10 @@ function isTaskExecutionState(value: unknown): value is TaskExecutionState {
   return typeof value === 'string' && TASK_EXECUTION_STATES.has(value)
 }
 
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value : null
+}
+
 function readScheduleTaskResults(value: unknown): TaskExecutionResult[] {
   if (!Array.isArray(value)) return []
   return value.flatMap(entry => {
@@ -260,12 +264,12 @@ export function readAutomationFlowProgress(
     : null
 
   return {
-    currentStep: matchedSchedule ? matchedSchedule.currentStep ?? null : progress.currentStep ?? null,
-    currentTaskId: matchedSchedule && typeof matchedSchedule.currentTaskId === 'string'
-      ? matchedSchedule.currentTaskId
-      : null,
-    currentTask: (matchedSchedule ? matchedSchedule.currentTask : progress.currentTask) ?? null,
-    totalSteps: progress.totalSteps ?? (matchedSchedule ? matchedSchedule.totalSteps ?? null : null),
+    currentStep: matchedSchedule?.currentStep ?? progress.currentStep ?? null,
+    currentTaskId: nonEmptyString(matchedSchedule?.currentTaskId)
+      ?? nonEmptyString(progress.currentTaskId),
+    currentTask: nonEmptyString(matchedSchedule?.currentTask)
+      ?? nonEmptyString(progress.currentTask),
+    totalSteps: progress.totalSteps ?? matchedSchedule?.totalSteps ?? null,
     taskResults: matchedSchedule
       ? readScheduleTaskResults(matchedSchedule.taskResults)
       : readScheduleTaskResults(progress.taskResults),

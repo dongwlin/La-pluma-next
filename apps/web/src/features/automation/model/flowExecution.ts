@@ -69,6 +69,25 @@ export function selectFlowCurrentStep(
   return isRunning && progress ? resolveExecutionStep(tasks, progress) : -1
 }
 
+const TASK_EXECUTION_STATE_PRIORITY: readonly TaskExecutionState[] = [
+  'failed',
+  'running',
+  'stopped',
+  'pending',
+  'success',
+  'skipped',
+]
+
+function aggregateTaskExecutionState(
+  results: readonly TaskExecutionResult[],
+  isRunning: boolean,
+): TaskExecutionState {
+  const states = new Set(results.map(result => (
+    result.status === 'running' && !isRunning ? 'stopped' : result.status
+  )))
+  return TASK_EXECUTION_STATE_PRIORITY.find(state => states.has(state)) ?? 'skipped'
+}
+
 /**
  * 计算单项展示状态。优先采用服务端逐项结果；没有结果时才按当前步骤推断，
  * 避免在流程步间延迟期间提前把任务标成完成。
@@ -79,8 +98,8 @@ export function resolveFlowTaskExecutionState(
   view: FlowTaskExecutionView,
 ): FlowTaskExecutionState {
   if (!task.enabled) return 'idle'
-  const result = view.taskResults.find(entry => entry.taskId === task.id)
-  if (result) return result.status === 'running' && !view.isRunning ? 'stopped' : result.status
+  const matchedResults = view.taskResults.filter(entry => entry.taskId === task.id)
+  if (matchedResults.length > 0) return aggregateTaskExecutionState(matchedResults, view.isRunning)
   if (!view.isRunning) return 'idle'
   return view.currentStep === index ? 'running' : view.currentStep > index ? 'success' : 'pending'
 }
