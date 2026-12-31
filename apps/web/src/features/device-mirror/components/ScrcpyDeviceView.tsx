@@ -31,13 +31,11 @@ function DeviceNavigationButtons({
   connected,
   automationAvailable,
   automationUnavailableMessage,
-  immersive = false,
   onCommand,
 }: {
   connected: boolean
   automationAvailable: boolean
   automationUnavailableMessage: string
-  immersive?: boolean
   onCommand: (command: string) => void
 }) {
   return deviceNavigationActions.map(({ label, command, Icon }) => (
@@ -51,9 +49,7 @@ function DeviceNavigationButtons({
             onClick={() => onCommand(command)}
             disabled={!connected || !automationAvailable}
             aria-label={label}
-            className={immersive
-              ? 'size-11 rounded-full border border-white/30 bg-black/50 text-white hover:bg-black/70'
-              : 'size-11 rounded-full text-muted-foreground hover:text-primary'}
+            className="size-11 rounded-full text-muted-foreground hover:text-primary"
           >
             <Icon aria-hidden="true" strokeWidth={1.8} />
           </Button>
@@ -563,19 +559,17 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
             </div>
           )}
         </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 landscape:flex-col" role="toolbar" aria-label="沉浸预览控制">
+        <div className="flex shrink-0 flex-wrap items-center justify-center gap-1 rounded-xl border border-border bg-card p-1.5 text-card-foreground landscape:flex-col" role="toolbar" aria-label="沉浸预览控制">
           <DeviceNavigationButtons
             connected={webrtc.status === 'connected'}
             automationAvailable={automationAvailable}
             automationUnavailableMessage={automationUnavailableMessage}
-            immersive
             onCommand={sendDeviceCommand}
           />
           <DeviceKeyboardButton
             enabled={keyboardEnabled}
             active={keyboard.textInputActive}
             disabledReason={keyboardDisabledReason}
-            immersive
             onOpen={() => keyboard.openTextInput('immersive')}
             onClose={keyboard.closeTextInput}
           />
@@ -588,7 +582,7 @@ export default function ScrcpyDeviceView({ infrastructure }: ScrcpyDeviceViewPro
                   size="icon"
                   onClick={exitImmersive}
                   aria-label="退出全屏"
-                  className="size-11 rounded-full border border-white/30 bg-black/50 text-white hover:bg-black/70"
+                  className="size-11 rounded-full text-muted-foreground hover:text-primary"
                 >
                   <Minimize2 aria-hidden="true" strokeWidth={1.8} />
                 </Button>

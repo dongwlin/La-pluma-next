@@ -7,7 +7,6 @@ interface DeviceKeyboardButtonProps {
   enabled: boolean
   active: boolean
   disabledReason: string
-  immersive?: boolean
   onOpen: () => void
   onClose: () => void
 }
@@ -16,7 +15,6 @@ export function DeviceKeyboardButton({
   enabled,
   active,
   disabledReason,
-  immersive = false,
   onOpen,
   onClose,
 }: DeviceKeyboardButtonProps) {
@@ -41,9 +39,7 @@ export function DeviceKeyboardButton({
             if (shouldClose) onClose()
             else onOpen()
           }}
-          className={immersive
-            ? 'size-11 rounded-full border border-white/30 bg-black/50 text-white hover:bg-black/70 aria-pressed:bg-white/20'
-            : 'size-11 rounded-full text-muted-foreground hover:text-primary aria-pressed:bg-muted aria-pressed:text-primary'}
+          className="size-11 rounded-full text-muted-foreground hover:text-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
         >
           <Keyboard aria-hidden="true" strokeWidth={1.8} />
         </Button>

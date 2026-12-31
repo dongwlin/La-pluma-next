@@ -58,6 +58,7 @@ export function useScrcpyKeyboardInput({
   const mainInputRef = useRef<HTMLInputElement | null>(null)
   const immersiveInputRef = useRef<HTMLInputElement | null>(null)
   const pressedKeysRef = useRef(new Map<string, PressedKey>())
+  const pendingReleasesRef = useRef(new Map<string, { keycode: number; meta: number }>())
   const composingRef = useRef(false)
   const suppressCompositionEndRef = useRef(false)
   const [textInputActive, setTextInputActive] = useState(false)
@@ -90,24 +91,43 @@ export function useScrcpyKeyboardInput({
     return true
   }, [])
 
+  const sendKeyRelease = useCallback((keycode: number, meta: number) => {
+    const id = `${keycode}:${meta}`
+    if (sendKeyRef.current(1, keycode, 0, meta)) {
+      pendingReleasesRef.current.delete(id)
+      return true
+    }
+    pendingReleasesRef.current.set(id, { keycode, meta })
+    return false
+  }, [])
+
+  const flushPendingReleases = useCallback(() => {
+    const pending = pendingReleasesRef.current
+    for (const [id, entry] of pending) {
+      if (sendKeyRef.current(1, entry.keycode, 0, entry.meta)) pending.delete(id)
+    }
+  }, [])
+
   const tapKeycode = useCallback((keycode: number) => {
     if (!sendKeyRef.current(0, keycode, 0, 0)) {
       notifyInputFailure()
       return false
     }
-    sendKeyRef.current(1, keycode, 0, 0)
+    sendKeyRelease(keycode, 0)
     return true
-  }, [])
+  }, [sendKeyRelease])
 
   const releasePressedKeys = useCallback(() => {
     const pressed = pressedKeysRef.current
-    if (pressed.size === 0) return
-    const entries = Array.from(pressed.values())
-    pressed.clear()
-    entries.forEach(({ keycode, meta }) => {
-      sendKeyRef.current(1, keycode, 0, meta)
-    })
-  }, [])
+    if (pressed.size > 0) {
+      const entries = Array.from(pressed.values())
+      pressed.clear()
+      entries.forEach(({ keycode, meta }) => {
+        sendKeyRelease(keycode, meta)
+      })
+    }
+    flushPendingReleases()
+  }, [flushPendingReleases, sendKeyRelease])
 
   const clearTextInputs = useCallback(() => {
     composingRef.current = false
@@ -129,6 +149,12 @@ export function useScrcpyKeyboardInput({
   useEffect(() => {
     if (!enabled) resetKeyboardState({ blur: true })
   }, [enabled, resetKeyboardState])
+
+  useEffect(() => {
+    if (!enabled) return undefined
+    const timer = window.setInterval(flushPendingReleases, 300)
+    return () => window.clearInterval(timer)
+  }, [enabled, flushPendingReleases])
 
   useEffect(() => {
     const handleWindowBlur = () => resetKeyboardState({ blur: true })
@@ -192,6 +218,7 @@ export function useScrcpyKeyboardInput({
     const previous = pressedKeysRef.current.get(identity)
     const repeat = previous ? Math.min(previous.repeat + 1, MAX_REPEAT) : 0
     if (!sendKeyRef.current(0, resolved.keycode, repeat, resolved.meta)) return
+    pendingReleasesRef.current.delete(`${resolved.keycode}:${resolved.meta}`)
     pressedKeysRef.current.set(identity, { keycode: resolved.keycode, meta: resolved.meta, repeat })
   }, [enabled, exitOnEscape, sendTextInput])
 
@@ -202,9 +229,9 @@ export function useScrcpyKeyboardInput({
     const pressed = pressedKeysRef.current.get(identity)
     if (!pressed) return
     pressedKeysRef.current.delete(identity)
-    sendKeyRef.current(1, pressed.keycode, 0, pressed.meta)
+    sendKeyRelease(pressed.keycode, pressed.meta)
     event.preventDefault()
-  }, [enabled])
+  }, [enabled, sendKeyRelease])
 
   const handleBlur = useCallback((_event: FocusEvent<HTMLElement>) => {
     resetKeyboardState()
