@@ -74,7 +74,7 @@ type previewSession struct {
 	videoLimits videoSizeLimits
 
 	pc              *webrtc.PeerConnection
-	track           *webrtc.TrackLocalStaticSample
+	track           *videoTrack
 	sender          *webrtc.RTPSender
 	inputChannel    *webrtc.DataChannel
 	streamReady     chan struct{}

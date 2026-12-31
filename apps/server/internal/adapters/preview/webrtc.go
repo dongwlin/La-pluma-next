@@ -71,9 +71,7 @@ func (s *previewSession) startWebRTC(offerSDP string, ctx context.Context) (stri
 		}
 		return "", fault.Validation("/offer", "validation.invalid_argument", "WebRTC offer 无法解析")
 	}
-	track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{
-		MimeType: webrtc.MimeTypeH264, ClockRate: 90000,
-	}, "video", "la-pluma-preview")
+	track, err := newVideoTrack()
 	if err != nil {
 		return "", fault.Unavailable("preview.webrtc_unavailable", "实时预览协商失败", "无法创建视频轨道")
 	}

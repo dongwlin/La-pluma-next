@@ -6,9 +6,6 @@ import (
 	"io"
 	"net"
 	"time"
-
-	"github.com/pion/webrtc/v4"
-	"github.com/pion/webrtc/v4/pkg/media"
 )
 
 func (s *previewSession) readVideoLoop(conn net.Conn) error {
@@ -69,7 +66,7 @@ func (s *previewSession) readVideoLoop(conn net.Conn) error {
 	}
 }
 
-func (s *previewSession) writeTrackLoop(track *webrtc.TrackLocalStaticSample) {
+func (s *previewSession) writeTrackLoop(track *videoTrack) {
 	select {
 	case <-s.streamReady:
 	case <-s.ctx.Done():
@@ -79,25 +76,13 @@ func (s *previewSession) writeTrackLoop(track *webrtc.TrackLocalStaticSample) {
 		return
 	}
 	s.frames.prepareStream(s.requestKeyframe)
-	var lastWrite time.Time
 	for {
 		frame, ok := s.frames.pop(s.ctx.Done())
 		if !ok {
 			return
 		}
 		now := time.Now()
-		duration := time.Second / 30
-		if !lastWrite.IsZero() {
-			duration = now.Sub(lastWrite)
-			if duration < time.Millisecond {
-				duration = time.Millisecond
-			}
-			if duration > 30*time.Second {
-				duration = 30 * time.Second
-			}
-		}
-		lastWrite = now
-		if err := track.WriteSample(media.Sample{Data: frame.data, Duration: duration}); err != nil {
+		if err := track.writeFrame(frame.data, now); err != nil {
 			if !s.closed.Load() {
 				if s.gateway.logger != nil {
 					s.gateway.logger.Debug("preview track write failed", "sessionId", s.id, "error", err.Error())
