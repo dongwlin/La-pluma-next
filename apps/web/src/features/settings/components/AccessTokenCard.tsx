@@ -16,22 +16,22 @@ export default function AccessTokenCard() {
           <Badge variant="secondary">已启用</Badge>
         </div>
         <div className="flex min-h-11 flex-wrap items-center justify-between gap-3.5">
-          <span className="text-sm font-medium text-foreground">访问令牌</span>
+          <span className="text-sm font-medium whitespace-nowrap text-foreground">访问令牌</span>
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               size="sm"
-              className="min-h-11"
+              className="shrink-0"
               onClick={handleClear}
             >
               更换访问令牌
             </Button>
             <Button
               type="button"
-              variant="destructive"
+              variant="outline"
               size="sm"
-              className="min-h-11"
+              className="shrink-0"
               onClick={handleClear}
             >
               清除访问令牌

@@ -67,11 +67,6 @@ export default function AuthGate() {
             <h1 className="text-lg font-semibold text-foreground">
               {tokenMode ? '需要访问令牌' : '无法连接后端服务'}
             </h1>
-            {tokenMode && (
-              <p className="text-sm leading-5 text-muted-foreground">
-                此服务已启用访问令牌保护，请输入访问令牌以继续。
-              </p>
-            )}
             {invalid && (
               <InlineAlert tone="error" id={ERROR_ID}>
                 访问令牌无效，请重新输入。

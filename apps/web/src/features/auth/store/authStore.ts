@@ -14,7 +14,7 @@ import { getQueryClient } from '@/shared/query'
 import { probeConfigUi } from '../api'
 
 export type AuthStatus = 'resolving' | 'local' | 'gate' | 'authenticated'
-export type AuthGateReason = 'missing' | 'invalid' | 'connection'
+export type AuthGateReason = 'invalid' | 'connection'
 
 export interface AuthState {
   readonly status: AuthStatus
@@ -59,7 +59,7 @@ const completeAuthentication = (token: string): void => {
 }
 
 const enterGate = (
-  gateReason: AuthGateReason,
+  gateReason: AuthGateReason | null,
   options: {
     readonly tokenMode: boolean
     readonly connectionMessage?: string | null
@@ -105,7 +105,7 @@ const resolveStartup = async (): Promise<void> => {
 
   const storedToken = getAuthToken()
   if (!storedToken) {
-    enterGate('missing', { tokenMode: true })
+    enterGate(null, { tokenMode: true })
     return
   }
 
@@ -119,7 +119,7 @@ const resolveStartup = async (): Promise<void> => {
     enterGate('connection', { tokenMode: true, connectionMessage: verified.message })
     return
   }
-  enterGate(verified.reason === 'missing' ? 'missing' : 'invalid', { tokenMode: true })
+  enterGate(verified.reason === 'invalid' ? 'invalid' : null, { tokenMode: true })
 }
 
 const submitToken = async (rawToken: string): Promise<void> => {
@@ -127,7 +127,7 @@ const submitToken = async (rawToken: string): Promise<void> => {
   if (!normalized) {
     const current = useAuthStore.getState()
     if (current.status === 'gate' && current.tokenMode) {
-      enterGate('missing', { tokenMode: true })
+      enterGate(null, { tokenMode: true })
     }
     return
   }
@@ -152,7 +152,7 @@ const submitToken = async (rawToken: string): Promise<void> => {
     enterGate('connection', { tokenMode: true, connectionMessage: result.message })
     return
   }
-  enterGate(result.reason === 'missing' ? 'missing' : 'invalid', { tokenMode: true })
+  enterGate(result.reason === 'invalid' ? 'invalid' : null, { tokenMode: true })
 }
 
 const adoptSyncedToken = async (token: string): Promise<void> => {
@@ -174,7 +174,7 @@ const adoptSyncedToken = async (token: string): Promise<void> => {
     })
     return
   }
-  enterGate(result.reason === 'missing' ? 'missing' : 'invalid', {
+  enterGate(result.reason === 'invalid' ? 'invalid' : null, {
     tokenMode: current.tokenMode,
   })
 }
@@ -187,13 +187,13 @@ export const useAuthStore = create<AuthStore>((_set, get) => ({
   clearAccessToken: () => {
     operationSequence += 1
     clearAuthToken()
-    enterGate('missing', { tokenMode: true })
+    enterGate(null, { tokenMode: true })
   },
   handleUnauthorized: (reason) => {
     const current = get()
     if (current.status === 'resolving' || current.status === 'gate') return
     operationSequence += 1
-    enterGate(reason, { tokenMode: true })
+    enterGate(reason === 'invalid' ? 'invalid' : null, { tokenMode: true })
   },
   handleStorageChange: (event) => {
     if (event.key !== AUTH_TOKEN_STORAGE_KEY) return
@@ -203,7 +203,7 @@ export const useAuthStore = create<AuthStore>((_set, get) => ({
     if (!nextToken) {
       if (!current.tokenMode) return
       operationSequence += 1
-      enterGate('missing', { tokenMode: true })
+      enterGate(null, { tokenMode: true })
       return
     }
     if (current.status === 'gate' && current.tokenMode) {
