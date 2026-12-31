@@ -1,17 +1,18 @@
 import { cn } from 'cn'
 import {
-  SETTINGS_SECTION_IDS,
   SETTINGS_SECTION_LABELS,
   settingsSectionAnchorId,
   type SettingsSectionId,
 } from '../model/settingsSections'
 
 export interface SettingsSectionNavProps {
+  readonly sections: readonly SettingsSectionId[]
   readonly activeSection: SettingsSectionId
   readonly onSelect: (section: SettingsSectionId) => void
 }
 
 export default function SettingsSectionNav({
+  sections,
   activeSection,
   onSelect,
 }: SettingsSectionNavProps) {
@@ -21,7 +22,7 @@ export default function SettingsSectionNav({
       className="hidden xl:sticky xl:top-(--layout-content-sticky-top) xl:block xl:self-start"
     >
       <ul className="flex flex-col border-l border-border">
-        {SETTINGS_SECTION_IDS.map((section) => {
+        {sections.map((section) => {
           const active = section === activeSection
           return (
             <li key={section}>

@@ -13,7 +13,7 @@
 | `features/<domain>/` | 自持领域组件、hooks、纯模型、API、类型、样式与状态所有者 | 以 `index.ts` 为唯一对外入口；域内相对 import；不依赖 `pages` 或 `app` |
 | `shared/` | 通用 UI、协议传输、Query 基础设施、路由词汇、通用 hooks 与纯函数 | 不感知业务域；`shared/api` 不新增业务端点，`shared/query` 不持有领域资源 |
 
-页面域为 [总览](../specs/domain/dashboard.md)、[自动化](../specs/domain/automation.md)、[作业](../specs/domain/combat.md)、[肉鸽](../specs/domain/roguelike.md)、[养成](../specs/domain/training.md)、[统计与识别](../specs/domain/statistics.md)、[日志](../specs/domain/logs.md)、[设置](../specs/domain/settings.md)，各域的契约与边界集中在对应文档。跨页能力是非页面微域：`execution-profiles`、`task-execution`、`user-config`、`game-data`、`resource-invalidation`、`runtime-status`、[device-mirror](../specs/domain/device-preview.md)、`operator-quotes`；非页面域仍有明确业务边界，不能成为任意端点的集合。
+页面域为 [总览](../specs/domain/dashboard.md)、[自动化](../specs/domain/automation.md)、[作业](../specs/domain/combat.md)、[肉鸽](../specs/domain/roguelike.md)、[养成](../specs/domain/training.md)、[统计与识别](../specs/domain/statistics.md)、[日志](../specs/domain/logs.md)、[设置](../specs/domain/settings.md)，各域的契约与边界集中在对应文档。跨页能力是非页面微域：`execution-profiles`、`task-execution`、`user-config`、`game-data`、`resource-invalidation`、`runtime-status`、[device-mirror](../specs/domain/device-preview.md)、`operator-quotes`、`auth`；非页面域仍有明确业务边界，不能成为任意端点的集合。
 
 允许领域之间按公开面单向协作，例如 `statistics → training` 使用队列与材料命令、`runtime-status → task-execution` 消费运行投影；不要求领域之间零 import。`task-execution` 是特殊下层，只能依赖自身与 `shared`。分层与页面职责约束以实现 `apps/web/scripts/guardrails.ts` 为准。
 
@@ -23,6 +23,7 @@
 | --- | --- | --- |
 | Run 身份、生命周期和终态 | 服务端 Run；前端 `ExecutionController` 持有提交意图、持久化身份、观察与按身份停止 | 页面订阅控制器；不从请求结束、断网、页面隐藏或旧进程字段推断完成 |
 | 后端健康与全局运行展示 | `runtime-status` 的健康探针写连接健康；`useRunStatusProjection` 从控制器写 `statusStore.runStatus` | 健康与运行分开；`GET /api/version` 探针不写运行字段 |
+| 访问令牌鉴权状态与浏览器登录 | `auth` 的单一状态所有者：启动探测区分无 token 本地模式与 token 模式，候选令牌经真实请求验证后才写入既有令牌存储 | 门控替换 AppShell，鉴权解析中或需鉴权时不挂载业务页面、应用级观察、Query 与轮询；`shared/api` 只提供与领域无关的未认证通知端口，401 收敛到门控，403 与普通失败不触发；多标签页经既有存储键与 `storage` 事件同步；重新认证后清理应用级 Query 失败缓存并恢复观察；settings 仅经公开面消费状态与清除动作 |
 | 运行环境诊断 | `runtime-status` 的诊断会话与面板 | 保留能力，当前无页面挂载；重新接入时沿用懒加载、单在途、可取消，且不进入 Query、`statusStore` 或持久化 |
 | 自动化、作业、肉鸽与通知配置草稿与提交 | `user-config` 协调器按 key 管理通道，域适配器负责 wire 编解码与完整提交（通知模型与适配器归 settings 域） | 页面不建第二份串行队列；自动化按当前执行配置 UUID 建通道，提交只写该配置的 taskFlow |
 | 执行配置文档与当前配置 | `execution-profiles` 的文档 Query、命令与顶栏切换器 | 页面、Zustand 与设置面板不复制当前配置或 profile 列表；切换写服务端 `activeProfileId` 并发布 `profile` 作用域 |

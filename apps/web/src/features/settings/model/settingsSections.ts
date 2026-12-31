@@ -1,7 +1,10 @@
 import { CONFIG_SECTION_IDS } from './configSection'
 
 export const SETTINGS_SECTION_IDS = [
-  ...CONFIG_SECTION_IDS,
+  CONFIG_SECTION_IDS[0],
+  'access-token',
+  CONFIG_SECTION_IDS[1],
+  CONFIG_SECTION_IDS[2],
   'notification',
   'appearance',
   'identity',
@@ -13,6 +16,7 @@ export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number]
 
 export const SETTINGS_SECTION_LABELS: Record<SettingsSectionId, string> = {
   connection: '连接',
+  'access-token': '访问令牌',
   resource: '资源',
   instance: '实例',
   notification: '通知',
@@ -28,4 +32,8 @@ export const settingsSectionAnchorId = (section: SettingsSectionId) => (
 
 export const isSettingsSectionId = (value: unknown): value is SettingsSectionId => (
   typeof value === 'string' && (SETTINGS_SECTION_IDS as readonly string[]).includes(value)
+)
+
+export const visibleSettingsSectionIds = (tokenMode: boolean): readonly SettingsSectionId[] => (
+  tokenMode ? SETTINGS_SECTION_IDS : SETTINGS_SECTION_IDS.filter(id => id !== 'access-token')
 )

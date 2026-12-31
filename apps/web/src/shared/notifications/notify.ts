@@ -34,6 +34,13 @@ export interface NoticeOptions {
 
 export type Notify = (message: string, type?: NoticeType, options?: NoticeOptions) => string
 
+let notificationsSuspended = false
+
+export function setNotificationsSuspended(suspended: boolean): void {
+  notificationsSuspended = suspended
+  if (suspended) toast.dismiss()
+}
+
 const NOTICE_DURATION_MS: Record<NoticeType, number> = {
   success: 2500,
   error: Infinity,
@@ -43,7 +50,7 @@ const NOTICE_DURATION_MS: Record<NoticeType, number> = {
 }
 
 export function notify(message: string, type?: NoticeType, options: NoticeOptions = {}): string {
-  if (!message) return ''
+  if (!message || notificationsSuspended) return ''
 
   const resolvedType = type ?? detectNoticeType(message)
   const duration = options.duration ?? NOTICE_DURATION_MS[resolvedType]
@@ -60,7 +67,7 @@ export function notify(message: string, type?: NoticeType, options: NoticeOption
 }
 
 export function notifyProgress(message: string, id: string): string {
-  if (!message) return ''
+  if (!message || notificationsSuspended) return ''
   return String(toast.loading(message, { id, duration: Infinity }))
 }
 

@@ -1,4 +1,5 @@
 import { isAbortError } from './abort'
+import { isRecord } from './validation'
 import type { ApiResponse } from './types/api'
 
 export { parseJsonResponse } from './apiResponse'
@@ -11,7 +12,7 @@ export const API_BASE_URL = getApiBaseUrl()
 
 export const AUTH_TOKEN_STORAGE_KEY = 'laPlumaToken'
 
-const normalizeToken = (value: string | null | undefined): string => {
+export const normalizeToken = (value: string | null | undefined): string => {
   const token = (value ?? '').replace(/^Bearer\s+/i, '').trim()
 
   // Headers.set() throws "The string did not match the expected pattern" when
@@ -35,7 +36,7 @@ const readStoredToken = (): string => {
   }
 }
 
-const getAuthToken = (): string => {
+export const getAuthToken = (): string => {
   if (cachedToken === null) cachedToken = readStoredToken()
   return cachedToken
 }
@@ -73,13 +74,88 @@ const getAuthHeaders = (): Record<string, string> => {
   return token ? { Authorization: `Bearer ${token}` } : {}
 }
 
-export const fetchWithAuth = async (input: RequestInfo | URL, init: RequestInit = {}) => {
+export type AuthOverride = 'default' | 'none' | { readonly token: string }
+
+export interface FetchAuthOptions {
+  readonly auth?: AuthOverride
+  readonly notifyUnauthorized?: boolean
+}
+
+export type UnauthorizedReason = 'missing' | 'invalid'
+
+export interface UnauthorizedEvent {
+  readonly reason: UnauthorizedReason
+}
+
+type UnauthorizedListener = (event: UnauthorizedEvent) => void
+
+const unauthorizedListeners = new Set<UnauthorizedListener>()
+
+export function subscribeUnauthorized(listener: UnauthorizedListener): () => void {
+  unauthorizedListeners.add(listener)
+  return () => {
+    unauthorizedListeners.delete(listener)
+  }
+}
+
+export function resolveUnauthorizedReason(
+  detail: string | null | undefined,
+  hadCredential: boolean,
+): UnauthorizedReason {
+  const normalized = (detail ?? '').trim().toLowerCase()
+  if (normalized.includes('缺少') || normalized.includes('missing')) return 'missing'
+  if (normalized.includes('无效') || normalized.includes('invalid')) return 'invalid'
+  return hadCredential ? 'invalid' : 'missing'
+}
+
+function publishUnauthorized(reason: UnauthorizedReason): void {
+  for (const listener of [...unauthorizedListeners]) listener({ reason })
+}
+
+async function resolveResponseUnauthorizedReason(
+  response: Response,
+  hadCredential: boolean,
+): Promise<UnauthorizedReason | null> {
+  let body: unknown = null
+  try {
+    const text = await response.clone().text()
+    body = text ? JSON.parse(text) : null
+  } catch {
+    body = null
+  }
+  const record = isRecord(body) ? body : null
+  const code = record && typeof record.code === 'string' ? record.code : undefined
+  if (response.status !== 401 && code !== 'auth.unauthorized') return null
+  const detail = record && typeof record.detail === 'string' ? record.detail : undefined
+  return resolveUnauthorizedReason(detail, hadCredential)
+}
+
+export const fetchWithAuth = async (
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+  options: FetchAuthOptions = {},
+) => {
   const headers = new Headers(input instanceof Request ? input.headers : undefined)
   new Headers(init.headers || {}).forEach((value, key) => headers.set(key, value))
-  Object.entries(getAuthHeaders()).forEach(([key, value]) => headers.set(key, value))
+  const auth = options.auth ?? 'default'
+  if (auth === 'none') {
+    headers.delete('Authorization')
+  } else if (typeof auth === 'object') {
+    const normalized = normalizeToken(auth.token)
+    if (normalized) headers.set('Authorization', `Bearer ${normalized}`)
+    else headers.delete('Authorization')
+  } else {
+    Object.entries(getAuthHeaders()).forEach(([key, value]) => headers.set(key, value))
+  }
+  const hadCredential = Boolean(headers.get('Authorization')?.trim())
 
   try {
-    return await fetch(input, { ...init, headers })
+    const response = await fetch(input, { ...init, headers })
+    if ((options.notifyUnauthorized ?? true) && response.status === 401) {
+      const reason = await resolveResponseUnauthorizedReason(response, hadCredential)
+      if (reason) publishUnauthorized(reason)
+    }
+    return response
   } catch (error) {
     if (isAbortError(error)) throw error
     if (typeof navigator !== 'undefined' && !navigator.onLine) {

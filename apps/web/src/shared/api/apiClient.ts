@@ -5,7 +5,7 @@ import type {
   FetchResponse,
   MaybeOptionalInit,
 } from 'openapi-fetch'
-import { API_BASE_URL, fetchWithAuth } from './client'
+import { API_BASE_URL, fetchWithAuth, type AuthOverride } from './client'
 import {
   createProblemFailure,
   parseSuccessText,
@@ -17,9 +17,6 @@ type JsonMethod = 'get' | 'post' | 'put' | 'delete'
 type LaPlumaClient = Client<paths>
 
 type RequiredKeysOf<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? never : K }[keyof T]
-type InitParam<Init> = RequiredKeysOf<Init> extends never
-  ? [init?: Init & { [key: string]: unknown }]
-  : [init: Init & { [key: string]: unknown }]
 
 type PathFor<Method extends JsonMethod> = ClientPathsWithMethod<LaPlumaClient, Method>
 
@@ -35,15 +32,24 @@ type JsonSuccessData<Path extends keyof paths, Method extends JsonMethod> =
       : never
     : never
 
+export interface ApiRequestAuthInit {
+  readonly auth?: AuthOverride
+  readonly notifyUnauthorized?: boolean
+}
+
 type InitFor<Path extends keyof paths, Method extends JsonMethod> =
   MaybeOptionalInit<paths[Path], Method & keyof paths[Path]>
+
+type AuthInitParam<Init> = RequiredKeysOf<Init> extends never
+  ? [(Init & ApiRequestAuthInit & { [key: string]: unknown })?]
+  : [Init & ApiRequestAuthInit & { [key: string]: unknown }]
 
 type TypedMethod<Method extends JsonMethod> = <
   Path extends PathFor<Method>,
   Init extends InitFor<Path, Method>,
 >(
   path: Path,
-  ...init: InitParam<Init>
+  ...init: AuthInitParam<Init>
 ) => Promise<ApiResponse<JsonSuccessData<Path, Method>>>
 
 interface RawJsonResult {
@@ -76,7 +82,19 @@ async function requestJson<Path extends keyof paths, Method extends JsonMethod>(
   path: Path,
   init: Record<string, unknown> | undefined,
 ): Promise<ApiResponse<JsonSuccessData<Path, Method>>> {
-  const result = await rawCalls[method](path, { ...(init ?? {}), parseAs: 'text' })
+  const { auth, notifyUnauthorized, ...requestInit } = (
+    init ?? {}
+  ) as Record<string, unknown> & ApiRequestAuthInit
+  const callInit = auth === undefined && notifyUnauthorized === undefined
+    ? requestInit
+    : {
+        ...requestInit,
+        fetch: (request: Request) => fetchWithAuth(request, undefined, {
+          ...(auth === undefined ? {} : { auth }),
+          ...(notifyUnauthorized === undefined ? {} : { notifyUnauthorized }),
+        }),
+      }
+  const result = await rawCalls[method](path, { ...callInit, parseAs: 'text' })
   return finalizeJsonResult<JsonSuccessData<Path, Method>>(result)
 }
 
