@@ -1,7 +1,10 @@
 import { useRef } from 'react'
+import { useAuthTokenMode } from '@/features/auth'
+import { visibleSettingsSectionIds } from '../model/settingsSections'
 import { useSettingsSectionNavigation } from '../hooks/useSettingsSectionNavigation'
 import { useDeviceConnectionActivityCleanup } from '../hooks/useSettingsDeviceConnection'
 import { useSettingsOwnerCleanup } from '../hooks/useSettingsOwnerCleanup'
+import AccessTokenCard from './AccessTokenCard'
 import AppearanceCard from './AppearanceCard'
 import ConnectionConfigPanel from './ConnectionConfigPanel'
 import InstanceOptionsPanel from './InstanceOptionsPanel'
@@ -15,6 +18,8 @@ import SettingsUpdatesPanel from './SettingsUpdatesPanel'
 
 export default function SettingsWorkspace() {
   const contentRef = useRef<HTMLDivElement>(null)
+  const tokenMode = useAuthTokenMode()
+  const sectionIds = visibleSettingsSectionIds(tokenMode)
   const { activeSection, selectSection } = useSettingsSectionNavigation(contentRef)
   useDeviceConnectionActivityCleanup()
   useSettingsOwnerCleanup()
@@ -25,6 +30,11 @@ export default function SettingsWorkspace() {
         <SettingsSection id="connection">
           <ConnectionConfigPanel />
         </SettingsSection>
+        {tokenMode && (
+          <SettingsSection id="access-token">
+            <AccessTokenCard />
+          </SettingsSection>
+        )}
         <SettingsSection id="resource">
           <ResourceSourcePanel />
         </SettingsSection>
@@ -47,7 +57,11 @@ export default function SettingsWorkspace() {
           <SettingsUpdatesPanel />
         </SettingsSection>
       </div>
-      <SettingsSectionNav activeSection={activeSection} onSelect={selectSection} />
+      <SettingsSectionNav
+        sections={sectionIds}
+        activeSection={activeSection}
+        onSelect={selectSection}
+      />
     </div>
   )
 }

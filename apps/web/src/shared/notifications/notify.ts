@@ -15,6 +15,7 @@ export const SETTINGS_CONFIG_PREVIEW_NOTICE_ID = 'settings-config:preview'
 export const SETTINGS_CONFIG_RESOURCE_SOURCE_NOTICE_ID = 'settings-config:resource-source'
 export const SETTINGS_CONNECTION_TEST_NOTICE_ID = 'settings-connection-test'
 export const SETTINGS_NOTIFICATION_TEST_NOTICE_ID = 'settings-notification-test'
+export const SETTINGS_ACCESS_TOKEN_NOTICE_ID = 'settings-access-token'
 export const COMBAT_PREVIEW_NOTICE_ID = 'combat-preview'
 export const COMBAT_QUEUE_PREVIEW_NOTICE_ID = 'combat-queue-preview'
 export const COMBAT_PARADOX_SEARCH_NOTICE_ID = 'combat-paradox-search'
@@ -34,6 +35,13 @@ export interface NoticeOptions {
 
 export type Notify = (message: string, type?: NoticeType, options?: NoticeOptions) => string
 
+let notificationsSuspended = false
+
+export function setNotificationsSuspended(suspended: boolean): void {
+  notificationsSuspended = suspended
+  if (suspended) toast.dismiss()
+}
+
 const NOTICE_DURATION_MS: Record<NoticeType, number> = {
   success: 2500,
   error: Infinity,
@@ -43,7 +51,7 @@ const NOTICE_DURATION_MS: Record<NoticeType, number> = {
 }
 
 export function notify(message: string, type?: NoticeType, options: NoticeOptions = {}): string {
-  if (!message) return ''
+  if (!message || notificationsSuspended) return ''
 
   const resolvedType = type ?? detectNoticeType(message)
   const duration = options.duration ?? NOTICE_DURATION_MS[resolvedType]
@@ -60,7 +68,7 @@ export function notify(message: string, type?: NoticeType, options: NoticeOption
 }
 
 export function notifyProgress(message: string, id: string): string {
-  if (!message) return ''
+  if (!message || notificationsSuspended) return ''
   return String(toast.loading(message, { id, duration: Infinity }))
 }
 

@@ -62,10 +62,20 @@ const initialState = (): AutoUpdateConfigState => ({
   feedback: null,
 })
 
-const readStoredConfig = (): string | null => localStorage.getItem(AUTO_UPDATE_STORAGE_KEY)
+const readStoredConfig = (): string | null => {
+  try {
+    return localStorage.getItem(AUTO_UPDATE_STORAGE_KEY)
+  } catch {
+    return null
+  }
+}
 
 const writeStoredConfig = (value: string): void => {
-  localStorage.setItem(AUTO_UPDATE_STORAGE_KEY, value)
+  try {
+    localStorage.setItem(AUTO_UPDATE_STORAGE_KEY, value)
+  } catch {
+    return
+  }
 }
 
 const isSchedulerResult = (value: unknown): value is { success?: boolean; message?: string } => (

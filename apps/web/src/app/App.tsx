@@ -1,7 +1,9 @@
+import { useEffect } from 'react'
 import { BrowserRouter, useLocation } from 'react-router'
 import type { AppTab } from '@/shared/navigation'
 import Layout from './layout/Layout'
 import PWAInstallPrompt from './layout/PWAInstallPrompt'
+import { dismissBootShell } from './layout/bootShell'
 import { AppProviders } from './providers'
 import { AppRoutes } from './router'
 import ThemeGalleryPage from '@/pages/dev/ThemeGalleryPage'
@@ -9,6 +11,7 @@ import { isDevRoutePathname, routerBasename, useActiveAppTab } from '@/shared/na
 import { useBackendStatusMonitor, useRunStatusProjection } from '@/features/runtime-status'
 import { useExecutionObservation } from '@/features/task-execution'
 import { PreviewSessionProvider } from '@/features/device-mirror'
+import { AuthGate, useAuthBootstrap, useAuthStatus } from '@/features/auth'
 
 function AppShell({ activeTab }: { activeTab: AppTab }) {
   // 应用级观察/投影/探针必须位于 AppProviders 内，后续接入 Query 时才能拿到客户端。
@@ -26,6 +29,19 @@ function AppShell({ activeTab }: { activeTab: AppTab }) {
   )
 }
 
+function AuthAwareSurface({ activeTab }: { activeTab: AppTab }) {
+  useAuthBootstrap()
+  const authStatus = useAuthStatus()
+  const appAvailable = authStatus === 'local' || authStatus === 'authenticated'
+
+  useEffect(() => {
+    if (authStatus === 'gate') dismissBootShell()
+  }, [authStatus])
+
+  if (!appAvailable) return <AuthGate />
+  return <AppShell activeTab={activeTab} />
+}
+
 function AppSurface() {
   const { pathname } = useLocation()
   const activeTab = useActiveAppTab()
@@ -39,7 +55,7 @@ function AppSurface() {
     )
   }
 
-  return <AppShell activeTab={activeTab} />
+  return <AuthAwareSurface activeTab={activeTab} />
 }
 
 function App() {
