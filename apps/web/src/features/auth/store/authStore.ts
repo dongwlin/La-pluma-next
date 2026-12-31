@@ -7,7 +7,7 @@ import {
   normalizeToken,
   setAuthToken,
   subscribeUnauthorized,
-  type UnauthorizedReason,
+  type UnauthorizedEvent,
 } from '@/shared/api'
 import { setNotificationsSuspended } from '@/shared/notifications'
 import { getQueryClient } from '@/shared/query'
@@ -33,7 +33,7 @@ interface AuthStore extends AuthState {
   readonly submitToken: (rawToken: string) => Promise<void>
   readonly retryResolution: () => Promise<void>
   readonly clearAccessToken: () => void
-  readonly handleUnauthorized: (reason: UnauthorizedReason) => void
+  readonly handleUnauthorized: (event: UnauthorizedEvent) => void
   readonly handleStorageChange: (event: StorageEvent) => void
   readonly adoptSyncedToken: (token: string) => Promise<void>
 }
@@ -193,24 +193,46 @@ export const useAuthStore = create<AuthStore>((_set, get) => ({
     clearAuthToken()
     enterGate(null, { tokenMode: true })
   },
-  handleUnauthorized: (reason) => {
+  handleUnauthorized: (event) => {
     const current = get()
     if (current.status === 'resolving' || current.status === 'gate') return
+    if ((event.token ?? '') !== getAuthToken()) return
     operationSequence += 1
-    enterGate(reason === 'invalid' ? 'invalid' : null, { tokenMode: true })
+    enterGate(event.reason === 'invalid' ? 'invalid' : null, { tokenMode: true })
   },
   handleStorageChange: (event) => {
-    if (event.key !== AUTH_TOKEN_STORAGE_KEY) return
+    if (event.key !== AUTH_TOKEN_STORAGE_KEY && event.key !== null) return
     const current = get()
-    if (current.status === 'local' || current.status === 'resolving') return
-    const nextToken = normalizeToken(event.newValue)
+    if (current.status === 'local') return
+    const nextToken = event.key === null ? '' : normalizeToken(event.newValue)
+
+    if (current.status === 'resolving') {
+      operationSequence += 1
+      if (!nextToken) {
+        enterGate(null, { tokenMode: true })
+        return
+      }
+      void get().resolveStartup()
+      return
+    }
+
+    if (current.status === 'authenticated') {
+      operationSequence += 1
+      if (!nextToken) {
+        enterGate(null, { tokenMode: true })
+        return
+      }
+      getQueryClient().clear()
+      return
+    }
+
     if (!nextToken) {
       if (!current.tokenMode) return
       operationSequence += 1
       enterGate(null, { tokenMode: true })
       return
     }
-    if (current.status === 'gate' && current.tokenMode) {
+    if (current.tokenMode) {
       void get().adoptSyncedToken(nextToken)
     }
   },
@@ -218,7 +240,7 @@ export const useAuthStore = create<AuthStore>((_set, get) => ({
 }))
 
 subscribeUnauthorized(event => {
-  useAuthStore.getState().handleUnauthorized(event.reason)
+  useAuthStore.getState().handleUnauthorized(event)
 })
 
 if (typeof window !== 'undefined') {
@@ -259,18 +281,18 @@ export async function replaceAccessToken(rawToken: string): Promise<ReplaceAcces
     return { ok: false, message: '当前未处于已认证状态' }
   }
 
+  const operation = ++operationSequence
   const result = await probeConfigUi({ token: normalized })
-  if (result.kind === 'ok') {
-    const latest = useAuthStore.getState()
-    if (latest.status === 'authenticated') {
-      setAuthToken(normalized)
-      return { ok: true }
-    }
-    if (latest.status === 'gate') {
-      completeAuthentication(normalized)
-      return { ok: true }
-    }
+  if (operation !== operationSequence) {
+    return { ok: false, message: '访问令牌状态已变化，请重试' }
+  }
+  if (useAuthStore.getState().status !== 'authenticated') {
     return { ok: false, message: '当前未处于已认证状态' }
+  }
+  if (result.kind === 'ok') {
+    setAuthToken(normalized)
+    getQueryClient().clear()
+    return { ok: true }
   }
   if (result.kind === 'unavailable') {
     return { ok: false, message: result.message }

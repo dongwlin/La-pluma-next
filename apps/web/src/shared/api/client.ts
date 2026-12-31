@@ -66,6 +66,7 @@ export function clearAuthToken(): void {
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', event => {
     if (event.key === AUTH_TOKEN_STORAGE_KEY) cachedToken = normalizeToken(event.newValue)
+    else if (event.key === null) cachedToken = ''
   })
 }
 
@@ -85,6 +86,7 @@ export type UnauthorizedReason = 'missing' | 'invalid'
 
 export interface UnauthorizedEvent {
   readonly reason: UnauthorizedReason
+  readonly token: string | null
 }
 
 type UnauthorizedListener = (event: UnauthorizedEvent) => void
@@ -108,8 +110,8 @@ export function resolveUnauthorizedReason(
   return hadCredential ? 'invalid' : 'missing'
 }
 
-function publishUnauthorized(reason: UnauthorizedReason): void {
-  for (const listener of [...unauthorizedListeners]) listener({ reason })
+function publishUnauthorized(reason: UnauthorizedReason, token: string | null): void {
+  for (const listener of [...unauthorizedListeners]) listener({ reason, token })
 }
 
 async function resolveResponseUnauthorizedReason(
@@ -147,13 +149,14 @@ export const fetchWithAuth = async (
   } else {
     Object.entries(getAuthHeaders()).forEach(([key, value]) => headers.set(key, value))
   }
-  const hadCredential = Boolean(headers.get('Authorization')?.trim())
+  const requestToken = normalizeToken(headers.get('Authorization')) || null
+  const hadCredential = Boolean(requestToken)
 
   try {
     const response = await fetch(input, { ...init, headers })
     if ((options.notifyUnauthorized ?? true) && response.status === 401) {
       const reason = await resolveResponseUnauthorizedReason(response, hadCredential)
-      if (reason) publishUnauthorized(reason)
+      if (reason) publishUnauthorized(reason, requestToken)
     }
     return response
   } catch (error) {
