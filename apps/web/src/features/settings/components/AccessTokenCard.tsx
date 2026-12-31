@@ -35,7 +35,7 @@ export default function AccessTokenCard() {
                 className="shrink-0"
                 onClick={() => { clearAccessToken() }}
               >
-                清除访问令牌
+                退出登录
               </Button>
             </div>
           </div>
