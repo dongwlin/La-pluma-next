@@ -47,7 +47,10 @@ func NewWebhookChannelFactory() usecase.NotificationChannelFactory {
 			method:  normalizeWebhookMethod(configString(config, "method")),
 			secret:  configString(config, "secret"),
 			headers: webhookHeaders(config),
-			client:  &http.Client{Timeout: 20 * time.Second},
+			client: &http.Client{
+				Timeout:       20 * time.Second,
+				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+			},
 		}, nil
 	}
 }
@@ -120,7 +123,7 @@ func (c *webhookChannel) requestOnce(ctx context.Context, body []byte, timestamp
 	request.Header.Set("Content-Type", "application/json")
 	if c.secret != "" {
 		request.Header.Set(webhookTimestampHeader, strconv.FormatInt(timestamp, 10))
-		request.Header.Set(webhookSignatureHeader, c.signature(body))
+		request.Header.Set(webhookSignatureHeader, c.signature(timestamp, body))
 	}
 	response, err := c.client.Do(request)
 	if err != nil {
@@ -143,9 +146,9 @@ func (c *webhookChannel) requestOnce(ctx context.Context, body []byte, timestamp
 	return &usecase.NotificationChannelError{Kind: "config", Message: fmt.Sprintf("Webhook 返回异常状态（HTTP %d）", response.StatusCode)}, false
 }
 
-func (c *webhookChannel) signature(body []byte) string {
+func (c *webhookChannel) signature(timestamp int64, body []byte) string {
 	mac := hmac.New(sha256.New, []byte(c.secret))
-	_, _ = mac.Write(body)
+	_, _ = mac.Write([]byte(strconv.FormatInt(timestamp, 10) + "." + string(body)))
 	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
 }
 
@@ -191,7 +194,7 @@ func isReservedWebhookHeader(key string) bool {
 
 func webhookMessageLevel(level string) string {
 	switch level {
-	case "warning", "error":
+	case "success", "warning", "error":
 		return level
 	default:
 		return "info"

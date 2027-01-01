@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"encoding/json"
+	"net/textproto"
 	"net/url"
 	"strings"
 
@@ -184,33 +185,52 @@ func normalizeWebhookChannel(channel map[string]any, basePath string) *fault.Err
 		channel["headers"] = map[string]any{}
 		return nil
 	}
+	headers, err := normalizeWebhookHeaders(rawHeaders, basePath)
+	if err != nil {
+		return err
+	}
+	channel["headers"] = headers
+	return nil
+}
+
+func normalizeWebhookHeaders(rawHeaders any, basePath string) (map[string]any, *fault.Error) {
 	headers := map[string]any{}
+	seen := map[string]struct{}{}
+	addHeader := func(key, value string) *fault.Error {
+		normalizedKey := strings.TrimSpace(key)
+		if normalizedKey == "" {
+			return nil
+		}
+		canonicalKey := textproto.CanonicalMIMEHeaderKey(normalizedKey)
+		lowerKey := strings.ToLower(canonicalKey)
+		if _, duplicate := seen[lowerKey]; duplicate {
+			return fault.Validation(basePath+"/headers", "validation.invalid_argument", "headers 不能包含重复的请求头名称")
+		}
+		seen[lowerKey] = struct{}{}
+		headers[canonicalKey] = value
+		return nil
+	}
 	switch typed := rawHeaders.(type) {
 	case map[string]any:
 		for key, value := range typed {
 			text, ok := value.(string)
 			if !ok {
-				return fault.Validation(basePath+"/headers/"+key, "validation.invalid_argument", "请求头值必须是字符串")
+				return nil, fault.Validation(basePath+"/headers/"+key, "validation.invalid_argument", "请求头值必须是字符串")
 			}
-			normalizedKey := strings.TrimSpace(key)
-			if normalizedKey == "" {
-				continue
+			if err := addHeader(key, text); err != nil {
+				return nil, err
 			}
-			headers[normalizedKey] = text
 		}
 	case map[string]string:
 		for key, value := range typed {
-			normalizedKey := strings.TrimSpace(key)
-			if normalizedKey == "" {
-				continue
+			if err := addHeader(key, value); err != nil {
+				return nil, err
 			}
-			headers[normalizedKey] = value
 		}
 	default:
-		return fault.Validation(basePath+"/headers", "validation.invalid_argument", "headers 必须是对象")
+		return nil, fault.Validation(basePath+"/headers", "validation.invalid_argument", "headers 必须是对象")
 	}
-	channel["headers"] = headers
-	return nil
+	return headers, nil
 }
 
 func normalizeBarkChannel(channel map[string]any, basePath string) *fault.Error {
@@ -220,11 +240,7 @@ func normalizeBarkChannel(channel map[string]any, basePath string) *fault.Error 
 	} else if text, ok := serverURLValue.(string); !ok {
 		return fault.Validation(basePath+"/serverUrl", "validation.invalid_argument", "serverUrl 必须是字符串")
 	} else {
-		text = strings.TrimRight(strings.TrimSpace(text), "/")
-		if text == "" {
-			text = "https://api.day.app"
-		}
-		channel["serverUrl"] = text
+		channel["serverUrl"] = strings.TrimRight(strings.TrimSpace(text), "/")
 	}
 	deviceKeyValue, exists := channel["deviceKey"]
 	if !exists || deviceKeyValue == nil {
@@ -232,17 +248,14 @@ func normalizeBarkChannel(channel map[string]any, basePath string) *fault.Error 
 	} else if _, ok := deviceKeyValue.(string); !ok {
 		return fault.Validation(basePath+"/deviceKey", "validation.invalid_argument", "deviceKey 必须是字符串")
 	}
-	group := "La Pluma Next"
-	if value, exists := channel["group"]; exists && value != nil {
-		text, ok := value.(string)
-		if !ok {
-			return fault.Validation(basePath+"/group", "validation.invalid_argument", "group 必须是字符串")
-		}
-		if trimmed := strings.TrimSpace(text); trimmed != "" {
-			group = trimmed
-		}
+	groupValue, exists := channel["group"]
+	if !exists || groupValue == nil {
+		channel["group"] = "La Pluma Next"
+	} else if text, ok := groupValue.(string); !ok {
+		return fault.Validation(basePath+"/group", "validation.invalid_argument", "group 必须是字符串")
+	} else {
+		channel["group"] = strings.TrimSpace(text)
 	}
-	channel["group"] = group
 	soundValue, exists := channel["sound"]
 	if !exists || soundValue == nil {
 		channel["sound"] = ""
@@ -319,9 +332,14 @@ func ValidateNotificationChannelForTest(name string, config map[string]any) *fau
 		if strings.TrimSpace(deviceKey) == "" {
 			return fault.Validation("/config/deviceKey", "validation.invalid_argument", "缺少 Bark deviceKey")
 		}
-		serverURL, _ := config["serverUrl"].(string)
-		if strings.TrimSpace(serverURL) != "" && !isValidHTTPURL(serverURL) {
-			return fault.Validation("/config/serverUrl", "validation.invalid_argument", "Bark 服务端地址必须是合法的 http:// 或 https:// 地址")
+		if raw, exists := config["serverUrl"]; exists && raw != nil {
+			serverURL, ok := raw.(string)
+			if !ok {
+				return fault.Validation("/config/serverUrl", "validation.invalid_argument", "serverUrl 必须是字符串")
+			}
+			if strings.TrimSpace(serverURL) != "" && !isValidHTTPURL(serverURL) {
+				return fault.Validation("/config/serverUrl", "validation.invalid_argument", "Bark 服务端地址必须是合法的 http:// 或 https:// 地址")
+			}
 		}
 		level, _ := config["level"].(string)
 		level = strings.TrimSpace(level)

@@ -119,6 +119,14 @@ const readBarkLevel = (value: unknown): BarkConfig['level'] => (
   value === 'active' || value === 'timeSensitive' || value === 'passive' ? value : ''
 )
 
+const readBarkServerUrl = (value: unknown): string => (
+  typeof value === 'string' ? value.trim().replace(/\/+$/, '') : DEFAULT_BARK_SERVER_URL
+)
+
+const readBarkGroup = (value: unknown): string => (
+  typeof value === 'string' ? value.trim() : DEFAULT_BARK_GROUP
+)
+
 const readHeaders = (value: unknown): Record<string, string> => {
   if (!isRecord(value)) return {}
   const headers: Record<string, string> = {}
@@ -185,7 +193,6 @@ export function normalizeNotificationConfig(value: unknown): NotificationConfig 
   const telegram = isRecord(channels.telegram) ? channels.telegram : {}
   const webhook = isRecord(channels.webhook) ? channels.webhook : {}
   const bark = isRecord(channels.bark) ? channels.bark : {}
-  const serverUrl = readString(bark.serverUrl).trim().replace(/\/+$/, '')
   return {
     ...value,
     enabled: Boolean(value.enabled),
@@ -217,9 +224,9 @@ export function normalizeNotificationConfig(value: unknown): NotificationConfig 
       bark: {
         ...bark,
         enabled: Boolean(bark.enabled),
-        serverUrl: serverUrl || DEFAULT_BARK_SERVER_URL,
+        serverUrl: readBarkServerUrl(bark.serverUrl),
         deviceKey: readString(bark.deviceKey),
-        group: readString(bark.group).trim() || DEFAULT_BARK_GROUP,
+        group: readBarkGroup(bark.group),
         sound: readString(bark.sound).trim(),
         level: readBarkLevel(bark.level),
       },

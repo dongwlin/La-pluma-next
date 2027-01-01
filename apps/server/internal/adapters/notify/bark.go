@@ -39,17 +39,16 @@ func NewBarkChannelFactory(defaultServerURL string) usecase.NotificationChannelF
 		if serverURL == "" {
 			serverURL = fallback
 		}
-		group := configString(config, "group")
-		if group == "" {
-			group = "La Pluma Next"
-		}
 		return &barkChannel{
 			deviceKey: configString(config, "deviceKey"),
 			serverURL: serverURL,
-			group:     group,
+			group:     configString(config, "group"),
 			sound:     configString(config, "sound"),
 			level:     configString(config, "level"),
-			client:    &http.Client{Timeout: 20 * time.Second},
+			client: &http.Client{
+				Timeout:       20 * time.Second,
+				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+			},
 		}, nil
 	}
 }

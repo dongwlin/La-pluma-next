@@ -56,8 +56,11 @@ export default function NotificationHeadersField({
       return
     }
     setInvalid(false)
-    setText(formatNotificationHeaders(parsed))
-    onChange(parsed)
+    const formatted = formatNotificationHeaders(parsed)
+    setText(formatted)
+    if (formatted !== serialized) {
+      onChange(parsed)
+    }
   }
 
   return (
