@@ -176,12 +176,12 @@ const deviceCheck = ({ device }: DashboardReadinessInput): DashboardReadinessIte
 const referenceDataDetail = (referenceData: DashboardReadinessReferenceData | null): string => {
   const lastError = referenceData?.lastError?.trim()
   const base = referenceData === null
-    ? '参考数据尚未加载'
+    ? '参考数据尚未就绪'
     : referenceData.status === 'missing'
-      ? '尚未获取参考数据'
+      ? '尚未获取干员材料与企鹅物流数据'
       : referenceData.status === 'stale'
-        ? '参考数据已过期或部分数据源不可用'
-        : '参考数据暂不可用'
+        ? '干员材料与企鹅物流数据需要刷新'
+        : '参考数据尚未就绪'
   return lastError ? `${base}：${lastError}` : base
 }
 
