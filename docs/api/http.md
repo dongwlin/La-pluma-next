@@ -21,7 +21,7 @@
 ## Profile、Plan 与配置
 
 - Profile 创建与列表返回执行配置与连接视图；更新为部分合并：省略的顶层字段保留原值，省略的连接/实例字段保留原值，未知字段原样保留，`instanceOptions` 按 key 合并而非整份替换；创建时仍为缺失连接字段补默认值。删除默认只删除配置及引用计划，保留 TOML、profile 数据目录、训练队列、每日标记与账户数据；显式 `deleteData=true` 且 `confirmDeleteData=true` 时在同一事务删除该 profile 的掉落记录、识别快照与作业集进度，提交后清理训练队列/每日标记/旧账户文件与 TOML，失败项以 `pendingCleanup` 返回。Active profile 始终至多且至少一个（存在 profile 时）。
-- 全新数据目录迁移后若数据库中没有任何 profile，服务端启动时自动创建一个 active 的「默认配置」，连接沿用环境默认值；已有 profile 或旧数据迁移已导入 profile 时保持原样、不重复创建。
+- 服务启动后 profile 列表至少包含一个 active profile；空库启动自动创建「默认配置」及连接默认值的规则见[服务端运行时与持久化](../architecture/backend-runtime.md)。
 - 旧 MAA profile 仅经导入接口从本机配置目录读取为 UUID profile；运行期不再读写 TOML。
 - Plan CRUD、profileIds 顺序、失败策略与定时（执行时间点/暂停时间点）的结构以 OpenAPI 为准；计划与定时的主体和 schedule 单事务更新，定时更新触发对账；计划执行、任务流编译、游戏日、每日一次与调度生命周期见[日常流程与定时触发](../specs/domain/scheduling.md)。
 - 配置文档通过 namespace 访问（`ui`、`automation`、`notifications`、`preview`、`maintenance`），写入使用 revision 乐观并发，冲突返回配置冲突错误；namespace 与校验规则以 OpenAPI/服务端为准。凭据只存服务端，不在日志、诊断或错误响应回显明文；资源源、渠道和自动更新的用户语义见[配置与跨平台支持](../guides/configuration.md)，服务端边界见[后端外部集成](../architecture/backend-integrations.md)。
