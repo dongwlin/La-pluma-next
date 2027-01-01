@@ -225,7 +225,7 @@ func (s *PlanService) Create(ctx context.Context, input PlanCreateInput) (PlanVi
 	}
 	failurePolicy := input.FailurePolicy
 	if failurePolicy == "" {
-		failurePolicy = "stop"
+		failurePolicy = "continue"
 	}
 	if failurePolicy != "stop" && failurePolicy != "continue" {
 		return PlanView{}, fault.Validation("/failurePolicy", "validation.invalid_argument", "failurePolicy 必须是 stop 或 continue")

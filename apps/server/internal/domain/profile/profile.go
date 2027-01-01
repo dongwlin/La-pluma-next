@@ -87,7 +87,7 @@ func (e TaskFlowEntry) IsEnabled() bool {
 }
 
 func (e TaskFlowEntry) IsRequired() bool {
-	return e.Required == nil || *e.Required
+	return e.Required != nil && *e.Required
 }
 
 type Profile struct {

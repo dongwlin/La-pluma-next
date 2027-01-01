@@ -114,10 +114,10 @@ func (f FailurePolicy) Valid() bool {
 }
 
 func NormalizeFailurePolicy(value string) FailurePolicy {
-	if value == "continue" {
-		return FailureContinue
+	if value == "stop" {
+		return FailureStop
 	}
-	return FailureStop
+	return FailureContinue
 }
 
 func Transition(from, to State) error {

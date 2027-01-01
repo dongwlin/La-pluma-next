@@ -461,7 +461,7 @@ export async function executeCopilotSetPlan(
         name: typeof set.name === 'string' ? set.name : '',
         mode: payload.mode === 'manual' ? 'manual' : 'continuous',
         raid: payload.raid,
-        failurePolicy: 'stop',
+        failurePolicy: 'continue',
         entries: targetEntries.flatMap(entry => isRecord(entry) ? [{
           key: typeof entry.key === 'string' ? entry.key : null,
           itemIndex: typeof entry.itemIndex === 'number' ? entry.itemIndex : null,

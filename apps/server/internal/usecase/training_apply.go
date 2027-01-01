@@ -219,7 +219,7 @@ func (s *TrainingService) ApplyPlan(ctx context.Context, input TrainingApplyInpu
 		params := map[string]any{}
 		entry := map[string]any{
 			"id": targetTaskID, "name": taskName, "type": "Fight", "params": params,
-			"enabled": true, "required": true,
+			"enabled": true,
 		}
 		stageCount, totalStages = applyFightStages(entry, smartStages, effectiveSettings, false)
 		cleaned = append(cleaned, flowEntry{Data: entry})

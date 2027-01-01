@@ -38,7 +38,7 @@ const normalizeSchedule = (value: unknown): ExecutionPlanSchedule => {
 }
 
 const normalizeFailurePolicy = (value: unknown): ExecutionPlanFailurePolicy => (
-  value === 'continue' ? 'continue' : 'stop'
+  value === 'stop' ? 'stop' : 'continue'
 )
 
 const normalizePlan = (value: unknown): ExecutionPlan | null => {
