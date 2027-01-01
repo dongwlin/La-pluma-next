@@ -205,36 +205,9 @@ func (s *TrainingService) RefreshSmartTrainingStages(ctx context.Context, profil
 		return planErr
 	}
 	if len(plan.Stages) == 0 {
-		shouldAutoSwitch, ok := settings["autoSwitch"].(bool)
-		if !ok {
-			shouldAutoSwitch = true
-		}
-		if shouldAutoSwitch && len(queue) > 1 {
-			remaining := make([]any, 0, len(queue)-1)
-			for _, item := range queue[1:] {
-				remaining = append(remaining, item)
-			}
-			if docErr := s.updateTrainingDoc(ctx, profileItem.ID, func(targetDoc map[string]any) *fault.Error {
-				targetDoc["queue"] = remaining
-				targetDoc["settings"] = settings
-				return nil
-			}); docErr != nil {
-				return docErr
-			}
-			newPlan, newPlanErr := s.GeneratePlan(ctx, profileItem.ID, "current", "")
-			if newPlanErr != nil {
-				return newPlanErr
-			}
-			newSmart := smartStagesFromPlan(newPlan)
-			if len(newPlan.Stages) > 0 && len(newSmart) > 0 {
-				replaceSmartStages(targetEntry.Data, newSmart, settings)
-			} else {
-				clearSmartStages(targetEntry.Data, settings)
-			}
-		} else {
-			clearSmartStages(targetEntry.Data, settings)
-		}
-		return s.saveProfileTaskFlow(ctx, profileItem, collapsed, now.UnixMilli())
+		return s.refreshCompletedTrainingLocked(
+			ctx, profileItem, doc, queue, settings, targetEntry, collapsed, now.UnixMilli(),
+		)
 	}
 	openSmart := smartStagesFromPlan(plan)
 	if len(openSmart) == 0 {
@@ -243,6 +216,63 @@ func (s *TrainingService) RefreshSmartTrainingStages(ctx context.Context, profil
 		replaceSmartStages(targetEntry.Data, openSmart, settings)
 	}
 	return s.saveProfileTaskFlow(ctx, profileItem, collapsed, now.UnixMilli())
+}
+
+func (s *TrainingService) refreshCompletedTrainingLocked(
+	ctx context.Context,
+	profileItem *profile.Profile,
+	doc map[string]any,
+	queue []map[string]any,
+	settings map[string]any,
+	targetEntry *flowEntry,
+	collapsed []flowEntry,
+	nowMs int64,
+) error {
+	materialsData := s.loadOperatorMaterials(ctx)
+	depotCounts := s.depotCounts(ctx, profileItem.ID)
+	completion, complete := resolveTrainingCompletionTarget(queue[0], materialsData, depotCounts)
+	if !complete {
+		clearSmartStages(targetEntry.Data, settings)
+		return s.saveProfileTaskFlow(ctx, profileItem, collapsed, nowMs)
+	}
+	shouldAutoSwitch, ok := settings["autoSwitch"].(bool)
+	if !ok {
+		shouldAutoSwitch = true
+	}
+	advanced := false
+	var nextItem map[string]any
+	if shouldAutoSwitch && len(queue) > 1 {
+		nextItem = queue[1]
+		remaining := make([]any, 0, len(queue)-1)
+		for _, item := range queue[1:] {
+			remaining = append(remaining, item)
+		}
+		if docErr := s.updateTrainingDoc(ctx, profileItem.ID, func(targetDoc map[string]any) *fault.Error {
+			targetDoc["queue"] = remaining
+			targetDoc["settings"] = settings
+			delete(targetDoc, trainingCompletedNotificationKeyField)
+			return nil
+		}); docErr != nil {
+			return docErr
+		}
+		advanced = true
+		newPlan, newPlanErr := s.GeneratePlan(ctx, profileItem.ID, "current", "")
+		if newPlanErr != nil {
+			return newPlanErr
+		}
+		newSmart := smartStagesFromPlan(newPlan)
+		if len(newPlan.Stages) > 0 && len(newSmart) > 0 {
+			replaceSmartStages(targetEntry.Data, newSmart, settings)
+		} else {
+			clearSmartStages(targetEntry.Data, settings)
+		}
+	} else {
+		clearSmartStages(targetEntry.Data, settings)
+	}
+	if saveErr := s.saveProfileTaskFlow(ctx, profileItem, collapsed, nowMs); saveErr != nil {
+		return saveErr
+	}
+	return s.notifyTrainingCompletion(ctx, profileItem, doc, queue, settings, completion, advanced, nextItem, materialsData)
 }
 
 func (s *TrainingService) saveProfileTaskFlow(ctx context.Context, profileItem *profile.Profile, entries []flowEntry, nowMs int64) error {

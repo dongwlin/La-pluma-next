@@ -21,6 +21,8 @@ type TrainingService struct {
 	defaultType string
 	scheduler   ScheduleSyncer
 	mu          sync.Mutex
+	notifierMu  sync.Mutex
+	notifier    NotificationSender
 }
 
 func (s *TrainingService) SetScheduler(syncer ScheduleSyncer) {
@@ -212,6 +214,7 @@ func (s *TrainingService) UpdateQueue(ctx context.Context, input TrainingQueueUp
 				asAny[index] = entry
 			}
 			doc["queue"] = asAny
+			reconcileTrainingCompletionNotificationKey(doc, queue)
 		}
 		if input.HasSettings {
 			settings, settingsErr := mergeTrainingSettings(trainingDocSettings(doc), input.Settings)

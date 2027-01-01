@@ -175,6 +175,7 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	assetService := usecase.NewAssetService(assetStore)
 	configService.SetOperatorDirectory(assetService)
 	trainingService := usecase.NewTrainingService(store, store, dataService, assetService, referenceStore, c, cfg.ClientType)
+	trainingService.SetNotifier(notificationService)
 	copilotService := usecase.NewCopilotService(prts.NewClient(cfg.PRTSBaseURL), referenceStore, store, store, files.NewCopilotFileStore(cfg.DataDir))
 	copilotService.SetSnapshots(store)
 	infrastService := usecase.NewInfrastService(files.NewInfrastFileStore(cfg.ResolvedMAAConfigDir()))
