@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, ChevronRight, LoaderCircle, RefreshCw, TriangleAlert } from 'lucide-react'
 import { publishResourceInvalidation } from '@/features/resource-invalidation'
@@ -17,6 +17,10 @@ import {
   type DashboardReadinessItem,
   type DashboardReadinessStatus,
 } from '../model/readiness'
+import {
+  isDashboardReadinessOnboardingComplete,
+  markDashboardReadinessOnboardingComplete,
+} from '../model/readinessOnboarding'
 
 const STATUS_PRESENTATION: Record<
   DashboardReadinessStatus,
@@ -96,10 +100,13 @@ export default function DashboardReadinessChecklist({
 }: DashboardReadinessChecklistProps) {
   const { isAvailable } = useDashboardServiceStatus()
   const queryClient = useQueryClient()
+  const [onboardingCompleted, setOnboardingCompleted] = useState(() => (
+    isDashboardReadinessOnboardingComplete()
+  ))
   const [referenceRefreshing, setReferenceRefreshing] = useState(false)
   const { data, isError, isFetching, refetch } = useQuery({
     ...dashboardReadinessQueryOptions(),
-    enabled: isAvailable,
+    enabled: isAvailable && !onboardingCompleted,
   })
   const view = data
     ? buildDashboardReadinessChecklistView({
@@ -108,6 +115,18 @@ export default function DashboardReadinessChecklist({
         referenceRefreshing,
       })
     : null
+  const complete = view?.complete === true
+
+  useEffect(() => {
+    if (!complete || onboardingCompleted) return
+    markDashboardReadinessOnboardingComplete()
+    setOnboardingCompleted(true)
+  }, [complete, onboardingCompleted])
+
+  const skipOnboarding = () => {
+    markDashboardReadinessOnboardingComplete()
+    setOnboardingCompleted(true)
+  }
 
   const refreshReference = async () => {
     if (referenceRefreshing) return
@@ -151,7 +170,7 @@ export default function DashboardReadinessChecklist({
     }
   }
 
-  if (!isAvailable) return null
+  if (onboardingCompleted || !isAvailable) return null
   if (!view) {
     if (!isError) return null
     return (
@@ -166,19 +185,30 @@ export default function DashboardReadinessChecklist({
             <h2 className="text-base font-semibold text-foreground">环境准备</h2>
             <p className="mt-0.5 text-xs leading-5 text-muted-foreground">读取环境就绪状态失败</p>
           </div>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            className="min-h-11 sm:min-h-0"
-            disabled={isFetching}
-            aria-busy={isFetching || undefined}
-            onClick={() => { void refetch() }}
-          >
-            {isFetching
-              ? <><LoaderCircle className="animate-spin" aria-hidden="true" />重试中</>
-              : <><RefreshCw aria-hidden="true" />重试</>}
-          </Button>
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="min-h-11 sm:min-h-0"
+              onClick={skipOnboarding}
+            >
+              跳过
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="min-h-11 sm:min-h-0"
+              disabled={isFetching}
+              aria-busy={isFetching || undefined}
+              onClick={() => { void refetch() }}
+            >
+              {isFetching
+                ? <><LoaderCircle className="animate-spin" aria-hidden="true" />重试中</>
+                : <><RefreshCw aria-hidden="true" />重试</>}
+            </Button>
+          </div>
         </div>
       </Card>
     )
@@ -189,19 +219,30 @@ export default function DashboardReadinessChecklist({
     <Card className="dashboard-readiness gap-0 p-0!" data-dashboard-readiness aria-label="环境就绪清单">
       <div className="dashboard-readiness-header">
         <h2 className="text-base font-semibold text-foreground tabular-nums">{view.progressLabel}</h2>
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          className="min-h-11 sm:min-h-0"
-          disabled={isFetching}
-          aria-busy={isFetching || undefined}
-          onClick={() => { void refetch() }}
-        >
-          {isFetching
-            ? <><LoaderCircle className="animate-spin" aria-hidden="true" />刷新中</>
-            : <><RefreshCw aria-hidden="true" />刷新</>}
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="min-h-11 sm:min-h-0"
+            onClick={skipOnboarding}
+          >
+            跳过
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="min-h-11 sm:min-h-0"
+            disabled={isFetching}
+            aria-busy={isFetching || undefined}
+            onClick={() => { void refetch() }}
+          >
+            {isFetching
+              ? <><LoaderCircle className="animate-spin" aria-hidden="true" />刷新中</>
+              : <><RefreshCw aria-hidden="true" />刷新</>}
+          </Button>
+        </div>
       </div>
       <div className="dashboard-readiness-list">
         {view.items.map((item) => {
