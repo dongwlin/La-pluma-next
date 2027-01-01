@@ -41,7 +41,7 @@ func (s *PlanService) ExecuteProfileTaskFlow(ctx context.Context, profileID stri
 	connectionValue := item.Connection
 	snapshot := RunInputSnapshot{
 		ProfileID: item.ID, ProfileName: item.Name,
-		Steps: steps, OnFailure: "stop",
+		Steps: steps, OnFailure: "continue",
 		AllowResourceConsumption: input.AllowResourceConsumption,
 		Connection:               &connectionValue,
 		InstanceOptions:          item.InstanceOptions,

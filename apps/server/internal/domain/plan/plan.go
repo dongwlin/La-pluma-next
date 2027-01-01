@@ -71,10 +71,10 @@ func NormalizeSchedule(value Schedule) Schedule {
 }
 
 func NormalizeFailurePolicy(value string) string {
-	if value == "continue" {
-		return "continue"
+	if value == "stop" {
+		return "stop"
 	}
-	return "stop"
+	return "continue"
 }
 
 func ValidateName(value string) (string, *fault.Error) {

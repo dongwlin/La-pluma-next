@@ -273,7 +273,7 @@ function mapWirePlan(plan: WirePlan): ExecutionPlan {
     id: plan.id,
     name: plan.name,
     profileIds: Array.isArray(plan.profileIds) ? plan.profileIds : [],
-    failurePolicy: plan.failurePolicy === 'continue' ? 'continue' : 'stop',
+    failurePolicy: plan.failurePolicy === 'stop' ? 'stop' : 'continue',
     schedule: mapSchedule(plan.schedule),
     timezoneProfileId: plan.timezoneProfileId ?? null,
   }
@@ -462,7 +462,7 @@ export async function createPlanApi(payload: {
   const body: Schemas['PlanCreateBody'] = {
     name: payload.name,
     profileIds: payload.profileIds,
-    failurePolicy: payload.failurePolicy === 'continue' ? 'continue' : 'stop',
+    failurePolicy: payload.failurePolicy === 'stop' ? 'stop' : 'continue',
     ...(payload.schedule ? {
       schedule: {
         enabled: payload.schedule.enabled === true,

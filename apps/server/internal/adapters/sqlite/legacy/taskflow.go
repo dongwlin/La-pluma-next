@@ -174,12 +174,12 @@ func (im *Importer) normalizeTaskFlowEntry(entry map[string]any, profileID, clie
 			im.Report.Warn("taskFlow entry enabled invalid; default true used")
 		}
 	}
-	required := true
+	required := false
 	if value, exists := entry["required"]; exists && value != nil {
 		if b, ok := value.(bool); ok {
 			required = b
 		} else {
-			im.Report.Warn("taskFlow entry required invalid; default true used")
+			im.Report.Warn("taskFlow entry required invalid; default false used")
 		}
 	}
 	id := ""
@@ -233,8 +233,8 @@ func (im *Importer) normalizeTaskFlowEntry(entry map[string]any, profileID, clie
 	if !enabled {
 		result["enabled"] = false
 	}
-	if !required {
-		result["required"] = false
+	if required {
+		result["required"] = true
 	}
 	if value, exists := entry["daysOfWeek"]; exists && value != nil {
 		if days, ok := normalizeDaysOfWeek(value); ok && len(days) > 0 {

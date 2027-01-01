@@ -18,7 +18,7 @@ Step 状态与 `result.completion`/`result.summary` 为投影与摘要；`unknow
 
 ### 创建、幂等与资源许可
 
-- 创建 Run 必须携带幂等键，作用域按 token、operation 与 profile 隔离；同键同输入跨重启重放原 Run，同键不同输入冲突。步骤直接是 Core 任务类型与参数；`onFailure` 默认 `stop`，`continue` 可继续必填失败后的可选步骤。
+- 创建 Run 必须携带幂等键，作用域按 token、operation 与 profile 隔离；同键同输入跨重启重放原 Run，同键不同输入冲突。步骤直接是 Core 任务类型与参数；`onFailure` 默认 `continue`（继续执行后续步骤），`stop` 在首个必填步骤失败时终止 Run。
 - `dryRun` 只编译并返回步骤预览与告警，不落库、不取设备。Fight 的资源消耗参数默认 0，非零需 admin 角色与显式资源消耗许可（并写结构化审计事件）；设备忙返回冲突且不消耗幂等键。
 - `operationId` 保留领域语义（如手动任务流程、通用任务、计划链等），前端通过适配器映射展示模型，不把服务端字段直接当页面状态。
 - 单 profile 任务流执行以独立 flow Run 运行：不创建或引用计划、不产生链进度；共享周计划、每日一次、伪任务与 Fight 多关卡编译规则，资源消耗同样需要 admin 与审计（编译语义见[日常流程与定时触发](../specs/domain/scheduling.md)）。
