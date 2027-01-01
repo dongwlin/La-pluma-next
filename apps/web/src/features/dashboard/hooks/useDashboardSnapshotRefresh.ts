@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { usePageVisible } from '@/shared/hooks/usePageVisible'
 import { useOnlineStatus } from '@/shared/hooks/useOnlineStatus'
-import { useExecutionProfiles } from '@/features/execution-profiles'
+import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { useResourceInvalidation } from '@/features/resource-invalidation'
 import { SETTINGS_REFERENCE_DATA_SCOPES } from '@/features/settings'
 import { DASHBOARD_REFRESH_INTERVAL_MS } from '../constants'
@@ -14,8 +14,7 @@ const DASHBOARD_RESOURCE_SCOPES = ['dashboard-snapshot'] as const
 
 export function useDashboardSnapshotRefresh() {
   const client = useQueryClient()
-  const { activeProfileId, loadState: profileLoadState } = useExecutionProfiles()
-  const profileId = profileLoadState === 'ready' ? activeProfileId : null
+  const profileId = useCurrentExecutionProfileId()
   const isOnline = useOnlineStatus()
   const visible = usePageVisible()
   const wasOnlineRef = useRef(isOnline)

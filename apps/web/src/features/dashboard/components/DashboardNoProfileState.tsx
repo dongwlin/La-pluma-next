@@ -27,7 +27,7 @@ export default function DashboardNoProfileState() {
           title="未创建执行配置"
           description="创建执行配置并完善设备连接后，即可在总览查看任务流程、画面预览与今日统计。"
           action={(
-            <Button type="button" onClick={openCreate}>
+            <Button type="button" className="min-h-11 sm:min-h-0" onClick={openCreate}>
               新建执行配置
             </Button>
           )}

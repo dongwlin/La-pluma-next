@@ -13,15 +13,16 @@ export default function Dashboard() {
   const { profiles, loadState, loadError, reload } = useExecutionProfiles()
   const hasLoaded = useDashboardStore(state => state.hasLoaded)
   const { refreshDashboard } = useDashboardSnapshotRefresh()
+  const hasProfiles = profiles.length > 0
 
   if (loadState === 'loading') return <DashboardSkeleton />
-  if (loadState === 'ready' && profiles.length > 0 && !hasLoaded) return <DashboardSkeleton />
+  if (hasProfiles && !hasLoaded) return <DashboardSkeleton />
 
   return (
     <PageShell pageKind="dashboard" className="dashboard-page">
-      {loadState === 'failed' ? (
+      {!hasProfiles && loadState === 'failed' ? (
         <DashboardProfileLoadError loadError={loadError} onRetry={reload} />
-      ) : profiles.length === 0 ? (
+      ) : !hasProfiles ? (
         <DashboardNoProfileState />
       ) : (
         <DashboardWorkspace refreshDashboard={refreshDashboard} />
