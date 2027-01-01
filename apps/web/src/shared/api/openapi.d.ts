@@ -1688,6 +1688,8 @@ export interface components {
             lastJob: components["schemas"]["MaintenanceJobView"];
             referenceData: components["schemas"]["ReferenceDataStatus"];
             resourceActive: components["schemas"]["MaintenanceActivePointer"];
+            resourceReady: boolean;
+            resourceVersion?: string;
         };
         MaintenanceJobError: {
             code: string;

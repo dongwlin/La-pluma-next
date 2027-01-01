@@ -1,12 +1,24 @@
 import { queryOptions, type QueryClient } from '@tanstack/react-query'
-import { ApiRequestError } from '@/shared/api'
+import { ApiRequestError, unwrapApiResponse } from '@/shared/api'
 import { activityQueryOptions, scheduleExecutionQueryOptions } from '@/features/automation'
 import {
   openTodayStagesQueryOptions,
   todayDropsQueryOptions,
 } from '@/features/statistics'
 import { trainingQueueQueryOptions } from '@/features/training'
+import {
+  getDashboardReadinessDevice,
+  getDashboardReadinessDiagnostics,
+} from '../api/readiness'
+import {
+  DASHBOARD_READINESS_POLL_INTERVAL_MS,
+  DASHBOARD_READINESS_STALE_TIME_MS,
+} from '../constants'
 import { dashboardKeys } from './queryKeys'
+import type {
+  DashboardReadinessDevice,
+  DashboardReadinessDiagnostics,
+} from './readiness'
 import { normalizeDashboardSnapshot, type DashboardBusinessSnapshot } from './snapshot'
 
 const SNAPSHOT_READ_OPTIONS = {
@@ -66,4 +78,33 @@ export const dashboardSnapshotQueryOptions = (profileId: string) => queryOptions
   staleTime: 0,
   gcTime: 0,
   retry: false,
+})
+
+export interface DashboardReadinessSnapshot {
+  readonly diagnostics: DashboardReadinessDiagnostics
+  readonly device: DashboardReadinessDevice
+}
+
+export const dashboardReadinessQueryOptions = () => queryOptions({
+  queryKey: dashboardKeys.resource('readiness'),
+  queryFn: async ({ signal }): Promise<DashboardReadinessSnapshot> => {
+    const [diagnostics, device] = await Promise.all([
+      getDashboardReadinessDiagnostics(signal),
+      getDashboardReadinessDevice(signal),
+    ])
+    return {
+      diagnostics: unwrapApiResponse(diagnostics),
+      device: unwrapApiResponse(device),
+    }
+  },
+  staleTime: DASHBOARD_READINESS_STALE_TIME_MS,
+  retry: false,
+  refetchInterval: (query) => {
+    const snapshot = query.state.data
+    if (!snapshot) return false
+    if (snapshot.diagnostics.active) return DASHBOARD_READINESS_POLL_INTERVAL_MS
+    return snapshot.diagnostics.referenceData?.status === 'refreshing'
+      ? DASHBOARD_READINESS_POLL_INTERVAL_MS
+      : false
+  },
 })

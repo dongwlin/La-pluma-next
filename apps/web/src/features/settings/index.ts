@@ -1,2 +1,6 @@
 export { default as SettingsWorkspace } from './components/SettingsWorkspace'
 export { testConnection } from './api'
+export { SETTINGS_REFERENCE_DATA_SCOPES } from './model/updateCommandPolicy'
+export { settingsSectionNavigationState } from './model/configSectionNavigation'
+export type { SettingsSectionNavigationState } from './model/configSectionNavigation'
+export type { SettingsSectionId } from './model/settingsSections'

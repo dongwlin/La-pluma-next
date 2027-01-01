@@ -45,15 +45,17 @@ export function writeConfigSection(
  * 订阅外部 section 定位请求。忽略非法 detail；返回注销函数，调用方必须在
  * Effect cleanup 中执行，避免 Activity 隐藏或页面卸载后遗留监听。
  */
-export function subscribeConfigSection(
-  listener: (section: ConfigSectionId) => void,
+export function subscribeConfigSection<TSection extends string>(
+  listener: (section: TSection) => void,
+  isSection: (value: unknown) => value is TSection,
   target: Pick<Window, 'addEventListener' | 'removeEventListener'> | null = defaultTarget(),
 ): () => void {
   if (!target) return () => {}
 
   const handleSectionChange = (event: Event) => {
-    if (!isConfigSectionId((event as CustomEvent).detail)) return
-    listener((event as CustomEvent).detail as ConfigSectionId)
+    const detail: unknown = (event as CustomEvent).detail
+    if (!isSection(detail)) return
+    listener(detail)
   }
 
   target.addEventListener(CONFIG_SECTION_EVENT, handleSectionChange)

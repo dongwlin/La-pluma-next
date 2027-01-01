@@ -63,11 +63,13 @@ type MaintenanceActivePointer struct {
 }
 
 type MaintenanceDiagnostics struct {
-	Active         bool                      `json:"active"`
-	LastJob        *MaintenanceJobView       `json:"lastJob"`
-	CoreActive     *MaintenanceActivePointer `json:"coreActive"`
-	ResourceActive *MaintenanceActivePointer `json:"resourceActive"`
-	ReferenceData  ReferenceDataStatus       `json:"referenceData"`
+	Active          bool                      `json:"active"`
+	LastJob         *MaintenanceJobView       `json:"lastJob"`
+	CoreActive      *MaintenanceActivePointer `json:"coreActive"`
+	ResourceActive  *MaintenanceActivePointer `json:"resourceActive"`
+	ResourceReady   bool                      `json:"resourceReady"`
+	ResourceVersion string                    `json:"resourceVersion,omitempty"`
+	ReferenceData   ReferenceDataStatus       `json:"referenceData"`
 }
 
 type CoreUpdateInput struct {

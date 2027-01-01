@@ -43,6 +43,12 @@ export function isDevRoutePathname(pathname: string): boolean {
   return segments[0] === 'dev'
 }
 
+export function shouldSkipScrollRestore(state: unknown): boolean {
+  return typeof state === 'object'
+    && state !== null
+    && (state as { readonly skipScrollRestore?: unknown }).skipScrollRestore === true
+}
+
 export function routerBasename(): string {
   return import.meta.env.BASE_URL.replace(/\/+$/, '')
 }

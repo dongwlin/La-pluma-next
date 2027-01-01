@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { useLocation, useNavigate, useNavigationType } from 'react-router'
-import { appTabRoute, type AppTab } from '@/shared/navigation'
+import { appTabRoute, shouldSkipScrollRestore, type AppTab } from '@/shared/navigation'
 import { resolvePageTitle } from '../router/pageTitle'
 import AppNavbar from './AppNavbar'
 import AppSidebar from './AppSidebar'
@@ -32,7 +32,8 @@ function setScrollTop(top: number) {
 export default function Layout({ activeTab, children }: LayoutProps) {
   const navigate = useNavigate()
   const navigationType = useNavigationType()
-  const { pathname } = useLocation()
+  const location = useLocation()
+  const { pathname } = location
   const pageTitle = resolvePageTitle(pathname, activeTab)
   const mainRef = useRef<HTMLElement>(null)
   const announcementRef = useRef<HTMLDivElement>(null)
@@ -40,8 +41,10 @@ export default function Layout({ activeTab, children }: LayoutProps) {
   const dialogNavigationTargetRef = useRef<string | null>(null)
   const scrollPositions = useRef(new Map<AppTab, number>())
   const activeTabRef = useRef<AppTab>(activeTab)
+  const routeStateRef = useRef(location.state)
   const restoreFrame = useRef<number | null>(null)
   const scrollRestoreCleanupRef = useRef<(() => void) | null>(null)
+  routeStateRef.current = location.state
 
   const restoreScroll = useCallback((tab: AppTab) => {
     scrollRestoreCleanupRef.current?.()
@@ -134,6 +137,15 @@ export default function Layout({ activeTab, children }: LayoutProps) {
 
   useLayoutEffect(() => {
     activeTabRef.current = activeTab
+    if (shouldSkipScrollRestore(routeStateRef.current)) {
+      scrollRestoreCleanupRef.current?.()
+      if (restoreFrame.current !== null) {
+        window.cancelAnimationFrame(restoreFrame.current)
+        restoreFrame.current = null
+      }
+      setScrollTop(0)
+      return
+    }
     restoreScroll(activeTab)
   }, [activeTab, restoreScroll])
 

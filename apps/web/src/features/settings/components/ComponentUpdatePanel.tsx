@@ -392,7 +392,7 @@ export default function ComponentUpdatePanel() {
       setDiagnostics(previous => (
         previous
           ? { ...previous, referenceData: next }
-          : { active: false, lastJob: null, coreActive: null, resourceActive: null, referenceData: next }
+          : { active: false, lastJob: null, coreActive: null, resourceActive: null, resourceReady: false, referenceData: next }
       ))
       if (next.status === 'ready') {
         notify('参考数据已刷新', 'success', { id: SETTINGS_UPDATE_NOTICE_ID })
@@ -519,6 +519,7 @@ export default function ComponentUpdatePanel() {
           lastJob: job,
           coreActive: null,
           resourceActive: null,
+          resourceReady: false,
           referenceData: null,
         })
         return
