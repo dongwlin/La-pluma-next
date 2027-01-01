@@ -62,6 +62,7 @@ export interface ConnectionTestState {
   readonly draftRevision: number | null
   /** 测试期间草稿已推进；结果仍展示，但不代表当前表单目标。 */
   readonly superseded: boolean
+  readonly failureStage: 'save' | 'request' | null
 }
 
 export interface DeviceConnectionState {
@@ -123,6 +124,7 @@ const initialState = (): DeviceConnectionState => ({
     error: null,
     draftRevision: null,
     superseded: false,
+    failureStage: null,
   },
 })
 
@@ -182,6 +184,7 @@ const withTestFeedbackCleared = (test: ConnectionTestState): ConnectionTestState
     message: null,
     error: null,
     superseded: false,
+    failureStage: null,
   }
 }
 
@@ -192,6 +195,7 @@ interface ConnectionTestSnapshot {
   readonly message: string | null
   readonly error: string | null
   readonly draftRevision: number | null
+  readonly failureStage: 'save' | 'request' | null
 }
 
 /**
@@ -299,12 +303,11 @@ export class DeviceConnectionOwner {
 
   /**
    * 测试连接。新测试会取消仍在途的旧测试；测试响应从不写草稿。
+   *
+   * 测试前先经连接配置 owner 保存最新草稿（等待在途保存并在草稿仍有修改时
+   * 继续保存），保存成功后才发起对账/连接请求，保存失败不发起设备请求。
    */
-  async test(
-    adbPath: string,
-    address: string,
-    draftRevision = this.connection.getState().revision,
-  ): Promise<ConnectionTestOutcome> {
+  async test(adbPath: string, address: string): Promise<ConnectionTestOutcome> {
     this.abortTest()
     const controller = new AbortController()
     this.testController = controller
@@ -317,28 +320,78 @@ export class DeviceConnectionOwner {
         success: false,
         message: null,
         error: null,
-        draftRevision,
+        draftRevision: this.connection.getState().revision,
         superseded: false,
+        failureStage: null,
+      },
+    }
+    this.notify()
+
+    let saveStatus: 'saved' | 'failed' | 'ignored' = 'failed'
+    let saveMessage: string | null = null
+    try {
+      const saveOutcome = await this.connection.saveLatest()
+      saveStatus = saveOutcome.status
+      saveMessage = saveOutcome.message ?? null
+    } catch (error) {
+      saveMessage = describeError(error)
+    }
+
+    if (controller.signal.aborted || this.testController !== controller) {
+      return this.cancelledTestOutcome(address)
+    }
+
+    if (saveStatus !== 'saved') {
+      const message = `连接配置保存失败: ${saveMessage ?? '未知错误'}`
+      return this.commitTest(controller, {
+        phase: 'failed',
+        address,
+        success: false,
+        message,
+        error: message,
+        draftRevision: this.connection.getState().revision,
+        failureStage: 'save',
+      })
+    }
+
+    const draft = this.connection.getState().draft
+    const targetAddress = typeof draft.address === 'string' ? draft.address : address
+    const targetAdbPath = typeof draft.adb_path === 'string' ? draft.adb_path : adbPath
+    const draftRevision = this.connection.getState().revision
+    this.state = {
+      ...this.state,
+      test: {
+        ...this.state.test,
+        address: targetAddress,
+        draftRevision,
       },
     }
     this.notify()
 
     let response: ApiResponse<unknown>
     try {
-      response = await this.testRequest(adbPath, address, controller.signal)
+      response = await this.testRequest(targetAdbPath, targetAddress, controller.signal)
     } catch (error) {
       if (controller.signal.aborted || isAbortError(error)) {
-        return this.finishCancelledTest(controller, address)
+        return this.finishCancelledTest(controller, targetAddress)
       }
       const message = `连接测试失败: ${describeError(error)}`
       return this.commitTest(
         controller,
-        { phase: 'failed', address, success: false, message, error: message, draftRevision },
+        {
+          phase: 'failed',
+          address: targetAddress,
+          success: false,
+          message,
+          error: message,
+          draftRevision,
+          failureStage: 'request',
+        },
       )
     }
 
     if (controller.signal.aborted || this.testController !== controller) {
-      return this.cancelledTestOutcome(address)
+      return this.cancelledTestOutcome(targetAddress)
     }
 
     const payload = isRecord(response.data) ? response.data : null
@@ -351,17 +404,18 @@ export class DeviceConnectionOwner {
       controller,
       {
         phase: response.success ? 'succeeded' : 'failed',
-        address,
+        address: targetAddress,
         success,
         message,
         error: response.success ? null : message,
         draftRevision,
+        failureStage: response.success ? null : 'request',
       },
     )
   }
 
   /**
-   * 选择发现结果：把 `adb_path`/`address` 合并进当前草稿，再测试该地址。
+   * 选择发现结果：把 `adb_path`/`address` 合并进当前草稿，保存后再测试该地址。
    *
    * 回填读取的是点击时的最新草稿：设备自带 `adbPath` 时使用它，否则沿用
    * 草稿里最新的 ADB 路径；`ConnectionConfigOwner.update()` 只合并这两个字段，
@@ -370,7 +424,7 @@ export class DeviceConnectionOwner {
   selectDiscoveredDevice(device: DiscoveredDevice): Promise<ConnectionTestOutcome> {
     const adbPath = device.adbPath || this.connection.getState().draft.adb_path
     this.connection.update({ adb_path: adbPath, address: device.address })
-    return this.test(adbPath, device.address, this.connection.getState().revision)
+    return this.test(adbPath, device.address)
   }
 
   /** 地址编辑后清除旧反馈；在途测试继续，loading 不变。 */
@@ -406,6 +460,7 @@ export class DeviceConnectionOwner {
         success: false,
         message: null,
         error: null,
+        failureStage: null,
       },
     }
     this.notify()
@@ -498,6 +553,7 @@ export class DeviceConnectionOwner {
           success: false,
           message: null,
           error: null,
+          failureStage: null,
         },
       }
       this.notify()

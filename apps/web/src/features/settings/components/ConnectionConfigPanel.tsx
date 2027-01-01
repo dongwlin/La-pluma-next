@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { ConfigFieldInput, ConfigFieldSelect } from './ConfigFieldControls'
 import SwitchSettingRow from './SwitchSettingRow'
 import { SETTINGS_CONFIG_CONNECTION_NOTICE_ID } from '@/shared/notifications'
@@ -99,9 +100,9 @@ export default function ConnectionConfigPanel() {
     flush()
   }
 
-  const handleRetrySave = () => {
+  const handleRetrySave = useCallback(() => {
     void saveConnectionConfig()
-  }
+  }, [saveConnectionConfig])
 
   // 地址输入变更清除旧测试反馈；不取消在途测试，与迁移前一致。
   const handleAddressChange = (address: string) => {
@@ -141,6 +142,7 @@ export default function ConnectionConfigPanel() {
         adbPath={configData.adb_path}
         address={configData.address}
         disabled={!connectionLoaded}
+        onRetrySave={handleRetrySave}
       />
 
       <ConfigFieldSelect

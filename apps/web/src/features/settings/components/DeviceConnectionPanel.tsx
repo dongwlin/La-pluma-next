@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/shared/ui/button'
-import { notify, SETTINGS_CONNECTION_TEST_NOTICE_ID } from '@/shared/notifications'
+import {
+  dismissNotice,
+  notify,
+  SETTINGS_CONFIG_CONNECTION_NOTICE_ID,
+  SETTINGS_CONNECTION_TEST_NOTICE_ID,
+} from '@/shared/notifications'
 import DeviceConnectionDialog from './DeviceConnectionDialog'
 import { useSettingsDeviceConnection } from '../hooks/useSettingsDeviceConnection'
 import type { ConnectionTestState, DiscoveredDevice } from '../model/deviceConnection'
@@ -11,12 +16,14 @@ export interface DeviceConnectionPanelProps {
   readonly address: string
   /** 首次读取被采纳前不写入草稿，选择设备入口保持禁用。 */
   readonly disabled?: boolean
+  readonly onRetrySave?: () => void
 }
 
 export default function DeviceConnectionPanel({
   adbPath,
   address,
   disabled = false,
+  onRetrySave,
 }: DeviceConnectionPanelProps) {
   const {
     discovery: deviceDiscovery,
@@ -36,12 +43,25 @@ export default function DeviceConnectionPanel({
     if (lastNotifiedTestRef.current === connectionTest) return
     lastNotifiedTestRef.current = connectionTest
     if (!connectionTest.message) return
+    if (connectionTest.failureStage === 'save') {
+      notify(
+        connectionTest.message,
+        'error',
+        {
+          id: SETTINGS_CONFIG_CONNECTION_NOTICE_ID,
+          ...(onRetrySave
+            ? { action: { label: '重试保存', onClick: onRetrySave } }
+            : {}),
+        },
+      )
+      return
+    }
     notify(
       connectionTest.message,
       connectionTest.success ? 'success' : 'error',
       { id: SETTINGS_CONNECTION_TEST_NOTICE_ID },
     )
-  }, [connectionTest])
+  }, [connectionTest, onRetrySave])
 
   const openDiscovery = () => {
     setDiscoveryOpen(true)
@@ -54,8 +74,14 @@ export default function DeviceConnectionPanel({
   }
 
   const handleUseDiscoveredDevice = (device: DiscoveredDevice) => {
+    dismissNotice(SETTINGS_CONFIG_CONNECTION_NOTICE_ID)
     selectDiscoveredDevice(device)
     closeDiscovery()
+  }
+
+  const handleTestConnection = () => {
+    dismissNotice(SETTINGS_CONFIG_CONNECTION_NOTICE_ID)
+    testConnection(adbPath, address)
   }
 
   return (
@@ -82,7 +108,7 @@ export default function DeviceConnectionPanel({
             size="sm"
             disabled={disabled || testingConnection}
             aria-busy={testingConnection || undefined}
-            onClick={() => void testConnection(adbPath, address)}
+            onClick={handleTestConnection}
             className="shrink-0"
           >
             测试连接
