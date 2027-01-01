@@ -34,11 +34,29 @@ export interface MaintenanceActivePointer {
   readonly version: string
 }
 
+export const REFERENCE_DATA_STATUSES = ['ready', 'stale', 'missing', 'refreshing'] as const
+export type ReferenceDataStatus = (typeof REFERENCE_DATA_STATUSES)[number]
+
+export interface ReferenceGroupState {
+  readonly status: ReferenceDataStatus
+  readonly updatedAt?: string
+  readonly lastError?: string
+}
+
+export interface ReferenceDataState {
+  readonly status: ReferenceDataStatus
+  readonly updatedAt?: string
+  readonly lastError?: string
+  readonly gamedata: ReferenceGroupState
+  readonly penguin: ReferenceGroupState
+}
+
 export interface MaintenanceDiagnostics {
   readonly active: boolean
   readonly lastJob: MaintenanceJob | null
   readonly coreActive: MaintenanceActivePointer | null
   readonly resourceActive: MaintenanceActivePointer | null
+  readonly referenceData: ReferenceDataState | null
 }
 
 const TERMINAL_STAGES = ['succeeded', 'failed', 'canceled'] as const
@@ -110,6 +128,42 @@ const normalizeActivePointer = (value: unknown): MaintenanceActivePointer | null
   return version ? { version } : null
 }
 
+const normalizeReferenceStatus = (value: unknown): ReferenceDataStatus | null => (
+  typeof value === 'string' && (REFERENCE_DATA_STATUSES as readonly string[]).includes(value)
+    ? value as ReferenceDataStatus
+    : null
+)
+
+const normalizeReferenceGroup = (value: unknown): ReferenceGroupState | null => {
+  if (!isRecord(value)) return null
+  const status = normalizeReferenceStatus(value.status)
+  if (!status) return null
+  const updatedAt = readString(value.updatedAt)
+  const lastError = readString(value.lastError)
+  return {
+    status,
+    ...(updatedAt ? { updatedAt } : {}),
+    ...(lastError ? { lastError } : {}),
+  }
+}
+
+export const normalizeReferenceData = (value: unknown): ReferenceDataState | null => {
+  if (!isRecord(value)) return null
+  const status = normalizeReferenceStatus(value.status)
+  const gamedata = normalizeReferenceGroup(value.gamedata)
+  const penguin = normalizeReferenceGroup(value.penguin)
+  if (!status || !gamedata || !penguin) return null
+  const updatedAt = readString(value.updatedAt)
+  const lastError = readString(value.lastError)
+  return {
+    status,
+    ...(updatedAt ? { updatedAt } : {}),
+    ...(lastError ? { lastError } : {}),
+    gamedata,
+    penguin,
+  }
+}
+
 export const normalizeMaintenanceDiagnostics = (value: unknown): MaintenanceDiagnostics | null => {
   if (!isRecord(value)) return null
   return {
@@ -117,6 +171,7 @@ export const normalizeMaintenanceDiagnostics = (value: unknown): MaintenanceDiag
     lastJob: normalizeMaintenanceJob(value.lastJob),
     coreActive: normalizeActivePointer(value.coreActive),
     resourceActive: normalizeActivePointer(value.resourceActive),
+    referenceData: normalizeReferenceData(value.referenceData),
   }
 }
 

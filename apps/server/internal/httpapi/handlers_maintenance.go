@@ -80,6 +80,20 @@ func (a *API) handleMaintenanceCheckUpdate(ctx context.Context, _ *maintenanceCh
 	return &maintenanceCheckUpdateOutput{Body: a.deps.MaintenanceService.CheckUpdate(ctx)}, nil
 }
 
+type maintenanceReferenceRefreshInput struct{}
+
+type maintenanceReferenceRefreshOutput struct {
+	Body usecase.ReferenceDataStatus
+}
+
+func (a *API) handleMaintenanceReferenceRefresh(ctx context.Context, _ *maintenanceReferenceRefreshInput) (*maintenanceReferenceRefreshOutput, error) {
+	status, err := a.deps.MaintenanceService.RefreshReferenceData(ctx)
+	if err != nil {
+		return nil, ProblemFromFault(err)
+	}
+	return &maintenanceReferenceRefreshOutput{Body: status}, nil
+}
+
 type MaintenanceCancelBody struct {
 	JobID string `json:"jobId,omitempty"`
 }

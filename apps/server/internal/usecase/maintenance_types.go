@@ -67,6 +67,7 @@ type MaintenanceDiagnostics struct {
 	LastJob        *MaintenanceJobView       `json:"lastJob"`
 	CoreActive     *MaintenanceActivePointer `json:"coreActive"`
 	ResourceActive *MaintenanceActivePointer `json:"resourceActive"`
+	ReferenceData  ReferenceDataStatus       `json:"referenceData"`
 }
 
 type CoreUpdateInput struct {

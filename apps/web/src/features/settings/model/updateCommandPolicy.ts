@@ -26,6 +26,13 @@ export const SETTINGS_UPDATE_RESOURCE_SCOPES = [
   'dashboard-snapshot',
 ] as const satisfies readonly ResourceScope[]
 
+export const SETTINGS_REFERENCE_DATA_SCOPES = [
+  'catalog',
+  'materials',
+  'training-plan',
+  'drops',
+] as const satisfies readonly ResourceScope[]
+
 export interface UpdateFeedback {
   readonly type: 'success' | 'error'
   readonly message: string

@@ -23,13 +23,28 @@ type ReferenceStore struct {
 	activityMu   sync.Mutex
 	activity     activityCache
 	activityInit bool
+
+	gameDataBaseURL string
+	penguinBaseURL  string
+	referenceHTTP   *http.Client
+
+	gamedata referenceGroup
+	penguin  referenceGroup
+
+	refreshMu   sync.Mutex
+	refreshDone chan struct{}
 }
 
-func NewReferenceStore(dataDir, resourceRoot, activityURL string) *ReferenceStore {
+func NewReferenceStore(dataDir, resourceRoot, activityURL, gameDataBaseURL, penguinBaseURL string) *ReferenceStore {
 	return &ReferenceStore{
 		dataDir: strings.TrimSpace(dataDir), resourceRoot: strings.TrimSpace(resourceRoot),
-		activityURL:  strings.TrimSpace(activityURL),
-		activityHTTP: &http.Client{Timeout: activityRequestTimeout},
+		activityURL:     strings.TrimSpace(activityURL),
+		activityHTTP:    &http.Client{Timeout: activityRequestTimeout},
+		gameDataBaseURL: strings.TrimSpace(gameDataBaseURL),
+		penguinBaseURL:  strings.TrimSpace(penguinBaseURL),
+		referenceHTTP:   &http.Client{Timeout: referenceRequestTimeout},
+		gamedata:        referenceGroup{name: referenceGroupGameData, files: referenceGameDataFiles},
+		penguin:         referenceGroup{name: referenceGroupPenguin, files: referencePenguinFiles},
 	}
 }
 
@@ -88,20 +103,6 @@ func (s *ReferenceStore) resourceCandidates(rel ...string) []string {
 		for _, item := range rel {
 			candidates = append(candidates, filepath.Join(dir, item))
 		}
-	}
-	return candidates
-}
-
-func (s *ReferenceStore) dataCandidates(name string) []string {
-	candidates := []string{}
-	if s.dataDir != "" {
-		candidates = append(candidates,
-			filepath.Join(s.dataDir, name),
-			filepath.Join(s.dataDir, "reference", name),
-		)
-	}
-	for _, dir := range s.resourceDirs() {
-		candidates = append(candidates, filepath.Join(dir, name))
 	}
 	return candidates
 }
@@ -211,29 +212,20 @@ func (s *ReferenceStore) StageCatalog(ctx context.Context) ([]usecase.GameDataSt
 	return stages, nil
 }
 
-func (s *ReferenceStore) readReferenceJSON(ctx context.Context, name string) ([]byte, bool, error) {
-	_ = ctx
-	data, _, found, err := s.readFirst(s.dataCandidates(name))
-	if err != nil || !found {
-		return nil, found, err
-	}
-	return data, true, nil
-}
-
 func (s *ReferenceStore) OperatorMaterialsDocument(ctx context.Context) ([]byte, bool, error) {
-	return s.readReferenceJSON(ctx, "operator-materials.json")
+	return s.referenceDocument(ctx, &s.gamedata, "operator-materials.json")
 }
 
 func (s *ReferenceStore) MaterialFormulasDocument(ctx context.Context) ([]byte, bool, error) {
-	return s.readReferenceJSON(ctx, "material-formulas.json")
+	return s.referenceDocument(ctx, &s.gamedata, "material-formulas.json")
 }
 
 func (s *ReferenceStore) MaterialsDocument(ctx context.Context) ([]byte, bool, error) {
-	return s.readReferenceJSON(ctx, "materials.json")
+	return s.referenceDocument(ctx, &s.gamedata, "materials.json")
 }
 
 func (s *ReferenceStore) PenguinDropDataDocument(ctx context.Context) ([]byte, bool, error) {
-	return s.readReferenceJSON(ctx, "penguin-drop-data.json")
+	return s.referenceDocument(ctx, &s.penguin, "penguin-drop-data.json")
 }
 
 func numberToInt(value any) (int, bool) {

@@ -54,7 +54,7 @@ La Pluma Next 是 [mps233/La-pluma](https://github.com/mps233/La-pluma) 的社�
 
 - MaaCore 与游戏资源不随镜像发布：首装使用 `lpn-server core install --dir ...` / `lpn-server resource install --dir ...`，或挂载预置目录；在线 Core 更新从 MAA 发布源下载归档并校验可选 SHA-256，资源源支持 Git 仓库、本地目录与 MirrorChyan。维护更新成功后在服务进程内重载，不要求部署侧重启策略。
 - 实时预览由服务端内置：Go 二进制内嵌 Pion WebRTC 与固定版本 scrcpy-server v5.2（含 Apache-2.0 许可证），首次实时会话按 profile 的 ADB 配置推送并启动设备端服务、管理 reverse/forward 隧道与进程，不依赖外部 ScrcpyOverWebRTC 或 `agentd/run.sh`；帧队列有界，默认使用快照模式，Docker 需发布 UDP 50000（或配置端口）。
-- 参考数据（materials/operator-materials/material-formulas/penguin-drop-data）由部署侧准备与挂载，仓库不提供抓取脚本，镜像不自动联网生成；活动表 `StageActivityV2.json` 由服务端从 MAA 活动表地址拉取并缓存，本地预置文件仍可覆盖，在线来源可用 `LA_PLUMA_ACTIVITY_URL` 改写。
+- 参考数据（materials/operator-materials/material-formulas/penguin-drop-data）由服务端按需从在线上游拉取、在内存转换并缓存到 `<LA_PLUMA_DATA_DIR>/cache/reference/`，镜像不内置也无需部署侧准备文件，仓库不提供独立抓取脚本；上游基址可用 `LA_PLUMA_GAMEDATA_BASE_URL` 与 `LA_PLUMA_PENGUIN_BASE_URL` 改写为镜像或自建代理，可在设置页「组件更新」手动刷新或由 admin 调用 `POST /api/maintenance/reference/refresh`。活动表 `StageActivityV2.json` 由服务端从 MAA 活动表地址拉取并缓存，本地预置文件仍可覆盖，在线来源可用 `LA_PLUMA_ACTIVITY_URL` 改写。
 
 ## 发布前验收与 soak
 

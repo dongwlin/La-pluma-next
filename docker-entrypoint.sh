@@ -103,18 +103,6 @@ if [ "$1" = "lpn-server" ] && [ "$has_core" -eq 0 ]; then
     esac
 fi
 
-data_dir="${LA_PLUMA_DATA_DIR:-/app/server/data}"
-missing_reference=""
-for file in materials.json material-formulas.json operator-materials.json penguin-drop-data.json; do
-    if [ ! -f "$data_dir/$file" ]; then
-        missing_reference="$missing_reference $file"
-    fi
-done
-if [ -n "$missing_reference" ]; then
-    echo "⚠️  参考数据缺失:$missing_reference"
-    echo "   养成与掉落相关页面可能为空。请在宿主机准备并挂载到 $data_dir。"
-fi
-
 if [ "$(id -u)" = "0" ]; then
     exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups "$@"
 fi

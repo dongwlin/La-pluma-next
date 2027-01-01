@@ -62,7 +62,7 @@ docker run --rm \
 
 | 用途 | 容器内路径 | 说明 |
 | --- | --- | --- |
-| 应用数据 | `/app/server/data` | `state.db`、迁移备份/报告、`logs/`、`results/`、`quarantine/`、`profiles/` 与 `user-configs/`（旧数据/账户文件）、`reference/` 与 `cache/`（参考数据与活动表）、`copilot-imports/`，以及在线更新的 `core-versions/`、`resource-versions/` 与 `core-active.json`/`resource-active.json` |
+| 应用数据 | `/app/server/data` | `state.db`、迁移备份/报告、`logs/`、`results/`、`quarantine/`、`profiles/` 与 `user-configs/`（旧数据/账户文件）、`cache/`（在线拉取的参考数据与活动表缓存）、`copilot-imports/`，以及在线更新的 `core-versions/`、`resource-versions/` 与 `core-active.json`/`resource-active.json` |
 | MAA 配置 | `/app/config/maa` | 旧 profile TOML（只读迁移输入）、基建排班 JSON、旧 `cli.toml`（只读迁移输入） |
 | MAA 文件 | `/app/data/maa` | MaaCore 动态库与基础 `resource/`；默认 `LA_PLUMA_CORE_DIR`/`LA_PLUMA_RESOURCE_DIR` |
 | MAA 状态 | `/app/state/maa` | 既有状态目录挂载点；服务端当前不对其做业务数据定位 |
@@ -111,6 +111,8 @@ docker run --rm \
 | `LA_PLUMA_GAME_ASSET_DIR` | 本地图标/头像根目录（`item/`、`avatar/`） | 空，读资源 `template` |
 | `LA_PLUMA_PRTS_BASE_URL` | PRTS 作业搜索基地址 | `https://prts.maa.plus` |
 | `LA_PLUMA_ACTIVITY_URL` | 活动表在线来源 URL；本地 `StageActivityV2.json` 存在时仍优先读取本地 | `https://api.maa.plus/MaaAssistantArknights/api/gui/StageActivityV2.json` |
+| `LA_PLUMA_GAMEDATA_BASE_URL` | GameData 参考数据上游基址（`character_table.json`、`item_table.json`、`building_data.json`）；支持镜像或自建代理 | `https://raw.githubusercontent.com/Kengxxiao/ArknightsGameData/master/zh_CN/gamedata/excel` |
+| `LA_PLUMA_PENGUIN_BASE_URL` | 企鹅物流 API v2 基址（`stages`、`zones`、`result/matrix`） | `https://penguin-stats.io/PenguinStats/api/v2` |
 | 旧数据重定向变量 | `LA_PLUMA_AGENT_RUN_STORE`、`LA_PLUMA_DROP_RECORDS_DIR`、`LA_PLUMA_TRAINING_DATA_DIR`、`LA_PLUMA_COPILOT_PROGRESS_STORE`、`LA_PLUMA_MAA_LOCK_FILE` | 旧数据根下默认文件 |
 | `PUID` / `PGID` | 入口脚本降权后的运行用户/组，须与宿主机挂载目录属主一致 | `1000` / `1000` |
 
@@ -183,7 +185,7 @@ Compose 默认发布 `3055:3000` 与 `50000:50000/udp` 到宿主机所有网络�
 
 ### 参考数据与运行数据
 
-镜像只包含程序与前端，不包含游戏参考数据：`materials.json`、`material-formulas.json`、`operator-materials.json`、`penguin-drop-data.json` 都不随仓库或镜像发布。缺失时养成与掉落相关页面为空；入口脚本只检查 `LA_PLUMA_DATA_DIR` 根目录并打印缺失警告，不会自动联网生成；服务端同时会读取数据目录的 `reference/` 与候选资源目录，文件放在这些位置仍可生效，但入口脚本的警告可能仍出现。把准备好的文件放进 `LA_PLUMA_DATA_DIR`（Compose 默认 `./docker-data/server/`）、其 `reference/` 或候选资源目录即可，仓库不提供抓取脚本。活动表 `StageActivityV2.json` 由服务端自动在线获取并缓存到数据卷 `cache/StageActivityV2.json`，无需部署侧预置；若在 `LA_PLUMA_DATA_DIR`、`reference/` 或资源目录放置本地 `StageActivityV2.json`，则优先读取本地覆盖，在线刷新失败时保留旧缓存并显示过期状态。
+镜像只包含程序与前端，不包含游戏参考数据：`materials.json`、`material-formulas.json`、`operator-materials.json`、`penguin-drop-data.json` 都不随仓库或镜像发布，也不需要部署侧手动放入或挂载。服务端首次读取时按需从 GameData 与企鹅物流上游拉取原始数据、在内存中转换并原子缓存到数据卷 `<LA_PLUMA_DATA_DIR>/cache/reference/`；缓存按有效期复用，缺失或过期时刷新，上游失败时保留旧缓存并退避，上游不可用且无缓存时养成与掉落相关页面维持空状态或提示，不伪造内置数据。需要立即更新时可在设置页「组件更新」的「参考数据」行点击「刷新」，或由 admin 调用 `POST /api/maintenance/reference/refresh`；参考数据状态经维护诊断查询，字段、状态与端点定义以 OpenAPI 为准。上游基址可分别用 `LA_PLUMA_GAMEDATA_BASE_URL` 与 `LA_PLUMA_PENGUIN_BASE_URL` 覆盖为镜像或自建代理。活动表 `StageActivityV2.json` 由服务端自动在线获取并缓存到数据卷 `cache/StageActivityV2.json`，无需部署侧预置；若在 `LA_PLUMA_DATA_DIR`、`reference/` 或资源目录放置本地 `StageActivityV2.json`，则优先读取本地覆盖，在线刷新失败时保留旧缓存并显示过期状态。
 
 `state.db`、`migration-report.json`、日志、结果外置文件、配置快照和识别数据属于运行数据，只应通过数据卷持久化和备份；不要把用户运行数据打进自定义镜像。默认支持 `linux/amd64` 与 `linux/arm64`；镜像 CI 在两个原生 runner 上构建并运行启动检查。
 

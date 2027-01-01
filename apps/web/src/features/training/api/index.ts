@@ -419,13 +419,4 @@ export async function applyTrainingPlan(data: ApplyTrainingPlanData): Promise<Ap
   return fetchJson(apiClient.POST('/api/training/apply', { body }))
 }
 
-export async function fetchOperatorMaterials(signal?: AbortSignal): Promise<ApiResponse> {
-  const result = await fetchJson(apiClient.GET('/api/training/operators', {
-    params: { query: { status: 'all' } },
-    signal,
-  }))
-  if (!result.success) return result
-  return { success: true, data: result.data, message: '材料数据已由服务端参考数据提供' }
-}
-
 export type { TrainingQueueSnapshot }

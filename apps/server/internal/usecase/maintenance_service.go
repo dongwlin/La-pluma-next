@@ -38,6 +38,7 @@ type MaintenanceService struct {
 	resourceExplicit bool
 	reloader         MaintenanceReloader
 	coreVersion      func() string
+	references       ReferenceDataPort
 
 	mu              sync.Mutex
 	active          *maintenanceJobState
@@ -298,6 +299,7 @@ func (s *MaintenanceService) Diagnostics(ctx context.Context) (MaintenanceDiagno
 	if pointer, ok := readActivePointer(s.dataDir, resourceActivePointerFile); ok {
 		diagnostics.ResourceActive = &pointer
 	}
+	diagnostics.ReferenceData = s.referenceDataStatus()
 	return diagnostics, nil
 }
 

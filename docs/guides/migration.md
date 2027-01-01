@@ -33,7 +33,7 @@
 | `user-configs/notification.json`、`auto-update.json`、`cli.toml` 维护设置、`combat-tasks.json`、`roguelike-tasks.json`、`ui` | 分别迁入 settings 的 notifications/maintenance/ui；旧凭据保留在设置文档中，日志/诊断不回显 |
 | `user-configs/training-queue.json` 与旧 `depot.json`/`operbox.json`/掉落记录等账户数据 | 养成队列迁入 settings `training`，识别快照与掉落迁入 `recognition_snapshots`、`drop_records`；旧文件只读保留，损坏逐条 quarantined/recovery；旧 `activity-copilot-progress.json` 不迁移、不导入 `copilot_progress`，只随旧文件只读归档 |
 | `execution-profiles.json` 的 profile 数据目录 `/app/server/data/profiles/<uuid>/` | 保留为账户文件与迁移输入；旧 maa-cli profile TOML 只读迁移输入，新运行期不再生成/写入 TOML |
-| 参考数据（materials/operator-materials/material-formulas/penguin-drop-data） | 不随镜像发布；由部署侧放入数据目录或资源目录，缺失只警告 |
+| 参考数据（materials/operator-materials/material-formulas/penguin-drop-data） | 不随镜像发布；服务端在线拉取并转换缓存到 `<LA_PLUMA_DATA_DIR>/cache/reference/`，无需部署侧准备 |
 | 旧日志与预览缓存 | 诊断/可重建数据；新服务日志写 `<LA_PLUMA_DATA_DIR>/logs`，旧日志不自动迁移。旧 `/root/ScrcpyOverWebRTC`、`/app/data/webrtc` 与设备端 `cloudphone-agent` 不属于新服务数据，可按下方专节清理 |
 
 旧 JSON 文件除 v3 成功回放时清理 `.execution-profiles-migration.json` 在途标记外不改写、不移动；迁移失败报告中的 recovery/quarantine 文件优先保留证据。数据库固定为 `<LA_PLUMA_DATA_DIR>/state.db`，版本只由 `goose_db_version` 记录。

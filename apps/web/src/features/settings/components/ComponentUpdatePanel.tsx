@@ -1,21 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Download, LoaderCircle, Square } from 'lucide-react'
+import { Download, LoaderCircle, RefreshCw, Square } from 'lucide-react'
 import { Button } from '@/shared/ui/button'
 import { Field, FieldLabel } from '@/shared/ui/field'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/shared/ui/tooltip'
 import { notify, SETTINGS_UPDATE_NOTICE_ID } from '@/shared/notifications'
 import { LPN_VERSION } from '@/shared/lib/appVersion'
+import { publishResourceInvalidation } from '@/features/resource-invalidation'
 import {
   cancelMaintenanceUpdate,
   checkMaintenanceUpdate,
   getMaintenanceDiagnostics,
+  refreshReferenceData,
   saveUpdateChannel,
   startCoreUpdateJob,
   startResourceUpdateJob,
 } from '../api'
 import { ConfigFieldSelect } from './ConfigFieldControls'
-import { resolveCoreChannel } from '../model/updateCommandPolicy'
+import {
+  resolveCoreChannel,
+  SETTINGS_REFERENCE_DATA_SCOPES,
+} from '../model/updateCommandPolicy'
 import {
   formatCoreDisplayVersion,
   formatMaintenanceUpdateTooltip,
@@ -194,6 +199,7 @@ export default function ComponentUpdatePanel() {
   const [diagnostics, setDiagnostics] = useState<MaintenanceDiagnostics | null>(null)
   const [channelSaving, setChannelSaving] = useState(false)
   const [checking, setChecking] = useState(false)
+  const [refreshingReference, setRefreshingReference] = useState(false)
   const [checks, setChecks] = useState<RowUpdateChecks>({})
   const [activeUpdate, setActiveUpdate] = useState<ActiveUpdate | null>(null)
   const [coreVersionOverride, setCoreVersionOverride] = useState<string | null>(null)
@@ -371,6 +377,53 @@ export default function ComponentUpdatePanel() {
   const busy = checking || activeUpdate !== null || channelSaving
   const updatingTarget = activeUpdate?.target ?? null
 
+  const handleRefreshReferenceData = async () => {
+    if (refreshingReference) return
+    const previousGameDataUpdatedAt = diagnostics?.referenceData?.gamedata.updatedAt
+    const previousPenguinUpdatedAt = diagnostics?.referenceData?.penguin.updatedAt
+    setRefreshingReference(true)
+    try {
+      const result = await refreshReferenceData()
+      if (!result.success || !result.data) {
+        notify(`参考数据刷新失败: ${result.message || '未知错误'}`, 'error', { id: SETTINGS_UPDATE_NOTICE_ID })
+        return
+      }
+      const next = result.data
+      setDiagnostics(previous => (
+        previous
+          ? { ...previous, referenceData: next }
+          : { active: false, lastJob: null, coreActive: null, resourceActive: null, referenceData: next }
+      ))
+      if (next.status === 'ready') {
+        notify('参考数据已刷新', 'success', { id: SETTINGS_UPDATE_NOTICE_ID })
+      } else {
+        notify(
+          `参考数据刷新失败: ${next.lastError || '部分数据源不可用'}`,
+          'error',
+          { id: SETTINGS_UPDATE_NOTICE_ID },
+        )
+      }
+      const gameDataRefreshed = next.gamedata.status === 'ready'
+        && next.gamedata.updatedAt !== previousGameDataUpdatedAt
+      const penguinRefreshed = next.penguin.status === 'ready'
+        && next.penguin.updatedAt !== previousPenguinUpdatedAt
+      if (gameDataRefreshed || penguinRefreshed) {
+        publishResourceInvalidation({
+          resources: SETTINGS_REFERENCE_DATA_SCOPES,
+          cause: 'reference-data',
+        })
+      }
+    } catch (error) {
+      notify(
+        `参考数据刷新失败: ${error instanceof Error ? error.message : '未知错误'}`,
+        'error',
+        { id: SETTINGS_UPDATE_NOTICE_ID },
+      )
+    } finally {
+      setRefreshingReference(false)
+    }
+  }
+
   const handleChannelChange = async (next: string) => {
     if (next !== 'stable' && next !== 'beta' && next !== 'alpha') return
     setChannelSaving(true)
@@ -466,6 +519,7 @@ export default function ComponentUpdatePanel() {
           lastJob: job,
           coreActive: null,
           resourceActive: null,
+          referenceData: null,
         })
         return
       }
@@ -599,6 +653,21 @@ export default function ComponentUpdatePanel() {
           onCancel={() => { void handleCancelUpdate() }}
         />
         <span className="min-w-0 truncate text-sm text-foreground">{resourceVersionText}</span>
+      </UpdateSettingRow>
+
+      <UpdateSettingRow label="参考数据">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => { void handleRefreshReferenceData() }}
+          disabled={refreshingReference}
+          aria-busy={refreshingReference || undefined}
+        >
+          {refreshingReference
+            ? <><LoaderCircle className="animate-spin" aria-hidden="true" />刷新中…</>
+            : <><RefreshCw aria-hidden="true" />刷新</>}
+        </Button>
       </UpdateSettingRow>
 
       <UpdateSettingRow label="LPN 版本">

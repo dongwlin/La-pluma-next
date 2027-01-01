@@ -26,7 +26,6 @@ export interface StatisticsCommands {
   activeKind: StatisticsCommandKind | null
   actionLabel: (kind: StatisticsRecognitionKind) => string
   startRecognition: (kind: StatisticsRecognitionKind) => void
-  fetchMaterials: () => void
 }
 
 export function useStatisticsCommands(): StatisticsCommands {
@@ -102,13 +101,6 @@ export function useStatisticsCommands(): StatisticsCommands {
     return commandState.resumeMode === 'parse' ? '继续解析' : '重新识别'
   }
 
-  // 材料刷新是统计域持有的脚本命令，不进入 Query，也不读一次目录当作完成条件。
-  const fetchMaterials = () => {
-    void (async () => {
-      applyCommandResult(await statisticsCommandOwner.run('materials', progressOptions))
-    })()
-  }
-
   const activeTask: ActiveTask =
     isRunning && (commandState.kind === 'depot' || commandState.kind === 'operbox')
       ? commandState.kind
@@ -120,6 +112,5 @@ export function useStatisticsCommands(): StatisticsCommands {
     activeKind: commandState.kind,
     actionLabel,
     startRecognition,
-    fetchMaterials,
   }
 }
