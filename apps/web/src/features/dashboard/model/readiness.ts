@@ -196,7 +196,6 @@ const referenceCheck = ({ diagnostics, referenceRefreshing }: DashboardReadiness
       detail: '正在刷新干员材料与企鹅物流数据',
       actions: [
         { kind: 'refresh-reference', label: '立即刷新' },
-        { kind: 'navigate', label: '去组件更新', section: 'updates' },
       ],
     }
   }
@@ -218,7 +217,6 @@ const referenceCheck = ({ diagnostics, referenceRefreshing }: DashboardReadiness
     detail: referenceDataDetail(referenceData),
     actions: [
       { kind: 'refresh-reference', label: '立即刷新' },
-      { kind: 'navigate', label: '去组件更新', section: 'updates' },
     ],
   }
 }
