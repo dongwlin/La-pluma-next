@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Field, FieldDescription, FieldError, FieldLabel } from '@/shared/ui/field'
+import { Field, FieldError, FieldLabel } from '@/shared/ui/field'
 import { Textarea } from '@/shared/ui/textarea'
-
-const HEADERS_HINT = '每行一条，格式 Header-Name: Value'
 
 const formatNotificationHeaders = (headers: Record<string, string>): string => (
   Object.entries(headers)
@@ -42,7 +40,6 @@ export default function NotificationHeadersField({
   const serialized = formatNotificationHeaders(value)
   const [text, setText] = useState(serialized)
   const [invalid, setInvalid] = useState(false)
-  const hintId = `${id}-hint`
 
   useEffect(() => {
     setText(serialized)
@@ -67,7 +64,6 @@ export default function NotificationHeadersField({
     <Field orientation="horizontal" className="min-h-11 items-start gap-3.5">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 pt-2">
         <FieldLabel htmlFor={id} className="text-sm font-medium whitespace-nowrap text-foreground">{label}</FieldLabel>
-        <FieldDescription id={hintId} className="text-xs leading-5 text-muted-foreground">{HEADERS_HINT}</FieldDescription>
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1 sm:max-w-72">
         <Textarea
@@ -80,7 +76,6 @@ export default function NotificationHeadersField({
           onBlur={handleBlur}
           disabled={disabled}
           aria-invalid={invalid || undefined}
-          aria-describedby={hintId}
           placeholder="X-Token: abc"
           className="min-h-20"
         />

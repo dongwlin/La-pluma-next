@@ -354,8 +354,8 @@ export default function NotificationConfigPanel() {
           >
             <ChannelHeading
               id="settings-notification-webhook-enabled"
-              title="通用 Webhook"
-              switchLabel="启用通用 Webhook"
+              title="Webhook"
+              switchLabel="启用 Webhook"
               enabled={webhook.enabled}
               disabled={!config.enabled}
               onToggle={(enabled) => updateChannel('webhook', { enabled }, true)}
@@ -365,7 +365,7 @@ export default function NotificationConfigPanel() {
               <>
                 <ConfigFieldInput
                   id="settings-notification-webhook-url"
-                  label="Webhook URL"
+                  label="URL"
                   value={webhook.url}
                   onChange={event => updateChannel('webhook', { url: event.target.value })}
                   placeholder="https://..."
