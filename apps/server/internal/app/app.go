@@ -169,6 +169,9 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	profileService.SetSettings(store)
 	profileService.SetLogger(logger)
 	profileService.SetLegacyProfileSource(files.NewLegacyProfileSource(cfg.ResolvedMAAConfigDir()))
+	if err := profileService.EnsureDefaultProfile(ctx); err != nil {
+		return fmt.Errorf("ensure default execution profile: %w", err)
+	}
 	planService := usecase.NewPlanService(store, store, runService, store, store, c, logger, cfg.ClientType)
 	configService := usecase.NewConfigService(store)
 	assetStore := files.NewAssetStore(resourceRoot, cfg.GameAssetDir)
