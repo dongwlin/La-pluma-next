@@ -32,14 +32,40 @@ export interface TelegramConfig {
   [key: string]: unknown
 }
 
+export interface WebhookConfig {
+  enabled: boolean
+  url: string
+  method: 'POST' | 'PUT'
+  secret: string
+  headers: Record<string, string>
+  [key: string]: unknown
+}
+
+export type BarkLevel = '' | 'active' | 'timeSensitive' | 'passive'
+
+export interface BarkConfig {
+  enabled: boolean
+  serverUrl: string
+  deviceKey: string
+  group: string
+  sound: string
+  level: BarkLevel
+  [key: string]: unknown
+}
+
 export interface NotificationConfig {
   enabled: boolean
   channels: {
     feishu: FeishuConfig
     telegram: TelegramConfig
+    webhook: WebhookConfig
+    bark: BarkConfig
   }
   [key: string]: unknown
 }
+
+const DEFAULT_BARK_SERVER_URL = 'https://api.day.app'
+const DEFAULT_BARK_GROUP = 'La Pluma Next'
 
 export const emptyNotificationConfig: NotificationConfig = {
   enabled: false,
@@ -57,6 +83,21 @@ export const emptyNotificationConfig: NotificationConfig = {
       botToken: '',
       chatId: '',
     },
+    webhook: {
+      enabled: false,
+      url: '',
+      method: 'POST',
+      secret: '',
+      headers: {},
+    },
+    bark: {
+      enabled: false,
+      serverUrl: DEFAULT_BARK_SERVER_URL,
+      deviceKey: '',
+      group: DEFAULT_BARK_GROUP,
+      sound: '',
+      level: '',
+    },
   },
 }
 
@@ -69,6 +110,26 @@ const readString = (value: unknown): string => (typeof value === 'string' ? valu
 const readMsgType = (value: unknown): FeishuConfig['msgType'] => (
   value === 'interactive' || value === 'image' ? value : 'text'
 )
+
+const readWebhookMethod = (value: unknown): WebhookConfig['method'] => (
+  typeof value === 'string' && value.trim().toUpperCase() === 'PUT' ? 'PUT' : 'POST'
+)
+
+const readBarkLevel = (value: unknown): BarkConfig['level'] => (
+  value === 'active' || value === 'timeSensitive' || value === 'passive' ? value : ''
+)
+
+const readHeaders = (value: unknown): Record<string, string> => {
+  if (!isRecord(value)) return {}
+  const headers: Record<string, string> = {}
+  for (const [key, headerValue] of Object.entries(value)) {
+    if (typeof headerValue !== 'string') continue
+    const normalizedKey = key.trim()
+    if (!normalizedKey) continue
+    headers[normalizedKey] = headerValue
+  }
+  return headers
+}
 
 export const cloneNotificationConfig = (
   config: NotificationConfig = emptyNotificationConfig,
@@ -92,6 +153,27 @@ export const cloneNotificationConfig = (
       botToken: config.channels?.telegram?.botToken || '',
       chatId: config.channels?.telegram?.chatId || '',
     },
+    webhook: {
+      ...config.channels?.webhook,
+      enabled: Boolean(config.channels?.webhook?.enabled),
+      url: config.channels?.webhook?.url || '',
+      method: readWebhookMethod(config.channels?.webhook?.method),
+      secret: config.channels?.webhook?.secret || '',
+      headers: readHeaders(config.channels?.webhook?.headers),
+    },
+    bark: {
+      ...config.channels?.bark,
+      enabled: Boolean(config.channels?.bark?.enabled),
+      serverUrl: typeof config.channels?.bark?.serverUrl === 'string'
+        ? config.channels.bark.serverUrl
+        : DEFAULT_BARK_SERVER_URL,
+      deviceKey: config.channels?.bark?.deviceKey || '',
+      group: typeof config.channels?.bark?.group === 'string'
+        ? config.channels.bark.group
+        : DEFAULT_BARK_GROUP,
+      sound: config.channels?.bark?.sound || '',
+      level: readBarkLevel(config.channels?.bark?.level),
+    },
   },
 })
 
@@ -101,6 +183,9 @@ export function normalizeNotificationConfig(value: unknown): NotificationConfig 
   const channels = isRecord(value.channels) ? value.channels : {}
   const feishu = isRecord(channels.feishu) ? channels.feishu : {}
   const telegram = isRecord(channels.telegram) ? channels.telegram : {}
+  const webhook = isRecord(channels.webhook) ? channels.webhook : {}
+  const bark = isRecord(channels.bark) ? channels.bark : {}
+  const serverUrl = readString(bark.serverUrl).trim().replace(/\/+$/, '')
   return {
     ...value,
     enabled: Boolean(value.enabled),
@@ -120,6 +205,23 @@ export function normalizeNotificationConfig(value: unknown): NotificationConfig 
         enabled: Boolean(telegram.enabled),
         botToken: readString(telegram.botToken),
         chatId: readString(telegram.chatId),
+      },
+      webhook: {
+        ...webhook,
+        enabled: Boolean(webhook.enabled),
+        url: readString(webhook.url),
+        method: readWebhookMethod(webhook.method),
+        secret: readString(webhook.secret),
+        headers: readHeaders(webhook.headers),
+      },
+      bark: {
+        ...bark,
+        enabled: Boolean(bark.enabled),
+        serverUrl: serverUrl || DEFAULT_BARK_SERVER_URL,
+        deviceKey: readString(bark.deviceKey),
+        group: readString(bark.group).trim() || DEFAULT_BARK_GROUP,
+        sound: readString(bark.sound).trim(),
+        level: readBarkLevel(bark.level),
       },
     },
   }

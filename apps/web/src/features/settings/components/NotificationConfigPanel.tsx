@@ -14,9 +14,15 @@ import {
 import { testNotificationChannel } from '../api'
 import { useConfigDraftPanel } from '../hooks/useConfigDraftPanel'
 import { useSettingsNotificationConfig } from '../hooks/useSettingsNotificationConfig'
-import type { FeishuConfig, NotificationConfig, TelegramConfig } from '../model/notificationConfig'
+import type {
+  BarkConfig,
+  FeishuConfig,
+  NotificationConfig,
+  WebhookConfig,
+} from '../model/notificationConfig'
 import ConfigEditorCard from './ConfigEditorCard'
 import { ConfigFieldInput, ConfigFieldSelect } from './ConfigFieldControls'
+import NotificationHeadersField from './NotificationHeadersField'
 import SwitchSettingRow from './SwitchSettingRow'
 
 const getResponseMessage = (data: Partial<ApiResponse>, fallback: string) =>
@@ -31,8 +37,30 @@ const MSG_TYPE_OPTIONS = [
   { value: 'image', label: '图片（image）' },
 ] as const
 
+const WEBHOOK_METHOD_OPTIONS = [
+  { value: 'POST', label: 'POST' },
+  { value: 'PUT', label: 'PUT' },
+] as const
+
+const BARK_LEVEL_OPTIONS = [
+  { value: '', label: '默认' },
+  { value: 'active', label: '活跃' },
+  { value: 'timeSensitive', label: '时效性' },
+  { value: 'passive', label: '静默' },
+] as const
+
+type NotificationChannelName = 'feishu' | 'telegram' | 'webhook' | 'bark'
+
 const isFeishuMessageType = (value: string): value is FeishuConfig['msgType'] => (
   value === 'text' || value === 'interactive' || value === 'image'
+)
+
+const isWebhookMethod = (value: string): value is WebhookConfig['method'] => (
+  value === 'POST' || value === 'PUT'
+)
+
+const isBarkLevel = (value: string): value is BarkConfig['level'] => (
+  value === '' || value === 'active' || value === 'timeSensitive' || value === 'passive'
 )
 
 interface ChannelHeadingProps {
@@ -97,7 +125,7 @@ export default function NotificationConfigPanel() {
     error,
     save: saveDraft,
   })
-  const [testingChannel, setTestingChannel] = useState<'feishu' | 'telegram' | null>(null)
+  const [testingChannel, setTestingChannel] = useState<NotificationChannelName | null>(null)
   const mountedRef = useRef(true)
   const testAbortRef = useRef<AbortController | null>(null)
   const retrySaveRef = useRef<() => void>(() => {})
@@ -129,30 +157,24 @@ export default function NotificationConfigPanel() {
     })
   }, [error, syncState])
 
-  const updateFeishu = (patch: Partial<FeishuConfig>, immediate = false) => {
+  const updateChannel = <K extends NotificationChannelName>(
+    channel: K,
+    patch: Partial<NotificationConfig['channels'][K]>,
+    immediate = false,
+  ) => {
     update((current: NotificationConfig) => ({
       ...current,
       channels: {
         ...current.channels,
-        feishu: { ...current.channels.feishu, ...patch },
-      },
+        [channel]: { ...current.channels[channel], ...patch },
+      } as NotificationConfig['channels'],
     }), immediate)
   }
 
-  const updateTelegram = (patch: Partial<TelegramConfig>, immediate = false) => {
-    update((current: NotificationConfig) => ({
-      ...current,
-      channels: {
-        ...current.channels,
-        telegram: { ...current.channels.telegram, ...patch },
-      },
-    }), immediate)
-  }
-
-  const testNotification = useCallback(async (targetChannel: 'feishu' | 'telegram') => {
+  const testNotification = useCallback(async (targetChannel: NotificationChannelName) => {
     const current = getCurrentConfig()
     if (!current) return
-    const channelConfig = targetChannel === 'feishu' ? current.channels.feishu : current.channels.telegram
+    const channelConfig = current.channels[targetChannel]
     const controller = new AbortController()
     testAbortRef.current?.abort()
     testAbortRef.current = controller
@@ -182,10 +204,30 @@ export default function NotificationConfigPanel() {
 
   const feishu = config.channels.feishu
   const telegram = config.channels.telegram
+  const webhook = config.channels.webhook
+  const bark = config.channels.bark
   const feishuReady = Boolean(
     feishu.appId.trim() && feishu.appSecret.trim() && (feishu.chatId.trim() || feishu.openId.trim()),
   )
   const telegramReady = Boolean(telegram.botToken.trim() && telegram.chatId.trim())
+  const webhookReady = Boolean(webhook.url.trim())
+  const barkReady = Boolean(bark.deviceKey.trim())
+
+  const renderTestButton = (channel: NotificationChannelName, ready: boolean) => (
+    <Button
+      type="button"
+      size="sm"
+      variant="secondary"
+      className="shrink-0"
+      onClick={() => void testNotification(channel)}
+      disabled={!config.enabled || testingChannel !== null || !ready}
+      aria-busy={testingChannel === channel || undefined}
+    >
+      {testingChannel === channel
+        ? <><LoaderCircle className="animate-spin" aria-hidden="true" />发送中</>
+        : <><Send size={14} aria-hidden="true" />发送测试消息</>}
+    </Button>
+  )
 
   return (
     <ConfigEditorCard
@@ -215,22 +257,8 @@ export default function NotificationConfigPanel() {
               switchLabel="启用飞书"
               enabled={feishu.enabled}
               disabled={!config.enabled}
-              onToggle={(enabled) => updateFeishu({ enabled }, true)}
-              action={feishu.enabled && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  className="shrink-0"
-                  onClick={() => void testNotification('feishu')}
-                  disabled={!config.enabled || testingChannel !== null || !feishuReady}
-                  aria-busy={testingChannel === 'feishu' || undefined}
-                >
-                  {testingChannel === 'feishu'
-                    ? <><LoaderCircle className="animate-spin" aria-hidden="true" />发送中</>
-                    : <><Send size={14} aria-hidden="true" />发送测试消息</>}
-                </Button>
-              )}
+              onToggle={(enabled) => updateChannel('feishu', { enabled }, true)}
+              action={feishu.enabled && renderTestButton('feishu', feishuReady)}
             />
             {feishu.enabled && (
               <>
@@ -238,7 +266,7 @@ export default function NotificationConfigPanel() {
                   id="settings-notification-feishu-app-id"
                   label="App ID"
                   value={feishu.appId}
-                  onChange={event => updateFeishu({ appId: event.target.value })}
+                  onChange={event => updateChannel('feishu', { appId: event.target.value })}
                   placeholder="cli_..."
                   disabled={!config.enabled}
                 />
@@ -247,7 +275,7 @@ export default function NotificationConfigPanel() {
                   label="App Secret"
                   type="password"
                   value={feishu.appSecret}
-                  onChange={event => updateFeishu({ appSecret: event.target.value })}
+                  onChange={event => updateChannel('feishu', { appSecret: event.target.value })}
                   placeholder="应用密钥"
                   disabled={!config.enabled}
                 />
@@ -255,7 +283,7 @@ export default function NotificationConfigPanel() {
                   id="settings-notification-feishu-chat-id"
                   label="Chat ID"
                   value={feishu.chatId}
-                  onChange={event => updateFeishu({ chatId: event.target.value })}
+                  onChange={event => updateChannel('feishu', { chatId: event.target.value })}
                   placeholder="oc_...（群聊）"
                   disabled={!config.enabled}
                 />
@@ -263,7 +291,7 @@ export default function NotificationConfigPanel() {
                   id="settings-notification-feishu-open-id"
                   label="Open ID（可选）"
                   value={feishu.openId}
-                  onChange={event => updateFeishu({ openId: event.target.value })}
+                  onChange={event => updateChannel('feishu', { openId: event.target.value })}
                   placeholder="ou_...（私聊）"
                   disabled={!config.enabled}
                 />
@@ -273,7 +301,7 @@ export default function NotificationConfigPanel() {
                   items={MSG_TYPE_OPTIONS}
                   value={feishu.msgType}
                   onValueChange={(value) => {
-                    if (isFeishuMessageType(value)) updateFeishu({ msgType: value }, true)
+                    if (isFeishuMessageType(value)) updateChannel('feishu', { msgType: value }, true)
                   }}
                   disabled={!config.enabled}
                 />
@@ -293,22 +321,8 @@ export default function NotificationConfigPanel() {
               switchLabel="启用 Telegram"
               enabled={telegram.enabled}
               disabled={!config.enabled}
-              onToggle={(enabled) => updateTelegram({ enabled }, true)}
-              action={telegram.enabled && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  className="shrink-0"
-                  onClick={() => void testNotification('telegram')}
-                  disabled={!config.enabled || testingChannel !== null || !telegramReady}
-                  aria-busy={testingChannel === 'telegram' || undefined}
-                >
-                  {testingChannel === 'telegram'
-                    ? <><LoaderCircle className="animate-spin" aria-hidden="true" />发送中</>
-                    : <><Send size={14} aria-hidden="true" />发送测试消息</>}
-                </Button>
-              )}
+              onToggle={(enabled) => updateChannel('telegram', { enabled }, true)}
+              action={telegram.enabled && renderTestButton('telegram', telegramReady)}
             />
             {telegram.enabled && (
               <>
@@ -316,7 +330,7 @@ export default function NotificationConfigPanel() {
                   id="settings-notification-telegram-bot-token"
                   label="Bot Token"
                   value={telegram.botToken}
-                  onChange={event => updateTelegram({ botToken: event.target.value })}
+                  onChange={event => updateChannel('telegram', { botToken: event.target.value })}
                   placeholder="Telegram Bot Token"
                   disabled={!config.enabled}
                 />
@@ -324,8 +338,127 @@ export default function NotificationConfigPanel() {
                   id="settings-notification-telegram-chat-id"
                   label="Chat ID"
                   value={telegram.chatId}
-                  onChange={event => updateTelegram({ chatId: event.target.value })}
+                  onChange={event => updateChannel('telegram', { chatId: event.target.value })}
                   placeholder="Telegram Chat ID"
+                  disabled={!config.enabled}
+                />
+              </>
+            )}
+          </section>
+
+          <div className="border-t border-border" aria-hidden="true" />
+
+          <section
+            aria-labelledby="settings-notification-webhook-heading"
+            className={cn('flex min-w-0 flex-col gap-3.5', !config.enabled && 'opacity-60')}
+          >
+            <ChannelHeading
+              id="settings-notification-webhook-enabled"
+              title="通用 Webhook"
+              switchLabel="启用通用 Webhook"
+              enabled={webhook.enabled}
+              disabled={!config.enabled}
+              onToggle={(enabled) => updateChannel('webhook', { enabled }, true)}
+              action={webhook.enabled && renderTestButton('webhook', webhookReady)}
+            />
+            {webhook.enabled && (
+              <>
+                <ConfigFieldInput
+                  id="settings-notification-webhook-url"
+                  label="Webhook URL"
+                  value={webhook.url}
+                  onChange={event => updateChannel('webhook', { url: event.target.value })}
+                  placeholder="https://..."
+                  disabled={!config.enabled}
+                />
+                <ConfigFieldSelect
+                  id="settings-notification-webhook-method"
+                  label="请求方法"
+                  items={WEBHOOK_METHOD_OPTIONS}
+                  value={webhook.method}
+                  onValueChange={(value) => {
+                    if (isWebhookMethod(value)) updateChannel('webhook', { method: value }, true)
+                  }}
+                  disabled={!config.enabled}
+                />
+                <ConfigFieldInput
+                  id="settings-notification-webhook-secret"
+                  label="签名密钥（可选）"
+                  type="password"
+                  value={webhook.secret}
+                  onChange={event => updateChannel('webhook', { secret: event.target.value })}
+                  placeholder="HMAC-SHA256 Secret"
+                  disabled={!config.enabled}
+                />
+                <NotificationHeadersField
+                  id="settings-notification-webhook-headers"
+                  label="自定义请求头（可选）"
+                  value={webhook.headers}
+                  onChange={(headers) => updateChannel('webhook', { headers })}
+                  disabled={!config.enabled}
+                />
+              </>
+            )}
+          </section>
+
+          <div className="border-t border-border" aria-hidden="true" />
+
+          <section
+            aria-labelledby="settings-notification-bark-heading"
+            className={cn('flex min-w-0 flex-col gap-3.5', !config.enabled && 'opacity-60')}
+          >
+            <ChannelHeading
+              id="settings-notification-bark-enabled"
+              title="Bark"
+              switchLabel="启用 Bark"
+              enabled={bark.enabled}
+              disabled={!config.enabled}
+              onToggle={(enabled) => updateChannel('bark', { enabled }, true)}
+              action={bark.enabled && renderTestButton('bark', barkReady)}
+            />
+            {bark.enabled && (
+              <>
+                <ConfigFieldInput
+                  id="settings-notification-bark-server-url"
+                  label="服务端地址"
+                  value={bark.serverUrl}
+                  onChange={event => updateChannel('bark', { serverUrl: event.target.value })}
+                  placeholder="https://api.day.app"
+                  disabled={!config.enabled}
+                />
+                <ConfigFieldInput
+                  id="settings-notification-bark-device-key"
+                  label="Device Key"
+                  type="password"
+                  value={bark.deviceKey}
+                  onChange={event => updateChannel('bark', { deviceKey: event.target.value })}
+                  placeholder="Bark Device Key"
+                  disabled={!config.enabled}
+                />
+                <ConfigFieldInput
+                  id="settings-notification-bark-group"
+                  label="分组（可选）"
+                  value={bark.group}
+                  onChange={event => updateChannel('bark', { group: event.target.value })}
+                  placeholder="La Pluma Next"
+                  disabled={!config.enabled}
+                />
+                <ConfigFieldInput
+                  id="settings-notification-bark-sound"
+                  label="提示音（可选）"
+                  value={bark.sound}
+                  onChange={event => updateChannel('bark', { sound: event.target.value })}
+                  placeholder="默认提示音"
+                  disabled={!config.enabled}
+                />
+                <ConfigFieldSelect
+                  id="settings-notification-bark-level"
+                  label="通知级别"
+                  items={BARK_LEVEL_OPTIONS}
+                  value={bark.level}
+                  onValueChange={(value) => {
+                    if (isBarkLevel(value)) updateChannel('bark', { level: value }, true)
+                  }}
                   disabled={!config.enabled}
                 />
               </>
