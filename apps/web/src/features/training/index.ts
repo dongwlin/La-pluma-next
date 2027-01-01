@@ -4,7 +4,6 @@ export { default as OperatorSelectModal } from './components/OperatorSelectModal
 export { default as TrainingWorkspace } from './components/TrainingWorkspace'
 export type { OperatorSelectModalProps } from './components/OperatorSelectModal'
 export {
-  fetchOperatorMaterials,
   generateTrainingPlan,
   getTrainingQueue,
 } from './api'

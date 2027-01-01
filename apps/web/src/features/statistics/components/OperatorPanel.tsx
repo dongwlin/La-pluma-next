@@ -248,7 +248,6 @@ export default function OperatorPanel({ isActive, command }: OperatorPanelProps)
   if (!isActive) return null
 
   const isRecognizing = command.activeKind === 'operbox' && command.isRunning
-  const isFetchingMaterials = command.activeKind === 'materials' && command.isRunning
   const unavailableReason = !isAvailable ? unavailableMessage : ''
   const withUnavailableHint = (action: string, node: ReactNode) => (
     unavailableReason
@@ -345,27 +344,6 @@ export default function OperatorPanel({ isActive, command }: OperatorPanelProps)
             干员识别
           </CardTitle>
           <CardAction className="flex flex-wrap items-center justify-end gap-2 max-sm:col-span-2 max-sm:col-start-1 max-sm:row-span-1 max-sm:row-start-2 max-sm:w-full max-sm:justify-start max-sm:justify-self-stretch">
-            {isFetchingMaterials
-              ? (
-                <Button
-                  onClick={command.fetchMaterials}
-                  disabled
-                  aria-busy
-                  variant="outline"
-                >
-                  <LoaderCircle className="animate-spin" aria-hidden="true" />
-                  正在获取
-                </Button>
-              )
-              : withUnavailableHint('获取材料数据', (
-                <Button
-                  onClick={command.fetchMaterials}
-                  disabled={!isAvailable || command.isRunning}
-                  variant="outline"
-                >
-                  获取材料数据
-                </Button>
-              ))}
             <StatisticsExportMenu
               ariaLabel="导出干员数据"
               disabled={!canExportOperBox}

@@ -15,7 +15,7 @@
 
 页面域为 [总览](../specs/domain/dashboard.md)、[自动化](../specs/domain/automation.md)、[作业](../specs/domain/combat.md)、[肉鸽](../specs/domain/roguelike.md)、[养成](../specs/domain/training.md)、[统计与识别](../specs/domain/statistics.md)、[日志](../specs/domain/logs.md)、[设置](../specs/domain/settings.md)，各域的契约与边界集中在对应文档。跨页能力是非页面微域：`execution-profiles`、`task-execution`、`user-config`、`game-data`、`resource-invalidation`、`runtime-status`、[device-mirror](../specs/domain/device-preview.md)、`operator-quotes`、`auth`；非页面域仍有明确业务边界，不能成为任意端点的集合。
 
-允许领域之间按公开面单向协作，例如 `statistics → training` 使用队列与材料命令、`runtime-status → task-execution` 消费运行投影；不要求领域之间零 import。`task-execution` 是特殊下层，只能依赖自身与 `shared`。分层与页面职责约束以实现 `apps/web/scripts/guardrails.ts` 为准。
+允许领域之间按公开面单向协作，例如 `runtime-status → task-execution` 消费运行投影；不要求领域之间零 import。`task-execution` 是特殊下层，只能依赖自身与 `shared`。分层与页面职责约束以实现 `apps/web/scripts/guardrails.ts` 为准。
 
 ## 状态的唯一所有者
 
@@ -40,7 +40,7 @@
 `QueryProvider` 注入应用级唯一 QueryClient，页面重挂载不重建缓存；默认策略、资源归属与失效契约见[前端数据层](data.md)。
 
 - `execution-profiles` 唯一持有服务端执行配置文档、profile 列表与当前 active profile，并负责创建/切换与当前配置 taskFlow 落盘；其他域只读当前 UUID 或经其公开命令修改。
-- `game-data` 唯一持有仓库、持有干员、干员目录与图标版本，training 与 statistics 共用其公开面；`training` 持有队列、候选、状态计数、设置、计划与材料命令；`statistics` 持有掉落、开放关卡与识别命令编排。
+- `game-data` 唯一持有仓库、持有干员、干员目录与图标版本，training 与 statistics 共用其公开面；`training` 持有队列、候选、状态计数、设置与计划；`statistics` 持有掉落、开放关卡与识别命令编排。
 - 账户级 Query 与命令绑定当前 profileId，切换配置后使用新 key 读取，不展示上一配置的缓存；进程级全局投影由消费方按自身配置过滤；没有当前配置时不提交账户级写入。
 - 执行提交把当前 profileId 写入请求体与执行身份；页面按 profile 归属观察、继续和停止当前配置的 Run，切换配置后上一配置的普通 Run 不在本页投影中但仍在服务端继续；链式 Run 按计划与操作身份归属，可跨配置继续观察和停止。
 - Dashboard 从活动 Run 列表读取所有配置的并发状态并按 profile 展示，当前配置单独标记；其他配置的 Run 不阻止当前配置启动，设备冲突由服务端按 deviceKey 占用拒绝。

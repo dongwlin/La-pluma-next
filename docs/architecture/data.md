@@ -57,8 +57,8 @@ Query 只保存服务端只读资源的最近一次成功结果，不拥有可�
 | 仓库、持有干员、干员目录的端点、类型与 key | `game-data` | 非页面微域；`shared/api` 不新增业务端点 |
 | 图标/头像 URL 与缓存 epoch | `game-data` | 纯同源 URL 构造，不发请求、不进 Query；epoch 持久化并在资源更新后推进 |
 | 跨域失效发布/订阅 | `resource-invalidation` | 只传作用域，不持有资源数据 |
-| 养成队列、设置、计划 | `training` | 写入与领域语义归 training；材料刷新命令编排归 statistics |
-| 掉落、今日掉落、开放关卡、识别/材料命令 | `statistics` | 只读掉落/关卡供 Dashboard 使用 |
+| 养成队列、设置、计划 | `training` | 写入与领域语义归 training |
+| 掉落、今日掉落、开放关卡、识别命令 | `statistics` | 只读掉落/关卡供 Dashboard 使用 |
 | 预览会话、截图快照与基础设施 | `device-mirror` | 快照轮询与预览会话在 Activity 之外，不进 Query |
 | Query 客户端与默认策略 | `shared/query` | 见上节 |
 
@@ -68,7 +68,7 @@ Query 只保存服务端只读资源的最近一次成功结果，不拥有可�
 - 不在 Query 与页面状态中维护同一资源的双份可写真相：统计页由 Query 持有缓存；training 的队列/候选/计数由领域 Query 与串行命令持有，设置与计划由模块级所有者持有；Dashboard 各项资源各留领域 Query，展示投影只做展示与持久化。
 - 失效作用域、能力接口、触发映射与各页面接收规则以 `resource-invalidation` 与各域实现为准；新增作用域必须明确发布者与接收页面。
 
-依赖方向：`training`/`statistics` 经 `game-data` 读取共享资源；`statistics → training` 单向使用队列与材料命令，是“使用另一个领域的命令”，不是第二份共享资源；护栏以功能域依赖无环为准，不要求页面域零 import。
+依赖方向：`training`/`statistics` 经 `game-data` 读取共享资源；领域协作经公开面且保持无环，不要求页面域零 import。
 
 ## 只读请求与取消
 

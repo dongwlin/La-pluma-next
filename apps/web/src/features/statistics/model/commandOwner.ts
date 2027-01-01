@@ -16,7 +16,6 @@ import {
   type ResourceInvalidation,
   type ResourceScope,
 } from '@/features/resource-invalidation'
-import { fetchOperatorMaterials as defaultFetchOperatorMaterials } from '@/features/training'
 import type {
   DepotDataDetailed,
   DepotItem,
@@ -35,13 +34,11 @@ export const STATISTICS_COMMAND_TIMEOUT_MS = 5 * 60_000
 export const STATISTICS_RUN_TIMEOUT_MS = 5 * 60_000
 /** 命令完成到 MAA 日志可解析之间的等待上限。 */
 export const STATISTICS_PARSE_TIMEOUT_MS = 30_000
-/** 材料刷新脚本没有 Run 身份，超时只表示无法确认刷新是否完成。 */
-export const STATISTICS_MATERIALS_TIMEOUT_MS = 5 * 60_000
 export const STATISTICS_RUN_POLL_MS = 1_000
 export const STATISTICS_PARSE_POLL_MS = 500
 
-export type StatisticsCommandKind = 'depot' | 'operbox' | 'materials'
-export type StatisticsRecognitionKind = Exclude<StatisticsCommandKind, 'materials'>
+export type StatisticsCommandKind = 'depot' | 'operbox'
+export type StatisticsRecognitionKind = StatisticsCommandKind
 
 export type StatisticsCommandPhase =
   | 'idle'
@@ -70,7 +67,6 @@ export interface StatisticsCommandState {
 export type StatisticsCommandResult =
   | { status: 'succeeded'; kind: 'depot'; message: string; depot: DepotDataDetailed }
   | { status: 'succeeded'; kind: 'operbox'; message: string; operBox: OperBoxData }
-  | { status: 'succeeded'; kind: 'materials'; message: string }
   | { status: 'failed'; kind: StatisticsCommandKind; message: string }
   | { status: 'timed-out'; kind: StatisticsCommandKind; message: string }
   | { status: 'cancelled'; kind: StatisticsCommandKind; message: string }
@@ -112,7 +108,6 @@ export interface StatisticsCommandTimeouts {
   command: number
   run: number
   parse: number
-  materials: number
 }
 
 export interface StatisticsCommandOwnerOptions {
@@ -121,7 +116,6 @@ export interface StatisticsCommandOwnerOptions {
   readRun?: (runId: string, signal?: AbortSignal) => Promise<ApiResponse<AgentRun>>
   parseDepot?: (profileId: string, signal?: AbortSignal) => Promise<ApiResponse>
   parseOperBox?: (profileId: string, signal?: AbortSignal) => Promise<ApiResponse>
-  fetchMaterials?: (signal?: AbortSignal) => Promise<ApiResponse>
   publish?: (invalidation: ResourceInvalidation) => void
   timeouts?: Partial<StatisticsCommandTimeouts>
   runPollMs?: number
@@ -152,7 +146,6 @@ const DEFAULT_TIMEOUTS: StatisticsCommandTimeouts = {
   command: STATISTICS_COMMAND_TIMEOUT_MS,
   run: STATISTICS_RUN_TIMEOUT_MS,
   parse: STATISTICS_PARSE_TIMEOUT_MS,
-  materials: STATISTICS_MATERIALS_TIMEOUT_MS,
 }
 
 const DEPOT_RECOGNITION_SCOPES = [
@@ -165,12 +158,6 @@ const DEPOT_RECOGNITION_SCOPES = [
 const OPERBOX_RECOGNITION_SCOPES = [
   'operbox',
   'catalog',
-  'materials',
-  'training-queue',
-  'dashboard-snapshot',
-] as const satisfies readonly ResourceScope[]
-
-const MATERIALS_REFRESH_SCOPES = [
   'materials',
   'training-queue',
   'dashboard-snapshot',
@@ -323,7 +310,6 @@ export class StatisticsCommandOwner {
   private readonly readRun: (runId: string, signal?: AbortSignal) => Promise<ApiResponse<AgentRun>>
   private readonly parseDepot: (profileId: string, signal?: AbortSignal) => Promise<ApiResponse>
   private readonly parseOperBox: (profileId: string, signal?: AbortSignal) => Promise<ApiResponse>
-  private readonly fetchMaterials: (signal?: AbortSignal) => Promise<ApiResponse>
   private readonly publish: (invalidation: ResourceInvalidation) => void
   private readonly timeouts: StatisticsCommandTimeouts
   private readonly runPollMs: number
@@ -341,7 +327,6 @@ export class StatisticsCommandOwner {
     this.readRun = options.readRun ?? defaultGetRun
     this.parseDepot = options.parseDepot ?? parseDepotData
     this.parseOperBox = options.parseOperBox ?? parseOperBoxData
-    this.fetchMaterials = options.fetchMaterials ?? defaultFetchOperatorMaterials
     this.publish = options.publish ?? defaultPublishResourceInvalidation
     this.timeouts = { ...DEFAULT_TIMEOUTS, ...options.timeouts }
     this.runPollMs = options.runPollMs ?? STATISTICS_RUN_POLL_MS
@@ -383,7 +368,7 @@ export class StatisticsCommandOwner {
       }
     }
 
-    const requestedProfileId = kind === 'materials' ? null : options.profileId ?? null
+    const requestedProfileId = options.profileId ?? null
     // 同类识别只有在配置未变时才续跑：否则会在当前配置上提交，却用旧配置的
     // 日志解析并写回旧配置的快照，界面却提示识别完成。
     if (this.resumable?.kind === kind && this.resumable.profileId === requestedProfileId) {
@@ -392,7 +377,6 @@ export class StatisticsCommandOwner {
     // 另一类识别或另一配置留下的中断结果不影响用户主动开始新命令；旧结果由后续日志仍可解析。
     if (this.resumable) this.resumable = null
 
-    if (kind === 'materials') return this.runMaterials(options)
     const profileId = options.profileId
     if (!profileId) {
       return { status: 'failed', kind, message: '请先选择执行配置' }
@@ -673,52 +657,6 @@ export class StatisticsCommandOwner {
     }
   }
 
-  private async runMaterials(
-    options: StatisticsCommandProgressOptions,
-  ): Promise<StatisticsCommandResult> {
-    const operation = this.beginOperation()
-    const message = '正在获取干员材料数据...'
-    this.setState({
-      kind: 'materials',
-      phase: 'running',
-      resumeMode: null,
-    })
-    this.emit(options, message)
-    operation.arm(this.timeouts.materials)
-
-    try {
-      const result = await this.fetchMaterials(operation.signal)
-      const interrupted = this.finishIfInterrupted(operation, 'materials', options)
-      if (interrupted) return interrupted
-
-      if (!result.success) {
-        return this.finishFailure(
-          'materials',
-          `获取失败: ${getErrorMessage(result)}`,
-          null,
-          options,
-        )
-      }
-
-      this.publishScopes(MATERIALS_REFRESH_SCOPES)
-      const successMessage = '干员材料数据获取成功！'
-      this.finishSuccess('materials', successMessage, options)
-      return { status: 'succeeded', kind: 'materials', message: successMessage }
-    } catch (error) {
-      const interrupted = this.finishIfInterrupted(operation, 'materials', options)
-      if (interrupted) return interrupted
-
-      return this.finishFailure(
-        'materials',
-        `获取失败: ${describeError(error)}`,
-        null,
-        options,
-      )
-    } finally {
-      this.finishOperation(operation)
-    }
-  }
-
   private beginOperation(): CommandOperation {
     const operation = new CommandOperation(this.generation)
     this.operation = operation
@@ -764,20 +702,18 @@ export class StatisticsCommandOwner {
     const resumeMode: StatisticsCommandResumeMode = commandSucceeded ? 'parse' : 'command'
     const cancelled = operation.cancelled
     const waitingForRun = this.state.phase === 'waiting'
-    const message = kind === 'materials'
-      ? (cancelled ? '已取消等待材料数据' : '等待材料数据结果超时')
-      : cancelled
-        ? '已取消等待识别结果'
-        : commandSucceeded
-          ? waitingForRun
-            ? '识别命令仍在执行，可继续等待结果'
-            : '识别完成，但等待解析结果超时'
-          : '等待识别命令结果超时'
+    const message = cancelled
+      ? '已取消等待识别结果'
+      : commandSucceeded
+        ? waitingForRun
+          ? '识别命令仍在执行，可继续等待结果'
+          : '识别完成，但等待解析结果超时'
+        : '等待识别命令结果超时'
 
     this.setState({
       kind,
       phase: cancelled ? 'cancelled' : 'timed-out',
-      resumeMode: kind === 'materials' ? null : resumeMode,
+      resumeMode,
     })
     this.emit(options, message)
 
