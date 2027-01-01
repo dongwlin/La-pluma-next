@@ -30,7 +30,6 @@ import {
   type MaintenanceDiagnostics,
   type MaintenanceJob,
   type MaintenanceUpdateTarget,
-  type ReferenceDataState,
 } from '../model/maintenanceUpdates'
 import {
   CORE_UPDATE_CHANNEL_LABELS,
@@ -47,31 +46,6 @@ const CORE_CHANNEL_OPTIONS = CORE_UPDATE_CHANNELS.map(value => ({
 const formatTime = (value: string | null | undefined) => (
   value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '未知'
 )
-
-const describeReferenceData = (
-  data: ReferenceDataState | null | undefined,
-): { readonly text: string; readonly warning: boolean } => {
-  if (!data || data.status === 'missing') {
-    return data?.lastError
-      ? { text: '上次获取失败', warning: true }
-      : { text: '未获取', warning: false }
-  }
-  if (data.status === 'ready') {
-    return { text: data.updatedAt ? formatTime(data.updatedAt) : '已缓存', warning: false }
-  }
-  const updatedAt = data.updatedAt ? formatTime(data.updatedAt) : ''
-  if (data.status === 'refreshing') {
-    return {
-      text: updatedAt ? `刷新中 · ${updatedAt}` : '刷新中…',
-      warning: false,
-    }
-  }
-  const label = data.lastError ? '上次刷新失败' : '已过期'
-  return {
-    text: updatedAt ? `${label} · ${updatedAt}` : label,
-    warning: true,
-  }
-}
 
 interface RowUpdateCheck {
   readonly available: boolean
@@ -402,7 +376,6 @@ export default function ComponentUpdatePanel() {
 
   const busy = checking || activeUpdate !== null || channelSaving
   const updatingTarget = activeUpdate?.target ?? null
-  const referenceStatus = describeReferenceData(diagnostics?.referenceData)
 
   const handleRefreshReferenceData = async () => {
     if (refreshingReference) return
@@ -689,9 +662,6 @@ export default function ComponentUpdatePanel() {
             ? <><LoaderCircle className="animate-spin" aria-hidden="true" />刷新中…</>
             : <><RefreshCw aria-hidden="true" />刷新</>}
         </Button>
-        <span className={`min-w-0 truncate text-sm ${referenceStatus.warning ? 'text-warning-text' : 'text-foreground'}`}>
-          {referenceStatus.text}
-        </span>
       </UpdateSettingRow>
 
       <UpdateSettingRow label="LPN 版本">
