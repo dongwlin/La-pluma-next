@@ -129,7 +129,9 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	notifyadapter.RegisterChannels(notificationService)
 	core := openCore(cfg, p.DataDir, logger)
 	resourceRoot := resolveResourceRoot(cfg.ResourceDir, cfg.CoreDir)
-	referenceStore := files.NewReferenceStore(cfg.DataDir, resourceRoot, cfg.ActivityURL)
+	referenceStore := files.NewReferenceStore(
+		cfg.DataDir, resourceRoot, cfg.ActivityURL, cfg.GameDataBaseURL, cfg.PenguinBaseURL,
+	)
 	dataService := usecase.NewDataService(store, store, store, referenceStore, c, cfg.ClientType)
 	runService := usecase.NewRunService(store, store, store, core, c, logger, logsService)
 	runService.SetDataDir(p.DataDir)
@@ -186,6 +188,7 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	)
 	maintenanceService.SetRunRepository(store)
 	maintenanceService.SetNotifier(notificationService)
+	maintenanceService.SetReferenceData(referenceStore)
 	reloader := &maintenanceReloader{
 		core: core, runs: runService, device: deviceService,
 		references: referenceStore, assets: assetStore, assetService: assetService,

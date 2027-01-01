@@ -25,6 +25,7 @@ export const RESOURCE_INVALIDATION_CAUSES = [
   'training-queue',
   'training-settings',
   'resource-update',
+  'reference-data',
   'activity-resume',
   'profile-switch',
   'profile-delete',

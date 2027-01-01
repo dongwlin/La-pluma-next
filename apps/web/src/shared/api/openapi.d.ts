@@ -494,6 +494,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/maintenance/reference/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 强制刷新参考数据缓存 */
+        post: operations["maintenance-reference-refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/maintenance/resource-update": {
         parameters: {
             query?: never;
@@ -1669,6 +1686,7 @@ export interface components {
             active: boolean;
             coreActive: components["schemas"]["MaintenanceActivePointer"];
             lastJob: components["schemas"]["MaintenanceJobView"];
+            referenceData: components["schemas"]["ReferenceDataStatus"];
             resourceActive: components["schemas"]["MaintenanceActivePointer"];
         };
         MaintenanceJobError: {
@@ -2031,6 +2049,18 @@ export interface components {
             deviceState: string;
             previousState: string | null;
             source: string;
+        };
+        ReferenceDataStatus: {
+            gamedata: components["schemas"]["ReferenceGroupStatus"];
+            lastError?: string;
+            penguin: components["schemas"]["ReferenceGroupStatus"];
+            status: string;
+            updatedAt?: string;
+        };
+        ReferenceGroupStatus: {
+            lastError?: string;
+            status: string;
+            updatedAt?: string;
         };
         ReportSummary: {
             message: string;
@@ -4240,6 +4270,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MaintenanceDiagnostics"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "maintenance-reference-refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceDataStatus"];
                 };
             };
             /** @description Internal Server Error */

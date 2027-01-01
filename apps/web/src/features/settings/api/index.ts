@@ -17,8 +17,10 @@ import type {
 import {
   normalizeMaintenanceDiagnostics,
   normalizeMaintenanceUpdateCheck,
+  normalizeReferenceData,
   type MaintenanceDiagnostics,
   type MaintenanceUpdateCheck,
+  type ReferenceDataState,
 } from '../model/maintenanceUpdates'
 
 type Schemas = components['schemas']
@@ -470,6 +472,14 @@ export async function getMaintenanceDiagnostics(signal?: AbortSignal): Promise<A
   if (!result.success) return apiFailureResult<MaintenanceDiagnostics>(result)
   const data = normalizeMaintenanceDiagnostics(result.data)
   if (!data) return contractFailure<MaintenanceDiagnostics>('维护诊断结果格式不正确')
+  return { ...result, data }
+}
+
+export async function refreshReferenceData(): Promise<ApiResponse<ReferenceDataState>> {
+  const result = await fetchJson(apiClient.POST('/api/maintenance/reference/refresh'))
+  if (!result.success) return apiFailureResult<ReferenceDataState>(result)
+  const data = normalizeReferenceData(result.data)
+  if (!data) return contractFailure<ReferenceDataState>('参考数据状态格式不正确')
   return { ...result, data }
 }
 

@@ -51,6 +51,8 @@ type Config struct {
 	ADBAddress            string
 	PRTSBaseURL           string
 	ActivityURL           string
+	GameDataBaseURL       string
+	PenguinBaseURL        string
 	Tokens                []Token
 	TokenSource           string
 	LocalMode             bool
@@ -69,17 +71,22 @@ type HTTPSConfig struct {
 
 func Load() (Config, error) {
 	c := Config{
-		Host:         envOr("LA_PLUMA_HOST", "127.0.0.1"),
-		BasePath:     normalizeBasePath(envOr("LA_PLUMA_BASE_PATH", "")),
-		ClientType:   envOr("MAA_CLIENT_TYPE", "Official"),
-		ADBPath:      absolutePathLike(envOr("ADB_PATH", "")),
-		ADBAddress:   envOr("ADB_ADDRESS", ""),
-		PRTSBaseURL:  envOr("LA_PLUMA_PRTS_BASE_URL", "https://prts.maa.plus"),
-		ActivityURL:  envOr("LA_PLUMA_ACTIVITY_URL", "https://api.maa.plus/MaaAssistantArknights/api/gui/StageActivityV2.json"),
-		MAAConfigDir: envOr("MAA_CONFIG_DIR", ""),
-		MAADataDir:   envOr("MAA_DATA_DIR", ""),
-		MAAStateDir:  envOr("MAA_STATE_DIR", ""),
-		GameAssetDir: absolutePath(envOr("LA_PLUMA_GAME_ASSET_DIR", "")),
+		Host:        envOr("LA_PLUMA_HOST", "127.0.0.1"),
+		BasePath:    normalizeBasePath(envOr("LA_PLUMA_BASE_PATH", "")),
+		ClientType:  envOr("MAA_CLIENT_TYPE", "Official"),
+		ADBPath:     absolutePathLike(envOr("ADB_PATH", "")),
+		ADBAddress:  envOr("ADB_ADDRESS", ""),
+		PRTSBaseURL: envOr("LA_PLUMA_PRTS_BASE_URL", "https://prts.maa.plus"),
+		ActivityURL: envOr("LA_PLUMA_ACTIVITY_URL", "https://api.maa.plus/MaaAssistantArknights/api/gui/StageActivityV2.json"),
+		GameDataBaseURL: envOr(
+			"LA_PLUMA_GAMEDATA_BASE_URL",
+			"https://raw.githubusercontent.com/Kengxxiao/ArknightsGameData/master/zh_CN/gamedata/excel",
+		),
+		PenguinBaseURL: envOr("LA_PLUMA_PENGUIN_BASE_URL", "https://penguin-stats.io/PenguinStats/api/v2"),
+		MAAConfigDir:   envOr("MAA_CONFIG_DIR", ""),
+		MAADataDir:     envOr("MAA_DATA_DIR", ""),
+		MAAStateDir:    envOr("MAA_STATE_DIR", ""),
+		GameAssetDir:   absolutePath(envOr("LA_PLUMA_GAME_ASSET_DIR", "")),
 		Legacy: LegacyPaths{
 			AgentRunStore:        absolutePath(os.Getenv("LA_PLUMA_AGENT_RUN_STORE")),
 			DropRecordsDir:       absolutePath(os.Getenv("LA_PLUMA_DROP_RECORDS_DIR")),
