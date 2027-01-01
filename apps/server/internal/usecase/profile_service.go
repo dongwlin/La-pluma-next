@@ -173,7 +173,7 @@ func validateTaskFlow(raw json.RawMessage) (json.RawMessage, *fault.Error) {
 					if key == "enabled" && b {
 						continue
 					}
-					if key == "required" && b {
+					if key == "required" && !b {
 						continue
 					}
 				}

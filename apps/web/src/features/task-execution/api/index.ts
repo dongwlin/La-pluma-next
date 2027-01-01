@@ -111,7 +111,7 @@ async function submitSteps(
       type: step.type,
       params: step.params ?? {},
     })),
-    onFailure: options.onFailure === 'continue' ? 'continue' : 'stop',
+    onFailure: options.onFailure === 'stop' ? 'stop' : 'continue',
     ...(options.profileId ? { profileId: options.profileId } : {}),
     ...(options.pauseAfterEach ? { pauseAfterEach: true } : {}),
     ...(options.allowResourceConsumption ? { allowResourceConsumption: true } : {}),

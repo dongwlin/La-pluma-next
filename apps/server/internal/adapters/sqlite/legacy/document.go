@@ -146,7 +146,7 @@ func (im *Importer) synthesizeLegacyDocument() (*legacyDocument, error) {
 			ID:                planID,
 			Name:              "默认计划",
 			ProfileIDs:        []string{profileID},
-			FailurePolicy:     "stop",
+			FailurePolicy:     "continue",
 			Schedule:          schedule,
 			TimezoneProfileID: &tz,
 		}}
@@ -265,9 +265,9 @@ func (im *Importer) parseExecutionDocument(obj map[string]any, docPath, markerPa
 				profileIDs = append(profileIDs, pid)
 			}
 		}
-		failurePolicy := "stop"
-		if value, ok := record["failurePolicy"].(string); ok && value == "continue" {
-			failurePolicy = "continue"
+		failurePolicy := "continue"
+		if value, ok := record["failurePolicy"].(string); ok && value == "stop" {
+			failurePolicy = "stop"
 		}
 		schedule := normalizeLegacySchedule(record["schedule"], im.Report)
 		var timezone *string

@@ -172,7 +172,7 @@ function planBody(patch: ExecutionPlanPatch | ExecutionPlanDraft): Record<string
   const body: Record<string, unknown> = {}
   if (typeof patch.name === 'string') body.name = patch.name.trim()
   if (patch.profileIds) body.profileIds = [...new Set(patch.profileIds)]
-  if (patch.failurePolicy) body.failurePolicy = patch.failurePolicy === 'continue' ? 'continue' : 'stop'
+  if (patch.failurePolicy) body.failurePolicy = patch.failurePolicy === 'stop' ? 'stop' : 'continue'
   if (patch.schedule) {
     body.schedule = {
       enabled: patch.schedule.enabled === true,
@@ -194,7 +194,7 @@ export async function createExecutionPlan(
     const response = await createPlanApi({
       name,
       profileIds: [...(draft.profileIds ?? [])],
-      failurePolicy: draft.failurePolicy === 'continue' ? 'continue' : 'stop',
+      failurePolicy: draft.failurePolicy === 'stop' ? 'stop' : 'continue',
       schedule: {
         enabled: draft.schedule?.enabled === true,
         times: [...(draft.schedule?.times ?? [])],

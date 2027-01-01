@@ -432,7 +432,7 @@ func (s *RunService) CreateRun(ctx context.Context, input CreateRunInput) (Creat
 	}
 	clientType := activeProfile.Connection.ClientTypeOrDefault("Official")
 	if input.OnFailure == "" {
-		input.OnFailure = "stop"
+		input.OnFailure = "continue"
 	}
 	if input.OnFailure != "stop" && input.OnFailure != "continue" {
 		return CreateRunResult{}, fault.Validation("/onFailure", "validation.invalid_argument", "onFailure 必须是 stop 或 continue")

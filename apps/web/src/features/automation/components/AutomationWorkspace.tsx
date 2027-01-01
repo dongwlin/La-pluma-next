@@ -455,7 +455,7 @@ export default function AutomationWorkspace() {
     const result = await planActions.createPlan({
       name: nextDefaultName('默认计划', plans.map(plan => plan.name)),
       profileIds: activeProfileId ? [activeProfileId] : [],
-      failurePolicy: 'stop',
+      failurePolicy: 'continue',
       schedule: { enabled: false, times: [], pausedTimes: [] },
       timezoneProfileId: activeProfileId ?? null,
     })

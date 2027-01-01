@@ -65,7 +65,7 @@ export default function AutomationTaskEditor({
   const [nameDraft, setNameDraft] = useState('')
   const [repeatDays, setRepeatDays] = useState<string[]>([])
   const [dailyOnceDraft, setDailyOnceDraft] = useState(false)
-  const [requiredDraft, setRequiredDraft] = useState(true)
+  const [requiredDraft, setRequiredDraft] = useState(false)
 
   useEffect(() => {
     setActiveDialog(null)
@@ -80,7 +80,7 @@ export default function AutomationTaskEditor({
       setRepeatDays((task.daysOfWeek ?? []).map(String))
       setDailyOnceDraft(task.dailyOnce === true)
     }
-    if (dialog === 'failure') setRequiredDraft(task.required !== false)
+    if (dialog === 'failure') setRequiredDraft(task.required === true)
     setActiveDialog(dialog)
   }
 
@@ -103,7 +103,7 @@ export default function AutomationTaskEditor({
 
   const saveFailure = () => {
     if (!task || isEditingLocked) return
-    onUpdateTaskMeta(taskIndex, { required: requiredDraft ? undefined : false })
+    onUpdateTaskMeta(taskIndex, { required: requiredDraft ? true : undefined })
     closeDialog()
   }
 
