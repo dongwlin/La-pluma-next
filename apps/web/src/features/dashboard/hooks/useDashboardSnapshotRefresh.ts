@@ -5,6 +5,7 @@ import { useOnlineStatus } from '@/shared/hooks/useOnlineStatus'
 import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { useResourceInvalidation } from '@/features/resource-invalidation'
 import { DASHBOARD_REFRESH_INTERVAL_MS } from '../constants'
+import { dashboardKeys } from '../model/queryKeys'
 import { dashboardSnapshotRefresher } from '../model/snapshotRefresher'
 import { useDashboardStore } from '../store/dashboardStore'
 
@@ -18,25 +19,31 @@ export function useDashboardSnapshotRefresh() {
   const wasOnlineRef = useRef(isOnline)
   const wasVisibleRef = useRef(visible)
   const observedProfileRef = useRef<string | null>(null)
+  const invalidateReadiness = useCallback(() => {
+    void client.invalidateQueries({ queryKey: dashboardKeys.resource('readiness') })
+  }, [client])
 
   useLayoutEffect(() => {
     if (!profileId || observedProfileRef.current === profileId) return
     observedProfileRef.current = profileId
     useDashboardStore.getState().adoptProfile(profileId)
+    invalidateReadiness()
     if (visible) void dashboardSnapshotRefresher.refresh({ client, profileId, force: true })
-  }, [client, profileId, visible])
+  }, [client, invalidateReadiness, profileId, visible])
 
   const refreshDashboard = useCallback(
     () => {
+      invalidateReadiness()
       if (!profileId) return Promise.resolve()
       return dashboardSnapshotRefresher.refresh({ client, profileId, force: true })
     },
-    [client, profileId],
+    [client, invalidateReadiness, profileId],
   )
 
   useResourceInvalidation(DASHBOARD_RESOURCE_SCOPES, () => {
     // 文档隐藏时不发起读取；恢复可见时下面的 Effect 会补一次刷新。
     if (!visible || !profileId) return
+    invalidateReadiness()
     void dashboardSnapshotRefresher.refresh({ client, profileId, force: true })
   })
 
