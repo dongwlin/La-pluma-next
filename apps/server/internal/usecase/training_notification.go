@@ -67,8 +67,17 @@ func trainingOperatorName(materialsData map[string]OperatorMaterialData, operato
 
 func resolveTrainingCompletionTarget(item map[string]any, materialsData map[string]OperatorMaterialData, depotCounts map[string]int) (trainingCompletionTarget, bool) {
 	operatorID, currentElite, targetElite := trainingQueueTarget(item)
+	if currentElite < 0 || currentElite > 2 || targetElite < 1 || targetElite > 2 {
+		return trainingCompletionTarget{}, false
+	}
 	opData, ok := materialsData[operatorID]
 	if !ok {
+		return trainingCompletionTarget{}, false
+	}
+	if currentElite < 1 && targetElite >= 1 && opData.Elite1 == nil {
+		return trainingCompletionTarget{}, false
+	}
+	if currentElite < 2 && targetElite >= 2 && opData.Elite2 == nil {
 		return trainingCompletionTarget{}, false
 	}
 	calc := calculateOperatorMaterials(opData, currentElite, targetElite, depotCounts)
