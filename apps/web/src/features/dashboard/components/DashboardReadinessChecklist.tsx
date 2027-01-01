@@ -239,8 +239,8 @@ export default function DashboardReadinessChecklist({
             onClick={() => { void refetch() }}
           >
             {isFetching
-              ? <><LoaderCircle className="animate-spin" aria-hidden="true" />刷新中</>
-              : <><RefreshCw aria-hidden="true" />刷新</>}
+              ? <><LoaderCircle className="animate-spin" aria-hidden="true" />检查中</>
+              : <><RefreshCw aria-hidden="true" />重新检查</>}
           </Button>
         </div>
       </div>
