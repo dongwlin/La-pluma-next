@@ -63,6 +63,7 @@ export interface ConnectionTestState {
   /** 测试期间草稿已推进；结果仍展示，但不代表当前表单目标。 */
   readonly superseded: boolean
   readonly failureStage: 'save' | 'request' | null
+  readonly draftSaved: boolean
 }
 
 export interface DeviceConnectionState {
@@ -125,6 +126,7 @@ const initialState = (): DeviceConnectionState => ({
     draftRevision: null,
     superseded: false,
     failureStage: null,
+    draftSaved: false,
   },
 })
 
@@ -196,6 +198,7 @@ interface ConnectionTestSnapshot {
   readonly error: string | null
   readonly draftRevision: number | null
   readonly failureStage: 'save' | 'request' | null
+  readonly draftSaved: boolean
 }
 
 /**
@@ -323,6 +326,7 @@ export class DeviceConnectionOwner {
         draftRevision: this.connection.getState().revision,
         superseded: false,
         failureStage: null,
+        draftSaved: false,
       },
     }
     this.notify()
@@ -351,6 +355,7 @@ export class DeviceConnectionOwner {
         error: message,
         draftRevision: this.connection.getState().revision,
         failureStage: 'save',
+        draftSaved: false,
       })
     }
 
@@ -364,6 +369,7 @@ export class DeviceConnectionOwner {
         ...this.state.test,
         address: targetAddress,
         draftRevision,
+        draftSaved: true,
       },
     }
     this.notify()
@@ -386,6 +392,7 @@ export class DeviceConnectionOwner {
           error: message,
           draftRevision,
           failureStage: 'request',
+          draftSaved: true,
         },
       )
     }
@@ -410,6 +417,7 @@ export class DeviceConnectionOwner {
         error: response.success ? null : message,
         draftRevision,
         failureStage: response.success ? null : 'request',
+        draftSaved: true,
       },
     )
   }

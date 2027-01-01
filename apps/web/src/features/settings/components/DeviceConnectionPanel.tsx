@@ -35,33 +35,60 @@ export default function DeviceConnectionPanel({
   } = useSettingsDeviceConnection()
   const [discoveryOpen, setDiscoveryOpen] = useState(false)
   const lastNotifiedTestRef = useRef<ConnectionTestState | null>(null)
+  const retrySaveRef = useRef<(() => void) | null>(null)
   const discoveringDevices = deviceDiscovery.phase === 'running'
   const testingConnection = connectionTest.phase === 'running'
 
   useEffect(() => {
+    retrySaveRef.current = onRetrySave ?? null
+  }, [onRetrySave])
+
+  useEffect(() => {
+    if (connectionTest.phase === 'running') {
+      if (connectionTest.draftSaved) dismissNotice(SETTINGS_CONFIG_CONNECTION_NOTICE_ID)
+      return
+    }
+    if (connectionTest.phase === 'cancelled') {
+      dismissNotice(SETTINGS_CONNECTION_TEST_NOTICE_ID)
+      if (connectionTest.draftSaved) dismissNotice(SETTINGS_CONFIG_CONNECTION_NOTICE_ID)
+      return
+    }
     if (connectionTest.phase !== 'succeeded' && connectionTest.phase !== 'failed') return
     if (lastNotifiedTestRef.current === connectionTest) return
     lastNotifiedTestRef.current = connectionTest
     if (!connectionTest.message) return
     if (connectionTest.failureStage === 'save') {
+      dismissNotice(SETTINGS_CONNECTION_TEST_NOTICE_ID)
       notify(
         connectionTest.message,
         'error',
         {
           id: SETTINGS_CONFIG_CONNECTION_NOTICE_ID,
           ...(onRetrySave
-            ? { action: { label: '重试保存', onClick: onRetrySave } }
+            ? {
+                action: {
+                  label: '重试保存',
+                  onClick: () => {
+                    retrySaveRef.current?.()
+                  },
+                },
+              }
             : {}),
         },
       )
       return
     }
+    if (connectionTest.draftSaved) dismissNotice(SETTINGS_CONFIG_CONNECTION_NOTICE_ID)
     notify(
       connectionTest.message,
       connectionTest.success ? 'success' : 'error',
       { id: SETTINGS_CONNECTION_TEST_NOTICE_ID },
     )
   }, [connectionTest, onRetrySave])
+
+  const dismissConnectionTestNotice = () => {
+    dismissNotice(SETTINGS_CONNECTION_TEST_NOTICE_ID)
+  }
 
   const openDiscovery = () => {
     setDiscoveryOpen(true)
@@ -74,13 +101,13 @@ export default function DeviceConnectionPanel({
   }
 
   const handleUseDiscoveredDevice = (device: DiscoveredDevice) => {
-    dismissNotice(SETTINGS_CONFIG_CONNECTION_NOTICE_ID)
+    dismissConnectionTestNotice()
     selectDiscoveredDevice(device)
     closeDiscovery()
   }
 
   const handleTestConnection = () => {
-    dismissNotice(SETTINGS_CONFIG_CONNECTION_NOTICE_ID)
+    dismissConnectionTestNotice()
     testConnection(adbPath, address)
   }
 

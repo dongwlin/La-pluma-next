@@ -221,8 +221,9 @@ export class ConfigDraftOwner<T extends Record<string, unknown>> {
    * 保存当前草稿。
    *
    * 首次服务端读取被采纳前（`loaded` 为 false）拒绝保存，避免把页面默认值
-   * 写回服务端；保存期间允许继续编辑：响应返回时只有 revision 未变才把当前
-   * 草稿视为已保存；否则返回 `superseded`，页面保留新草稿并提示尚未保存。
+   * 写回服务端。保存期间允许继续编辑：响应返回时按草稿与已持久值是否一致
+   * 收敛，草稿已推进时标记 `superseded`；写入失败但草稿已回退到已持久值时
+   * 清除失败状态并视为已保存。
    */
   save(): Promise<ConfigSaveOutcome<T>> {
     if (!this.state.loaded) {
@@ -337,17 +338,26 @@ export class ConfigDraftOwner<T extends Record<string, unknown>> {
 
     const message = failure ?? this.failureMessage
     const superseded = revisionAtStart !== this.state.revision
+    const dirty = !this.equal(this.state.draft, this.state.persisted)
     this.state = {
       ...this.state,
-      syncState: 'failed',
-      error: message,
+      dirty,
+      syncState: dirty ? 'failed' : 'idle',
+      error: dirty ? message : null,
     }
     this.notify()
+    if (dirty) {
+      return {
+        status: 'failed',
+        config: this.state.draft,
+        superseded,
+        message,
+      }
+    }
     return {
-      status: 'failed',
-      config: this.state.draft,
+      status: 'saved',
+      config: this.clone(this.state.draft),
       superseded,
-      message,
     }
   }
 
