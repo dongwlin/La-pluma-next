@@ -185,7 +185,7 @@ Compose 默认发布 `3055:3000` 与 `50000:50000/udp` 到宿主机所有网络�
 
 ### 参考数据与运行数据
 
-镜像只包含程序与前端，不包含游戏参考数据：`materials.json`、`material-formulas.json`、`operator-materials.json`、`penguin-drop-data.json` 都不随仓库或镜像发布，也不需要部署侧手动放入或挂载。服务端首次读取时按需从 GameData 与企鹅物流上游拉取原始数据、在内存中转换并原子缓存到数据卷 `<LA_PLUMA_DATA_DIR>/cache/reference/`；缓存默认 24 小时，缺失或过期时刷新，上游失败时保留旧缓存并进入短暂退避，上游不可用且无缓存时养成与掉落相关页面维持空状态或提示，不伪造内置数据。需要立即更新时可在设置页「组件更新」的「参考数据」行点击「刷新」，或由 admin 调用 `POST /api/maintenance/reference/refresh`；`GET /api/maintenance/diagnostics` 的 `referenceData` 字段返回两组状态与上次更新时间。上游基址可分别用 `LA_PLUMA_GAMEDATA_BASE_URL` 与 `LA_PLUMA_PENGUIN_BASE_URL` 覆盖为镜像或自建代理。活动表 `StageActivityV2.json` 由服务端自动在线获取并缓存到数据卷 `cache/StageActivityV2.json`，无需部署侧预置；若在 `LA_PLUMA_DATA_DIR`、`reference/` 或资源目录放置本地 `StageActivityV2.json`，则优先读取本地覆盖，在线刷新失败时保留旧缓存并显示过期状态。
+镜像只包含程序与前端，不包含游戏参考数据：`materials.json`、`material-formulas.json`、`operator-materials.json`、`penguin-drop-data.json` 都不随仓库或镜像发布，也不需要部署侧手动放入或挂载。服务端首次读取时按需从 GameData 与企鹅物流上游拉取原始数据、在内存中转换并原子缓存到数据卷 `<LA_PLUMA_DATA_DIR>/cache/reference/`；缓存按有效期复用，缺失或过期时刷新，上游失败时保留旧缓存并退避，上游不可用且无缓存时养成与掉落相关页面维持空状态或提示，不伪造内置数据。需要立即更新时可在设置页「组件更新」的「参考数据」行点击「刷新」，或由 admin 调用 `POST /api/maintenance/reference/refresh`；参考数据状态经维护诊断查询，字段、状态与端点定义以 OpenAPI 为准。上游基址可分别用 `LA_PLUMA_GAMEDATA_BASE_URL` 与 `LA_PLUMA_PENGUIN_BASE_URL` 覆盖为镜像或自建代理。活动表 `StageActivityV2.json` 由服务端自动在线获取并缓存到数据卷 `cache/StageActivityV2.json`，无需部署侧预置；若在 `LA_PLUMA_DATA_DIR`、`reference/` 或资源目录放置本地 `StageActivityV2.json`，则优先读取本地覆盖，在线刷新失败时保留旧缓存并显示过期状态。
 
 `state.db`、`migration-report.json`、日志、结果外置文件、配置快照和识别数据属于运行数据，只应通过数据卷持久化和备份；不要把用户运行数据打进自定义镜像。默认支持 `linux/amd64` 与 `linux/arm64`；镜像 CI 在两个原生 runner 上构建并运行启动检查。
 

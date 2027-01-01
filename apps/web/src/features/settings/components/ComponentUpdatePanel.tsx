@@ -379,6 +379,8 @@ export default function ComponentUpdatePanel() {
 
   const handleRefreshReferenceData = async () => {
     if (refreshingReference) return
+    const previousGameDataUpdatedAt = diagnostics?.referenceData?.gamedata.updatedAt
+    const previousPenguinUpdatedAt = diagnostics?.referenceData?.penguin.updatedAt
     setRefreshingReference(true)
     try {
       const result = await refreshReferenceData()
@@ -401,7 +403,11 @@ export default function ComponentUpdatePanel() {
           { id: SETTINGS_UPDATE_NOTICE_ID },
         )
       }
-      if (next.updatedAt || next.gamedata.updatedAt || next.penguin.updatedAt) {
+      const gameDataRefreshed = next.gamedata.status === 'ready'
+        && next.gamedata.updatedAt !== previousGameDataUpdatedAt
+      const penguinRefreshed = next.penguin.status === 'ready'
+        && next.penguin.updatedAt !== previousPenguinUpdatedAt
+      if (gameDataRefreshed || penguinRefreshed) {
         publishResourceInvalidation({
           resources: SETTINGS_REFERENCE_DATA_SCOPES,
           cause: 'reference-data',

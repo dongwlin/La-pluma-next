@@ -178,6 +178,9 @@ func buildTrainingElitePlan(costs []gameDataEvolveCost, rarity, elite int, items
 		if id == "" || cost.Count <= 0 {
 			continue
 		}
+		if id == "4001" || strings.EqualFold(strings.TrimSpace(cost.Type), "GOLD") {
+			continue
+		}
 		item := items.Items[id]
 		name := strings.TrimSpace(item.Name)
 		if name == "" {

@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -156,9 +154,6 @@ func (s *ReferenceStore) refreshReferenceGroup(ctx context.Context, group *refer
 	group.lastAttemptAt = attemptAt
 	group.mu.Unlock()
 	docs, err := s.fetchGroupDocuments(ctx, group.name)
-	if err == nil {
-		err = s.writeReferenceDocuments(docs)
-	}
 	if err != nil {
 		callerCanceled := errors.Is(ctx.Err(), context.Canceled)
 		group.mu.Lock()
@@ -178,6 +173,15 @@ func (s *ReferenceStore) refreshReferenceGroup(ctx context.Context, group *refer
 	group.lastAttemptFailed = false
 	group.lastAttemptAt = completedAt
 	group.lastError = ""
+	group.mu.Unlock()
+	if writeErr := s.writeReferenceDocuments(docs); writeErr != nil {
+		group.mu.Lock()
+		group.lastError = "参考数据缓存写入失败"
+		group.refreshing = false
+		group.mu.Unlock()
+		return nil
+	}
+	group.mu.Lock()
 	group.refreshing = false
 	group.mu.Unlock()
 	return nil
@@ -203,112 +207,6 @@ func (s *ReferenceStore) fetchGroupDocuments(ctx context.Context, name string) (
 		return nil, fmt.Errorf("%s 参考数据转换结果无效: %w", referenceGroupLabel(name), validationErr)
 	}
 	return docs, nil
-}
-
-func referenceURL(base, path string) string {
-	trimmed := strings.TrimSpace(base)
-	if trimmed == "" {
-		return ""
-	}
-	return strings.TrimRight(trimmed, "/") + "/" + strings.TrimLeft(strings.TrimSpace(path), "/")
-}
-
-type referenceFetchRequest struct {
-	key string
-	url string
-}
-
-func (s *ReferenceStore) fetchReferenceBatch(ctx context.Context, requests []referenceFetchRequest) (map[string][]byte, error) {
-	fetchCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	var (
-		wg       sync.WaitGroup
-		mu       sync.Mutex
-		firstErr error
-	)
-	results := make(map[string][]byte, len(requests))
-	for _, request := range requests {
-		wg.Add(1)
-		go func(request referenceFetchRequest) {
-			defer wg.Done()
-			data, err := s.fetchReferenceRaw(fetchCtx, request.url)
-			mu.Lock()
-			defer mu.Unlock()
-			if err != nil {
-				if firstErr == nil {
-					firstErr = err
-				}
-				cancel()
-				return
-			}
-			results[request.key] = data
-		}(request)
-	}
-	wg.Wait()
-	if firstErr != nil {
-		return nil, firstErr
-	}
-	return results, nil
-}
-
-func (s *ReferenceStore) fetchGameDataDocuments(ctx context.Context) (map[string][]byte, error) {
-	if s.gameDataBaseURL == "" {
-		return nil, errors.New("未配置 GameData 上游地址")
-	}
-	docs, err := s.fetchReferenceBatch(ctx, []referenceFetchRequest{
-		{"character_table.json", referenceURL(s.gameDataBaseURL, "character_table.json")},
-		{"item_table.json", referenceURL(s.gameDataBaseURL, "item_table.json")},
-		{"building_data.json", referenceURL(s.gameDataBaseURL, "building_data.json")},
-	})
-	if err != nil {
-		return nil, err
-	}
-	return buildGameDataReferenceDocuments(
-		docs["character_table.json"], docs["item_table.json"], docs["building_data.json"],
-	)
-}
-
-func (s *ReferenceStore) fetchPenguinDocuments(ctx context.Context) (map[string][]byte, error) {
-	if s.penguinBaseURL == "" {
-		return nil, errors.New("未配置企鹅物流上游地址")
-	}
-	docs, err := s.fetchReferenceBatch(ctx, []referenceFetchRequest{
-		{"stages", referenceURL(s.penguinBaseURL, "stages")},
-		{"zones", referenceURL(s.penguinBaseURL, "zones")},
-		{"matrix", referenceURL(s.penguinBaseURL, "result/matrix?server=CN")},
-	})
-	if err != nil {
-		return nil, err
-	}
-	return buildPenguinReferenceDocuments(docs["stages"], docs["zones"], docs["matrix"], time.Now())
-}
-
-func (s *ReferenceStore) fetchReferenceRaw(ctx context.Context, url string) ([]byte, error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", "lpn-server")
-	response, err := s.referenceHTTP.Do(request)
-	if err != nil {
-		return nil, err
-	}
-	defer response.Body.Close()
-	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("上游返回 HTTP %d", response.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxReferenceResponseBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(body) > maxReferenceResponseBytes {
-		return nil, errors.New("上游响应超过大小上限")
-	}
-	if len(body) == 0 {
-		return nil, errors.New("上游响应为空")
-	}
-	return body, nil
 }
 
 func (s *ReferenceStore) writeReferenceDocuments(docs map[string][]byte) error {

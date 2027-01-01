@@ -20,7 +20,7 @@
 
 ## 文件、参考数据与资产
 
-- 参考数据（`operator-materials.json`、`material-formulas.json`、`materials.json`、`penguin-drop-data.json`）不再从数据目录、`reference/` 或资源目录读取；服务端将上游分为 GameData 与企鹅物流两组，首次读取时按需拉取原始 JSON、在内存转换并原子写入 `<LA_PLUMA_DATA_DIR>/cache/reference/`。缓存默认有效期 24 小时，同组并发读取合并为单次拉取；拉取失败记录 5 分钟退避并返回旧缓存（无缓存时诚实返回未找到），转换结果为空或校验失败时绝不覆盖已有缓存，上游不可用时不阻断服务启动、不伪造内置数据。上游基址可经 `LA_PLUMA_GAMEDATA_BASE_URL` 与 `LA_PLUMA_PENGUIN_BASE_URL` 覆盖；维护诊断返回 `referenceData` 状态，admin 可通过 `POST /api/maintenance/reference/refresh` 忽略 TTL 与退避强制刷新两组，单侧失败保留另一侧成功结果且并发刷新复用同一次请求。干员目录（`item_index.json`/`item_table.json`）与关卡目录（`stages.json`）仍按数据目录与资源目录只读读取，资源重载后更新缓存。
+- 参考数据（`operator-materials.json`、`material-formulas.json`、`materials.json`、`penguin-drop-data.json`）不再从数据目录、`reference/` 或资源目录读取；服务端将上游分为 GameData 与企鹅物流两组，首次读取时按需拉取原始 JSON、在内存转换并原子写入 `<LA_PLUMA_DATA_DIR>/cache/reference/`。缓存按有效期复用，同组并发读取合并为单次拉取；拉取失败在退避期内返回旧缓存（无缓存时诚实返回未找到），转换结果为空或校验失败时绝不覆盖已有缓存，上游不可用时不阻断服务启动、不伪造内置数据。上游基址可经 `LA_PLUMA_GAMEDATA_BASE_URL` 与 `LA_PLUMA_PENGUIN_BASE_URL` 覆盖；参考数据状态经维护诊断暴露，管理员可经刷新接口强制刷新两组，单侧失败保留另一侧成功结果且并发刷新复用同一次请求，字段与状态定义以 OpenAPI 为准。干员目录（`item_index.json`/`item_table.json`）与关卡目录（`stages.json`）仍按数据目录与资源目录只读读取，资源重载后更新缓存。
 - 活动表 `StageActivityV2.json` 本地文件优先作为覆盖；否则从配置的活动表 URL 在线拉取并缓存到数据目录，缓存按有效期复用并支持条件刷新；刷新失败时保留旧缓存或返回过期/不可用，不伪造活动。详见[统计与识别](../specs/domain/statistics.md)与[配置与跨平台支持](../guides/configuration.md)。
 - Copilot 作业导入写入服务端受管目录并限制大小与字段；源路径、内部错误不回显，取消或清空不删除磁盘导入文件；作业集进度由成功步骤写回（语义见[作业](../specs/domain/combat.md)）。
 - 基建排班 JSON 位于 MAA 配置目录的 `infrast/` 下：路径解析使用 realpath 与目录边界，拒绝 `..`、非 `.json` 与符号链接逃逸；保存走临时文件原子替换，未知扩展字段保留。
