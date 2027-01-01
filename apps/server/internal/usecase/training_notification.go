@@ -27,6 +27,7 @@ type trainingCompletionTarget struct {
 	OperatorName    string
 	CurrentElite    int
 	TargetElite     int
+	LMDStillNeeded  int
 	NotificationKey string
 }
 
@@ -71,12 +72,15 @@ func resolveTrainingCompletionTarget(item map[string]any, materialsData map[stri
 		return trainingCompletionTarget{}, false
 	}
 	calc := calculateOperatorMaterials(opData, currentElite, targetElite, depotCounts)
-	if !calc.IsComplete {
-		return trainingCompletionTarget{}, false
+	for _, material := range calc.Materials {
+		if material.StillNeeded > 0 {
+			return trainingCompletionTarget{}, false
+		}
 	}
 	return trainingCompletionTarget{
 		OperatorName: trainingOperatorName(materialsData, operatorID),
 		CurrentElite: currentElite, TargetElite: targetElite,
+		LMDStillNeeded:  calc.LMD.StillNeeded,
 		NotificationKey: trainingCompletionNotificationKey(item),
 	}, true
 }
@@ -112,6 +116,10 @@ func buildTrainingCompletionNotification(profileItem *profile.Profile, target tr
 		"目标阶段": stageLabel,
 		"后续":   followUp,
 	}
+	if target.LMDStillNeeded > 0 {
+		fmt.Fprintf(&content, "\n提示：尚缺 %d 龙门币，需另行安排", target.LMDStillNeeded)
+		data["龙门币缺口"] = target.LMDStillNeeded
+	}
 	return NotificationMessage{
 		Title: title, Content: content.String(), Level: "success", Data: data,
 	}
@@ -136,16 +144,18 @@ func (s *TrainingService) notifyTrainingCompletion(
 	if notifier == nil {
 		return nil
 	}
-	previousKey, _ := stringField(doc, trainingCompletedNotificationKeyField)
-	if previousKey == target.NotificationKey {
-		return nil
-	}
-	updateErr := s.updateTrainingDoc(ctx, profileItem.ID, func(targetDoc map[string]any) *fault.Error {
-		targetDoc[trainingCompletedNotificationKeyField] = target.NotificationKey
-		return nil
-	})
-	if updateErr != nil {
-		return updateErr
+	if !advanced {
+		previousKey, _ := stringField(doc, trainingCompletedNotificationKeyField)
+		if previousKey == target.NotificationKey {
+			return nil
+		}
+		updateErr := s.updateTrainingDoc(ctx, profileItem.ID, func(targetDoc map[string]any) *fault.Error {
+			targetDoc[trainingCompletedNotificationKeyField] = target.NotificationKey
+			return nil
+		})
+		if updateErr != nil {
+			return updateErr
+		}
 	}
 	followUp := trainingCompletionFollowUp(advanced, queue, nextItem, materialsData)
 	dispatchNotificationAsync(notifier, buildTrainingCompletionNotification(profileItem, target, followUp))

@@ -250,6 +250,7 @@ func (s *TrainingService) refreshCompletedTrainingLocked(
 		if docErr := s.updateTrainingDoc(ctx, profileItem.ID, func(targetDoc map[string]any) *fault.Error {
 			targetDoc["queue"] = remaining
 			targetDoc["settings"] = settings
+			delete(targetDoc, trainingCompletedNotificationKeyField)
 			return nil
 		}); docErr != nil {
 			return docErr
