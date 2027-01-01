@@ -87,6 +87,15 @@ export async function fetchAgentDiagnostics({
     const deviceState = typeof device.state === 'string' ? device.state : 'unknown'
     const deviceReconciled = deviceState === 'idle'
     const coreAvailable = core.available === true
+    const resourceActive = isRecord(diagnostics.resourceActive) ? diagnostics.resourceActive : null
+    const resourceReady = diagnostics.resourceReady === true || resourceActive !== null
+    const activeResourceVersion = resourceActive && typeof resourceActive.version === 'string'
+      ? resourceActive.version
+      : ''
+    const resourceVersion = typeof diagnostics.resourceVersion === 'string'
+      && diagnostics.resourceVersion.trim()
+      ? diagnostics.resourceVersion.trim()
+      : activeResourceVersion
     const jobFailed = lastJob && lastJob.stage === 'failed'
     const checks: RuntimeDiagnosticCheck[] = [
       {
@@ -117,13 +126,11 @@ export async function fetchAgentDiagnostics({
       {
         id: 'resource',
         title: '游戏资源',
-        status: isRecord(diagnostics.resourceActive) ? 'pass' : 'unknown',
-        summary: isRecord(diagnostics.resourceActive)
-          ? '已记录资源 active 指针'
+        status: resourceReady ? 'pass' : 'unknown',
+        summary: resourceReady
+          ? (resourceActive ? '已记录资源 active 指针' : '游戏资源已就绪')
           : '未观测到在线资源 active 指针（可能使用显式资源目录）',
-        details: isRecord(diagnostics.resourceActive) && typeof diagnostics.resourceActive.version === 'string'
-          ? [`资源版本：${diagnostics.resourceActive.version}`]
-          : [],
+        details: resourceVersion ? [`资源版本：${resourceVersion}`] : [],
       },
       {
         id: 'execution',

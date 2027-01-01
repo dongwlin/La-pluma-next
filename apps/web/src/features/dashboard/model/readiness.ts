@@ -89,7 +89,7 @@ const coreCheck = ({ diagnostics, device }: DashboardReadinessInput): DashboardR
       status: 'working',
       statusLabel: '更新中',
       detail: formatProgressDetail('正在更新 MaaCore', diagnostics.lastJob?.progressPercent),
-      actions: [{ kind: 'navigate', label: '去安装/更新', section: 'updates' }],
+      actions: [{ kind: 'navigate', label: '查看进度', section: 'updates' }],
     }
   }
   if (device.core.available) {
@@ -122,7 +122,7 @@ const resourceCheck = ({ diagnostics }: DashboardReadinessInput): DashboardReadi
       status: 'working',
       statusLabel: '更新中',
       detail: formatProgressDetail('正在更新游戏资源', diagnostics.lastJob?.progressPercent),
-      actions: [{ kind: 'navigate', label: '去更新资源', section: 'updates' }],
+      actions: [{ kind: 'navigate', label: '查看进度', section: 'updates' }],
     }
   }
   if (diagnostics.resourceReady) {

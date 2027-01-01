@@ -4,6 +4,7 @@ import { usePageVisible } from '@/shared/hooks/usePageVisible'
 import { useOnlineStatus } from '@/shared/hooks/useOnlineStatus'
 import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { useResourceInvalidation } from '@/features/resource-invalidation'
+import { SETTINGS_REFERENCE_DATA_SCOPES } from '@/features/settings'
 import { DASHBOARD_REFRESH_INTERVAL_MS } from '../constants'
 import { dashboardKeys } from '../model/queryKeys'
 import { dashboardSnapshotRefresher } from '../model/snapshotRefresher'
@@ -45,6 +46,10 @@ export function useDashboardSnapshotRefresh() {
     if (!visible || !profileId) return
     invalidateReadiness()
     void dashboardSnapshotRefresher.refresh({ client, profileId, force: true })
+  })
+
+  useResourceInvalidation(SETTINGS_REFERENCE_DATA_SCOPES, () => {
+    invalidateReadiness()
   })
 
   useEffect(() => {

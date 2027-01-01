@@ -97,7 +97,7 @@ export default function DashboardReadinessChecklist({
   const { isAvailable } = useDashboardServiceStatus()
   const queryClient = useQueryClient()
   const [referenceRefreshing, setReferenceRefreshing] = useState(false)
-  const { data, isFetching, refetch } = useQuery({
+  const { data, isError, isFetching, refetch } = useQuery({
     ...dashboardReadinessQueryOptions(),
     enabled: isAvailable,
   })
@@ -135,6 +135,8 @@ export default function DashboardReadinessChecklist({
       }
       if (next.status === 'ready') {
         notify('参考数据已刷新', 'success', { id: DASHBOARD_READINESS_NOTICE_ID })
+      } else if (next.status === 'refreshing') {
+        notify('参考数据正在后台刷新', 'info', { id: DASHBOARD_READINESS_NOTICE_ID })
       } else {
         notify(`参考数据刷新失败：${next.lastError || '部分数据源不可用'}`, 'error', {
           id: DASHBOARD_READINESS_NOTICE_ID,
@@ -149,7 +151,39 @@ export default function DashboardReadinessChecklist({
     }
   }
 
-  if (!isAvailable || !view || view.complete) return null
+  if (!isAvailable) return null
+  if (!view) {
+    if (!isError) return null
+    return (
+      <Card
+        className="dashboard-readiness gap-0 p-0!"
+        data-dashboard-readiness
+        data-dashboard-readiness-error
+        aria-label="环境就绪清单"
+      >
+        <div className="flex min-w-0 items-center justify-between gap-3 px-3.5 py-3 sm:px-4">
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold text-foreground">环境准备</h2>
+            <p className="mt-0.5 text-xs leading-5 text-muted-foreground">读取环境就绪状态失败</p>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="min-h-11 sm:min-h-0"
+            disabled={isFetching}
+            aria-busy={isFetching || undefined}
+            onClick={() => { void refetch() }}
+          >
+            {isFetching
+              ? <><LoaderCircle className="animate-spin" aria-hidden="true" />重试中</>
+              : <><RefreshCw aria-hidden="true" />重试</>}
+          </Button>
+        </div>
+      </Card>
+    )
+  }
+  if (view.complete) return null
 
   return (
     <Card className="dashboard-readiness gap-0 p-0!" data-dashboard-readiness aria-label="环境就绪清单">
