@@ -414,7 +414,11 @@ export default function ComponentUpdatePanel() {
         return
       }
       const next = result.data
-      setDiagnostics(previous => (previous ? { ...previous, referenceData: next } : previous))
+      setDiagnostics(previous => (
+        previous
+          ? { ...previous, referenceData: next }
+          : { active: false, lastJob: null, coreActive: null, resourceActive: null, referenceData: next }
+      ))
       if (next.status === 'ready') {
         notify('参考数据已刷新', 'success', { id: SETTINGS_UPDATE_NOTICE_ID })
       } else {

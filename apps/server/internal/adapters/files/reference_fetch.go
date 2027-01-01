@@ -160,7 +160,7 @@ func (s *ReferenceStore) refreshReferenceGroup(ctx context.Context, group *refer
 		err = s.writeReferenceDocuments(docs)
 	}
 	if err != nil {
-		callerCanceled := ctx.Err() != nil
+		callerCanceled := errors.Is(ctx.Err(), context.Canceled)
 		group.mu.Lock()
 		group.refreshing = false
 		if !callerCanceled {
@@ -213,42 +213,74 @@ func referenceURL(base, path string) string {
 	return strings.TrimRight(trimmed, "/") + "/" + strings.TrimLeft(strings.TrimSpace(path), "/")
 }
 
+type referenceFetchRequest struct {
+	key string
+	url string
+}
+
+func (s *ReferenceStore) fetchReferenceBatch(ctx context.Context, requests []referenceFetchRequest) (map[string][]byte, error) {
+	fetchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex
+		firstErr error
+	)
+	results := make(map[string][]byte, len(requests))
+	for _, request := range requests {
+		wg.Add(1)
+		go func(request referenceFetchRequest) {
+			defer wg.Done()
+			data, err := s.fetchReferenceRaw(fetchCtx, request.url)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
+				cancel()
+				return
+			}
+			results[request.key] = data
+		}(request)
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	return results, nil
+}
+
 func (s *ReferenceStore) fetchGameDataDocuments(ctx context.Context) (map[string][]byte, error) {
 	if s.gameDataBaseURL == "" {
 		return nil, errors.New("未配置 GameData 上游地址")
 	}
-	characterRaw, err := s.fetchReferenceRaw(ctx, referenceURL(s.gameDataBaseURL, "character_table.json"))
+	docs, err := s.fetchReferenceBatch(ctx, []referenceFetchRequest{
+		{"character_table.json", referenceURL(s.gameDataBaseURL, "character_table.json")},
+		{"item_table.json", referenceURL(s.gameDataBaseURL, "item_table.json")},
+		{"building_data.json", referenceURL(s.gameDataBaseURL, "building_data.json")},
+	})
 	if err != nil {
 		return nil, err
 	}
-	itemRaw, err := s.fetchReferenceRaw(ctx, referenceURL(s.gameDataBaseURL, "item_table.json"))
-	if err != nil {
-		return nil, err
-	}
-	buildingRaw, err := s.fetchReferenceRaw(ctx, referenceURL(s.gameDataBaseURL, "building_data.json"))
-	if err != nil {
-		return nil, err
-	}
-	return buildGameDataReferenceDocuments(characterRaw, itemRaw, buildingRaw)
+	return buildGameDataReferenceDocuments(
+		docs["character_table.json"], docs["item_table.json"], docs["building_data.json"],
+	)
 }
 
 func (s *ReferenceStore) fetchPenguinDocuments(ctx context.Context) (map[string][]byte, error) {
 	if s.penguinBaseURL == "" {
 		return nil, errors.New("未配置企鹅物流上游地址")
 	}
-	stagesRaw, err := s.fetchReferenceRaw(ctx, referenceURL(s.penguinBaseURL, "stages"))
+	docs, err := s.fetchReferenceBatch(ctx, []referenceFetchRequest{
+		{"stages", referenceURL(s.penguinBaseURL, "stages")},
+		{"zones", referenceURL(s.penguinBaseURL, "zones")},
+		{"matrix", referenceURL(s.penguinBaseURL, "result/matrix?server=CN")},
+	})
 	if err != nil {
 		return nil, err
 	}
-	zonesRaw, err := s.fetchReferenceRaw(ctx, referenceURL(s.penguinBaseURL, "zones"))
-	if err != nil {
-		return nil, err
-	}
-	matrixRaw, err := s.fetchReferenceRaw(ctx, referenceURL(s.penguinBaseURL, "result/matrix?server=CN"))
-	if err != nil {
-		return nil, err
-	}
-	return buildPenguinReferenceDocuments(stagesRaw, zonesRaw, matrixRaw, time.Now())
+	return buildPenguinReferenceDocuments(docs["stages"], docs["zones"], docs["matrix"], time.Now())
 }
 
 func (s *ReferenceStore) fetchReferenceRaw(ctx context.Context, url string) ([]byte, error) {
@@ -417,20 +449,28 @@ func (s *ReferenceStore) RefreshReferenceData(ctx context.Context) usecase.Refer
 	done := make(chan struct{})
 	s.refreshDone = done
 	s.refreshMu.Unlock()
-	startedAt := time.Now()
-	var wg sync.WaitGroup
-	for _, group := range []*referenceGroup{&s.gamedata, &s.penguin} {
-		wg.Add(1)
-		go func(target *referenceGroup) {
-			defer wg.Done()
-			s.forceRefreshReferenceGroup(ctx, target, startedAt)
-		}(group)
+	go func() {
+		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
+		startedAt := time.Now()
+		var wg sync.WaitGroup
+		for _, group := range []*referenceGroup{&s.gamedata, &s.penguin} {
+			wg.Add(1)
+			go func(target *referenceGroup) {
+				defer wg.Done()
+				s.forceRefreshReferenceGroup(refreshCtx, target, startedAt)
+			}(group)
+		}
+		wg.Wait()
+		cancel()
+		s.refreshMu.Lock()
+		s.refreshDone = nil
+		close(done)
+		s.refreshMu.Unlock()
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
 	}
-	wg.Wait()
-	s.refreshMu.Lock()
-	s.refreshDone = nil
-	close(done)
-	s.refreshMu.Unlock()
 	return s.ReferenceStatus()
 }
 
