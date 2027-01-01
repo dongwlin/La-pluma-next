@@ -299,6 +299,14 @@ func (s *MaintenanceService) Diagnostics(ctx context.Context) (MaintenanceDiagno
 	if pointer, ok := readActivePointer(s.dataDir, resourceActivePointerFile); ok {
 		diagnostics.ResourceActive = &pointer
 	}
+	resourceVersion := s.currentResourceVersion()
+	if diagnostics.ResourceActive != nil || resourceVersion != "" {
+		if resourceVersion == "" && diagnostics.ResourceActive != nil {
+			resourceVersion = normalizeMaintenanceVersion(diagnostics.ResourceActive.Version)
+		}
+		diagnostics.ResourceReady = true
+		diagnostics.ResourceVersion = resourceVersion
+	}
 	diagnostics.ReferenceData = s.referenceDataStatus()
 	return diagnostics, nil
 }

@@ -56,6 +56,8 @@ export interface MaintenanceDiagnostics {
   readonly lastJob: MaintenanceJob | null
   readonly coreActive: MaintenanceActivePointer | null
   readonly resourceActive: MaintenanceActivePointer | null
+  readonly resourceReady: boolean
+  readonly resourceVersion?: string
   readonly referenceData: ReferenceDataState | null
 }
 
@@ -166,11 +168,14 @@ export const normalizeReferenceData = (value: unknown): ReferenceDataState | nul
 
 export const normalizeMaintenanceDiagnostics = (value: unknown): MaintenanceDiagnostics | null => {
   if (!isRecord(value)) return null
+  const resourceVersion = readString(value.resourceVersion)
   return {
     active: value.active === true,
     lastJob: normalizeMaintenanceJob(value.lastJob),
     coreActive: normalizeActivePointer(value.coreActive),
     resourceActive: normalizeActivePointer(value.resourceActive),
+    resourceReady: value.resourceReady === true,
+    ...(resourceVersion ? { resourceVersion } : {}),
     referenceData: normalizeReferenceData(value.referenceData),
   }
 }
