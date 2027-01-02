@@ -107,6 +107,7 @@ export class ConfigDraftOwner<T extends Record<string, unknown>> {
   private readonly equal: (left: T, right: T) => boolean
 
   private state: ConfigDraftState<T>
+  private inflightSave: Promise<ConfigSaveOutcome<T>> | null = null
   private readonly listeners = new Set<() => void>()
 
   constructor(options: ConfigDraftOwnerOptions<T>) {
@@ -140,6 +141,7 @@ export class ConfigDraftOwner<T extends Record<string, unknown>> {
 
   /** 仅用于测试与明确的全局重置；正常页面生命周期不调用。 */
   reset(): void {
+    this.inflightSave = null
     this.state = {
       draft: this.clone(this.createDefault()),
       persisted: this.clone(this.createDefault()),
@@ -220,29 +222,37 @@ export class ConfigDraftOwner<T extends Record<string, unknown>> {
    * 保存当前草稿。
    *
    * 首次服务端读取被采纳前（`loaded` 为 false）拒绝保存，避免把页面默认值
-   * 写回服务端；保存期间允许继续编辑：响应返回时只有 revision 未变才把当前
-   * 草稿视为已保存；否则返回 `superseded`，页面保留新草稿并提示尚未保存。
+   * 写回服务端。保存期间允许继续编辑：响应返回时按草稿与已持久值是否一致
+   * 收敛，草稿已推进时标记 `superseded`；写入失败但草稿已回退到已持久值时
+   * 清除失败状态并视为已保存。
    */
-  async save(): Promise<ConfigSaveOutcome<T>> {
+  save(): Promise<ConfigSaveOutcome<T>> {
     if (!this.state.loaded) {
-      return {
+      return Promise.resolve({
         status: 'ignored',
         config: this.state.draft,
         superseded: false,
         message: '配置尚未从服务端加载完成，已取消保存',
-      }
+      })
     }
 
-    if (this.state.syncState === 'saving') {
-      return {
+    if (this.inflightSave || this.state.syncState === 'saving') {
+      return Promise.resolve({
         status: 'ignored',
         config: this.state.draft,
         superseded: false,
-      }
+      })
     }
 
     const snapshot = this.clone(this.state.draft)
     const revisionAtStart = this.state.revision
+    let resolveOutcome!: (outcome: ConfigSaveOutcome<T>) => void
+    let rejectOutcome!: (error: unknown) => void
+    const promise = new Promise<ConfigSaveOutcome<T>>((resolve, reject) => {
+      resolveOutcome = resolve
+      rejectOutcome = reject
+    })
+    this.inflightSave = promise
     this.state = {
       ...this.state,
       syncState: 'saving',
@@ -250,6 +260,56 @@ export class ConfigDraftOwner<T extends Record<string, unknown>> {
     }
     this.notify()
 
+    void this.performSave(snapshot, revisionAtStart).then(resolveOutcome, rejectOutcome)
+    const clear = () => {
+      if (this.inflightSave === promise) this.inflightSave = null
+    }
+    void promise.then(clear, clear)
+    return promise
+  }
+
+  /**
+   * 等待在途保存，并在草稿仍有未保存修改时继续保存最新草稿。
+   *
+   * 仅当调用返回时当前草稿与已持久值一致才返回 `saved`；保存失败或尚未加载
+   * 时直接返回对应结果。
+   */
+  async saveLatest(): Promise<ConfigSaveOutcome<T>> {
+    for (;;) {
+      if (!this.state.loaded) {
+        return {
+          status: 'ignored',
+          config: this.state.draft,
+          superseded: false,
+          message: '配置尚未从服务端加载完成，已取消保存',
+        }
+      }
+
+      const pending = this.inflightSave
+      if (pending) {
+        const outcome = await pending
+        if (outcome.status !== 'saved') return outcome
+        continue
+      }
+
+      if (this.state.dirty) {
+        const outcome = await this.save()
+        if (outcome.status !== 'saved') return outcome
+        continue
+      }
+
+      return {
+        status: 'saved',
+        config: this.clone(this.state.draft),
+        superseded: false,
+      }
+    }
+  }
+
+  private async performSave(
+    snapshot: T,
+    revisionAtStart: number,
+  ): Promise<ConfigSaveOutcome<T>> {
     let response: ApiResponse<unknown> | null = null
     let failure: string | null = null
     try {
@@ -279,17 +339,26 @@ export class ConfigDraftOwner<T extends Record<string, unknown>> {
 
     const message = failure ?? this.failureMessage
     const superseded = revisionAtStart !== this.state.revision
+    const dirty = !this.equal(this.state.draft, this.state.persisted)
     this.state = {
       ...this.state,
-      syncState: 'failed',
-      error: message,
+      dirty,
+      syncState: dirty ? 'failed' : 'idle',
+      error: dirty ? message : null,
     }
     this.notify()
+    if (dirty) {
+      return {
+        status: 'failed',
+        config: this.state.draft,
+        superseded,
+        message,
+      }
+    }
     return {
-      status: 'failed',
-      config: this.state.draft,
+      status: 'saved',
+      config: this.clone(this.state.draft),
       superseded,
-      message,
     }
   }
 

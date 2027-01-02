@@ -38,10 +38,17 @@ export interface NoticeOptions {
 export type Notify = (message: string, type?: NoticeType, options?: NoticeOptions) => string
 
 let notificationsSuspended = false
+// Sonner 在旧通知 200ms 卸载完成前复用同 id 会继承 delete 状态，延迟同 id 重建以保留新结果。（#198）
+const DISMISS_SETTLE_MS = 250
+const pendingDismissals = new Set<string>()
+const pendingNotices = new Map<string, () => void>()
 
 export function setNotificationsSuspended(suspended: boolean): void {
   notificationsSuspended = suspended
-  if (suspended) toast.dismiss()
+  if (suspended) {
+    pendingNotices.clear()
+    toast.dismiss()
+  }
 }
 
 const NOTICE_DURATION_MS: Record<NoticeType, number> = {
@@ -50,6 +57,16 @@ const NOTICE_DURATION_MS: Record<NoticeType, number> = {
   warning: 4000,
   info: 4000,
   default: 4000,
+}
+
+function createOrDeferNotice(id: string | undefined, create: () => string): string {
+  if (id !== undefined && pendingDismissals.has(id)) {
+    pendingNotices.set(id, () => {
+      create()
+    })
+    return id
+  }
+  return create()
 }
 
 export function notify(message: string, type?: NoticeType, options: NoticeOptions = {}): string {
@@ -63,17 +80,39 @@ export function notify(message: string, type?: NoticeType, options: NoticeOption
     ...(options.description === undefined ? {} : { description: options.description }),
     ...(options.action === undefined ? {} : { action: options.action }),
   }
-  const id = resolvedType === 'default'
-    ? toast(message, toastOptions)
-    : toast[resolvedType](message, toastOptions)
-  return String(id)
+  return createOrDeferNotice(options.id, () => {
+    if (notificationsSuspended) return ''
+    const id = resolvedType === 'default'
+      ? toast(message, toastOptions)
+      : toast[resolvedType](message, toastOptions)
+    return String(id)
+  })
 }
 
 export function notifyProgress(message: string, id: string): string {
   if (!message || notificationsSuspended) return ''
-  return String(toast.loading(message, { id, duration: Infinity }))
+  return createOrDeferNotice(id, () => {
+    if (notificationsSuspended) return ''
+    return String(toast.loading(message, { id, duration: Infinity }))
+  })
 }
 
 export function dismissNotice(id?: string): void {
+  if (id === undefined) {
+    pendingNotices.clear()
+    toast.dismiss(id)
+    return
+  }
+  if (pendingNotices.delete(id)) return
+  if (pendingDismissals.has(id)) return
+  if (!toast.getToasts().some(item => String(item.id) === id)) return
   toast.dismiss(id)
+  pendingDismissals.add(id)
+  setTimeout(() => {
+    pendingDismissals.delete(id)
+    const emitPending = pendingNotices.get(id)
+    if (!emitPending) return
+    pendingNotices.delete(id)
+    emitPending()
+  }, DISMISS_SETTLE_MS)
 }
