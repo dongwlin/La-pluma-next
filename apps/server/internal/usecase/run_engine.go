@@ -80,8 +80,9 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 		item, err := s.repo.GetRun(ctx, runID)
 		if err != nil {
 			s.appendLog(ctx, logging.Record{
-				Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
-				Msg: "run reload failed", Fields: map[string]any{"error": err.Error()},
+				Ts: clock.NowMillis(s.clock), Level: "error", Visibility: logging.VisibilityUser,
+				Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+				Summary: "重新读取任务状态失败", Data: map[string]any{"error": err.Error()}, Raw: err.Error(),
 			})
 			return
 		}
@@ -112,8 +113,9 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 						continue
 					}
 					s.appendLog(ctx, logging.Record{
-						Ts: now, Level: "error", Source: "app", RunID: runID,
-						Msg: "run stop state persist failed", Fields: map[string]any{"error": updateErr.Error()},
+						Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+						Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+						Summary: "保存任务停止状态失败", Data: map[string]any{"error": updateErr.Error()}, Raw: updateErr.Error(),
 					})
 					return
 				}
@@ -121,8 +123,9 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 				if err != nil || item.State.Terminal() {
 					if err != nil {
 						s.appendLog(ctx, logging.Record{
-							Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
-							Msg: "run reload failed after stop state", Fields: map[string]any{"error": err.Error()},
+							Ts: clock.NowMillis(s.clock), Level: "error", Visibility: logging.VisibilityUser,
+							Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+							Summary: "保存停止状态后重新读取任务失败", Data: map[string]any{"error": err.Error()}, Raw: err.Error(),
 						})
 					}
 					return
@@ -166,16 +169,21 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 			return
 		}
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "info", Source: "app", RunID: runID, StepIndex: &step.Index,
-			Msg: "step started", Fields: stepLogFieldsForStep(snapshot, *step, nextIndex, map[string]any{"type": step.Type, "name": step.Name}),
+			Ts: now, Level: "info", Visibility: logging.VisibilityUser,
+			Source: "run", Kind: "milestone", Tone: logging.ToneInfo, RunID: runID, StepIndex: &step.Index,
+			Summary: "开始步骤：" + stepDisplayName(*step),
+			Data:    stepLogFieldsForStep(snapshot, *step, nextIndex, map[string]any{"type": step.Type, "name": step.Name}),
 		})
 		connection, prepareErr := s.prepareExecutionConnection(ctx, s.connectionForProfile(ctx, snapshot, profileID))
 		if prepareErr != nil {
 			s.closeWaiter(waiter)
 			stepIndex := step.Index
 			s.appendLog(ctx, logging.Record{
-				Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID, StepIndex: &stepIndex,
-				Msg: "device runtime prepare failed", Fields: stepLogFieldsForStep(snapshot, *step, nextIndex, map[string]any{"error": prepareErr.Error()}),
+				Ts: clock.NowMillis(s.clock), Level: "error", Visibility: logging.VisibilityUser,
+				Source: "system", Kind: "connection", Tone: logging.ToneError, RunID: runID, StepIndex: &stepIndex,
+				Summary: "准备设备运行时失败",
+				Data:    stepLogFieldsForStep(snapshot, *step, nextIndex, map[string]any{"error": prepareErr.Error()}),
+				Raw:     prepareErr.Error(),
 			})
 			code := "execution.runtime_failed"
 			message := "设备运行时启动失败"
@@ -273,8 +281,9 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 			reloaded, getErr := s.repo.GetRun(ctx, runID)
 			if getErr != nil {
 				s.appendLog(ctx, logging.Record{
-					Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
-					Msg: "run reload failed", Fields: map[string]any{"error": getErr.Error()},
+					Ts: clock.NowMillis(s.clock), Level: "error", Visibility: logging.VisibilityUser,
+					Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+					Summary: "重新读取任务状态失败", Data: map[string]any{"error": getErr.Error()}, Raw: getErr.Error(),
 				})
 				return
 			}
@@ -308,16 +317,18 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 					Events: []EventWrite{{Type: run.EventState, PayloadJSON: stateEvent, AtMs: now2}},
 				}); updateErr != nil && !errors.Is(updateErr, ErrStateConflict) {
 					s.appendLog(ctx, logging.Record{
-						Ts: now2, Level: "error", Source: "app", RunID: runID,
-						Msg: "run stop state persist failed", Fields: map[string]any{"error": updateErr.Error()},
+						Ts: now2, Level: "error", Visibility: logging.VisibilityUser,
+						Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+						Summary: "保存任务停止状态失败", Data: map[string]any{"error": updateErr.Error()}, Raw: updateErr.Error(),
 					})
 					return
 				}
 				reloaded, getErr = s.repo.GetRun(ctx, runID)
 				if getErr != nil {
 					s.appendLog(ctx, logging.Record{
-						Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
-						Msg: "run reload failed after stop state", Fields: map[string]any{"error": getErr.Error()},
+						Ts: clock.NowMillis(s.clock), Level: "error", Visibility: logging.VisibilityUser,
+						Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+						Summary: "保存停止状态后重新读取任务失败", Data: map[string]any{"error": getErr.Error()}, Raw: getErr.Error(),
 					})
 					return
 				}
@@ -336,8 +347,9 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 				reloaded, getErr := s.repo.GetRun(ctx, runID)
 				if getErr != nil {
 					s.appendLog(ctx, logging.Record{
-						Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
-						Msg: "run reload failed", Fields: map[string]any{"error": getErr.Error()},
+						Ts: clock.NowMillis(s.clock), Level: "error", Visibility: logging.VisibilityUser,
+						Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+						Summary: "重新读取任务状态失败", Data: map[string]any{"error": getErr.Error()}, Raw: getErr.Error(),
 					})
 					return
 				}
@@ -360,8 +372,9 @@ func (s *RunService) stopRequestedBeforeStart(ctx context.Context, runID string,
 	item, err := s.repo.GetRun(ctx, runID)
 	if err != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
-			Msg: "run reload failed", Fields: map[string]any{"error": err.Error()},
+			Ts: clock.NowMillis(s.clock), Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+			Summary: "重新读取任务状态失败", Data: map[string]any{"error": err.Error()}, Raw: err.Error(),
 		})
 		return true
 	}
@@ -378,8 +391,9 @@ func (s *RunService) finalizePreStartStop(ctx context.Context, runID string, sna
 	item, err := s.repo.GetRun(ctx, runID)
 	if err != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
-			Msg: "run reload failed", Fields: map[string]any{"error": err.Error()},
+			Ts: clock.NowMillis(s.clock), Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+			Summary: "重新读取任务状态失败", Data: map[string]any{"error": err.Error()}, Raw: err.Error(),
 		})
 		return
 	}
@@ -423,16 +437,18 @@ func (s *RunService) finalizePreStartStop(ctx context.Context, runID string, sna
 		}
 		if _, updateErr := s.repo.UpdateRun(ctx, update); updateErr != nil {
 			s.appendLog(ctx, logging.Record{
-				Ts: now, Level: "error", Source: "app", RunID: runID,
-				Msg: "run stop state persist failed", Fields: map[string]any{"error": updateErr.Error()},
+				Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+				Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+				Summary: "保存任务停止状态失败", Data: map[string]any{"error": updateErr.Error()}, Raw: updateErr.Error(),
 			})
 			return
 		}
 		item, err = s.repo.GetRun(ctx, runID)
 		if err != nil {
 			s.appendLog(ctx, logging.Record{
-				Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
-				Msg: "run reload failed after stop state", Fields: map[string]any{"error": err.Error()},
+				Ts: clock.NowMillis(s.clock), Level: "error", Visibility: logging.VisibilityUser,
+				Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+				Summary: "保存停止状态后重新读取任务失败", Data: map[string]any{"error": err.Error()}, Raw: err.Error(),
 			})
 			return
 		}
@@ -446,8 +462,9 @@ func (s *RunService) finalizePreStartStop(ctx context.Context, runID string, sna
 		})
 		if _, appendErr := s.repo.AppendEvents(ctx, runID, []EventWrite{{Type: run.EventStep, PayloadJSON: stepEvent, AtMs: now}}, rawMessagePtr(progressJSON), now); appendErr != nil {
 			s.appendLog(ctx, logging.Record{
-				Ts: now, Level: "error", Source: "app", RunID: runID, StepIndex: &index,
-				Msg: "step event append failed", Fields: map[string]any{"error": appendErr.Error()},
+				Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+				Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID, StepIndex: &index,
+				Summary: "保存步骤事件失败", Data: map[string]any{"error": appendErr.Error()}, Raw: appendErr.Error(),
 			})
 		}
 	}

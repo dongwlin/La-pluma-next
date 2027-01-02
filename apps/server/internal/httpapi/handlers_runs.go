@@ -185,16 +185,19 @@ func (a *API) handleRunEvents(ctx context.Context, in *runEventsInput) (*runEven
 }
 
 type logsInput struct {
-	RunID     string `query:"runId"`
-	Level     string `query:"level"`
-	TaskChain string `query:"taskchain"`
-	SubTask   string `query:"subtask"`
-	ProfileID string `query:"profileId"`
-	Keyword   string `query:"keyword"`
-	From      int64  `query:"from"`
-	To        int64  `query:"to"`
-	Cursor    string `query:"cursor"`
-	Limit     int    `query:"limit"`
+	RunID      string `query:"runId"`
+	Level      string `query:"level"`
+	Visibility string `query:"visibility"`
+	Source     string `query:"source"`
+	Kind       string `query:"kind"`
+	TaskChain  string `query:"taskchain"`
+	SubTask    string `query:"subtask"`
+	ProfileID  string `query:"profileId"`
+	Keyword    string `query:"keyword"`
+	From       int64  `query:"from"`
+	To         int64  `query:"to"`
+	Cursor     string `query:"cursor"`
+	Limit      int    `query:"limit"`
 }
 
 type logsOutput struct {
@@ -203,7 +206,8 @@ type logsOutput struct {
 
 func (a *API) handleLogs(ctx context.Context, in *logsInput) (*logsOutput, error) {
 	page, err := a.deps.LogsService.Query(ctx, usecase.LogQuery{
-		RunID: in.RunID, Level: in.Level, TaskChain: in.TaskChain, SubTask: in.SubTask,
+		RunID: in.RunID, Level: in.Level, Visibility: in.Visibility, Source: in.Source, Kind: in.Kind,
+		TaskChain: in.TaskChain, SubTask: in.SubTask,
 		ProfileID: in.ProfileID, Keyword: in.Keyword, SinceMs: in.From, UntilMs: in.To,
 		Cursor: in.Cursor, Limit: in.Limit,
 	})

@@ -116,7 +116,9 @@ func (s *RunService) createFromSnapshot(ctx context.Context, params createParams
 		createdFields["planId"] = params.snapshot.PlanID
 	}
 	s.appendLog(ctx, logging.Record{
-		Ts: now, Level: "info", Source: "app", RunID: runID, Msg: "run created", Fields: createdFields,
+		Ts: now, Level: "info", Visibility: logging.VisibilityUser,
+		Source: "run", Kind: "milestone", Tone: logging.ToneInfo, RunID: runID,
+		Summary: "任务已创建", Data: createdFields,
 	})
 	s.enqueue(runID)
 	view, viewErr := s.projectRun(*item)
@@ -221,8 +223,9 @@ func (s *RunService) projectRun(item run.Run) (RunView, *fault.Error) {
 		result, loadErr := s.readExternalResult(item.ID, item.ResultRef)
 		if loadErr != nil {
 			s.appendLog(context.Background(), logging.Record{
-				Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: item.ID,
-				Msg: "run result load failed", Fields: map[string]any{"error": loadErr.Error()},
+				Ts: clock.NowMillis(s.clock), Level: "error", Visibility: logging.VisibilityUser,
+				Source: "system", Kind: "system", Tone: logging.ToneError, RunID: item.ID,
+				Summary: "读取任务结果失败", Data: map[string]any{"error": loadErr.Error()}, Raw: loadErr.Error(),
 			})
 			return RunView{}, fault.Internal("Run 结果读取失败")
 		}

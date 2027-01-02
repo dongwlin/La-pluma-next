@@ -347,8 +347,34 @@ func (s *Scheduler) appendScheduleLog(level, planID, timePoint, message string, 
 		merged[key] = value
 	}
 	if s.logs != nil {
+		tone := logging.ToneInfo
+		switch level {
+		case "error":
+			tone = logging.ToneError
+		case "warn":
+			tone = logging.ToneWarn
+		}
+		summary := message
+		switch message {
+		case "scheduled plan trigger skipped":
+			summary = "定时计划触发已跳过（设备未就绪）"
+		case "scheduled plan trigger failed":
+			summary = "定时计划触发失败"
+		case "scheduled plan triggered":
+			summary = "定时计划已触发"
+		case "scheduled plan already triggered":
+			summary = "定时计划已触发过（幂等跳过）"
+		}
+		raw := ""
+		if level == "error" {
+			if errText, ok := fields["error"].(string); ok && errText != "" {
+				raw = errText
+			}
+		}
 		s.logs.Append(logging.Record{
-			Ts: clock.NowMillis(s.clock), Level: level, Source: "schedule", Msg: message, Fields: merged,
+			Ts: clock.NowMillis(s.clock), Level: level, Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: tone,
+			Summary: summary, Data: merged, Raw: raw,
 		})
 	}
 	if s.logger != nil {

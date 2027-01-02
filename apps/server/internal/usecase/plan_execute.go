@@ -85,8 +85,9 @@ func (s *PlanService) executePlan(ctx context.Context, planID, tokenID, tokenRol
 	}
 	if (medicine > 0 || stone > 0) && result.Run != nil {
 		s.runs.appendLog(ctx, logging.Record{
-			Ts: clock.NowMillis(s.clock), Level: "warn", Source: "app", RunID: result.Run.ID,
-			Msg: "resource consumption authorized", Fields: map[string]any{
+			Ts: clock.NowMillis(s.clock), Level: "warn", Visibility: logging.VisibilityUser,
+			Source: "run", Kind: "milestone", Tone: logging.ToneWarn, RunID: result.Run.ID,
+			Summary: "已授权消耗理智药/源石", Data: map[string]any{
 				"planId": item.ID, "medicine": medicine, "stone": stone, "tokenId": tokenID,
 			},
 		})

@@ -63,10 +63,13 @@ func (s *RunService) recordCopilotProgress(ctx context.Context, runID string, sn
 	}
 	if err := s.progress.SaveCopilotProgress(ctx, profileID, setID, entry.EntryKey, completedAtMs); err != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: completedAtMs, Level: "error", Source: "app", RunID: runID, StepIndex: &index,
-			Msg: "copilot progress save failed", Fields: map[string]any{
+			Ts: completedAtMs, Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID, StepIndex: &index,
+			Summary: "保存作业进度失败",
+			Data: map[string]any{
 				"error": err.Error(), "profileId": profileID, "setId": setID, "entryKey": entry.EntryKey,
 			},
+			Raw: err.Error(),
 		})
 	}
 }

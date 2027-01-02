@@ -66,7 +66,7 @@ func (s *RunService) coreEventPump(ctx context.Context) {
 			return
 		case event, ok := <-events:
 			if !ok {
-				s.deliverCoreEvent(ctx, CoreEvent{Type: "CoreClosed", AtMs: clock.NowMillis(s.clock)}, false)
+				s.deliverCoreEvent(ctx, CoreEvent{Type: "CoreClosed", AtMs: clock.NowMillis(s.clock)}, true)
 				return
 			}
 			s.deliverCoreEvent(ctx, event, true)
@@ -79,13 +79,19 @@ func (s *RunService) deliverCoreEvent(ctx context.Context, event CoreEvent, writ
 	waiter := s.waiter
 	if waiter == nil {
 		s.evalMu.Unlock()
+		if writeLog && isGlobalCoreEvent(event.Type) {
+			s.logCoreEvent(ctx, "", nil, "", event)
+		}
 		return
 	}
-	if writeLog {
-		s.logCoreEvent(ctx, waiter.runID, waiter.stepIndex, waiter.profileID, event)
-	}
+	runID := waiter.runID
+	stepIndex := waiter.stepIndex
+	profileID := waiter.profileID
 	s.projectCoreEventLocked(ctx, waiter, event)
 	s.evalMu.Unlock()
+	if writeLog {
+		s.logCoreEvent(ctx, runID, &stepIndex, profileID, event)
+	}
 	select {
 	case waiter.ch <- event:
 	case <-waiter.done:
@@ -93,41 +99,9 @@ func (s *RunService) deliverCoreEvent(ctx context.Context, event CoreEvent, writ
 	}
 }
 
-func (s *RunService) logCoreEvent(ctx context.Context, runID string, stepIndex int, profileID string, event CoreEvent) {
-	message := ""
-	if len(event.Details) > 0 {
-		message = string(event.Details)
-		if len(message) > 512 {
-			message = message[:512]
-		}
-	}
-	index := stepIndex
-	subTask := ""
-	if event.Type == "SubTaskExtraInfo" || event.Type == "SubTaskError" || event.Type == "SubTaskStart" || event.Type == "SubTaskCompleted" || event.Type == "SubTaskStopped" {
-		subTask = event.What
-	}
-	level := "info"
-	switch event.Type {
-	case "TaskChainError", "SubTaskError":
-		level = "warn"
-	case "SessionFault", "CoreClosed":
-		level = "error"
-	}
-	fields := map[string]any{}
-	if profileID != "" {
-		fields["profileId"] = profileID
-	}
-	if event.TaskChain != "" {
-		fields["taskchain"] = event.TaskChain
-	}
-	if event.What != "" {
-		fields["what"] = event.What
-	}
-	s.appendLog(ctx, logging.Record{
-		Ts: clock.NowMillis(s.clock), Level: level, Source: "core", RunID: runID,
-		StepIndex: &index, TaskChain: event.TaskChain, What: event.Type, SubTask: subTask, Message: message,
-		Fields: fields,
-	})
+func (s *RunService) logCoreEvent(ctx context.Context, runID string, stepIndex *int, profileID string, event CoreEvent) {
+	record := s.logFmt.Format(event, runID, stepIndex, profileID, clock.NowMillis(s.clock))
+	s.appendLog(ctx, record)
 }
 
 func (s *RunService) InterruptActive(ctx context.Context, source, reason string) {
@@ -138,8 +112,11 @@ func (s *RunService) InterruptActive(ctx context.Context, source, reason string)
 	items, _, err := s.repo.ListRuns(ctx, RunListFilter{Active: true, Limit: 200})
 	if err != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "error", Source: "app", Msg: "interrupt active runs list failed",
-			Fields: map[string]any{"error": err.Error()},
+			Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError,
+			Summary: "中断活动任务时读取列表失败",
+			Data:    map[string]any{"error": err.Error()},
+			Raw:     err.Error(),
 		})
 		return
 	}
@@ -174,14 +151,19 @@ func (s *RunService) InterruptActive(ctx context.Context, source, reason string)
 		}
 		if _, updateErr := s.repo.UpdateRun(ctx, update); updateErr != nil {
 			s.appendLog(ctx, logging.Record{
-				Ts: now, Level: "error", Source: "app", RunID: item.ID, Msg: "run interrupt persist failed",
-				Fields: map[string]any{"source": source, "error": updateErr.Error()},
+				Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+				Source: "system", Kind: "system", Tone: logging.ToneError, RunID: item.ID,
+				Summary: "保存中断状态失败",
+				Data:    map[string]any{"source": source, "error": updateErr.Error()},
+				Raw:     updateErr.Error(),
 			})
 			continue
 		}
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "error", Source: "app", RunID: item.ID, Msg: "run interrupted by engine fault",
-			Fields: map[string]any{"source": source},
+			Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+			Source: "run", Kind: "milestone", Tone: logging.ToneError, RunID: item.ID,
+			Summary: "执行引擎故障，任务已中断",
+			Data:    map[string]any{"source": source},
 		})
 		s.dispatchStoredRunNotification(*item, run.StateInterrupted, errorInfo, now)
 	}

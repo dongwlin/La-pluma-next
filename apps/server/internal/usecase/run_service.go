@@ -98,6 +98,7 @@ type RunService struct {
 
 	evalMu sync.Mutex
 	waiter *coreWaiter
+	logFmt coreLogFormatter
 
 	createMu sync.Mutex
 
@@ -484,8 +485,9 @@ func (s *RunService) CreateRun(ctx context.Context, input CreateRunInput) (Creat
 	}
 	if (medicine > 0 || stone > 0) && result.Run != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: clock.NowMillis(s.clock), Level: "warn", Source: "app", RunID: result.Run.ID,
-			Msg: "resource consumption authorized", Fields: map[string]any{
+			Ts: clock.NowMillis(s.clock), Level: "warn", Visibility: logging.VisibilityUser,
+			Source: "run", Kind: "milestone", Tone: logging.ToneWarn, RunID: result.Run.ID,
+			Summary: "已授权消耗理智药/源石", Data: map[string]any{
 				"profileId": activeProfile.ID, "medicine": medicine, "stone": stone, "tokenId": input.TokenID,
 			},
 		})

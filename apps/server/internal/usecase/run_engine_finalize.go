@@ -36,18 +36,31 @@ func (s *RunService) handleOutcome(ctx context.Context, runID string, snapshot R
 	})
 	if _, appendErr := s.repo.AppendEvents(ctx, runID, []EventWrite{{Type: run.EventStep, PayloadJSON: eventPayload, AtMs: now}}, rawMessagePtr(progressJSON), now); appendErr != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "error", Source: "app", RunID: runID,
-			StepIndex: &steps[index].Index, Msg: "step event append failed",
-			Fields: stepLogFieldsForStep(snapshot, steps[index], index, map[string]any{"error": appendErr.Error()}),
+			Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+			StepIndex: &steps[index].Index, Summary: "保存步骤事件失败",
+			Data: stepLogFieldsForStep(snapshot, steps[index], index, map[string]any{"error": appendErr.Error()}),
+			Raw:  appendErr.Error(),
 		})
 	}
 	level := "info"
+	tone := logging.ToneSuccess
+	summary := "步骤完成：" + stepDisplayName(steps[index])
 	if outcome.state != run.StepSucceeded {
 		level = "warn"
+		if outcome.state == run.StepStopped {
+			tone = logging.ToneWarn
+			summary = "步骤已停止：" + stepDisplayName(steps[index])
+		} else {
+			tone = logging.ToneError
+			summary = "步骤未成功：" + stepDisplayName(steps[index])
+		}
 	}
 	s.appendLog(ctx, logging.Record{
-		Ts: now, Level: level, Source: "app", RunID: runID, StepIndex: &steps[index].Index,
-		Msg: "step finished", Fields: stepLogFieldsForStep(snapshot, steps[index], index, map[string]any{"state": string(outcome.state), "type": steps[index].Type}),
+		Ts: now, Level: level, Visibility: logging.VisibilityUser,
+		Source: "run", Kind: "milestone", Tone: tone, RunID: runID, StepIndex: &steps[index].Index,
+		Summary: summary,
+		Data:    stepLogFieldsForStep(snapshot, steps[index], index, map[string]any{"state": string(outcome.state), "type": steps[index].Type}),
 	})
 	if outcome.state == run.StepSucceeded {
 		s.recordCopilotProgress(ctx, runID, snapshot, steps, index, finishedAt)
@@ -132,7 +145,9 @@ func (s *RunService) writeDailyMarks(ctx context.Context, runID, profileID strin
 		fields["profileId"] = profileID
 		fields["error"] = err.Error()
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "error", Source: "app", RunID: runID, Msg: message, Fields: fields,
+			Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+			Summary: "日常标记处理失败：" + message, Data: fields, Raw: err.Error(),
 		})
 	}
 	record, found, err := s.storeSetting(ctx, "daily_task_marks")
@@ -225,17 +240,20 @@ func (s *RunService) finishFailedStep(ctx context.Context, runID string, snapsho
 	progressJSON, _ := json.Marshal(executionSnapshot{Progress: buildProgress(snapshot, steps, string(run.StateRunning), ""), Steps: steps})
 	if _, appendErr := s.repo.AppendEvents(ctx, runID, []EventWrite{{Type: run.EventStep, PayloadJSON: eventPayload, AtMs: now}}, rawMessagePtr(progressJSON), now); appendErr != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "error", Source: "app", RunID: runID, StepIndex: &step.Index,
-			Msg:    "step event append failed",
-			Fields: stepLogFieldsForStep(snapshot, *step, index, map[string]any{"error": appendErr.Error()}),
+			Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID, StepIndex: &step.Index,
+			Summary: "保存步骤事件失败",
+			Data:    stepLogFieldsForStep(snapshot, *step, index, map[string]any{"error": appendErr.Error()}),
+			Raw:     appendErr.Error(),
 		})
 	}
 	s.stopRuntimeAfterCloseDown(ctx, runID, snapshot, *step)
 	item, err := s.repo.GetRun(ctx, runID)
 	if err != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "error", Source: "app", RunID: runID,
-			Msg: "run reload failed after step failure", Fields: map[string]any{"error": err.Error()},
+			Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+			Summary: "步骤失败后重新读取任务失败", Data: map[string]any{"error": err.Error()}, Raw: err.Error(),
 		})
 		return false
 	}
@@ -263,9 +281,11 @@ func (s *RunService) finishStepUnknown(ctx context.Context, item run.Run, snapsh
 	progressJSON, _ := json.Marshal(executionSnapshot{Progress: buildProgress(snapshot, steps, string(run.StateRunning), ""), Steps: steps})
 	if _, appendErr := s.repo.AppendEvents(ctx, item.ID, []EventWrite{{Type: run.EventStep, PayloadJSON: eventPayload, AtMs: now}}, rawMessagePtr(progressJSON), now); appendErr != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "error", Source: "app", RunID: item.ID, StepIndex: &step.Index,
-			Msg:    "step event append failed",
-			Fields: stepLogFieldsForStep(snapshot, *step, index, map[string]any{"error": appendErr.Error()}),
+			Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: item.ID, StepIndex: &step.Index,
+			Summary: "保存步骤事件失败",
+			Data:    stepLogFieldsForStep(snapshot, *step, index, map[string]any{"error": appendErr.Error()}),
+			Raw:     appendErr.Error(),
 		})
 	}
 	if step.Required {
@@ -290,12 +310,17 @@ func (s *RunService) pauseRun(ctx context.Context, runID string, snapshot RunInp
 	}
 	if _, err := s.repo.UpdateRun(ctx, update); err != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "error", Source: "app", RunID: runID, Msg: "run pause persist failed",
-			Fields: map[string]any{"error": err.Error()},
+			Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+			Summary: "保存任务暂停状态失败", Data: map[string]any{"error": err.Error()}, Raw: err.Error(),
 		})
 		return err
 	}
-	s.appendLog(ctx, logging.Record{Ts: now, Level: "info", Source: "app", RunID: runID, Msg: "run paused for manual confirmation"})
+	s.appendLog(ctx, logging.Record{
+		Ts: now, Level: "info", Visibility: logging.VisibilityUser,
+		Source: "run", Kind: "milestone", Tone: logging.ToneInfo, RunID: runID,
+		Summary: "任务已暂停，等待人工确认",
+	})
 	return nil
 }
 
@@ -340,8 +365,9 @@ func (s *RunService) finalizeRun(ctx context.Context, item run.Run, snapshot Run
 			reloaded, getErr := s.repo.GetRun(ctx, item.ID)
 			if getErr != nil {
 				s.appendLog(ctx, logging.Record{
-					Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: item.ID,
-					Msg: "run reload failed during finalize", Fields: map[string]any{"error": getErr.Error()},
+					Ts: clock.NowMillis(s.clock), Level: "error", Visibility: logging.VisibilityUser,
+					Source: "system", Kind: "system", Tone: logging.ToneError, RunID: item.ID,
+					Summary: "结算时重新读取任务失败", Data: map[string]any{"error": getErr.Error()}, Raw: getErr.Error(),
 				})
 				return
 			}
@@ -357,18 +383,36 @@ func (s *RunService) finalizeRun(ctx context.Context, item run.Run, snapshot Run
 			return
 		}
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "error", Source: "app", RunID: item.ID, Msg: "run finalize persist failed",
-			Fields: map[string]any{"state": string(target), "error": err.Error()},
+			Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: item.ID,
+			Summary: "保存任务结算状态失败",
+			Data:    map[string]any{"state": string(target), "error": err.Error()},
+			Raw:     err.Error(),
 		})
 		return
 	}
 	level := "info"
-	if target == run.StateFailed || target == run.StateInterrupted {
+	tone := logging.ToneSuccess
+	summary := "任务已完成"
+	switch target {
+	case run.StateFailed:
 		level = "error"
+		tone = logging.ToneError
+		summary = "任务执行失败"
+	case run.StateInterrupted:
+		level = "error"
+		tone = logging.ToneError
+		summary = "任务已中断"
+	case run.StateStopped:
+		level = "warn"
+		tone = logging.ToneWarn
+		summary = "任务已停止"
 	}
 	s.appendLog(ctx, logging.Record{
-		Ts: now, Level: level, Source: "app", RunID: item.ID, Msg: "run finished",
-		Fields: map[string]any{"state": string(target), "completion": string(completion), "planId": snapshot.PlanID},
+		Ts: now, Level: level, Visibility: logging.VisibilityUser,
+		Source: "run", Kind: "milestone", Tone: tone, RunID: item.ID,
+		Summary: summary,
+		Data:    map[string]any{"state": string(target), "completion": string(completion), "planId": snapshot.PlanID},
 	})
 	if target != run.StateStopped {
 		result := buildTerminalResult(snapshot, steps, completion, target, info, item.StartedAtMs, now)
@@ -385,15 +429,19 @@ func (s *RunService) invokeCompletionHook(ctx context.Context, runID string, sna
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			s.appendLog(ctx, logging.Record{
-				Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
-				Msg: "run completion hook panic", Fields: map[string]any{"panic": fmt.Sprint(recovered)},
+				Ts: clock.NowMillis(s.clock), Level: "error", Visibility: logging.VisibilityUser,
+				Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+				Summary: "任务完成回调发生 panic", Data: map[string]any{"panic": fmt.Sprint(recovered)},
+				Raw: fmt.Sprint(recovered),
 			})
 		}
 	}()
 	if err := hook(ctx, snapshot, steps, state); err != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
-			Msg: "run completion hook failed", Fields: map[string]any{"error": err.Error()},
+			Ts: clock.NowMillis(s.clock), Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+			Summary: "任务完成回调执行失败", Data: map[string]any{"error": err.Error()},
+			Raw: err.Error(),
 		})
 	}
 }

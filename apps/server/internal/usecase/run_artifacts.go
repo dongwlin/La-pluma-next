@@ -32,10 +32,13 @@ func (s *RunService) captureProjection(ctx context.Context, runID string, snapsh
 	}
 	if recordErr := s.data.RecordArtifact(ctx, profileID, artifact, runID+":"+itoa(index), clientType, finishedAt); recordErr != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: finishedAt, Level: "error", Source: "app", RunID: runID, StepIndex: &index,
-			Msg: "artifact record failed", Fields: stepLogFieldsForStep(snapshot, steps[index], index, map[string]any{
+			Ts: finishedAt, Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID, StepIndex: &index,
+			Summary: "记录步骤产物失败",
+			Data: stepLogFieldsForStep(snapshot, steps[index], index, map[string]any{
 				"kind": artifact.Kind, "error": recordErr.Error(),
 			}),
+			Raw: recordErr.Error(),
 		})
 	}
 }
