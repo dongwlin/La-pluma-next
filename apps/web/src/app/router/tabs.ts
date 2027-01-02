@@ -18,7 +18,7 @@ export const appTabs = [
   { id: 'minigame', name: '牛杂', icon: Boxes },
   { id: 'training', name: '养成', icon: GraduationCap },
   { id: 'statistics', name: '数据', icon: BarChart3 },
-  { id: 'logs', name: '日志', icon: FileText },
   { id: 'gacha', name: '抽卡', icon: Sparkles },
+  { id: 'logs', name: '日志', icon: FileText },
   { id: 'config', name: '配置', icon: Settings2 },
 ] satisfies AppTabDefinition[]
