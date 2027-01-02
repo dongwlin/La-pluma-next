@@ -45,7 +45,10 @@ const pendingNotices = new Map<string, () => void>()
 
 export function setNotificationsSuspended(suspended: boolean): void {
   notificationsSuspended = suspended
-  if (suspended) toast.dismiss()
+  if (suspended) {
+    pendingNotices.clear()
+    toast.dismiss()
+  }
 }
 
 const NOTICE_DURATION_MS: Record<NoticeType, number> = {
@@ -54,6 +57,16 @@ const NOTICE_DURATION_MS: Record<NoticeType, number> = {
   warning: 4000,
   info: 4000,
   default: 4000,
+}
+
+function createOrDeferNotice(id: string | undefined, create: () => string): string {
+  if (id !== undefined && pendingDismissals.has(id)) {
+    pendingNotices.set(id, () => {
+      create()
+    })
+    return id
+  }
+  return create()
 }
 
 export function notify(message: string, type?: NoticeType, options: NoticeOptions = {}): string {
@@ -67,29 +80,26 @@ export function notify(message: string, type?: NoticeType, options: NoticeOption
     ...(options.description === undefined ? {} : { description: options.description }),
     ...(options.action === undefined ? {} : { action: options.action }),
   }
-  const createToast = (): string => {
+  return createOrDeferNotice(options.id, () => {
     if (notificationsSuspended) return ''
     const id = resolvedType === 'default'
       ? toast(message, toastOptions)
       : toast[resolvedType](message, toastOptions)
     return String(id)
-  }
-  if (options.id !== undefined && pendingDismissals.has(options.id)) {
-    pendingNotices.set(options.id, () => {
-      createToast()
-    })
-    return options.id
-  }
-  return createToast()
+  })
 }
 
 export function notifyProgress(message: string, id: string): string {
   if (!message || notificationsSuspended) return ''
-  return String(toast.loading(message, { id, duration: Infinity }))
+  return createOrDeferNotice(id, () => {
+    if (notificationsSuspended) return ''
+    return String(toast.loading(message, { id, duration: Infinity }))
+  })
 }
 
 export function dismissNotice(id?: string): void {
   if (id === undefined) {
+    pendingNotices.clear()
     toast.dismiss(id)
     return
   }
