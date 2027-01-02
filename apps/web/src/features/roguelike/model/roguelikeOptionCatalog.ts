@@ -5,7 +5,7 @@ const DEFAULT_SQUAD: RoguelikeSelectOption = { value: '', label: '默认（指�
 export const INT32_MIN = -2_147_483_648
 export const INT32_MAX = 2_147_483_647
 
-/** 两个模式支持的主题代号，与 MaaCore 的 RoguelikeTheme/ReclamationTheme 一致。 */
+/** 集成战略支持的主题代号，与 MaaCore 的 RoguelikeTheme 一致。 */
 export const ROGUELIKE_THEMES: readonly string[] = [
   'Phantom',
   'Mizuki',
@@ -14,15 +14,6 @@ export const ROGUELIKE_THEMES: readonly string[] = [
   'JieGarden',
   'BlackFlow',
 ]
-
-export const RECLAMATION_THEMES: readonly string[] = ['Tales', 'RelaunchAnchor']
-
-/**
- * 生息演算默认模式为 1（有存档时制作工具）。
- * 模式 0 仅在没有存档时使用，已有存档时可能丢失进度。
- * 重启锚点主题没有 `1`，草稿归一化会回落到该主题模式候选的首项 `16`。
- */
-export const DEFAULT_RECLAMATION_MODE = '1'
 
 export interface RoguelikeThemePreset {
   value: string
@@ -47,7 +38,6 @@ const themePresets = (themes: readonly string[]): RoguelikeThemePreset[] => them
 
 export const ROGUELIKE_THEME_PRESETS: Record<RoguelikeMode, readonly RoguelikeThemePreset[]> = {
   roguelike: themePresets(ROGUELIKE_THEMES),
-  reclamation: themePresets(RECLAMATION_THEMES),
 }
 
 const COMMON_SQUADS: readonly string[] = [
@@ -133,16 +123,6 @@ const FIND_PLAYTIME_MODE: RoguelikeSelectOption = { value: '20001', label: '刷�
 const BLACKFLOW_ANIMAL_MODE: RoguelikeSelectOption = { value: '30001', label: '刷襁褓动物' }
 const BLACKFLOW_START_MODE: RoguelikeSelectOption = { value: '30003', label: '刷开局（保留目标局）' }
 
-const TALES_MODES: readonly RoguelikeSelectOption[] = [
-  { value: '0', label: '刷繁荣度（无存档）' },
-  { value: '1', label: '制作工具刷繁荣度' },
-]
-
-const RELAUNCH_ANCHOR_MODES: readonly RoguelikeSelectOption[] = [
-  { value: '16', label: 'RA-1（精耕细作循环）' },
-  { value: '32', label: 'RA-15（60 杀任务）' },
-  { value: '48', label: 'RA-4（解锁区域并击杀 Boss）' },
-]
 
 export const BLACKFLOW_ANIMALS: readonly RoguelikeSelectOption[] = [
   { value: 'swaddled_cat', label: '襁褓猫' },
@@ -218,15 +198,7 @@ export function roguelikeModeChoices(theme: string): RoguelikeSelectOption[] {
   return [...BASE_MODES]
 }
 
-export function reclamationModeChoices(theme: string): RoguelikeSelectOption[] {
-  return theme === 'RelaunchAnchor' ? [...RELAUNCH_ANCHOR_MODES] : [...TALES_MODES]
-}
-
-export function modeChoices(theme: string, taskId: string): RoguelikeSelectOption[] {
-  return taskId === 'reclamation'
-    ? reclamationModeChoices(theme)
-    : roguelikeModeChoices(theme)
-}
+export function modeChoices(theme: string, _taskId?: string): RoguelikeSelectOption[] { return roguelikeModeChoices(theme) }
 
 export function difficultyChoices(theme: string): RoguelikeSelectOption[] {
   const max = THEME_MAX_DIFFICULTY[theme] ?? 15

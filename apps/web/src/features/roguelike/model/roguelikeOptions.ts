@@ -6,18 +6,12 @@ import {
   squadChoices,
 } from './roguelikeOptionCatalog'
 import { ROGUELIKE_OPTIONS } from './roguelikeOptionTables'
-import { RECLAMATION_OPTIONS } from './reclamationOptionTables'
 
-export { ROGUELIKE_THEMES, RECLAMATION_THEMES } from './roguelikeOptionCatalog'
+export { ROGUELIKE_THEMES } from './roguelikeOptionCatalog'
 export { getBlackflowAnimalChoices, getBlackflowRewardChoices } from './roguelikeOptionCatalog'
 
-const OPTION_TABLES: Record<string, readonly RoguelikeAdvancedOption[]> = {
-  roguelike: ROGUELIKE_OPTIONS,
-  reclamation: RECLAMATION_OPTIONS,
-}
-
 export function getRoguelikeAdvancedOptions(taskId: string): RoguelikeAdvancedOption[] {
-  return [...(OPTION_TABLES[taskId] ?? [])]
+  return taskId === 'roguelike' ? [...ROGUELIKE_OPTIONS] : []
 }
 
 /**
@@ -27,13 +21,13 @@ export function getRoguelikeAdvancedOptions(taskId: string): RoguelikeAdvancedOp
 export function getRoguelikeOptionChoices(
   option: RoguelikeAdvancedOption,
   theme: string,
-  taskId = 'roguelike',
+  _taskId = 'roguelike',
 ): RoguelikeSelectOption[] | undefined {
   // 主题输入允许带空白，候选项按 trim 后的代号匹配，与可见性判断保持一致。
   const normalizedTheme = theme.trim()
   switch (option.choices) {
     case 'modes':
-      return modeChoices(normalizedTheme, taskId)
+      return modeChoices(normalizedTheme)
     case 'difficulty':
       return difficultyChoices(normalizedTheme)
     case 'squads':

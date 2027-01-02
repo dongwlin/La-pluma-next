@@ -67,7 +67,7 @@ export function validateRoguelikeTaskInputError(
   taskInputs: RoguelikeTaskInputs,
   advancedParams: RoguelikeAdvancedParams = {},
 ): RoguelikeFieldError | null {
-  if (taskId !== 'roguelike' && taskId !== 'reclamation') return null
+  if (taskId !== 'roguelike') return null
   if (!(taskInputs[taskId] || '').trim()) return { key: 'theme', message: '请输入主题名称' }
 
   const theme = (taskInputs[taskId] || '').trim()
@@ -82,22 +82,6 @@ export function validateRoguelikeTaskInputError(
   const invalidValue = findInvalidOptionValue(taskId, theme, advanced)
   if (invalidValue) return invalidValue
 
-  if (taskId !== 'roguelike') {
-    if (resolveModeValue('reclamation', theme, advanced) !== '1') return null
-    if (!pickOptionValue('reclamation', theme, advanced, 'toolsToCraft')) {
-      return {
-        key: 'toolsToCraft',
-        message: '请填写「制作工具名称」：该模式必填，不能留空',
-      }
-    }
-    if (!pickOptionValue('reclamation', theme, advanced, 'numBatches')) {
-      return {
-        key: 'numBatches',
-        message: '请填写「批次数」：该模式必填，不能留空',
-      }
-    }
-    return null
-  }
 
   const mode = resolveModeValue('roguelike', theme, advanced)
   if (mode === '5' && listValue(advanced, 'expectedCollapsalParadigms').length === 0) {

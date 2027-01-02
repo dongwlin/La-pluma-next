@@ -137,3 +137,20 @@ func (a *API) handleActivity(ctx context.Context, in *activityInput) (*activityO
 	}
 	return &activityOutput{Body: view}, nil
 }
+
+type minigamesInput struct {
+	ProfileID  string `query:"profileId"`
+	ClientType string `query:"clientType"`
+}
+
+type minigamesOutput struct {
+	Body usecase.MiniGameCatalogView
+}
+
+func (a *API) handleMiniGames(ctx context.Context, in *minigamesInput) (*minigamesOutput, error) {
+	view, err := a.deps.DataService.MiniGames(ctx, in.ProfileID, in.ClientType)
+	if err != nil {
+		return nil, ProblemFromFault(err)
+	}
+	return &minigamesOutput{Body: view}, nil
+}

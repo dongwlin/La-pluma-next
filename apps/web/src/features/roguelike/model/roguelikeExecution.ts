@@ -15,7 +15,7 @@ import {
 
 export interface RoguelikeDynamicTaskConfig {
   name: string
-  type: 'Roguelike' | 'Reclamation'
+  type: 'Roguelike'
   params: Record<string, unknown>
 }
 
@@ -108,7 +108,7 @@ export function buildRoguelikeDynamicTaskConfig(
 
   return {
     name: task.name,
-    type: taskId === 'reclamation' ? 'Reclamation' : 'Roguelike',
+    type: 'Roguelike',
     params,
   }
 }

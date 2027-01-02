@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/domain/task"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/usecase"
 	"github.com/dongwlin/La-pluma-next/packages/maa-go"
 )
@@ -186,7 +187,11 @@ func (c *Core) StartTask(ctx context.Context, taskType string, params json.RawMe
 	if session == nil || closing || poisoned || reloading || native == nil {
 		return usecase.ErrCoreUnavailable
 	}
-	if _, err := session.AppendTask(taskType, params); err != nil {
+	wireType, wireParams, requestErr := task.CoreRequest(taskType, params)
+	if requestErr != nil {
+		return requestErr
+	}
+	if _, err := session.AppendTask(wireType, wireParams); err != nil {
 		if isUnavailableErr(err) {
 			return fmt.Errorf("%w: %v", usecase.ErrCoreUnavailable, err)
 		}

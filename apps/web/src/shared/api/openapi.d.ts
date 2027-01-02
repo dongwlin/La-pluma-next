@@ -187,6 +187,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/data/minigames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取当期活动小游戏条目 */
+        get: operations["data-minigames-list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/data/operators": {
         parameters: {
             query?: never;
@@ -1718,6 +1735,27 @@ export interface components {
         MaintenanceUpdateCheck: {
             core: components["schemas"]["MaintenanceComponentCheck"];
             resource: components["schemas"]["MaintenanceComponentCheck"];
+        };
+        MiniGameCatalogView: {
+            clientType: string;
+            /** Format: int64 */
+            dataUpdatedAt: number | null;
+            entries: components["schemas"]["MiniGameEntryView"][] | null;
+            failure: components["schemas"]["ActivityFailure"];
+            source: string;
+            status: string;
+        };
+        MiniGameEntryView: {
+            activity?: string;
+            category: string;
+            display: string;
+            /** Format: int64 */
+            endTime: number | null;
+            minimumRequired?: string;
+            /** Format: int64 */
+            startTime: number | null;
+            tip?: string;
+            value: string;
         };
         NotificationsTestBody: {
             channel: string;
@@ -3283,6 +3321,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DropStatsView"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "data-minigames-list": {
+        parameters: {
+            query?: {
+                clientType?: string;
+                profileId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MiniGameCatalogView"];
                 };
             };
             /** @description Bad Request */
