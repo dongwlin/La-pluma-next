@@ -443,6 +443,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/logs/cleanup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 清理过期或超限的日志文件 */
+        post: operations["logs-cleanup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/logs/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出历史 Run 日志文件 */
+        get: operations["logs-files-list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/maintenance/cancel": {
         parameters: {
             query?: never;
@@ -1145,6 +1179,12 @@ export interface components {
             status: string;
             summary: components["schemas"]["ExecutionSummary"];
         };
+        CleanupLogsBody: {
+            /** Format: int64 */
+            maxAgeDays?: number;
+            /** Format: int64 */
+            maxBytes?: number;
+        };
         ConfigPutBody: {
             document: {
                 [key: string]: unknown;
@@ -1675,6 +1715,22 @@ export interface components {
             /** Format: int64 */
             stillNeeded: number;
         };
+        LogCleanupResult: {
+            /** Format: int64 */
+            freedBytes: number;
+            /** Format: int64 */
+            removedFiles: number;
+        };
+        LogFileList: {
+            items: components["schemas"]["LogFileView"][] | null;
+        };
+        LogFileView: {
+            filename: string;
+            runId: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            updatedAt: string;
+        };
         LogPage: {
             items: components["schemas"]["Record"][] | null;
             nextCursor: string;
@@ -2067,22 +2123,28 @@ export interface components {
             total: number;
         };
         Record: {
-            fields?: {
+            cardSplit?: string;
+            data?: {
                 [key: string]: unknown;
             };
+            kind: string;
             level: string;
-            message?: string;
-            msg?: string;
+            raw?: string;
             runId?: string;
             /** Format: int64 */
             seq: number;
             source: string;
             /** Format: int64 */
             stepIndex?: number;
-            subtask?: string;
-            taskchain?: string;
+            subTask?: string;
+            summary: string;
+            taskChain?: string;
+            /** Format: int64 */
+            taskId?: number;
+            tone?: string;
             /** Format: int64 */
             ts: number;
+            visibility: string;
             what?: string;
         };
         RecoveryView: {
@@ -4177,13 +4239,16 @@ export interface operations {
                 cursor?: string;
                 from?: number;
                 keyword?: string;
+                kind?: string;
                 level?: string;
                 limit?: number;
                 profileId?: string;
                 runId?: string;
+                source?: string;
                 subtask?: string;
                 taskchain?: string;
                 to?: number;
+                visibility?: string;
             };
             header?: never;
             path?: never;
@@ -4200,8 +4265,88 @@ export interface operations {
                     "application/json": components["schemas"]["LogPage"];
                 };
             };
-            /** @description Error */
-            default: {
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "logs-cleanup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CleanupLogsBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogCleanupResult"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    "logs-files-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogFileList"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
