@@ -162,9 +162,7 @@ export default function GachaWorkspace() {
           </div>
         </Card>
 
-        <div className="gacha-stage">
-          <DeviceMonitorPanel className="gacha-monitor" />
-        </div>
+        <DeviceMonitorPanel className="gacha-monitor" />
       </div>
 
       <ConfirmAlertDialog

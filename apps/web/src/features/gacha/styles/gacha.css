@@ -108,27 +108,22 @@
 
   .gacha-stage-row {
     display: grid;
-    grid-template-columns: minmax(7rem, 9rem) minmax(0, 1fr);
+    grid-template-columns: 12rem minmax(0, 1fr);
     align-items: start;
     gap: 1.125rem;
     min-width: 0;
-  }
-
-  .gacha-stage {
-    display: flex;
-    width: 100%;
-    min-width: 0;
-    justify-content: center;
   }
 
   .gacha-monitor {
     width: 100%;
     max-width: 72rem;
     min-width: 0;
+    justify-self: end;
   }
 
   .gacha-actions {
     width: 100%;
+    max-width: 26rem;
     min-width: 0;
   }
 
@@ -160,6 +155,12 @@
     }
   }
 
+  @media (width >= 1024px) {
+    .gacha-stage-row {
+      grid-template-columns: minmax(15rem, 1fr) minmax(0, 72rem);
+    }
+  }
+
   @media (width < 768px) {
     .gacha-status-tip {
       white-space: normal;
@@ -169,12 +170,13 @@
       grid-template-columns: minmax(0, 1fr);
     }
 
-    .gacha-stage {
+    .gacha-monitor {
       order: 1;
     }
 
     .gacha-actions {
       order: 2;
+      max-width: none;
     }
 
     .gacha-action-inner {
