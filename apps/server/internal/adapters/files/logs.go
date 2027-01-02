@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/logging"
+	"github.com/dongwlin/La-pluma-next/apps/server/internal/usecase"
 )
 
 type LogStore struct {
@@ -79,7 +80,7 @@ func (s *LogStore) Append(record logging.Record) error {
 	}
 	s.appends++
 	if s.appends%256 == 0 {
-		s.pruneLocked(time.Now().UnixMilli(), int64(7*24*time.Hour/time.Millisecond), 500<<20)
+		_, _, _ = s.pruneLocked(time.Now().UnixMilli(), usecase.DefaultLogMaxAgeMs, usecase.DefaultLogMaxBytes)
 	}
 	return nil
 }
@@ -140,16 +141,49 @@ func (s *LogStore) QueryRun(runID string, afterSeq uint64, limit int) ([]logging
 	return records, true, nil
 }
 
-func (s *LogStore) Prune(nowMs int64, maxAgeMs int64, maxBytes int64) {
+func (s *LogStore) ListFiles() ([]usecase.LogFileInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pruneLocked(nowMs, maxAgeMs, maxBytes)
-}
-
-func (s *LogStore) pruneLocked(nowMs, maxAgeMs, maxBytes int64) {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
-		return
+		return nil, err
+	}
+	items := make([]usecase.LogFileInfo, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".jsonl") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		name := entry.Name()
+		items = append(items, usecase.LogFileInfo{
+			RunID:       strings.TrimSuffix(name, ".jsonl"),
+			Filename:    name,
+			SizeBytes:   info.Size(),
+			UpdatedAtMs: info.ModTime().UnixMilli(),
+		})
+	}
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].UpdatedAtMs != items[j].UpdatedAtMs {
+			return items[i].UpdatedAtMs > items[j].UpdatedAtMs
+		}
+		return items[i].Filename < items[j].Filename
+	})
+	return items, nil
+}
+
+func (s *LogStore) Prune(nowMs int64, maxAgeMs int64, maxBytes int64) (int, int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pruneLocked(nowMs, maxAgeMs, maxBytes)
+}
+
+func (s *LogStore) pruneLocked(nowMs, maxAgeMs, maxBytes int64) (int, int64, error) {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return 0, 0, err
 	}
 	type fileEntry struct {
 		path    string
@@ -158,6 +192,9 @@ func (s *LogStore) pruneLocked(nowMs, maxAgeMs, maxBytes int64) {
 	}
 	files := make([]fileEntry, 0, len(entries))
 	cutoff := nowMs - maxAgeMs
+	removedFiles := 0
+	freedBytes := int64(0)
+	var firstErr error
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".jsonl") {
 			continue
@@ -169,20 +206,25 @@ func (s *LogStore) pruneLocked(nowMs, maxAgeMs, maxBytes int64) {
 		modTime := info.ModTime().UnixMilli()
 		path := filepath.Join(s.dir, entry.Name())
 		if maxAgeMs > 0 && modTime < cutoff {
-			_ = os.Remove(path)
-			continue
+			if err := os.Remove(path); err == nil {
+				removedFiles++
+				freedBytes += info.Size()
+				continue
+			} else if firstErr == nil {
+				firstErr = err
+			}
 		}
 		files = append(files, fileEntry{path: path, size: info.Size(), modTime: modTime})
 	}
 	if maxBytes <= 0 {
-		return
+		return removedFiles, freedBytes, firstErr
 	}
 	total := int64(0)
 	for _, file := range files {
 		total += file.size
 	}
 	if total <= maxBytes {
-		return
+		return removedFiles, freedBytes, firstErr
 	}
 	sort.SliceStable(files, func(i, j int) bool {
 		if files[i].modTime != files[j].modTime {
@@ -196,6 +238,11 @@ func (s *LogStore) pruneLocked(nowMs, maxAgeMs, maxBytes int64) {
 		}
 		if err := os.Remove(file.path); err == nil {
 			total -= file.size
+			removedFiles++
+			freedBytes += file.size
+		} else if firstErr == nil {
+			firstErr = err
 		}
 	}
+	return removedFiles, freedBytes, firstErr
 }

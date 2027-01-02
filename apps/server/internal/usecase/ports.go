@@ -248,10 +248,18 @@ type TaskParamResolver interface {
 	Resolve(taskType string, params json.RawMessage) (json.RawMessage, error)
 }
 
+type LogFileInfo struct {
+	RunID       string
+	Filename    string
+	SizeBytes   int64
+	UpdatedAtMs int64
+}
+
 type LogFileStore interface {
 	Append(record logging.Record) error
 	QueryRun(runID string, afterSeq uint64, limit int) ([]logging.Record, bool, error)
-	Prune(nowMs int64, maxAgeMs int64, maxBytes int64)
+	ListFiles() ([]LogFileInfo, error)
+	Prune(nowMs int64, maxAgeMs int64, maxBytes int64) (int, int64, error)
 }
 
 type SnapshotRecord struct {

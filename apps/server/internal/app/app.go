@@ -123,7 +123,7 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	if err != nil {
 		return err
 	}
-	logStore.Prune(c.Now().UnixMilli(), int64(7*24*time.Hour/time.Millisecond), 500<<20)
+	_, _, _ = logStore.Prune(c.Now().UnixMilli(), usecase.DefaultLogMaxAgeMs, usecase.DefaultLogMaxBytes)
 	logsService := usecase.NewLogsService(logsBuffer, logStore)
 	notificationService := usecase.NewNotificationService(store, c, logger)
 	notifyadapter.RegisterChannels(notificationService)

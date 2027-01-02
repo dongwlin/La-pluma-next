@@ -6,9 +6,10 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/config"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/usecase"
+	"github.com/go-chi/chi/v5"
 )
 
-func (a *API) registerOperations() error {
+func (a *API) registerOperations(router chi.Router) error {
 	if err := registerOp(a, operationConfig{
 		OperationID: "version-get", Method: http.MethodGet, Path: "/api/version",
 		Summary: "获取构建与 API 版本", Role: "", Safety: "read", Idempotency: "none",
@@ -185,9 +186,27 @@ func (a *API) registerOperations() error {
 	if err := registerOp(a, operationConfig{
 		OperationID: "logs-list", Method: http.MethodGet, Path: "/api/logs",
 		Summary: "查询结构化日志", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusUnprocessableEntity, http.StatusInternalServerError},
 	}, a.handleLogs); err != nil {
 		return err
 	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "logs-files-list", Method: http.MethodGet, Path: "/api/logs/files",
+		Summary: "列出历史 Run 日志文件", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusInternalServerError},
+	}, a.handleLogsFiles); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
+		OperationID: "logs-cleanup", Method: http.MethodPost, Path: "/api/logs/cleanup",
+		Summary: "清理过期或超限的日志文件", Role: config.RoleAdmin, Safety: "admin", Idempotency: "idempotent",
+		DefaultStatus: http.StatusOK,
+		Errors:        []int{http.StatusUnprocessableEntity, http.StatusInternalServerError},
+	}, a.handleLogsCleanup); err != nil {
+		return err
+	}
+	router.Get("/api/logs/stream", a.handleLogsStream)
+	a.registry.add(routeRule{Method: http.MethodGet, Path: "/api/logs/stream", Role: config.RoleRead, OperationID: "logs-stream"})
 	if err := registerOp(a, operationConfig{
 		OperationID: "device-get", Method: http.MethodGet, Path: "/api/device",
 		Summary: "读取设备状态与 Core 状态", Role: config.RoleRead, Safety: "read", Idempotency: "none",
