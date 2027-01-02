@@ -43,7 +43,7 @@ export function getTaskDefinition(taskId: string): RoguelikeTask {
   return ROGUELIKE_TASKS.find(task => task.id === taskId) ?? ROGUELIKE_TASKS[0]!
 }
 
-/** select 的默认值不在当前主题候选表内时回落到首项（如重启锚点没有模式 1）。 */
+/** select 的默认值不在当前主题候选表内时回落到首项。 */
 function resolveOptionDefault(
   option: RoguelikeAdvancedOption,
   theme: string,
@@ -207,7 +207,7 @@ export function normalizeRoguelikeModeForKnownTheme(
 
 /**
  * 主题切换后把当前主题不再支持的模式重置为该主题声明的默认模式；没有默认值时才回落到首项
- * （集成战略的刷坍缩范式只对萨米开放，沙洲遗闻的默认模式是 `1` 而首项是 `0`）。
+ * （集成战略的刷坍缩范式只对萨米开放）。
  * 其余字段保留原值；仍生效但越界的下拉值交由执行前校验拒绝。
  */
 export function normalizeRoguelikeModeForTheme(

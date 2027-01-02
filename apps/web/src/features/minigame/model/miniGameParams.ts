@@ -204,6 +204,9 @@ export function validateMiniGameParams(
         return { key: 'target', message: '请选择合法的角标目标' }
       }
       if (current.mode === 'badge') {
+        if (current.theme === 'Alliance') {
+          return { key: 'theme', message: '该赛季未开放，无法使用' }
+        }
         if (parsePositiveInteger(current.runs, STRONGHOLD_MAX_RUNS) === null) {
           return { key: 'runs', message: `通关局数需为 1–${STRONGHOLD_MAX_RUNS} 的整数` }
         }

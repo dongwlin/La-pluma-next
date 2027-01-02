@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import { notify } from '@/shared/notifications'
 import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
@@ -23,13 +23,38 @@ export default function GachaWorkspace() {
   const [pendingPull, setPendingPull] = useState<PendingPull>(null)
   const [confirmTenOpen, setConfirmTenOpen] = useState(false)
   const [tipIndex, setTipIndex] = useState(0)
+  const profileIdRef = useRef(profileId)
+  const pendingPullCountsRef = useRef(new Map<string, number>())
+  const countedRunIdsRef = useRef(new Set<string>())
 
   const activeGachaRun = execution.isRunning
   const accessible = unlocked || activeGachaRun
 
   useEffect(() => {
+    profileIdRef.current = profileId
     setUnlocked(false)
+    setPullCount(0)
+    setConfirmTenOpen(false)
+    pendingPullCountsRef.current.clear()
+    countedRunIdsRef.current.clear()
   }, [profileId])
+
+  useEffect(() => {
+    const run = execution.trackedRun
+    if (!run) return
+    if (run.state === 'succeeded') {
+      if (countedRunIdsRef.current.has(run.runId)) return
+      const delta = pendingPullCountsRef.current.get(run.runId)
+      if (delta === undefined) return
+      pendingPullCountsRef.current.delete(run.runId)
+      countedRunIdsRef.current.add(run.runId)
+      setPullCount(count => count + delta)
+      return
+    }
+    if (run.state === 'failed' || run.state === 'stopped' || run.state === 'interrupted') {
+      pendingPullCountsRef.current.delete(run.runId)
+    }
+  }, [execution.trackedRun])
 
   useEffect(() => {
     if (!activeGachaRun) return
@@ -47,16 +72,20 @@ export default function GachaWorkspace() {
   const pullDisabled = !automationAvailable || execution.isRunning || execution.isSubmitting || pendingPull !== null
   const handlePull = async (once: boolean) => {
     if (pullDisabled) return false
+    const submitProfileId = profileId
     setPendingPull(once ? 'once' : 'ten')
     try {
       const submission = buildGachaSubmission(once)
-      const accepted = await execution.execute({
+      const runId = await execution.execute({
         type: submission.type,
         params: submission.params,
         taskName: submission.name,
       })
-      if (accepted) setPullCount(count => count + (once ? 1 : 10))
-      return accepted
+      if (runId && profileIdRef.current === submitProfileId) {
+        pendingPullCountsRef.current.set(runId, once ? 1 : 10)
+        return true
+      }
+      return false
     } finally {
       setPendingPull(null)
     }

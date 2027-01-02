@@ -164,6 +164,22 @@
     .gacha-status-tip {
       white-space: normal;
     }
+
+    .gacha-stage-row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .gacha-stage {
+      order: 1;
+    }
+
+    .gacha-actions {
+      order: 2;
+    }
+
+    .gacha-action-inner {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
 
   @media (width < 640px) {

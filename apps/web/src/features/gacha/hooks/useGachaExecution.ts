@@ -29,7 +29,7 @@ export interface GachaExecution {
   isSubmitting: boolean
   trackedRun: AgentRun | null
   trackedRunLabel: string | null
-  execute: (request: GachaExecutionRequest) => Promise<boolean>
+  execute: (request: GachaExecutionRequest) => Promise<string | null>
   stop: () => Promise<void>
 }
 
@@ -97,7 +97,7 @@ export function useGachaExecution({
   }, [isRunning, notify, stopAcknowledged, trackedRun?.state])
 
   const execute = useCallback(async ({ type, params, taskName }: GachaExecutionRequest) => {
-    if (isRunning || controller.getState().submission === 'pending') return false
+    if (isRunning || controller.getState().submission === 'pending') return null
     try {
       const result = await controller.submitExecution(
         'run_task',
@@ -109,19 +109,19 @@ export function useGachaExecution({
       )
       if (!result.success) {
         notify(`执行失败: ${getErrorMessage(result)}`, 'error', { id: EXECUTION_NOTICE_ID })
-        return false
+        return null
       }
       const runId = readSubmittedRunId(result.data)
       if (runId) {
         runLabelsRef.current.set(runId, taskName)
         observedActiveRunRef.current = runId
-        return true
+        return runId
       }
       notify('服务端未返回运行身份，无法确认本次执行状态', 'warning', { id: EXECUTION_NOTICE_ID })
-      return false
+      return null
     } catch (error) {
       notify(`无法确认执行状态: ${(error as Error).message}`, 'warning', { id: EXECUTION_NOTICE_ID })
-      return false
+      return null
     }
   }, [controller, isRunning, notify, profileId])
 
