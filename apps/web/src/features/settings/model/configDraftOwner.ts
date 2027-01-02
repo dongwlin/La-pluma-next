@@ -141,6 +141,7 @@ export class ConfigDraftOwner<T extends Record<string, unknown>> {
 
   /** 仅用于测试与明确的全局重置；正常页面生命周期不调用。 */
   reset(): void {
+    this.inflightSave = null
     this.state = {
       draft: this.clone(this.createDefault()),
       persisted: this.clone(this.createDefault()),

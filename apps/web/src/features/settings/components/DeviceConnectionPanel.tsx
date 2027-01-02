@@ -36,6 +36,7 @@ export default function DeviceConnectionPanel({
   const [discoveryOpen, setDiscoveryOpen] = useState(false)
   const lastNotifiedTestRef = useRef<ConnectionTestState | null>(null)
   const retrySaveRef = useRef<(() => void) | null>(null)
+  const hasRetrySave = Boolean(onRetrySave)
   const discoveringDevices = deviceDiscovery.phase === 'running'
   const testingConnection = connectionTest.phase === 'running'
 
@@ -64,7 +65,7 @@ export default function DeviceConnectionPanel({
         'error',
         {
           id: SETTINGS_CONFIG_CONNECTION_NOTICE_ID,
-          ...(onRetrySave
+          ...(hasRetrySave
             ? {
                 action: {
                   label: '重试保存',
@@ -84,7 +85,7 @@ export default function DeviceConnectionPanel({
       connectionTest.success ? 'success' : 'error',
       { id: SETTINGS_CONNECTION_TEST_NOTICE_ID },
     )
-  }, [connectionTest, onRetrySave])
+  }, [connectionTest, hasRetrySave])
 
   const dismissConnectionTestNotice = () => {
     dismissNotice(SETTINGS_CONNECTION_TEST_NOTICE_ID)
