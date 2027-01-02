@@ -335,84 +335,8 @@ function readElapsedMs(record: LogRecord, startTs: number): number | undefined {
   return undefined
 }
 
-const COALESCED_SYNC_SUBTASKS = new Set(['DepotInfo', 'OperBoxInfo'])
-
 function isRedundantCompletedEcho(record: LogRecord, matchedCompleted: boolean): boolean {
-  if (matchedCompleted && record.what === 'TaskChainCompleted') return true
-  if (
-    (record.source === 'run' || record.source === 'system')
-    && (record.summary.startsWith('开始步骤：') || record.summary.startsWith('步骤完成：'))
-  ) {
-    return true
-  }
-  return false
-}
-
-function coalesceSectionSyncRecords(
-  cards: readonly LogCardGroup[],
-  sectionId: string,
-): LogCardGroup[] {
-  const groups = new Map<string, LogRecord[]>()
-  for (const card of cards) {
-    for (const item of card.items) {
-      const subTask = item.record.subTask
-      if (subTask && COALESCED_SYNC_SUBTASKS.has(subTask)) {
-        const list = groups.get(subTask) ?? []
-        list.push(...item.members)
-        groups.set(subTask, list)
-      }
-    }
-  }
-  if (groups.size === 0) return [...cards]
-
-  const lastKeyBySubTask = new Map<string, string>()
-  for (const card of cards) {
-    for (const item of card.items) {
-      const subTask = item.record.subTask
-      if (subTask && COALESCED_SYNC_SUBTASKS.has(subTask)) {
-        lastKeyBySubTask.set(subTask, item.key)
-      }
-    }
-  }
-
-  const out: LogCardGroup[] = []
-  for (const card of cards) {
-    const nextItems: CollapsedLogItem[] = []
-    let startTs = Number.POSITIVE_INFINITY
-    let endTs = 0
-    for (const item of card.items) {
-      const subTask = item.record.subTask
-      if (subTask && COALESCED_SYNC_SUBTASKS.has(subTask)) {
-        if (lastKeyBySubTask.get(subTask) !== item.key) continue
-        const members = groups.get(subTask) ?? [...item.members]
-        const latest = members[members.length - 1] ?? item.record
-        const first = members[0] ?? latest
-        nextItems.push({
-          key: item.key,
-          record: latest,
-          count: members.length,
-          members,
-        })
-        if (first.ts > 0 && first.ts < startTs) startTs = first.ts
-        if (latest.ts > endTs) endTs = latest.ts
-        continue
-      }
-      nextItems.push(item)
-      const firstMember = item.members[0] ?? item.record
-      const lastMember = item.members[item.members.length - 1] ?? item.record
-      if (firstMember.ts > 0 && firstMember.ts < startTs) startTs = firstMember.ts
-      if (lastMember.ts > endTs) endTs = lastMember.ts
-    }
-    if (nextItems.length === 0) continue
-    out.push({
-      ...card,
-      id: `${sectionId}:card:${nextItems[0]!.key}`,
-      startTs: Number.isFinite(startTs) ? startTs : card.startTs,
-      endTs: endTs > 0 ? endTs : card.endTs,
-      items: nextItems,
-    })
-  }
-  return out
+  return matchedCompleted && record.what === 'TaskChainCompleted'
 }
 
 export function buildTimelineSections(
@@ -467,11 +391,10 @@ export function buildTimelineSections(
       }
     }
 
-    if (isRedundantCompletedEcho(record, false) && sections.some(s => !s.isGlobal)) {
-      continue
-    }
-
-    const target = sections.length > 0 ? sections[sections.length - 1]! : ensureGlobalSection(record.ts)
+    const last = sections[sections.length - 1]
+    const target = last && (last.isGlobal || last.status === 'running')
+      ? last
+      : ensureGlobalSection(record.ts)
     target.records.push(record)
   }
 
@@ -486,10 +409,7 @@ export function buildTimelineSections(
     ...(section.elapsedMs !== undefined ? { elapsedMs: section.elapsedMs } : {}),
     status: section.status,
     ...(section.headerRecord ? { headerRecord: section.headerRecord } : {}),
-    cards: coalesceSectionSyncRecords(
-      buildCards(section.records, section.id, collapseRepeats),
-      section.id,
-    ),
+    cards: buildCards(section.records, section.id, collapseRepeats),
     recordCount: section.records.length,
   }))
 }

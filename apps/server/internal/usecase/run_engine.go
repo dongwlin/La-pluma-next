@@ -169,7 +169,7 @@ func (s *RunService) executeRunning(ctx context.Context, runID string, snapshot 
 			return
 		}
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "info", Visibility: logging.VisibilityUser,
+			Ts: now, Level: "info", Visibility: logging.VisibilityDebug,
 			Source: "run", Kind: "milestone", Tone: logging.ToneInfo, RunID: runID, StepIndex: &step.Index,
 			Summary: "开始步骤：" + stepDisplayName(*step),
 			Data:    stepLogFieldsForStep(snapshot, *step, nextIndex, map[string]any{"type": step.Type, "name": step.Name}),

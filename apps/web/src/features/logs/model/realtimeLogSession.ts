@@ -84,7 +84,7 @@ export class RealtimeLogSession {
   start(): void {
     this.started = true
     if (this.manualPaused || !this.documentVisible) {
-      this.updateState({ status: 'paused', paused: true })
+      this.updateState({ status: 'paused', paused: this.manualPaused })
       return
     }
     this.connect()

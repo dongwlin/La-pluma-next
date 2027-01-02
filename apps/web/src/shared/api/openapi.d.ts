@@ -1732,6 +1732,7 @@ export interface components {
             updatedAt: string;
         };
         LogPage: {
+            hasMore: boolean;
             items: components["schemas"]["Record"][] | null;
             nextCursor: string;
         };
@@ -4236,6 +4237,7 @@ export interface operations {
     "logs-list": {
         parameters: {
             query?: {
+                beforeSeq?: number;
                 cursor?: string;
                 from?: number;
                 keyword?: string;

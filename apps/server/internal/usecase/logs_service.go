@@ -62,6 +62,7 @@ type LogQuery struct {
 	SinceMs    int64
 	UntilMs    int64
 	Keyword    string
+	BeforeSeq  uint64
 	Cursor     string
 	Limit      int
 }
@@ -69,6 +70,7 @@ type LogQuery struct {
 type LogPage struct {
 	Items      []logging.Record `json:"items"`
 	NextCursor string           `json:"nextCursor"`
+	HasMore    bool             `json:"hasMore"`
 }
 
 type logCursor struct {
@@ -122,7 +124,7 @@ func (s *LogsService) Query(ctx context.Context, query LogQuery) (LogPage, *faul
 		Kind:       strings.TrimSpace(query.Kind),
 		TaskChain:  query.TaskChain, SubTask: query.SubTask,
 		ProfileID: query.ProfileID, SinceMs: query.SinceMs, UntilMs: query.UntilMs,
-		Keyword: query.Keyword, AfterSeq: cursor.Seq, Limit: limit,
+		Keyword: query.Keyword, AfterSeq: cursor.Seq, BeforeSeq: query.BeforeSeq, Limit: limit,
 	}
 	if query.RunID != "" && s.files != nil {
 		records, found, err := s.files.QueryRun(query.RunID, cursor.Seq, 0)
@@ -130,38 +132,55 @@ func (s *LogsService) Query(ctx context.Context, query LogQuery) (LogPage, *faul
 			return LogPage{}, fault.Internal("读取日志文件失败")
 		}
 		if found {
-			matched := make([]logging.Record, 0, limit)
+			matched := make([]logging.Record, 0, limit+1)
+			hasMore := false
 			for _, record := range records {
 				if !logging.MatchFilter(record, filter) {
 					continue
 				}
 				matched = append(matched, record)
-				if cursor.Seq > 0 && len(matched) == limit {
+				if cursor.Seq > 0 && len(matched) == limit+1 {
+					hasMore = true
+					matched = matched[:limit]
 					break
 				}
 			}
 			items := matched
-			if cursor.Seq == 0 && len(matched) > limit {
-				items = matched[len(matched)-limit:]
+			if cursor.Seq == 0 {
+				hasMore = len(matched) > limit
+				if hasMore {
+					items = matched[len(matched)-limit:]
+				}
 			}
 			next := cursor
 			if len(items) > 0 {
 				last := items[len(items)-1]
 				next = logCursor{Ts: last.Ts, RunID: last.RunID, Seq: last.Seq}
 			}
-			return LogPage{Items: items, NextCursor: encodeCursor(next)}, nil
+			return LogPage{Items: items, NextCursor: encodeCursor(next), HasMore: hasMore}, nil
 		}
 	}
-	items := s.buffer.Query(filter)
+	probeFilter := filter
+	probeFilter.Limit = limit + 1
+	matched := s.buffer.ListAfter(cursor.Seq, probeFilter)
+	hasMore := len(matched) > limit
+	items := matched
+	if hasMore {
+		if cursor.Seq > 0 {
+			items = matched[:limit]
+		} else {
+			items = matched[len(matched)-limit:]
+		}
+	}
 	next := cursor
 	if len(items) > 0 {
 		last := items[len(items)-1]
 		next = logCursor{Ts: last.Ts, RunID: last.RunID, Seq: last.Seq}
 	}
-	if next.Seq == 0 && len(items) == 0 && query.Cursor == "" {
+	if next.Seq == 0 && len(items) == 0 && query.Cursor == "" && query.BeforeSeq == 0 {
 		next = logCursor{Seq: s.buffer.LastSeq()}
 	}
-	return LogPage{Items: items, NextCursor: encodeCursor(next)}, nil
+	return LogPage{Items: items, NextCursor: encodeCursor(next), HasMore: hasMore}, nil
 }
 
 type LogFileView struct {

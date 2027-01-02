@@ -196,6 +196,7 @@ type logsInput struct {
 	Keyword    string `query:"keyword"`
 	From       int64  `query:"from"`
 	To         int64  `query:"to"`
+	BeforeSeq  uint64 `query:"beforeSeq"`
 	Cursor     string `query:"cursor"`
 	Limit      int    `query:"limit"`
 }
@@ -209,7 +210,7 @@ func (a *API) handleLogs(ctx context.Context, in *logsInput) (*logsOutput, error
 		RunID: in.RunID, Level: in.Level, Visibility: in.Visibility, Source: in.Source, Kind: in.Kind,
 		TaskChain: in.TaskChain, SubTask: in.SubTask,
 		ProfileID: in.ProfileID, Keyword: in.Keyword, SinceMs: in.From, UntilMs: in.To,
-		Cursor: in.Cursor, Limit: in.Limit,
+		BeforeSeq: in.BeforeSeq, Cursor: in.Cursor, Limit: in.Limit,
 	})
 	if err != nil {
 		return nil, ProblemFromFault(err)

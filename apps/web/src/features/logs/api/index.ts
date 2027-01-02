@@ -105,6 +105,7 @@ export interface FetchLogPageParams {
   readonly visibility?: LogVisibility
   readonly level?: string
   readonly keyword?: string
+  readonly beforeSeq?: number
   readonly cursor?: string
   readonly limit?: number
 }
@@ -118,6 +119,7 @@ export async function fetchLogPage(
     visibility?: string
     level?: string
     keyword?: string
+    beforeSeq?: number
     cursor?: string
     limit?: number
   } = {}
@@ -125,6 +127,9 @@ export async function fetchLogPage(
   if (params.visibility) query.visibility = params.visibility
   if (params.level) query.level = params.level
   if (params.keyword) query.keyword = params.keyword
+  if (params.beforeSeq !== undefined && Number.isFinite(params.beforeSeq) && params.beforeSeq > 0) {
+    query.beforeSeq = params.beforeSeq
+  }
   if (params.cursor) query.cursor = params.cursor
   if (params.limit !== undefined) query.limit = Math.max(1, Math.min(1000, params.limit))
 
@@ -137,9 +142,10 @@ export async function fetchLogPage(
       return normalized ? [normalized] : []
     })
     const nextCursor = typeof parsed.data?.nextCursor === 'string' ? parsed.data.nextCursor : ''
+    const hasMore = parsed.data?.hasMore === true
     return {
       success: true,
-      data: { items, nextCursor },
+      data: { items, nextCursor, hasMore },
       meta: parsed.meta,
     }
   } catch (error) {

@@ -36,23 +36,23 @@ const initialState: HistoryLogsState = {
   error: null,
 }
 
-function mergeRecords(
+function prependRecords(
   existing: readonly LogRecord[],
   incoming: readonly LogRecord[],
-): { readonly merged: readonly LogRecord[]; readonly addedCount: number } {
-  if (incoming.length === 0) return { merged: existing, addedCount: 0 }
+): readonly LogRecord[] {
+  if (incoming.length === 0) return existing
   const seen = new Set<number>()
   for (const item of existing) {
     if (item.seq > 0) seen.add(item.seq)
   }
-  const appended: LogRecord[] = []
+  const prepended: LogRecord[] = []
   for (const record of incoming) {
     if (record.seq > 0 && seen.has(record.seq)) continue
     if (record.seq > 0) seen.add(record.seq)
-    appended.push(record)
+    prepended.push(record)
   }
-  if (appended.length === 0) return { merged: existing, addedCount: 0 }
-  return { merged: [...existing, ...appended], addedCount: appended.length }
+  if (prepended.length === 0) return existing
+  return [...prepended, ...existing]
 }
 
 export class HistoryLogsStore {
@@ -145,8 +145,10 @@ export class HistoryLogsStore {
   }
 
   loadMore(): void {
-    if (!this.state.viewing || !this.state.selectedFile || !this.state.nextCursor) return
+    if (!this.state.viewing || !this.state.selectedFile || !this.state.hasMore) return
     if (this.state.readPhase === 'loading' || this.state.readPhase === 'loading-more') return
+    const earliestSeq = this.state.logs[0]?.seq ?? 0
+    if (earliestSeq <= 0) return
     void this.loadFile(this.state.selectedFile, this.state.visibility, true)
   }
 
@@ -195,17 +197,17 @@ export class HistoryLogsStore {
   private async loadFile(
     file: LogFileItem,
     visibility: LogVisibility,
-    append: boolean,
+    loadEarlier: boolean,
   ): Promise<void> {
     if (!this.started && !this.state.viewing) return
     this.readAbort?.abort()
     const controller = new AbortController()
     this.readAbort = controller
     const seq = ++this.readSeq
-    const cursor = append ? this.state.nextCursor : ''
+    const beforeSeq = loadEarlier ? (this.state.logs[0]?.seq ?? 0) : 0
 
     this.updateState({
-      readPhase: append ? 'loading-more' : 'loading',
+      readPhase: loadEarlier ? 'loading-more' : 'loading',
       error: null,
     })
 
@@ -213,7 +215,7 @@ export class HistoryLogsStore {
       const response = await fetchLogPage({
         runId: file.runId,
         visibility,
-        ...(cursor ? { cursor } : {}),
+        ...(beforeSeq > 0 ? { beforeSeq } : {}),
         limit: HISTORY_PAGE_LIMIT,
       }, controller.signal)
       if (seq !== this.readSeq || controller.signal.aborted) return
@@ -222,13 +224,12 @@ export class HistoryLogsStore {
         this.updateState({ readPhase: 'error', error: message })
         return
       }
-      const { items, nextCursor } = response.data
-      if (append) {
-        const { merged, addedCount } = mergeRecords(this.state.logs, items)
+      const { items, nextCursor, hasMore } = response.data
+      if (loadEarlier) {
+        const merged = prependRecords(this.state.logs, items)
         this.updateState({
           logs: merged,
-          nextCursor,
-          hasMore: addedCount > 0 && nextCursor !== cursor,
+          hasMore,
           readPhase: 'ready',
           error: null,
         })
@@ -236,7 +237,7 @@ export class HistoryLogsStore {
         this.updateState({
           logs: items,
           nextCursor,
-          hasMore: Boolean(nextCursor),
+          hasMore,
           readPhase: 'ready',
           error: null,
         })

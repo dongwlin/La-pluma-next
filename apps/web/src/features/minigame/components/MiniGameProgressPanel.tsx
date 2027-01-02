@@ -109,7 +109,8 @@ export default function MiniGameProgressPanel({
   isStopping,
 }: MiniGameProgressPanelProps) {
   const active = Boolean(run && isActiveRunState(run.state))
-  const runId = run?.runId ?? null
+  const shownRun = run ?? (lastRun && isMiniGameRun(lastRun) ? lastRun : null)
+  const runId = shownRun?.runId ?? null
   const realtime = useRealtimeLogs({ enabled: active, runId, visibility: 'user' })
   const logRef = useRef<HTMLDivElement | null>(null)
   const logs = useMemo(() => realtime.logs.slice(-120), [realtime.logs])
@@ -120,7 +121,6 @@ export default function MiniGameProgressPanel({
     if (node) node.scrollTop = node.scrollHeight
   }, [active, logs.length])
 
-  const shownRun = run ?? (lastRun && isMiniGameRun(lastRun) ? lastRun : null)
   const badge = badgeForRun(shownRun)
   const progress = shownRun?.progress
   const currentType = typeof progress?.currentType === 'string' ? progress.currentType : null

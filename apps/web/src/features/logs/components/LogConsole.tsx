@@ -10,6 +10,7 @@ import { countAppendedRows, initialLogFollowState, reduceLogFollow } from '../mo
 import {
   buildTimelineSections,
   collapseConsecutiveRecords,
+  getRecordKey,
 } from '../model/logModel'
 import { REALTIME_LOG_LIMIT } from '../model/realtimeLogSession'
 import type { LogFileItem, LogRecord, LogStreamStatus, LogViewMode } from '../types'
@@ -86,7 +87,7 @@ export default function LogConsole({
       ? (collapseRepeats
           ? collapseConsecutiveRecords(filteredRecords)
           : filteredRecords.map((record, index) => ({
-              key: record.seq > 0 ? `${record.runId ?? ''}:${record.seq}` : `idx:${index}:${record.ts}`,
+              key: getRecordKey(record, index),
               record,
               count: 1,
               members: [record],
@@ -249,70 +250,71 @@ export default function LogConsole({
                 disabled={loadingMoreHistory}
               >
                 {loadingMoreHistory && <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-                加载更多
+                加载更早日志
               </Button>
             )}
           </div>
         )}
 
         <div className="log-console-shell">
-          {loading ? (
-            <div id="log-console-panel" className="log-console" aria-busy="true">
-              <div className="log-console-state">
-                <Loading text="正在读取日志..." />
-              </div>
+          <div
+            id="log-console-panel"
+            ref={containerRef}
+            className="log-console"
+            role="log"
+            aria-label="日志内容"
+            aria-busy={loading || undefined}
+            aria-live={liveRegionMuted ? 'off' : 'polite'}
+            aria-relevant="additions text"
+          >
+            <div ref={contentRef} className="log-console-inner">
+              {loading ? (
+                <div className="log-console-state">
+                  <Loading text="正在读取日志..." />
+                </div>
+              ) : (
+                <>
+                  {error && sourceCount === 0 && (
+                    <div className="log-console-state is-error flex-wrap" role="alert">
+                      <AlertCircle className="h-5 w-5" aria-hidden="true" />
+                      <span>{error}</span>
+                      <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+                        重新连接
+                      </Button>
+                    </div>
+                  )}
+                  {!error && sourceCount === 0 && (
+                    <div className="log-console-state">
+                      <FileText className="h-5 w-5" aria-hidden="true" />
+                      <span>
+                        {viewingHistory
+                          ? '这个历史文件没有符合当前视图的记录'
+                          : paused
+                            ? '日志流已暂停，点击继续后自动追平'
+                            : '暂无实时日志，等待任务执行'}
+                      </span>
+                    </div>
+                  )}
+                  {!error && filteredEmpty && (
+                    <div className="log-console-state flex-wrap">
+                      <Search className="h-5 w-5" aria-hidden="true" />
+                      <span>没有符合当前筛选条件的日志</span>
+                      <Button type="button" variant="outline" size="sm" onClick={onClearFilters}>
+                        清除筛选
+                      </Button>
+                    </div>
+                  )}
+                  {filteredRecords.length > 0 && (
+                    viewMode === 'readable' ? (
+                      <ReadableLogTimeline sections={timelineSections} />
+                    ) : (
+                      <DebugLogStream items={debugItems} scrollRef={containerRef} />
+                    )
+                  )}
+                </>
+              )}
             </div>
-          ) : (
-            <div
-              id="log-console-panel"
-              ref={containerRef}
-              className="log-console"
-              role="log"
-              aria-label="日志内容"
-              aria-live={liveRegionMuted ? 'off' : 'polite'}
-              aria-relevant="additions text"
-            >
-              <div ref={contentRef} className="log-console-inner">
-                {error && sourceCount === 0 && (
-                  <div className="log-console-state is-error flex-wrap" role="alert">
-                    <AlertCircle className="h-5 w-5" aria-hidden="true" />
-                    <span>{error}</span>
-                    <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-                      重新连接
-                    </Button>
-                  </div>
-                )}
-                {!error && sourceCount === 0 && (
-                  <div className="log-console-state">
-                    <FileText className="h-5 w-5" aria-hidden="true" />
-                    <span>
-                      {viewingHistory
-                        ? '这个历史文件没有符合当前视图的记录'
-                        : paused
-                          ? '日志流已暂停，点击继续后自动追平'
-                          : '暂无实时日志，等待任务执行'}
-                    </span>
-                  </div>
-                )}
-                {!error && filteredEmpty && (
-                  <div className="log-console-state flex-wrap">
-                    <Search className="h-5 w-5" aria-hidden="true" />
-                    <span>没有符合当前筛选条件的日志</span>
-                    <Button type="button" variant="outline" size="sm" onClick={onClearFilters}>
-                      清除筛选
-                    </Button>
-                  </div>
-                )}
-                {filteredRecords.length > 0 && (
-                  viewMode === 'readable' ? (
-                    <ReadableLogTimeline sections={timelineSections} />
-                  ) : (
-                    <DebugLogStream items={debugItems} scrollRef={containerRef} />
-                  )
-                )}
-              </div>
-            </div>
-          )}
+          </div>
 
           {followEligible && follow.paused && (
             <Button

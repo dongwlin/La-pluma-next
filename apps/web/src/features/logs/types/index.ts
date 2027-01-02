@@ -35,6 +35,7 @@ export interface LogRecord {
 export interface LogPage {
   readonly items: readonly LogRecord[]
   readonly nextCursor: string
+  readonly hasMore: boolean
 }
 
 export interface LogFileItem {
