@@ -76,45 +76,7 @@
     padding: 0.75rem 1rem;
   }
 
-  .gacha-status-device {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    gap: 0.5rem;
-    color: var(--muted-foreground);
-    font-size: 0.75rem;
-    font-weight: 500;
-    white-space: nowrap;
-  }
 
-  .gacha-status-dot {
-    width: 0.5rem;
-    height: 0.5rem;
-    flex: 0 0 auto;
-    border-radius: 999px;
-    background: var(--tertiary-foreground);
-    opacity: 0.55;
-  }
-
-  .gacha-status-dot.is-connected {
-    background: var(--success);
-    opacity: 1;
-  }
-
-  .gacha-status-dot.is-disconnected {
-    background: var(--warning);
-    opacity: 1;
-  }
-
-  .gacha-status-dot.is-danger {
-    background: var(--destructive);
-    opacity: 1;
-  }
-
-  .gacha-status-dot.is-unknown {
-    background: var(--tertiary-foreground);
-    opacity: 0.55;
-  }
 
   .gacha-status-tip {
     min-width: 0;
@@ -193,7 +155,7 @@
     }
 
     .gacha-statusbar-inner {
-      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1fr) auto;
       align-items: center;
     }
   }

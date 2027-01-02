@@ -9,7 +9,6 @@ import { Button } from '@/shared/ui/button'
 import { Card } from '@/shared/ui/card'
 import { buildGachaSubmission, GACHA_INIT_TIP, gachaTipAt } from '../model/gachaContent'
 import { useGachaExecution } from '../hooks/useGachaExecution'
-import { useGachaDeviceStatus } from '../hooks/useGachaDeviceStatus'
 import GachaGate from './GachaGate'
 import GachaStatusBar from './GachaStatusBar'
 
@@ -27,7 +26,6 @@ export default function GachaWorkspace() {
 
   const activeGachaRun = execution.isRunning
   const accessible = unlocked || activeGachaRun
-  const device = useGachaDeviceStatus(accessible)
 
   useEffect(() => {
     setUnlocked(false)
@@ -81,9 +79,6 @@ export default function GachaWorkspace() {
       <GachaStatusBar
         tip={currentTip}
         pullCount={pullCount}
-        device={device.device}
-        deviceLoading={device.loading}
-        deviceError={device.error}
         isRunning={execution.isRunning}
         isStopping={execution.isStopping}
       />
