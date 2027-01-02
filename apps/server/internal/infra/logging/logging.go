@@ -189,6 +189,7 @@ type Filter struct {
 	UntilMs    int64
 	Keyword    string
 	AfterSeq   uint64
+	BeforeSeq  uint64
 	Limit      int
 }
 
@@ -266,6 +267,9 @@ func (b *Buffer) ListAfter(afterSeq uint64, filter Filter) []Record {
 
 func MatchFilter(record Record, filter Filter) bool {
 	if record.Seq <= filter.AfterSeq {
+		return false
+	}
+	if filter.BeforeSeq > 0 && record.Seq >= filter.BeforeSeq {
 		return false
 	}
 	if filter.RunID != "" && record.RunID != filter.RunID {

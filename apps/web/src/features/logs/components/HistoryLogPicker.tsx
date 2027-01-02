@@ -1,6 +1,3 @@
-// 历史模式下清理入口保持禁用：清理成功后的选择裁决可能绕过页面的“返回实时”，
-// 在未恢复自动滚动前不开放该路径。
-
 import { ChevronRight, FileText, LoaderCircle, RefreshCw, Trash2, X } from 'lucide-react'
 import { cn } from 'cn'
 import { Badge } from '@/shared/ui/badge'
@@ -9,20 +6,27 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle }
 import { ScrollArea } from '@/shared/ui/scroll-area'
 import { SheetClose, SheetDescription, SheetHeader, SheetTitle } from '@/shared/ui/sheet'
 import { EmptyState, InlineAlert, Loading, UnavailableAction } from '@/shared/components'
-import type { HistoryFilesPhase } from '../model/historyLogSession'
+import type { HistoryFilesPhase } from '../model/historyLogsStore'
 import { formatLogFileSize } from '../model/logFileSize'
-import type { LogFile } from '../types'
+import type { LogFileItem } from '../types'
 
 interface HistoryLogPickerProps {
-  readonly files: readonly LogFile[]
+  readonly files: readonly LogFileItem[]
   readonly filesPhase: HistoryFilesPhase
   readonly filesError: string | null
-  readonly selectedFile: LogFile | null
+  readonly selectedFile: LogFileItem | null
   readonly cleanupDisabled: boolean
   readonly cleanupReason: string | null
-  readonly onSelect: (file: LogFile) => void
+  readonly onSelect: (file: LogFileItem) => void
   readonly onCleanup: () => void
   readonly onReload: () => void
+}
+
+function formatUpdatedAt(iso: string): string {
+  if (!iso) return '时间未知'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return date.toLocaleString('zh-CN')
 }
 
 export default function HistoryLogPicker({
@@ -38,12 +42,7 @@ export default function HistoryLogPicker({
 }: HistoryLogPickerProps) {
   const loading = filesPhase === 'loading' || filesPhase === 'idle'
   const cleanupButton = (
-    <Button
-      onClick={onCleanup}
-      variant="outline"
-      size="sm"
-      disabled={cleanupDisabled}
-    >
+    <Button onClick={onCleanup} variant="outline" size="sm" disabled={cleanupDisabled}>
       <Trash2 className="h-4 w-4" aria-hidden="true" />
       清理旧日志
     </Button>
@@ -117,28 +116,28 @@ export default function HistoryLogPicker({
             <div className="log-history-list">
               {files.map(file => (
                 <Item
-                  key={file.path}
+                  key={file.runId}
                   render={(
                     <button
                       type="button"
                       onClick={() => onSelect(file)}
-                      aria-current={selectedFile?.path === file.path ? 'true' : undefined}
+                      aria-current={selectedFile?.runId === file.runId ? 'true' : undefined}
                     />
                   )}
                   className={cn(
                     'log-history-row grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-none border-0 border-b border-border px-3.5 py-3 text-left last:border-b-0 sm:px-4 sm:py-3.5',
-                    selectedFile?.path === file.path && 'is-active',
+                    selectedFile?.runId === file.runId && 'is-active',
                   )}
                 >
                   <ItemMedia variant="icon" className="log-history-icon">
                     <FileText aria-hidden="true" />
                   </ItemMedia>
-                  <ItemContent className="log-history-copy grid min-w-0 gap-[0.2rem]">
-                    <ItemTitle className="w-full text-xs font-semibold text-foreground" title={file.name}>
-                      {file.name}
+                  <ItemContent className="log-history-copy grid min-w-0 gap-0.5">
+                    <ItemTitle className="w-full text-xs font-semibold text-foreground" title={file.filename}>
+                      {file.filename}
                     </ItemTitle>
-                    <ItemDescription className="line-clamp-1 text-[0.6875rem]">
-                      {new Date(file.modified).toLocaleString('zh-CN')} · {formatLogFileSize(file.size)}
+                    <ItemDescription className="line-clamp-1 text-xs tabular-nums">
+                      {formatUpdatedAt(file.updatedAt)} · {formatLogFileSize(file.sizeBytes)}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>

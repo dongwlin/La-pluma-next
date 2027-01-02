@@ -1,49 +1,46 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useCurrentExecutionProfileId } from '@/features/execution-profiles'
 import { isTerminalRunState, useExecutionSnapshot } from '@/features/task-execution'
 import { ConfirmAlertDialog } from '@/shared/components'
 import { Sheet, SheetContent } from '@/shared/ui/sheet'
 import {
   dismissNotice,
-  LOGS_COVERAGE_NOTICE_ID,
-  LOGS_HIDDEN_MATCHES_NOTICE_ID,
   LOGS_NOTICE_ID,
   LOGS_REFRESH_NOTICE_ID,
   notify,
 } from '@/shared/notifications'
 import { useLogsSession } from '../hooks/useLogsSession'
-import {
-  buildLogView,
-  filterLogsByRunId,
-  type LogEventFilter,
-  type LogFilter,
-} from '../model/logModel'
 import { buildLogExportFileName, formatLogExport } from '../model/logExport'
-import type { LogFile } from '../types'
+import { filterLogRecords } from '../model/logModel'
+import type { LogFileItem, LogLevelFilter, LogViewMode } from '../types'
 import HistoryLogPicker from './HistoryLogPicker'
 import LogConsole from './LogConsole'
 import LogsToolbar from './LogsToolbar'
 
 export default function LogsWorkspace() {
-  const profileId = useCurrentExecutionProfileId()
-  const session = useLogsSession({ profileId: profileId ?? undefined })
-  const { history, realtime } = session
-  const execution = useExecutionSnapshot()
-  const [autoScroll, setAutoScroll] = useState(true)
+  const [viewMode, setViewMode] = useState<LogViewMode>('readable')
   const [runId, setRunId] = useState('')
-  const [events, setEvents] = useState<LogEventFilter>('key')
-  const [clearVersion, setClearVersion] = useState(0)
-  const [filter, setFilter] = useState<LogFilter>('all')
+  const [levelFilter, setLevelFilter] = useState<LogLevelFilter>('all')
   const [search, setSearch] = useState('')
   const [collapseRepeats, setCollapseRepeats] = useState(true)
+  const [clearVersion, setClearVersion] = useState(0)
   const [confirmCleanup, setConfirmCleanup] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
   const refreshErrorRef = useRef<string | null>(null)
+
+  const visibility = viewMode === 'debug' ? 'all' : 'user'
+  const session = useLogsSession({
+    runId: runId || null,
+    visibility,
+  })
+  const { history, realtime } = session
+  const execution = useExecutionSnapshot()
+
   const viewingHistory = history.viewing
-  const logs = viewingHistory ? history.logs : realtime.logs
+  const sourceLogs = viewingHistory ? history.logs : realtime.logs
   const loading = viewingHistory
     ? history.readPhase === 'loading'
-    : !realtime.hasLoaded && realtime.error === null && !realtime.paused
+    : !realtime.hasConnected && realtime.error === null && !realtime.paused && realtime.logs.length === 0
+  const activeError = viewingHistory ? history.error : realtime.error
   const actionBusy = session.commandPending !== null
   const cleanupReason = viewingHistory
     ? '历史浏览时不能清理日志'
@@ -52,24 +49,19 @@ export default function LogsWorkspace() {
       : history.files.length === 0
         ? '没有可清理的日志文件'
         : null
-  const activeError = viewingHistory ? history.error : realtime.error
 
   const knownRunIds = useMemo(() => Array.from(new Set([
     ...(runId ? [runId] : []),
     ...(execution.trackedRun ? [execution.trackedRun.runId] : []),
+    ...history.files.map(file => file.runId),
     ...realtime.logs.flatMap(log => log.runId ? [log.runId] : []),
-  ])), [execution.trackedRun, realtime.logs, runId])
-  const runFilteredLogs = useMemo(
-    () => filterLogsByRunId(logs, viewingHistory ? null : runId || null),
-    [logs, runId, viewingHistory],
+  ])), [execution.trackedRun, history.files, realtime.logs, runId])
+
+  const filteredRecords = useMemo(
+    () => filterLogRecords(sourceLogs, { level: levelFilter, search }),
+    [levelFilter, search, sourceLogs],
   )
 
-  const logView = useMemo(() => buildLogView(runFilteredLogs, {
-    events,
-    level: filter,
-    search,
-    collapseRepeats,
-  }), [collapseRepeats, events, filter, runFilteredLogs, search])
   const terminalRunId = execution.trackedRun && isTerminalRunState(execution.trackedRun.state)
     ? execution.trackedRun.runId
     : null
@@ -86,30 +78,8 @@ export default function LogsWorkspace() {
       return
     }
     if (realtime.paused) realtime.resume()
-    else realtime.refresh()
+    else realtime.reconnect()
   }, [history, realtime, viewingHistory])
-
-  useEffect(() => {
-    if (realtime.coverageNotice) {
-      notify(realtime.coverageNotice, 'warning', {
-        id: LOGS_COVERAGE_NOTICE_ID,
-        duration: Infinity,
-      })
-      return
-    }
-    dismissNotice(LOGS_COVERAGE_NOTICE_ID)
-  }, [realtime.coverageNotice])
-
-  useEffect(() => {
-    if (logView.hiddenMatchCount > 0) {
-      notify(`${logView.hiddenMatchCount} 条匹配日志被关键事件筛选隐藏`, 'info', {
-        id: LOGS_HIDDEN_MATCHES_NOTICE_ID,
-        action: { label: '显示全部事件', onClick: () => setEvents('all') },
-      })
-      return
-    }
-    dismissNotice(LOGS_HIDDEN_MATCHES_NOTICE_ID)
-  }, [logView.hiddenMatchCount])
 
   useEffect(() => {
     const refreshError = !viewingHistory && realtime.logs.length > 0 ? realtime.error : null
@@ -125,25 +95,17 @@ export default function LogsWorkspace() {
     notify(refreshError, 'error', {
       id: LOGS_REFRESH_NOTICE_ID,
       duration: Infinity,
-      action: { label: '重试', onClick: retryActiveLogs },
+      action: { label: '立即重连', onClick: retryActiveLogs },
     })
   }, [realtime.error, realtime.logs.length, retryActiveLogs, viewingHistory])
 
   useEffect(() => () => {
-    dismissNotice(LOGS_COVERAGE_NOTICE_ID)
-    dismissNotice(LOGS_HIDDEN_MATCHES_NOTICE_ID)
     dismissNotice(LOGS_REFRESH_NOTICE_ID)
   }, [])
 
-  const viewHistoryFile = (file: LogFile) => {
-    setAutoScroll(false)
+  const viewHistoryFile = (file: LogFileItem) => {
     session.enterHistory(file)
     setHistoryOpen(false)
-  }
-
-  const backToRealtime = () => {
-    setAutoScroll(true)
-    session.backToRealtime()
   }
 
   const clearLogs = () => {
@@ -160,21 +122,22 @@ export default function LogsWorkspace() {
       return true
     }
     if (outcome.status === 'failed') {
+      notify(outcome.message, 'error', { id: LOGS_NOTICE_ID })
       throw new Error(outcome.message)
     }
     return false
   }
 
   const exportLogs = () => {
-    const logText = formatLogExport(logView.selected)
-    const blob = new Blob([logText], { type: 'text/plain;charset=utf-8' })
+    const logText = formatLogExport(filteredRecords)
+    const blob = new Blob([logText], { type: 'application/x-ndjson;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
     anchor.href = url
     anchor.download = buildLogExportFileName(new Date())
     anchor.click()
     URL.revokeObjectURL(url)
-    notify(`已导出 ${logView.selected.length} 条日志（当前筛选）`, 'success', {
+    notify(`已导出 ${filteredRecords.length} 条日志（当前筛选）`, 'success', {
       id: LOGS_NOTICE_ID,
     })
   }
@@ -186,54 +149,56 @@ export default function LogsWorkspace() {
 
   const clearFilters = () => {
     setSearch('')
-    setFilter('all')
-    setEvents('all')
-  }
-
-  const showAllRuns = () => {
-    setRunId('')
+    setLevelFilter('all')
   }
 
   return (
-    <>
+    <div className="log-workspace">
       <LogsToolbar
-        autoScroll={autoScroll}
-        onAutoScrollChange={setAutoScroll}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
         runId={runId}
         runIds={knownRunIds}
         onRunIdChange={setRunId}
-        events={events}
-        onEventsChange={setEvents}
-        collapseRepeats={collapseRepeats}
-        onCollapseRepeatsChange={setCollapseRepeats}
-        filter={filter}
-        onFilterChange={setFilter}
+        levelFilter={levelFilter}
+        onLevelFilterChange={setLevelFilter}
         search={search}
         onSearchChange={setSearch}
+        collapseRepeats={collapseRepeats}
+        onCollapseRepeatsChange={setCollapseRepeats}
         viewingHistory={viewingHistory}
         paused={realtime.paused}
         onTogglePause={togglePause}
-        canExport={logView.selected.length > 0}
+        canExport={filteredRecords.length > 0}
         onClear={clearLogs}
         onExport={exportLogs}
       />
 
       <LogConsole
+        viewMode={viewMode}
         viewingHistory={viewingHistory}
         selectedFile={history.selectedFile}
+        hasMoreHistory={history.hasMore}
+        loadingMoreHistory={history.readPhase === 'loading-more'}
+        onLoadMoreHistory={history.loadMore}
         loading={loading}
         error={activeError}
-        logs={runFilteredLogs}
-        unfilteredLogCount={logs.length}
-        view={logView}
-        autoScroll={autoScroll}
+        streamStatus={realtime.status}
         paused={realtime.paused}
+        sourceCount={sourceLogs.length}
+        filteredRecords={filteredRecords}
+        collapseRepeats={collapseRepeats}
         onRetry={retryActiveLogs}
-        onBackToRealtime={backToRealtime}
+        onBackToRealtime={session.backToRealtime}
         onClearFilters={clearFilters}
-        onShowAllRuns={showAllRuns}
         onOpenHistory={() => setHistoryOpen(true)}
-        scopeKey={JSON.stringify([viewingHistory ? history.selectedFile?.path : runId, events, filter, search, clearVersion])}
+        scopeKey={JSON.stringify([
+          viewingHistory ? history.selectedFile?.runId : runId,
+          viewMode,
+          levelFilter,
+          search,
+          clearVersion,
+        ])}
       />
 
       <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
@@ -261,10 +226,10 @@ export default function LogsWorkspace() {
         onClose={() => setConfirmCleanup(false)}
         onConfirm={cleanupHistoryLogs}
         title="清理旧日志文件？"
-        message="系统会保留最新日志，并清理较旧的日志文件；此操作无法撤销。"
+        message="系统将按服务端保留策略清理过期或超限的日志文件；此操作无法撤销。"
         confirmText="确认清理"
         variant="danger"
       />
-    </>
+    </div>
   )
 }

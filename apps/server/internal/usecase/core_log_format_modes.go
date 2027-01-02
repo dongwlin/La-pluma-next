@@ -215,14 +215,26 @@ func mapDocColorToTone(color string) logging.Tone {
 }
 
 func formatDepotInfo(rec *logging.Record, data map[string]any, details map[string]any) {
+	done, hasDone := boolField(details, "done")
+	counts := parseDepotCounts(details["data"])
+	data["itemCount"] = len(counts)
+	data["done"] = done
+	if hasDone && !done {
+		rec.Level = "debug"
+		rec.Visibility = logging.VisibilityDebug
+		rec.Kind = "raw"
+		rec.Tone = logging.ToneMuted
+		if len(counts) > 0 {
+			rec.Summary = fmt.Sprintf("正在同步仓库数据（已识别 %d 项）", len(counts))
+			return
+		}
+		rec.Summary = "正在同步仓库数据"
+		return
+	}
 	rec.Level = "info"
 	rec.Visibility = logging.VisibilityUser
 	rec.Kind = "milestone"
 	rec.Tone = logging.ToneSuccess
-	done, _ := boolField(details, "done")
-	counts := parseDepotCounts(details["data"])
-	data["itemCount"] = len(counts)
-	data["done"] = done
 	if len(counts) > 0 {
 		rec.Summary = fmt.Sprintf("已同步仓库数据（共 %d 项）", len(counts))
 		return
@@ -231,16 +243,28 @@ func formatDepotInfo(rec *logging.Record, data map[string]any, details map[strin
 }
 
 func formatOperBoxInfo(rec *logging.Record, data map[string]any, details map[string]any) {
-	rec.Level = "info"
-	rec.Visibility = logging.VisibilityUser
-	rec.Kind = "milestone"
-	rec.Tone = logging.ToneSuccess
-	done, _ := boolField(details, "done")
+	done, hasDone := boolField(details, "done")
 	owned := rawObjectArray(details["own_opers"])
 	allOpers := rawObjectArray(details["all_opers"])
 	data["operCount"] = len(owned)
 	data["operTotal"] = len(allOpers)
 	data["done"] = done
+	if hasDone && !done {
+		rec.Level = "debug"
+		rec.Visibility = logging.VisibilityDebug
+		rec.Kind = "raw"
+		rec.Tone = logging.ToneMuted
+		if len(owned) > 0 {
+			rec.Summary = fmt.Sprintf("正在同步干员数据（已识别 %d 名）", len(owned))
+			return
+		}
+		rec.Summary = "正在同步干员数据"
+		return
+	}
+	rec.Level = "info"
+	rec.Visibility = logging.VisibilityUser
+	rec.Kind = "milestone"
+	rec.Tone = logging.ToneSuccess
 	if len(owned) > 0 {
 		rec.Summary = fmt.Sprintf("已同步干员数据（共 %d 名）", len(owned))
 		return
@@ -450,17 +474,22 @@ func formatConnectionInfo(rec *logging.Record, data map[string]any, event CoreEv
 		} else {
 			rec.Summary = "已获取设备分辨率"
 		}
-	case "UUIDGot":
-		rec.Level = "info"
-		rec.Tone = logging.ToneInfo
+	case "UUIDGot", "UuidGot":
+		rec.Level = "debug"
+		rec.Visibility = logging.VisibilityDebug
+		rec.Kind = "raw"
+		rec.Tone = logging.ToneMuted
 		rec.Summary = "已获取设备标识"
 	default:
-		rec.Level = "info"
-		rec.Tone = logging.ToneInfo
+		rec.Level = "debug"
+		rec.Visibility = logging.VisibilityDebug
+		rec.Kind = "raw"
+		rec.Tone = logging.ToneMuted
 		if event.What != "" {
-			rec.Summary = "连接状态：" + event.What
+			rec.Summary = "连接诊断：" + event.What
 		} else {
-			rec.Summary = "连接状态更新"
+			rec.Summary = "连接诊断更新"
 		}
+		rec.Raw = rawDetailForEvent(event)
 	}
 }

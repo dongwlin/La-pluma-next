@@ -44,10 +44,12 @@ func (s *RunService) handleOutcome(ctx context.Context, runID string, snapshot R
 		})
 	}
 	level := "info"
+	visibility := logging.VisibilityDebug
 	tone := logging.ToneSuccess
 	summary := "步骤完成：" + stepDisplayName(steps[index])
 	if outcome.state != run.StepSucceeded {
 		level = "warn"
+		visibility = logging.VisibilityUser
 		if outcome.state == run.StepStopped {
 			tone = logging.ToneWarn
 			summary = "步骤已停止：" + stepDisplayName(steps[index])
@@ -57,7 +59,7 @@ func (s *RunService) handleOutcome(ctx context.Context, runID string, snapshot R
 		}
 	}
 	s.appendLog(ctx, logging.Record{
-		Ts: now, Level: level, Visibility: logging.VisibilityUser,
+		Ts: now, Level: level, Visibility: visibility,
 		Source: "run", Kind: "milestone", Tone: tone, RunID: runID, StepIndex: &steps[index].Index,
 		Summary: summary,
 		Data:    stepLogFieldsForStep(snapshot, steps[index], index, map[string]any{"state": string(outcome.state), "type": steps[index].Type}),

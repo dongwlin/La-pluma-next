@@ -247,6 +247,16 @@ func (f *coreLogFormatter) formatDebugEvent(rec *logging.Record, event CoreEvent
 }
 
 func (f *coreLogFormatter) formatErrorEvent(rec *logging.Record, data map[string]any, event CoreEvent, details map[string]any) {
+	detail := firstNonEmptyString(details, "error", "why", "message")
+	raw := rawDetailForEvent(event)
+	if event.Type == "SubTaskError" && event.What == "" && detail == "" && (raw == "" || raw == "{}") {
+		rec.Level = "debug"
+		rec.Visibility = logging.VisibilityDebug
+		rec.Kind = "raw"
+		rec.Tone = logging.ToneMuted
+		rec.Summary = "子任务识别未命中或重试"
+		return
+	}
 	rec.Level = "error"
 	rec.Visibility = logging.VisibilityUser
 	rec.Kind = "system"
@@ -254,7 +264,6 @@ func (f *coreLogFormatter) formatErrorEvent(rec *logging.Record, data map[string
 	if event.Type == "SubTaskError" && event.What != "" {
 		rec.SubTask = event.What
 	}
-	detail := firstNonEmptyString(details, "error", "why", "message")
 	if detail != "" {
 		data["error"] = detail
 	}
@@ -282,7 +291,7 @@ func (f *coreLogFormatter) formatErrorEvent(rec *logging.Record, data map[string
 			rec.Summary = rec.Summary + "（" + translated + "）"
 		}
 	}
-	rec.Raw = rawDetailForEvent(event)
+	rec.Raw = raw
 }
 
 func rawDetailForEvent(event CoreEvent) string {
