@@ -32,16 +32,19 @@ func (s *LogsService) Append(record logging.Record) uint64 {
 }
 
 type LogQuery struct {
-	RunID     string
-	Level     string
-	TaskChain string
-	SubTask   string
-	ProfileID string
-	SinceMs   int64
-	UntilMs   int64
-	Keyword   string
-	Cursor    string
-	Limit     int
+	RunID      string
+	Level      string
+	Visibility string
+	Source     string
+	Kind       string
+	TaskChain  string
+	SubTask    string
+	ProfileID  string
+	SinceMs    int64
+	UntilMs    int64
+	Keyword    string
+	Cursor     string
+	Limit      int
 }
 
 type LogPage struct {
@@ -90,7 +93,11 @@ func (s *LogsService) Query(ctx context.Context, query LogQuery) (LogPage, *faul
 		return LogPage{}, fault.Validation("/cursor", "validation.invalid_argument", "cursor 不合法")
 	}
 	filter := logging.Filter{
-		RunID: query.RunID, Level: query.Level, TaskChain: query.TaskChain, SubTask: query.SubTask,
+		RunID: query.RunID, Level: query.Level,
+		Visibility: logging.Visibility(strings.TrimSpace(query.Visibility)),
+		Source:     strings.TrimSpace(query.Source),
+		Kind:       strings.TrimSpace(query.Kind),
+		TaskChain:  query.TaskChain, SubTask: query.SubTask,
 		ProfileID: query.ProfileID, SinceMs: query.SinceMs, UntilMs: query.UntilMs,
 		Keyword: query.Keyword, AfterSeq: cursor.Seq, Limit: limit,
 	}

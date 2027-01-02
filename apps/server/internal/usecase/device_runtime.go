@@ -228,8 +228,9 @@ func (s *RunService) stopRuntimeAfterCloseDown(ctx context.Context, runID string
 		}
 		index := step.Index
 		s.appendLog(ctx, logging.Record{
-			Ts: clock.NowMillis(s.clock), Level: "warn", Source: "app", RunID: runID,
-			StepIndex: &index, Msg: "device runtime stop failed", Fields: fields,
+			Ts: clock.NowMillis(s.clock), Level: "warn", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "connection", Tone: logging.ToneWarn, RunID: runID,
+			StepIndex: &index, Summary: "停止设备运行时失败", Data: fields, Raw: err.Error(),
 		})
 	}
 }

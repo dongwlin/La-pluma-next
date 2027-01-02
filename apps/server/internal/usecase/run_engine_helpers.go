@@ -28,8 +28,9 @@ func (s *RunService) failQueuedRunWithoutRead(ctx context.Context, runID string,
 	}
 	if _, err := s.repo.UpdateRun(ctx, update); err != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "error", Source: "app", RunID: runID,
-			Msg: "queued run failure persist failed", Fields: map[string]any{"error": err.Error()},
+			Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+			Summary: "保存队列任务失败状态失败", Data: map[string]any{"error": err.Error()}, Raw: err.Error(),
 		})
 		return
 	}
@@ -57,16 +58,18 @@ func (s *RunService) failDynamicExpansion(ctx context.Context, runID string, sna
 	progressJSON, _ := json.Marshal(executionSnapshot{Progress: buildProgress(snapshot, steps, string(run.StateRunning), ""), Steps: steps})
 	if _, err := s.repo.AppendEvents(ctx, runID, []EventWrite{{Type: run.EventStep, PayloadJSON: eventPayload, AtMs: now}}, rawMessagePtr(progressJSON), now); err != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "error", Source: "app", RunID: runID, StepIndex: &step.Index,
-			Msg: "step event append failed", Fields: stepLogFieldsForStep(snapshot, *step, index, map[string]any{"error": err.Error()}),
+			Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID, StepIndex: &step.Index,
+			Summary: "保存步骤事件失败", Data: stepLogFieldsForStep(snapshot, *step, index, map[string]any{"error": err.Error()}), Raw: err.Error(),
 		})
 	}
 	s.stopRuntimeAfterCloseDown(ctx, runID, snapshot, *step)
 	reloaded, err := s.repo.GetRun(ctx, runID)
 	if err != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "error", Source: "app", RunID: runID,
-			Msg: "run reload failed after dynamic expansion failure", Fields: map[string]any{"error": err.Error()},
+			Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+			Summary: "动态步骤展开失败后重新读取任务失败", Data: map[string]any{"error": err.Error()}, Raw: err.Error(),
 		})
 		return
 	}

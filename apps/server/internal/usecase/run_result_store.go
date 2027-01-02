@@ -34,8 +34,9 @@ func (s *RunService) terminalResultPayload(ctx context.Context, runID string, sn
 	raw, ref, err := s.prepareResultPayload(ctx, runID, result, now)
 	if err != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "error", Source: "app", RunID: runID,
-			Msg: "run result marshal failed", Fields: map[string]any{"error": err.Error()},
+			Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+			Summary: "序列化任务结果失败", Data: map[string]any{"error": err.Error()}, Raw: err.Error(),
 		})
 		fallback, fallbackErr := json.Marshal(stripStepResultData(result))
 		if fallbackErr != nil {
@@ -60,8 +61,9 @@ func (s *RunService) prepareResultPayload(ctx context.Context, runID string, res
 	ref, err := s.writeExternalResult(runID, raw)
 	if err != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "error", Source: "app", RunID: runID,
-			Msg: "run result externalize failed", Fields: map[string]any{"error": err.Error()},
+			Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+			Summary: "写入外部任务结果失败", Data: map[string]any{"error": err.Error()}, Raw: err.Error(),
 		})
 		return rawMessagePtr(raw), nil, nil
 	}

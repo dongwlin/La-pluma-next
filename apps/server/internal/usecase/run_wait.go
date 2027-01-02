@@ -93,8 +93,10 @@ func (s *RunService) waitTask(ctx context.Context, runID string, snapshot RunInp
 			s.markStopping(ctx, runID, snapshot, steps, mode)
 			if stopErr := s.core.Stop(ctx); stopErr != nil {
 				s.appendLog(ctx, logging.Record{
-					Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
-					StepIndex: &index, Msg: "core stop failed", Fields: map[string]any{"error": stopErr.Error()},
+					Ts: clock.NowMillis(s.clock), Level: "error", Visibility: logging.VisibilityUser,
+					Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+					StepIndex: &index, Summary: "停止 Core 任务失败",
+					Data: map[string]any{"error": stopErr.Error()}, Raw: stopErr.Error(),
 				})
 			}
 			stopMode = mode
@@ -125,8 +127,10 @@ func (s *RunService) waitTask(ctx context.Context, runID string, snapshot RunInp
 			case "TaskChainCompleted":
 				if idleErr := s.core.WaitIdle(ctx); idleErr != nil {
 					s.appendLog(ctx, logging.Record{
-						Ts: clock.NowMillis(s.clock), Level: "warn", Source: "app", RunID: runID,
-						StepIndex: &index, Msg: "core wait idle failed", Fields: map[string]any{"error": idleErr.Error()},
+						Ts: clock.NowMillis(s.clock), Level: "warn", Visibility: logging.VisibilityUser,
+						Source: "system", Kind: "system", Tone: logging.ToneWarn, RunID: runID,
+						StepIndex: &index, Summary: "等待 Core 任务线程空闲失败",
+						Data: map[string]any{"error": idleErr.Error()}, Raw: idleErr.Error(),
 					})
 					return taskOutcome{state: run.StepUnknown, err: &run.ErrorInfo{
 						Code: "execution.idle_failed", Message: "任务线程未确认 idle", Retryable: false,
@@ -136,16 +140,20 @@ func (s *RunService) waitTask(ctx context.Context, runID string, snapshot RunInp
 			case "TaskChainError":
 				if idleErr := s.core.WaitIdle(ctx); idleErr != nil {
 					s.appendLog(ctx, logging.Record{
-						Ts: clock.NowMillis(s.clock), Level: "warn", Source: "app", RunID: runID,
-						StepIndex: &index, Msg: "core wait idle failed", Fields: map[string]any{"error": idleErr.Error()},
+						Ts: clock.NowMillis(s.clock), Level: "warn", Visibility: logging.VisibilityUser,
+						Source: "system", Kind: "system", Tone: logging.ToneWarn, RunID: runID,
+						StepIndex: &index, Summary: "等待 Core 任务线程空闲失败",
+						Data: map[string]any{"error": idleErr.Error()}, Raw: idleErr.Error(),
 					})
 				}
 				return taskOutcome{state: run.StepFailed, err: taskErrorInfo(event), stopMode: stopRequested}
 			case "TaskChainStopped":
 				if idleErr := s.core.WaitIdle(ctx); idleErr != nil {
 					s.appendLog(ctx, logging.Record{
-						Ts: clock.NowMillis(s.clock), Level: "warn", Source: "app", RunID: runID,
-						StepIndex: &index, Msg: "core wait idle failed", Fields: map[string]any{"error": idleErr.Error()},
+						Ts: clock.NowMillis(s.clock), Level: "warn", Visibility: logging.VisibilityUser,
+						Source: "system", Kind: "system", Tone: logging.ToneWarn, RunID: runID,
+						StepIndex: &index, Summary: "等待 Core 任务线程空闲失败",
+						Data: map[string]any{"error": idleErr.Error()}, Raw: idleErr.Error(),
 					})
 				}
 				finalMode := stopRequested
@@ -230,8 +238,9 @@ func (s *RunService) markStopping(ctx context.Context, runID string, snapshot Ru
 	item, err := s.repo.GetRun(ctx, runID)
 	if err != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: clock.NowMillis(s.clock), Level: "error", Source: "app", RunID: runID,
-			Msg: "run reload failed", Fields: map[string]any{"error": err.Error()},
+			Ts: clock.NowMillis(s.clock), Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+			Summary: "重新读取任务状态失败", Data: map[string]any{"error": err.Error()}, Raw: err.Error(),
 		})
 		return
 	}
@@ -257,8 +266,9 @@ func (s *RunService) markStopping(ctx context.Context, runID string, snapshot Ru
 	}
 	if _, updateErr := s.repo.UpdateRun(ctx, update); updateErr != nil {
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "error", Source: "app", RunID: runID,
-			Msg: "run stop state persist failed", Fields: map[string]any{"error": updateErr.Error()},
+			Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+			Source: "system", Kind: "system", Tone: logging.ToneError, RunID: runID,
+			Summary: "保存任务停止状态失败", Data: map[string]any{"error": updateErr.Error()}, Raw: updateErr.Error(),
 		})
 	}
 }

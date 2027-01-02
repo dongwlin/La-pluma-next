@@ -157,8 +157,10 @@ func (s *RunService) directStop(ctx context.Context, item run.Run, snapshot RunI
 		return RunView{}, StopResult{}, fault.Internal("读取 Run 失败")
 	}
 	s.appendLog(ctx, logging.Record{
-		Ts: now, Level: "info", Source: "app", RunID: item.ID, Msg: "run stopped",
-		Fields: map[string]any{"previousState": string(item.State)},
+		Ts: now, Level: "info", Visibility: logging.VisibilityUser,
+		Source: "run", Kind: "milestone", Tone: logging.ToneWarn, RunID: item.ID,
+		Summary: "任务已停止",
+		Data:    map[string]any{"previousState": string(item.State)},
 	})
 	view, viewErr := s.projectRun(*updated)
 	return view, StopResult{}, viewErr

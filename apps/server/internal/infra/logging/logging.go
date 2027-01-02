@@ -4,23 +4,59 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"regexp"
 	"strings"
 	"sync"
+	"unicode/utf8"
+)
+
+const MaxRawBytes = 4096
+
+type Visibility string
+
+const (
+	VisibilityUser  Visibility = "user"
+	VisibilityDebug Visibility = "debug"
+)
+
+type Tone string
+
+const (
+	ToneDefault Tone = "default"
+	ToneMuted   Tone = "muted"
+	ToneInfo    Tone = "info"
+	ToneSuccess Tone = "success"
+	ToneWarn    Tone = "warn"
+	ToneError   Tone = "error"
+	ToneRare    Tone = "rare"
+)
+
+type CardSplit string
+
+const (
+	CardSplitNone   CardSplit = "none"
+	CardSplitBefore CardSplit = "before"
+	CardSplitAfter  CardSplit = "after"
 )
 
 type Record struct {
-	Seq       uint64         `json:"seq"`
-	Ts        int64          `json:"ts"`
-	Level     string         `json:"level"`
-	Source    string         `json:"source"`
-	RunID     string         `json:"runId,omitempty"`
-	StepIndex *int           `json:"stepIndex,omitempty"`
-	TaskChain string         `json:"taskchain,omitempty"`
-	Msg       string         `json:"msg,omitempty"`
-	What      string         `json:"what,omitempty"`
-	SubTask   string         `json:"subtask,omitempty"`
-	Message   string         `json:"message,omitempty"`
-	Fields    map[string]any `json:"fields,omitempty"`
+	Seq        uint64         `json:"seq"`
+	Ts         int64          `json:"ts"`
+	Level      string         `json:"level"`
+	Visibility Visibility     `json:"visibility"`
+	Source     string         `json:"source"`
+	Kind       string         `json:"kind"`
+	Tone       Tone           `json:"tone,omitempty"`
+	CardSplit  CardSplit      `json:"cardSplit,omitempty"`
+	RunID      string         `json:"runId,omitempty"`
+	StepIndex  *int           `json:"stepIndex,omitempty"`
+	TaskChain  string         `json:"taskChain,omitempty"`
+	TaskID     int            `json:"taskId,omitempty"`
+	What       string         `json:"what,omitempty"`
+	SubTask    string         `json:"subTask,omitempty"`
+	Summary    string         `json:"summary"`
+	Data       map[string]any `json:"data,omitempty"`
+	Raw        string         `json:"raw,omitempty"`
 }
 
 type Buffer struct {
@@ -42,8 +78,19 @@ func (b *Buffer) Append(record Record) Record {
 	defer b.mu.Unlock()
 	b.seq++
 	record.Seq = b.seq
-	if record.Fields != nil {
-		record.Fields = Redact(record.Fields)
+	if record.Visibility == "" {
+		if record.Level == "debug" {
+			record.Visibility = VisibilityDebug
+		} else {
+			record.Visibility = VisibilityUser
+		}
+	}
+	if record.Data != nil {
+		record.Data = Redact(record.Data)
+	}
+	if record.Raw != "" {
+		record.Raw = RedactRaw(record.Raw)
+		record.Raw = TruncateUTF8(record.Raw, MaxRawBytes)
 	}
 	if len(b.records) < b.capacity {
 		b.records = append(b.records, record)
@@ -55,16 +102,19 @@ func (b *Buffer) Append(record Record) Record {
 }
 
 type Filter struct {
-	RunID     string
-	Level     string
-	TaskChain string
-	SubTask   string
-	ProfileID string
-	SinceMs   int64
-	UntilMs   int64
-	Keyword   string
-	AfterSeq  uint64
-	Limit     int
+	RunID      string
+	Level      string
+	Visibility Visibility
+	Source     string
+	Kind       string
+	TaskChain  string
+	SubTask    string
+	ProfileID  string
+	SinceMs    int64
+	UntilMs    int64
+	Keyword    string
+	AfterSeq   uint64
+	Limit      int
 }
 
 func (b *Buffer) Query(filter Filter) []Record {
@@ -113,6 +163,15 @@ func MatchFilter(record Record, filter Filter) bool {
 	if filter.Level != "" && !levelMatches(record.Level, filter.Level) {
 		return false
 	}
+	if filter.Visibility != "" && record.Visibility != filter.Visibility {
+		return false
+	}
+	if filter.Source != "" && record.Source != filter.Source {
+		return false
+	}
+	if filter.Kind != "" && record.Kind != filter.Kind {
+		return false
+	}
 	if filter.TaskChain != "" && record.TaskChain != filter.TaskChain {
 		return false
 	}
@@ -120,7 +179,7 @@ func MatchFilter(record Record, filter Filter) bool {
 		return false
 	}
 	if filter.ProfileID != "" {
-		if value, ok := record.Fields["profileId"].(string); !ok || value != filter.ProfileID {
+		if value, ok := record.Data["profileId"].(string); !ok || value != filter.ProfileID {
 			return false
 		}
 	}
@@ -157,14 +216,14 @@ func levelMatches(recordLevel, want string) bool {
 
 func keywordMatches(record Record, keyword string) bool {
 	needle := strings.ToLower(keyword)
-	parts := []string{record.Msg, record.What, record.SubTask, record.Message, record.TaskChain}
+	parts := []string{record.Summary, record.What, record.SubTask, record.TaskChain, record.Kind, record.Raw}
 	for _, part := range parts {
 		if strings.Contains(strings.ToLower(part), needle) {
 			return true
 		}
 	}
-	if len(record.Fields) > 0 {
-		if encoded, err := json.Marshal(record.Fields); err == nil && strings.Contains(strings.ToLower(string(encoded)), needle) {
+	if len(record.Data) > 0 {
+		if encoded, err := json.Marshal(record.Data); err == nil && strings.Contains(strings.ToLower(string(encoded)), needle) {
 			return true
 		}
 	}
@@ -181,24 +240,69 @@ var sensitiveKeys = map[string]struct{}{
 	"cdk":           {},
 	"cookie":        {},
 	"apikey":        {},
-	"api_key":       {},
 }
+
+var rawSensitiveKVPattern = regexp.MustCompile(`(?i)("?(?:authorization|token|bot_?token|app_?secret|secret|password|cdk|cookie|api_?key)"?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}]+)`)
 
 func Redact(fields map[string]any) map[string]any {
 	out := make(map[string]any, len(fields))
 	for key, value := range fields {
-		if _, ok := sensitiveKeys[strings.ToLower(strings.ReplaceAll(key, "_", ""))]; ok {
+		if isSensitiveKeyExact(key) {
 			out[key] = "[redacted]"
 			continue
 		}
-		switch typed := value.(type) {
-		case map[string]any:
-			out[key] = Redact(typed)
-		default:
-			out[key] = value
-		}
+		out[key] = redactValue(value)
 	}
 	return out
+}
+
+func redactValue(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		return Redact(typed)
+	case []any:
+		out := make([]any, len(typed))
+		for i, item := range typed {
+			out[i] = redactValue(item)
+		}
+		return out
+	default:
+		return value
+	}
+}
+
+func RedactRaw(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		var parsed any
+		if err := json.Unmarshal([]byte(trimmed), &parsed); err == nil {
+			redacted := redactValue(parsed)
+			if encoded, err := json.Marshal(redacted); err == nil {
+				return string(encoded)
+			}
+		}
+	}
+	return rawSensitiveKVPattern.ReplaceAllString(raw, `${1}"[redacted]"`)
+}
+
+func TruncateUTF8(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	for cut > 0 && !utf8.ValidString(s[:cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
 func NewSlog(w io.Writer, level slog.Level) *slog.Logger {
@@ -211,8 +315,13 @@ func NewSlog(w io.Writer, level slog.Level) *slog.Logger {
 	return slog.New(handler)
 }
 
+func isSensitiveKeyExact(key string) bool {
+	_, ok := sensitiveKeys[strings.ToLower(strings.ReplaceAll(key, "_", ""))]
+	return ok
+}
+
 func isSensitive(key string) bool {
-	if _, ok := sensitiveKeys[strings.ToLower(strings.ReplaceAll(key, "_", ""))]; ok {
+	if isSensitiveKeyExact(key) {
 		return true
 	}
 	lower := strings.ToLower(key)

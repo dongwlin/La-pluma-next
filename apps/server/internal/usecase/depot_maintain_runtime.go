@@ -21,8 +21,9 @@ func (s *RunService) expandDynamicSteps(ctx context.Context, runID string, snaps
 		fields["sourceTaskKey"] = steps[index].SourceTaskKey
 		fields["profileId"] = stepProfileID(snapshot, steps[index], index)
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "error", Source: "app", RunID: runID, StepIndex: &steps[index].Index,
-			Msg: "dynamic step expansion failed", Fields: fields,
+			Ts: now, Level: "error", Visibility: logging.VisibilityUser,
+			Source: "run", Kind: "milestone", Tone: logging.ToneError, RunID: runID, StepIndex: &steps[index].Index,
+			Summary: "动态步骤展开失败", Data: fields, Raw: message,
 		})
 		return &run.ErrorInfo{Code: code, Message: message, Retryable: false}
 	}
@@ -49,7 +50,9 @@ func (s *RunService) expandDynamicSteps(ctx context.Context, runID string, snaps
 		fields["sourceTaskKey"] = steps[index].SourceTaskKey
 		fields["profileId"] = profileID
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "warn", Source: "app", RunID: runID, Msg: code, Fields: fields,
+			Ts: now, Level: "warn", Visibility: logging.VisibilityUser,
+			Source: "run", Kind: "milestone", Tone: logging.ToneWarn, RunID: runID,
+			What: code, Summary: "库存保持警告：" + code, Data: fields,
 		})
 	}
 	defs, validCount, buildErr := buildDepotMaintainFightSteps(
@@ -65,8 +68,9 @@ func (s *RunService) expandDynamicSteps(ctx context.Context, runID string, snaps
 			reason = "inventory_enough"
 		}
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "info", Source: "app", RunID: runID, StepIndex: &steps[index].Index,
-			Msg: "dynamic steps skipped", Fields: map[string]any{
+			Ts: now, Level: "info", Visibility: logging.VisibilityUser,
+			Source: "run", Kind: "milestone", Tone: logging.ToneInfo, RunID: runID, StepIndex: &steps[index].Index,
+			Summary: "已跳过动态步骤", Data: map[string]any{
 				"sourceTaskKey": steps[index].SourceTaskKey, "profileId": profileID, "reason": reason,
 			},
 		})
@@ -90,8 +94,9 @@ func (s *RunService) expandDynamicSteps(ctx context.Context, runID string, snaps
 		fields["planId"] = snapshot.PlanID
 		fields["tokenId"] = snapshot.TokenID
 		s.appendLog(ctx, logging.Record{
-			Ts: now, Level: "warn", Source: "app", RunID: runID,
-			Msg: "resource consumption authorized", Fields: fields,
+			Ts: now, Level: "warn", Visibility: logging.VisibilityUser,
+			Source: "run", Kind: "milestone", Tone: logging.ToneWarn, RunID: runID,
+			Summary: "已授权消耗理智药/源石", Data: fields,
 		})
 	}
 	dynamicSteps := make([]run.Step, 0, len(defs))
@@ -124,8 +129,9 @@ func (s *RunService) expandDynamicSteps(ctx context.Context, runID string, snaps
 		return steps, fail("execution.state_persist_failed", "动态步骤保存失败", map[string]any{"error": err.Error()})
 	}
 	s.appendLog(ctx, logging.Record{
-		Ts: now, Level: "info", Source: "app", RunID: runID,
-		Msg: "dynamic steps expanded", Fields: map[string]any{
+		Ts: now, Level: "info", Visibility: logging.VisibilityUser,
+		Source: "run", Kind: "milestone", Tone: logging.ToneInfo, RunID: runID,
+		Summary: "已展开动态步骤", Data: map[string]any{
 			"sourceTaskKey": steps[index].SourceTaskKey, "added": len(dynamicSteps), "totalSteps": len(nextSteps),
 		},
 	})
