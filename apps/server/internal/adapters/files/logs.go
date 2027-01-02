@@ -80,7 +80,7 @@ func (s *LogStore) Append(record logging.Record) error {
 	}
 	s.appends++
 	if s.appends%256 == 0 {
-		_, _ = s.pruneLocked(time.Now().UnixMilli(), usecase.DefaultLogMaxAgeMs, usecase.DefaultLogMaxBytes)
+		_, _, _ = s.pruneLocked(time.Now().UnixMilli(), usecase.DefaultLogMaxAgeMs, usecase.DefaultLogMaxBytes)
 	}
 	return nil
 }
@@ -174,16 +174,16 @@ func (s *LogStore) ListFiles() ([]usecase.LogFileInfo, error) {
 	return items, nil
 }
 
-func (s *LogStore) Prune(nowMs int64, maxAgeMs int64, maxBytes int64) (int, int64) {
+func (s *LogStore) Prune(nowMs int64, maxAgeMs int64, maxBytes int64) (int, int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.pruneLocked(nowMs, maxAgeMs, maxBytes)
 }
 
-func (s *LogStore) pruneLocked(nowMs, maxAgeMs, maxBytes int64) (int, int64) {
+func (s *LogStore) pruneLocked(nowMs, maxAgeMs, maxBytes int64) (int, int64, error) {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
-		return 0, 0
+		return 0, 0, err
 	}
 	type fileEntry struct {
 		path    string
@@ -194,6 +194,7 @@ func (s *LogStore) pruneLocked(nowMs, maxAgeMs, maxBytes int64) (int, int64) {
 	cutoff := nowMs - maxAgeMs
 	removedFiles := 0
 	freedBytes := int64(0)
+	var firstErr error
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".jsonl") {
 			continue
@@ -205,23 +206,25 @@ func (s *LogStore) pruneLocked(nowMs, maxAgeMs, maxBytes int64) (int, int64) {
 		modTime := info.ModTime().UnixMilli()
 		path := filepath.Join(s.dir, entry.Name())
 		if maxAgeMs > 0 && modTime < cutoff {
-			if os.Remove(path) == nil {
+			if err := os.Remove(path); err == nil {
 				removedFiles++
 				freedBytes += info.Size()
+				continue
+			} else if firstErr == nil {
+				firstErr = err
 			}
-			continue
 		}
 		files = append(files, fileEntry{path: path, size: info.Size(), modTime: modTime})
 	}
 	if maxBytes <= 0 {
-		return removedFiles, freedBytes
+		return removedFiles, freedBytes, firstErr
 	}
 	total := int64(0)
 	for _, file := range files {
 		total += file.size
 	}
 	if total <= maxBytes {
-		return removedFiles, freedBytes
+		return removedFiles, freedBytes, firstErr
 	}
 	sort.SliceStable(files, func(i, j int) bool {
 		if files[i].modTime != files[j].modTime {
@@ -237,7 +240,9 @@ func (s *LogStore) pruneLocked(nowMs, maxAgeMs, maxBytes int64) (int, int64) {
 			total -= file.size
 			removedFiles++
 			freedBytes += file.size
+		} else if firstErr == nil {
+			firstErr = err
 		}
 	}
-	return removedFiles, freedBytes
+	return removedFiles, freedBytes, firstErr
 }

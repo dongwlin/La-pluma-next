@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 )
 
@@ -75,8 +76,24 @@ type Record struct {
 	Raw        string         `json:"raw,omitempty"`
 }
 
-type subscriber struct {
-	ch chan Record
+type Subscription struct {
+	ch      chan Record
+	dropped atomic.Bool
+	unsub   func()
+}
+
+func (s *Subscription) Records() <-chan Record {
+	return s.ch
+}
+
+func (s *Subscription) ConsumeDropped() bool {
+	return s.dropped.Swap(false)
+}
+
+func (s *Subscription) Unsubscribe() {
+	if s.unsub != nil {
+		s.unsub()
+	}
 }
 
 type Buffer struct {
@@ -84,7 +101,7 @@ type Buffer struct {
 	capacity    int
 	records     []Record
 	seq         uint64
-	subscribers map[*subscriber]struct{}
+	subscribers map[*Subscription]struct{}
 }
 
 func NewBuffer(capacity int) *Buffer {
@@ -94,23 +111,23 @@ func NewBuffer(capacity int) *Buffer {
 	return &Buffer{
 		capacity:    capacity,
 		records:     make([]Record, 0, capacity),
-		subscribers: make(map[*subscriber]struct{}),
+		subscribers: make(map[*Subscription]struct{}),
 	}
 }
 
-func (b *Buffer) Subscribe(bufferSize int) (<-chan Record, func()) {
+func (b *Buffer) Subscribe(bufferSize int) *Subscription {
 	if bufferSize <= 0 {
 		bufferSize = DefaultSubscriberBufferSize
 	}
-	sub := &subscriber{ch: make(chan Record, bufferSize)}
+	sub := &Subscription{ch: make(chan Record, bufferSize)}
 	b.mu.Lock()
 	if b.subscribers == nil {
-		b.subscribers = make(map[*subscriber]struct{})
+		b.subscribers = make(map[*Subscription]struct{})
 	}
 	b.subscribers[sub] = struct{}{}
 	b.mu.Unlock()
 	var once sync.Once
-	unsubscribe := func() {
+	sub.unsub = func() {
 		once.Do(func() {
 			b.mu.Lock()
 			delete(b.subscribers, sub)
@@ -118,7 +135,7 @@ func (b *Buffer) Subscribe(bufferSize int) (<-chan Record, func()) {
 			b.mu.Unlock()
 		})
 	}
-	return sub.ch, unsubscribe
+	return sub
 }
 
 func (b *Buffer) Append(record Record) Record {
@@ -153,6 +170,7 @@ func (b *Buffer) Append(record Record) Record {
 		select {
 		case sub.ch <- record:
 		default:
+			sub.dropped.Store(true)
 		}
 	}
 	return record

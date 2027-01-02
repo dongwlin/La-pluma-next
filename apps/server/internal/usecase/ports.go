@@ -259,7 +259,7 @@ type LogFileStore interface {
 	Append(record logging.Record) error
 	QueryRun(runID string, afterSeq uint64, limit int) ([]logging.Record, bool, error)
 	ListFiles() ([]LogFileInfo, error)
-	Prune(nowMs int64, maxAgeMs int64, maxBytes int64) (int, int64)
+	Prune(nowMs int64, maxAgeMs int64, maxBytes int64) (int, int64, error)
 }
 
 type SnapshotRecord struct {

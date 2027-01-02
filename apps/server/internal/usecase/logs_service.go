@@ -38,8 +38,12 @@ func (s *LogsService) Append(record logging.Record) uint64 {
 	return stored.Seq
 }
 
-func (s *LogsService) Subscribe(bufferSize int) (<-chan logging.Record, func()) {
+func (s *LogsService) Subscribe(bufferSize int) *logging.Subscription {
 	return s.buffer.Subscribe(bufferSize)
+}
+
+func (s *LogsService) LastSeq() uint64 {
+	return s.buffer.LastSeq()
 }
 
 func (s *LogsService) ListAfter(afterSeq uint64, filter logging.Filter) []logging.Record {
@@ -218,13 +222,16 @@ func (s *LogsService) Cleanup(ctx context.Context, req LogCleanupRequest) (LogCl
 		}
 		maxBytes = *req.MaxBytes
 	}
-	removedFiles, freedBytes := s.Prune(time.Now().UnixMilli(), maxAgeMs, maxBytes)
+	removedFiles, freedBytes, err := s.Prune(time.Now().UnixMilli(), maxAgeMs, maxBytes)
+	if err != nil {
+		return LogCleanupResult{}, fault.Internal("清理日志文件失败")
+	}
 	return LogCleanupResult{RemovedFiles: removedFiles, FreedBytes: freedBytes}, nil
 }
 
-func (s *LogsService) Prune(nowMs, maxAgeMs, maxBytes int64) (int, int64) {
+func (s *LogsService) Prune(nowMs, maxAgeMs, maxBytes int64) (int, int64, error) {
 	if s.files == nil {
-		return 0, 0
+		return 0, 0, nil
 	}
 	return s.files.Prune(nowMs, maxAgeMs, maxBytes)
 }

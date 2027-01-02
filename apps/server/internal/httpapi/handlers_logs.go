@@ -17,6 +17,7 @@ import (
 const (
 	logStreamBufferSize = 512
 	sseKeepaliveEvery   = 15 * time.Second
+	sseWriteTimeout     = 10 * time.Second
 )
 
 type logsFilesOutput struct {
@@ -69,8 +70,7 @@ func (a *API) handleLogsStream(w http.ResponseWriter, r *http.Request) {
 		writeValidationProblem(w, r, pointer, "validation.invalid_argument", "seq 必须是非负整数")
 		return
 	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
+	if _, ok := w.(http.Flusher); !ok {
 		problem := ProblemFromFault(fault.Internal("当前连接不支持流式响应"))
 		problem.RequestID = requestIDFromContext(r.Context())
 		problem.Instance = r.URL.Path
@@ -78,40 +78,37 @@ func (a *API) handleLogsStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	controller := http.NewResponseController(w)
-	_ = controller.SetWriteDeadline(time.Time{})
 
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
-	flusher.Flush()
+	if err := writeAndFlushSSE(controller, nil); err != nil {
+		return
+	}
 
-	ch, unsubscribe := a.deps.LogsService.Subscribe(logStreamBufferSize)
-	defer unsubscribe()
+	sub := a.deps.LogsService.Subscribe(logStreamBufferSize)
+	defer sub.Unsubscribe()
 
+	if afterSeq > a.deps.LogsService.LastSeq() {
+		afterSeq = 0
+	}
 	filter := logging.Filter{
 		RunID:      runID,
 		Visibility: visibility,
 	}
+	sub.ConsumeDropped()
 	replay := a.deps.LogsService.ListAfter(afterSeq, filter)
 	lastSentSeq := afterSeq
-	for _, record := range replay {
-		if record.Seq <= lastSentSeq {
-			continue
-		}
-		if err := writeSSELogEvent(w, record); err != nil {
-			return
-		}
-		lastSentSeq = record.Seq
-	}
-	if len(replay) > 0 {
-		flusher.Flush()
+	if err := writeSSEBatch(w, controller, replay, &lastSentSeq); err != nil {
+		return
 	}
 
 	ticker := time.NewTicker(sseKeepaliveEvery)
 	defer ticker.Stop()
 	ctx := r.Context()
+	ch := sub.Records()
 	for {
 		select {
 		case <-ctx.Done():
@@ -120,22 +117,31 @@ func (a *API) handleLogsStream(w http.ResponseWriter, r *http.Request) {
 			if !open {
 				return
 			}
+			if sub.ConsumeDropped() {
+				gap := a.deps.LogsService.ListAfter(lastSentSeq, filter)
+				if err := writeSSEBatch(w, controller, gap, &lastSentSeq); err != nil {
+					return
+				}
+			}
 			if record.Seq <= lastSentSeq {
 				continue
 			}
 			if !logging.MatchFilter(record, filter) {
 				continue
 			}
-			if err := writeSSELogEvent(w, record); err != nil {
+			if err := writeAndFlushSSE(controller, func() error {
+				return writeSSELogEvent(w, record)
+			}); err != nil {
 				return
 			}
 			lastSentSeq = record.Seq
-			flusher.Flush()
 		case <-ticker.C:
-			if _, err := io.WriteString(w, ": keepalive\n\n"); err != nil {
+			if err := writeAndFlushSSE(controller, func() error {
+				_, err := io.WriteString(w, ": keepalive\n\n")
+				return err
+			}); err != nil {
 				return
 			}
-			flusher.Flush()
 		}
 	}
 }
@@ -158,6 +164,42 @@ func parseStreamAfterSeq(r *http.Request) (uint64, string, error) {
 		return seq, "/afterSeq", err
 	}
 	return 0, "", nil
+}
+
+func writeAndFlushSSE(controller *http.ResponseController, writeFn func() error) error {
+	_ = controller.SetWriteDeadline(time.Now().Add(sseWriteTimeout))
+	if writeFn != nil {
+		if err := writeFn(); err != nil {
+			return err
+		}
+	}
+	if err := controller.Flush(); err != nil {
+		return err
+	}
+	_ = controller.SetWriteDeadline(time.Time{})
+	return nil
+}
+
+func writeSSEBatch(w io.Writer, controller *http.ResponseController, records []logging.Record, lastSentSeq *uint64) error {
+	start := 0
+	for start < len(records) && records[start].Seq <= *lastSentSeq {
+		start++
+	}
+	if start >= len(records) {
+		return nil
+	}
+	return writeAndFlushSSE(controller, func() error {
+		for _, record := range records[start:] {
+			if record.Seq <= *lastSentSeq {
+				continue
+			}
+			if err := writeSSELogEvent(w, record); err != nil {
+				return err
+			}
+			*lastSentSeq = record.Seq
+		}
+		return nil
+	})
 }
 
 func writeSSELogEvent(w io.Writer, record logging.Record) error {

@@ -201,7 +201,7 @@ func (a *API) registerOperations(router chi.Router) error {
 		OperationID: "logs-cleanup", Method: http.MethodPost, Path: "/api/logs/cleanup",
 		Summary: "清理过期或超限的日志文件", Role: config.RoleAdmin, Safety: "admin", Idempotency: "idempotent",
 		DefaultStatus: http.StatusOK,
-		Errors:        []int{http.StatusUnprocessableEntity},
+		Errors:        []int{http.StatusUnprocessableEntity, http.StatusInternalServerError},
 	}, a.handleLogsCleanup); err != nil {
 		return err
 	}
