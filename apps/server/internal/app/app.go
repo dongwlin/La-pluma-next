@@ -157,6 +157,13 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	deviceService := usecase.NewDeviceService(core, adbAdapter, store, c, logger, defaults)
 	deviceService.SetRuntime(runtimeAdapter)
 	deviceService.SetInterrupter(runService)
+	profileService := usecase.NewProfileService(store, c, defaults, p.DataDir, cfg.MAAConfigDir)
+	profileService.SetSettings(store)
+	profileService.SetLogger(logger)
+	profileService.SetLegacyProfileSource(files.NewLegacyProfileSource(cfg.ResolvedMAAConfigDir()))
+	if err := profileService.EnsureDefaultProfile(ctx); err != nil {
+		return fmt.Errorf("ensure default execution profile: %w", err)
+	}
 	deviceService.Start(context.Background())
 	previewGateway := previewadapter.New(previewadapter.Options{
 		UDPPort:        cfg.PreviewUDPPort,
@@ -165,13 +172,6 @@ func Run(ctx context.Context, opts Options) (runErr error) {
 	})
 	previewService := usecase.NewPreviewService(store, previewGateway, c, logger)
 	previewService.SetDevicePort(deviceService)
-	profileService := usecase.NewProfileService(store, c, defaults, p.DataDir, cfg.MAAConfigDir)
-	profileService.SetSettings(store)
-	profileService.SetLogger(logger)
-	profileService.SetLegacyProfileSource(files.NewLegacyProfileSource(cfg.ResolvedMAAConfigDir()))
-	if err := profileService.EnsureDefaultProfile(ctx); err != nil {
-		return fmt.Errorf("ensure default execution profile: %w", err)
-	}
 	planService := usecase.NewPlanService(store, store, runService, store, store, c, logger, cfg.ClientType)
 	configService := usecase.NewConfigService(store)
 	assetStore := files.NewAssetStore(resourceRoot, cfg.GameAssetDir)
