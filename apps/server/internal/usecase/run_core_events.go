@@ -84,12 +84,14 @@ func (s *RunService) deliverCoreEvent(ctx context.Context, event CoreEvent, writ
 		}
 		return
 	}
-	if writeLog {
-		index := waiter.stepIndex
-		s.logCoreEvent(ctx, waiter.runID, &index, waiter.profileID, event)
-	}
+	runID := waiter.runID
+	stepIndex := waiter.stepIndex
+	profileID := waiter.profileID
 	s.projectCoreEventLocked(ctx, waiter, event)
 	s.evalMu.Unlock()
+	if writeLog {
+		s.logCoreEvent(ctx, runID, &stepIndex, profileID, event)
+	}
 	select {
 	case waiter.ch <- event:
 	case <-waiter.done:

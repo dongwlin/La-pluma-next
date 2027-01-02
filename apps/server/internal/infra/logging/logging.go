@@ -85,6 +85,9 @@ func (b *Buffer) Append(record Record) Record {
 			record.Visibility = VisibilityUser
 		}
 	}
+	if record.Summary != "" {
+		record.Summary = redactRawText(record.Summary)
+	}
 	if record.Data != nil {
 		record.Data = Redact(record.Data)
 	}
@@ -242,7 +245,7 @@ var sensitiveKeys = map[string]struct{}{
 	"apikey":        {},
 }
 
-var rawSensitiveKVPattern = regexp.MustCompile(`(?i)("?(?:authorization|token|bot_?token|app_?secret|secret|password|cdk|cookie|api_?key)"?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}]+)`)
+var rawSensitiveKVPattern = regexp.MustCompile(`(?i)("?(?:authorization|token|bot_?token|app_?secret|secret|password|cdk|cookie|api_?key)"?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:(?:bearer|basic|token|digest|negotiate)\s+)?[^\s,;}"')）]+)`)
 
 func Redact(fields map[string]any) map[string]any {
 	out := make(map[string]any, len(fields))
@@ -260,15 +263,35 @@ func redactValue(value any) any {
 	switch typed := value.(type) {
 	case map[string]any:
 		return Redact(typed)
+	case []map[string]any:
+		if typed == nil {
+			return nil
+		}
+		out := make([]map[string]any, len(typed))
+		for i, item := range typed {
+			if item != nil {
+				out[i] = Redact(item)
+			}
+		}
+		return out
 	case []any:
 		out := make([]any, len(typed))
 		for i, item := range typed {
 			out[i] = redactValue(item)
 		}
 		return out
+	case string:
+		return redactRawText(typed)
 	default:
 		return value
 	}
+}
+
+func redactRawText(s string) string {
+	if s == "" {
+		return ""
+	}
+	return rawSensitiveKVPattern.ReplaceAllString(s, `${1}"[redacted]"`)
 }
 
 func RedactRaw(raw string) string {
@@ -285,7 +308,7 @@ func RedactRaw(raw string) string {
 			}
 		}
 	}
-	return rawSensitiveKVPattern.ReplaceAllString(raw, `${1}"[redacted]"`)
+	return redactRawText(raw)
 }
 
 func TruncateUTF8(s string, maxBytes int) string {

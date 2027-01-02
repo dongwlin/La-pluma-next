@@ -67,10 +67,13 @@ func (f *coreLogFormatter) Format(event CoreEvent, runID string, stepIndex *int,
 	if len(data) > 0 {
 		rec.Data = data
 	}
-	if rec.Raw != "" {
-		rec.Raw = logging.TruncateUTF8(rec.Raw, logging.MaxRawBytes)
-	}
 	return rec
+}
+
+func (f *coreLogFormatter) clearTaskStarts() {
+	f.mu.Lock()
+	f.taskStartAt = nil
+	f.mu.Unlock()
 }
 
 func (f *coreLogFormatter) recordTaskStart(taskID int, ts int64) {
@@ -267,8 +270,10 @@ func (f *coreLogFormatter) formatErrorEvent(rec *logging.Record, data map[string
 			rec.Summary = "子任务出错"
 		}
 	case "SessionFault":
+		f.clearTaskStarts()
 		rec.Summary = "Core 会话发生故障"
 	case "CoreClosed":
+		f.clearTaskStarts()
 		rec.Summary = "Core 事件通道已关闭"
 	}
 	if detail != "" {
@@ -281,17 +286,14 @@ func (f *coreLogFormatter) formatErrorEvent(rec *logging.Record, data map[string
 }
 
 func rawDetailForEvent(event CoreEvent) string {
-	var raw string
 	switch {
 	case len(event.Details) > 0:
-		raw = strings.TrimSpace(string(event.Details))
+		return strings.TrimSpace(string(event.Details))
 	case len(event.Raw) > 0:
-		raw = strings.TrimSpace(string(event.Raw))
-	}
-	if raw == "" {
+		return strings.TrimSpace(string(event.Raw))
+	default:
 		return ""
 	}
-	return logging.TruncateUTF8(raw, logging.MaxRawBytes)
 }
 
 func isGlobalCoreEvent(eventType string) bool {
