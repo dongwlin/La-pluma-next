@@ -153,7 +153,7 @@ La Pluma Next 是一个高密度的本地自动化控制台，不是营销页面
 ### Source of Truth
 
 - `apps/web/src/styles/index.css`：语义 token 的**唯一来源**（base 层）、Tailwind 入口、`@theme` 圆角派生与 `@theme inline` 颜色映射、通用组件类与跨域 keyframes；页面样式由各功能域自持。
-- `apps/web/src/styles/layout.css`：结构几何与 `--layout-*` token（视口、navbar 与安全区高度、侧栏、内容宽度与留白、内容 sticky 顶部偏移、tabbar 安全区与浮动内容底部偏移）；应用 chrome 的尺寸、定位、网格、滚动宿主与 skip link 可访问性样式都在这里，不承载页面级颜色、材质或控件外观。
+- `apps/web/src/styles/layout.css`：结构几何与 `--layout-*` token（视口、navbar 与安全区高度、侧栏、内容宽度与留白、内容 sticky 顶部偏移、tabbar 安全区与浮动内容底部偏移）；应用 chrome 的尺寸、定位、网格与滚动宿主样式都在这里，不承载页面级颜色、材质或控件外观。
 - `apps/web/src/styles/chrome.css`：只保留默认主题的应用 chrome 视觉样式（导航、tabbar、more-sheet、PWA 入口的实色表面、发丝线、跨域 page-kind 的表面规则与移动端布局覆盖），不定义 token、不使用 `backdrop-filter`。
 - `apps/web/src/shared/components`：`PageShell`、`ConfirmAlertDialog`、`EmptyState`、`Loading` 等应用级通用组件；`Button`、`Input`、`Select`、`Checkbox`、`Switch`、`Progress`、`Badge`、`Alert`、`Card`、`Dialog`、`AlertDialog`、`Sheet` 等 shadcn 生成物位于 `apps/web/src/shared/ui`（sidebar 也在该目录）。
 
@@ -185,7 +185,7 @@ La Pluma Next 是一个高密度的本地自动化控制台，不是营销页面
 | `--layout-z-sticky` | 10 | 页面内 sticky 元素 |
 | `--layout-z-chrome` | 20 | 应用壳 navbar 与顶栏区域内元素 |
 | `--layout-z-tabbar` | 30 | 移动端浮动 tabbar |
-| `--layout-z-raised` | 40 | 高于 chrome 的应用自绘浮层，如 skip link 与 PWA 提示 |
+| `--layout-z-raised` | 40 | 高于 chrome 的应用自绘浮层，如 PWA 提示 |
 | `--layout-z-portal` | 50 | Base UI portal 弹层：select、tooltip、dropdown、dialog、sheet 与应用抽屉 |
 | `--layout-z-toast` | 60 | sonner toast |
 | `--layout-z-immersive` | 70 | 设备沉浸预览 |
@@ -279,9 +279,8 @@ La Pluma Next 是一个高密度的本地自动化控制台，不是营销页面
 
 - 桌面端（`1024px` 及以上）显示 `17rem` 左侧工作台侧栏，移动端隐藏侧栏与品牌并启用底部胶囊导航；侧栏与 tabbar 的结构、导航项视觉与「更多」入口见 Components · Navigation。
 - 顶栏固定为两列：页面标题在左（唯一 `h1`，来自当前工作区名称并可截断），操作区在右。页面不再渲染自己的标题、副标题或页头操作区。
-- 页面内提供 skip links：`跳到主要内容` 指向 `#main-content`；`跳到主导航` 在桌面（`1024px` 及以上）指向侧栏 `#app-sidebar-navigation`，在移动/平板指向 tabbar `#app-tabbar-navigation`。链接默认移出视口，`:focus` 时固定显示在左上角并避开安全区；未聚焦时不占布局，不可用的那一个在对应断点 `display: none`，不进入焦点顺序。
 - 路由 pathname 变化后，焦点移到 `<main id="main-content" tabIndex="-1">`，并通过常驻的 `#page-announcement`（`role="status"`、`aria-live="polite"`、`aria-atomic="true"`）播报 `已切换到<页面名>`。首次挂载不聚焦、不播报；启动期 URL 归一化（replace）同样不触发。当前焦点位于 `role="dialog"` / `role="alertdialog"` 内时不抢焦点。`document.title` 继续使用同一页面标题源。
-- 移动 tabbar 的 `<footer>` 保持在 `<main>` 之后，以维持 landmark 与阅读顺序；不要为了 DOM 顺序把 footer 移到 main 之前，直达导航由 `跳到主导航` skip link 提供。
+- 移动 tabbar 的 `<footer>` 保持在 `<main>` 之后，以维持 landmark 与阅读顺序；不要为了 DOM 顺序把 footer 移到 main 之前。
 - 明暗与主题由 `ThemeProvider` / `lpn-ui` 管理：顶栏 `ThemeToggle` 只切换 `light`、`dark`、`system`；主题（`themeId`）由设置页「外观」卡片切换。两者都同步到文档根节点和 `.la-pluma-app`。组件或页面不要直接操作 `.dark`，也不要创建局部主题开关。
 - `apps/web/index.html` 使用 `viewport-fit=cover`。`Layout` 通过统一 token 管理 navbar、移动 tabbar 和对应安全区高度；自定义 fixed/sticky 层只有在不属于这些 chrome 时才使用 `env(safe-area-inset-*)`，内容区不要重复叠加顶部或底部 inset。
 - `--layout-navbar-safe-height` 等于 navbar 高度加顶部安全区，是 navbar 最小高度、内容顶部留白与滚动遮罩的共同来源；页面样式不要手写 navbar 高度或重新拼接 `env(safe-area-inset-top)`。

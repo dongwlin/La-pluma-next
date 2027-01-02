@@ -196,13 +196,6 @@ export default function Layout({ activeTab, children }: LayoutProps) {
   return (
     <div className="view la-pluma-view">
       <div className="page la-pluma-page">
-        <a className="la-pluma-skip-link" href="#main-content">跳到主要内容</a>
-        <a className="la-pluma-skip-link la-pluma-skip-link-desktop" href="#app-sidebar-navigation">
-          跳到主导航
-        </a>
-        <a className="la-pluma-skip-link la-pluma-skip-link-mobile" href="#app-tabbar-navigation">
-          跳到主导航
-        </a>
         <div
           ref={announcementRef}
           id="page-announcement"
