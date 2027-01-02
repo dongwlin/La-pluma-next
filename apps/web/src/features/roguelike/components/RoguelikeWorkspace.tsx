@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { SegmentedTabs, SegmentedTabPanel } from '@/shared/components'
 import { dismissNotice, notify } from '@/shared/notifications'
 import { useAutomationAvailability } from '@/features/runtime-status'
 import { DeviceMonitorLayout } from '@/features/device-mirror'
@@ -18,7 +17,6 @@ import {
   type RoguelikeFieldError,
 } from '../model/roguelikeValidation'
 import { useRoguelikeExecution } from '../hooks/useRoguelikeExecution'
-import RoguelikeModePanel from './RoguelikeModePanel'
 import RoguelikeProgressPanel from './RoguelikeProgressPanel'
 import RoguelikeSettingsPanel from './RoguelikeSettingsPanel'
 import RoguelikeThemePanel from './RoguelikeThemePanel'
@@ -65,7 +63,7 @@ export default function RoguelikeWorkspace() {
   const advancedParams = configDraft?.advancedParams ?? EMPTY_ADVANCED_PARAMS
   const isRetryingConfigSave = configSyncState === 'saving'
   const configReady = configLoadState === 'ready'
-  const [activeMode, setActiveMode] = useState<RoguelikeMode>(DEFAULT_ROGUELIKE_MODE)
+  const activeMode: RoguelikeMode = DEFAULT_ROGUELIKE_MODE
   const [fieldError, setFieldError] = useState<RoguelikeFieldError | null>(null)
   const stopButtonRef = useRef<HTMLButtonElement>(null)
   const executeButtonRef = useRef<HTMLButtonElement>(null)
@@ -202,77 +200,60 @@ export default function RoguelikeWorkspace() {
   }
 
   return (
-    <>
-      <SegmentedTabs
-        value={activeMode}
-        onValueChange={(next) => {
-          if (!editable) return
-          setFieldError(null)
-          setActiveMode(next)
-        }}
-      >
-        <DeviceMonitorLayout
-          variant="mode"
-          mode={(
-            <RoguelikeModePanel
-              activeMode={activeMode}
+    <DeviceMonitorLayout
+      variant="mode"
+      content={(
+        <>
+          <div className="roguelike-main-column" data-monitor-area="main">
+            <RoguelikeThemePanel
+              task={activeTask}
+              theme={activeTheme}
               disabled={!editable}
+              error={fieldError?.key === 'theme' ? fieldError.message : undefined}
+              onThemeChange={handleThemeChange}
+              startAction={{
+                isRunning,
+                isSubmitting,
+                automationAvailable,
+                unavailableMessage,
+                buttonRef: executeButtonRef,
+                onExecute: handleExecuteClick,
+              }}
             />
-          )}
-          content={(
-            <SegmentedTabPanel value={activeMode} id="roguelike-mode-panel" className="contents">
-              <div className="roguelike-main-column" data-monitor-area="main">
-                <RoguelikeThemePanel
-                  task={activeTask}
-                  theme={activeTheme}
-                  disabled={!editable}
-                  error={fieldError?.key === 'theme' ? fieldError.message : undefined}
-                  onThemeChange={handleThemeChange}
-                  startAction={{
-                    isRunning,
-                    isSubmitting,
-                    automationAvailable,
-                    unavailableMessage,
-                    buttonRef: executeButtonRef,
-                    onExecute: handleExecuteClick,
-                  }}
-                />
 
-                <RoguelikeProgressPanel
-                  key={activeMode}
-                  mode={activeMode}
-                  run={trackedRun}
-                  lastRun={lastRun}
-                  hasSnapshot={hasSnapshot}
-                  resolvingIdentity={resolvingIdentity}
-                  taskName={trackedRunLabel}
-                />
-              </div>
+            <RoguelikeProgressPanel
+              key={activeMode}
+              mode={activeMode}
+              run={trackedRun}
+              lastRun={lastRun}
+              hasSnapshot={hasSnapshot}
+              resolvingIdentity={resolvingIdentity}
+              taskName={trackedRunLabel}
+            />
+          </div>
 
-              <RoguelikeSettingsPanel
-                task={activeTask}
-                theme={activeTheme}
-                advanced={activeAdvanced}
-                editable={editable}
-                fieldError={fieldError}
-                configReady={configReady}
-                configLoadState={configLoadState}
-                configLoadError={configLoadError}
-                onReloadConfig={() => void reloadConfig({ force: true })}
-                onAdvancedChange={handleAdvancedChange}
-                execution={{
-                  isRunning,
-                  isStopping,
-                  isWaitingForCombat,
-                  pendingStopMode,
-                  stopButtonRef,
-                  onStop: handleStopClick,
-                }}
-              />
-            </SegmentedTabPanel>
-          )}
-        />
-      </SegmentedTabs>
-    </>
+          <RoguelikeSettingsPanel
+            task={activeTask}
+            theme={activeTheme}
+            advanced={activeAdvanced}
+            editable={editable}
+            fieldError={fieldError}
+            configReady={configReady}
+            configLoadState={configLoadState}
+            configLoadError={configLoadError}
+            onReloadConfig={() => void reloadConfig({ force: true })}
+            onAdvancedChange={handleAdvancedChange}
+            execution={{
+              isRunning,
+              isStopping,
+              isWaitingForCombat,
+              pendingStopMode,
+              stopButtonRef,
+              onStop: handleStopClick,
+            }}
+          />
+        </>
+      )}
+    />
   )
 }

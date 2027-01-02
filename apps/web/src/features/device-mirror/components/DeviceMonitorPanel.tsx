@@ -27,7 +27,7 @@ interface WorkbenchDeviceMonitorLayoutProps {
 
 interface ModeDeviceMonitorLayoutProps {
   variant: 'mode'
-  mode: ReactNode
+  mode?: ReactNode
   content: ReactNode
 }
 
