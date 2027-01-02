@@ -48,7 +48,6 @@ export default function RoguelikeWorkspace() {
     lastRun,
     hasSnapshot,
     resolvingIdentity,
-    trackedCommand,
     execute,
     stop,
   } = useRoguelikeExecution({ notify, profileId })
@@ -112,11 +111,6 @@ export default function RoguelikeWorkspace() {
     document.getElementById(fieldId)?.focus()
   }, [activeTask?.id, fieldError])
 
-  useEffect(() => {
-    if (!trackedCommand || trackedCommand === activeMode) return
-    // 运行锁定期间仅对齐模式，不会与用户操作冲突。
-    setActiveMode(trackedCommand)
-  }, [activeMode, trackedCommand])
 
   useEffect(() => {
     if (isRunning && focusStopAfterStartRef.current) {

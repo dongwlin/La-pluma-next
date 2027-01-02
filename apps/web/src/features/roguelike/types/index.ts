@@ -1,5 +1,5 @@
-/** 两个模式各自有独立的主题目录与高级字段。 */
-export type RoguelikeMode = 'roguelike' | 'reclamation'
+/** 集成战略的主题目录与高级字段。 */
+export type RoguelikeMode = 'roguelike'
 
 export interface RoguelikeTask {
   id: RoguelikeMode

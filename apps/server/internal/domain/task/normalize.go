@@ -124,6 +124,12 @@ func NormalizeParams(taskType string, raw map[string]any, clientType string) (ma
 		params, err = normalizeSwitchTheme(params)
 	case TypeOperProgress:
 		params, err = normalizeOperProgress(params)
+	case TypeGacha:
+		params, err = normalizeGacha(params)
+	case TypeMiniGame:
+		params, err = normalizeMiniGame(params)
+	case TypeStrongholdProtocol:
+		params, err = normalizeStrongholdProtocol(params)
 	case TypeCopilot:
 		params, err = normalizeCopilot(params)
 	case TypeSSSCopilot:

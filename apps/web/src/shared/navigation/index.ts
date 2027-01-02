@@ -10,9 +10,11 @@ export const APP_TABS = [
   'automation',
   'combat',
   'roguelike',
+  'minigame',
   'training',
   'logs',
   'statistics',
+  'gacha',
   'config',
 ] as const
 

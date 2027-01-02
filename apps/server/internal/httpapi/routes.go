@@ -131,6 +131,13 @@ func (a *API) registerOperations() error {
 		return err
 	}
 	if err := registerOp(a, operationConfig{
+		OperationID: "data-minigames-list", Method: http.MethodGet, Path: "/api/data/minigames",
+		Summary: "读取当期活动小游戏条目", Role: config.RoleRead, Safety: "read", Idempotency: "none",
+		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusInternalServerError},
+	}, a.handleMiniGames); err != nil {
+		return err
+	}
+	if err := registerOp(a, operationConfig{
 		OperationID: "training-operators-list", Method: http.MethodGet, Path: "/api/training/operators",
 		Summary: "列出养成候选干员", Role: config.RoleRead, Safety: "read", Idempotency: "none",
 		Errors: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity, http.StatusInternalServerError},

@@ -1,0 +1,212 @@
+@layer page {
+  .gacha-workspace {
+    display: grid;
+    gap: 1.125rem;
+    min-width: 0;
+  }
+
+  .gacha-gate-wrap {
+    display: flex;
+    min-width: 0;
+    min-height: 24rem;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .gacha-gate {
+    width: 100%;
+    max-width: 40rem;
+    border: 1px solid color-mix(in srgb, var(--destructive) 35%, var(--border));
+  }
+
+  .gacha-gate-body {
+    display: grid;
+    gap: 1rem;
+    padding: 1.25rem;
+  }
+
+  .gacha-gate-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--destructive-text);
+  }
+
+  .gacha-gate-title h2 {
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .gacha-gate-list {
+    display: grid;
+    gap: 0.375rem;
+    margin: 0;
+    padding-left: 1.125rem;
+    color: var(--muted-foreground);
+    font-size: 0.875rem;
+    line-height: 1.6;
+    list-style: disc;
+  }
+
+  .gacha-gate-footer {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .gacha-gate-note {
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    line-height: 1.5;
+  }
+
+  .gacha-primary-action {
+    justify-content: center;
+  }
+
+  .gacha-statusbar {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .gacha-statusbar-inner {
+    display: grid;
+    min-width: 0;
+    gap: 0.5rem 0.875rem;
+    padding: 0.75rem 1rem;
+  }
+
+  .gacha-status-device {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .gacha-status-dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    flex: 0 0 auto;
+    border-radius: 999px;
+    background: var(--tertiary-foreground);
+    opacity: 0.55;
+  }
+
+  .gacha-status-dot.is-connected {
+    background: var(--success);
+    opacity: 1;
+  }
+
+  .gacha-status-dot.is-disconnected {
+    background: var(--warning);
+    opacity: 1;
+  }
+
+  .gacha-status-dot.is-danger {
+    background: var(--destructive);
+    opacity: 1;
+  }
+
+  .gacha-status-dot.is-unknown {
+    background: var(--tertiary-foreground);
+    opacity: 0.55;
+  }
+
+  .gacha-status-tip {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--foreground);
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .gacha-status-meta {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .gacha-meta {
+    color: var(--muted-foreground);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    font-size: 0.6875rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+
+  .gacha-stage-row {
+    display: grid;
+    grid-template-columns: minmax(7rem, 9rem) minmax(0, 1fr);
+    align-items: start;
+    gap: 1.125rem;
+    min-width: 0;
+  }
+
+  .gacha-stage {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    justify-content: center;
+  }
+
+  .gacha-monitor {
+    width: 100%;
+    max-width: 72rem;
+    min-width: 0;
+  }
+
+  .gacha-actions {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .gacha-action-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+    padding: 0.75rem;
+  }
+
+  .gacha-action {
+    width: 100%;
+    min-width: 0;
+  }
+
+  @media (width >= 640px) {
+    .gacha-gate-footer {
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+    }
+
+    .gacha-gate-footer .gacha-primary-action {
+      min-width: 8rem;
+    }
+
+    .gacha-statusbar-inner {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: center;
+    }
+  }
+
+  @media (width < 768px) {
+    .gacha-status-tip {
+      white-space: normal;
+    }
+  }
+
+  @media (width < 640px) {
+    .gacha-gate-footer .gacha-primary-action {
+      width: 100%;
+    }
+  }
+}

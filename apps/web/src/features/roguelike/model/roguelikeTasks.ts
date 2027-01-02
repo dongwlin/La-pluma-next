@@ -1,5 +1,4 @@
 import {
-  RECLAMATION_THEMES,
   ROGUELIKE_THEMES,
   getRoguelikeAdvancedOptions,
   getRoguelikeOptionChoices,
@@ -26,26 +25,18 @@ export const ROGUELIKE_TASKS: readonly RoguelikeTask[] = [
     placeholder: '输入主题代号',
     icon: 'Map',
   },
-  {
-    id: 'reclamation',
-    name: '生息演算',
-    command: 'reclamation',
-    placeholder: '输入主题代号',
-    icon: 'Plant',
-  },
 ]
 
-export { DEFAULT_RECLAMATION_MODE, ROGUELIKE_THEME_PRESETS } from './roguelikeOptionCatalog'
+export { ROGUELIKE_THEME_PRESETS } from './roguelikeOptionCatalog'
 export type { RoguelikeThemePreset } from './roguelikeOptionCatalog'
 
 /** 主题代号是否属于该任务已知的主题目录；隐藏字段与任务参数构造都以它为准。 */
-export function isKnownRoguelikeTheme(taskId: string, theme: string): boolean {
-  const themes = taskId === 'reclamation' ? RECLAMATION_THEMES : ROGUELIKE_THEMES
-  return themes.includes(theme.trim())
+export function isKnownRoguelikeTheme(_taskId: string, theme: string): boolean {
+  return ROGUELIKE_THEMES.includes(theme.trim())
 }
 
-export function getThemesForTask(taskId: string): readonly string[] {
-  return taskId === 'reclamation' ? RECLAMATION_THEMES : ROGUELIKE_THEMES
+export function getThemesForTask(_taskId: string): readonly string[] {
+  return ROGUELIKE_THEMES
 }
 
 export function getTaskDefinition(taskId: string): RoguelikeTask {

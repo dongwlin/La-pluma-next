@@ -3,6 +3,8 @@ import Dashboard from '@/pages/dashboard/Dashboard'
 import AutomationTasks from '@/pages/automation/AutomationTasks'
 import CombatTasks from '@/pages/combat/CombatTasks'
 import RoguelikeTasks from '@/pages/roguelike/RoguelikeTasks'
+import MiniGamePage from '@/pages/minigame/MiniGamePage'
+import GachaPage from '@/pages/gacha/GachaPage'
 import OperatorTraining from '@/pages/training/OperatorTraining'
 import LogViewer from '@/pages/logs/LogViewer'
 import DataStatistics from '@/pages/statistics/DataStatistics'
@@ -20,8 +22,10 @@ export const appRoutes = [
   { id: 'automation', path: appTabRoute('automation'), Component: AutomationTasks },
   { id: 'combat', path: appTabRoute('combat'), Component: CombatTasks },
   { id: 'roguelike', path: appTabRoute('roguelike'), Component: RoguelikeTasks },
+  { id: 'minigame', path: appTabRoute('minigame'), Component: MiniGamePage },
   { id: 'training', path: appTabRoute('training'), Component: OperatorTraining },
   { id: 'logs', path: appTabRoute('logs'), Component: LogViewer },
   { id: 'statistics', path: appTabRoute('statistics'), Component: DataStatistics },
+  { id: 'gacha', path: appTabRoute('gacha'), Component: GachaPage },
   { id: 'config', path: appTabRoute('config'), Component: ConfigManager },
 ] satisfies AppRoute[]

@@ -11,25 +11,28 @@ import (
 type Type string
 
 const (
-	TypeStartUp          Type = "StartUp"
-	TypeCloseDown        Type = "CloseDown"
-	TypeFight            Type = "Fight"
-	TypeRecruit          Type = "Recruit"
-	TypeInfrast          Type = "Infrast"
-	TypeMall             Type = "Mall"
-	TypeAward            Type = "Award"
-	TypeRoguelike        Type = "Roguelike"
-	TypeCopilot          Type = "Copilot"
-	TypeSSSCopilot       Type = "SSSCopilot"
-	TypeParadoxCopilot   Type = "ParadoxCopilot"
-	TypeDepot            Type = "Depot"
-	TypeOperBox          Type = "OperBox"
-	TypeReclamation      Type = "Reclamation"
-	TypeCustom           Type = "Custom"
-	TypeSingleStep       Type = "SingleStep"
-	TypeSwitchTheme      Type = "SwitchTheme"
-	TypeOperProgress     Type = "OperProgress"
-	TypeVideoRecognition Type = "VideoRecognition"
+	TypeStartUp            Type = "StartUp"
+	TypeCloseDown          Type = "CloseDown"
+	TypeFight              Type = "Fight"
+	TypeRecruit            Type = "Recruit"
+	TypeInfrast            Type = "Infrast"
+	TypeMall               Type = "Mall"
+	TypeAward              Type = "Award"
+	TypeRoguelike          Type = "Roguelike"
+	TypeCopilot            Type = "Copilot"
+	TypeSSSCopilot         Type = "SSSCopilot"
+	TypeParadoxCopilot     Type = "ParadoxCopilot"
+	TypeDepot              Type = "Depot"
+	TypeOperBox            Type = "OperBox"
+	TypeReclamation        Type = "Reclamation"
+	TypeCustom             Type = "Custom"
+	TypeSingleStep         Type = "SingleStep"
+	TypeSwitchTheme        Type = "SwitchTheme"
+	TypeOperProgress       Type = "OperProgress"
+	TypeVideoRecognition   Type = "VideoRecognition"
+	TypeGacha              Type = "Gacha"
+	TypeMiniGame           Type = "MiniGame"
+	TypeStrongholdProtocol Type = "StrongholdProtocol"
 )
 
 const (
@@ -295,6 +298,9 @@ func buildCatalog() []Info {
 		{TypeSingleStep, "单步任务", "透传 Core 单步任务参数", &openObject{}, map[string]any{}, SafetyNormal, AvailabilityDeferred, ResultKindGeneric},
 		{TypeSwitchTheme, "切换主题", "切换游戏界面主题", &switchThemeParams{}, map[string]any{"themes": []string{"theme"}}, SafetyStateChanging, AvailabilityAvailable, ResultKindSwitchTheme},
 		{TypeOperProgress, "游戏内培养", "按培养计划提升干员练度", &operProgressParams{}, map[string]any{"plans": []map[string]any{{"name": "阿米娅", "elite": 1}}}, SafetyNormal, AvailabilityAvailable, ResultKindOperProgress},
+		{TypeGacha, "抽卡", "单抽或十连寻访，直接消耗合成玉或寻访凭证", &gachaParams{}, map[string]any{"once": false}, SafetyConsumesGameResources, AvailabilityAvailable, ResultKindGeneric},
+		{TypeMiniGame, "牛杂", "执行小游戏与常驻功能任务，如商店兑换、自动提升潜能与缺口材料合成", &miniGameParams{}, map[string]any{"task_names": []string{"SS@Store@Begin"}}, SafetyStateChanging, AvailabilityAvailable, ResultKindGeneric},
+		{TypeStrongholdProtocol, "卫戍协议", "执行卫戍协议极速模拟刷角标或刷分", &strongholdProtocolParams{}, map[string]any{"mode": "badge", "theme": "Regulation", "target": 3, "runs": 60}, SafetyNormal, AvailabilityAvailable, ResultKindGeneric},
 	}
 	infos := make([]Info, 0, len(specs))
 	for _, spec := range specs {
