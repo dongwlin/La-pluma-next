@@ -69,6 +69,7 @@ var facilityDisplayNames = map[string]string{
 	"Dorm":       "宿舍",
 	"Processing": "加工站",
 	"Training":   "训练室",
+	"Recycle":    "回收站",
 }
 
 func taskChainDisplayName(taskChain string) string {
