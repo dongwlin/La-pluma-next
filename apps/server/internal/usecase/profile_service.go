@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -16,6 +17,8 @@ import (
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/fault"
 	"github.com/dongwlin/La-pluma-next/apps/server/internal/infra/id"
 )
+
+const defaultProfileName = "默认配置"
 
 type ProfileService struct {
 	mu           sync.Mutex
@@ -48,6 +51,14 @@ func (s *ProfileService) SetLegacyProfileSource(source LegacyProfileSource) {
 
 func (s *ProfileService) SetLogger(logger *slog.Logger) {
 	s.logger = logger
+}
+
+func (s *ProfileService) logInfo(message string, args ...any) {
+	logger := s.logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	logger.Info(message, args...)
 }
 
 func (s *ProfileService) logWarn(message string, args ...any) {
@@ -211,6 +222,37 @@ func validateTaskFlow(raw json.RawMessage) (json.RawMessage, *fault.Error) {
 	return data, nil
 }
 
+func (s *ProfileService) defaultConnection() profile.Connection {
+	return profile.Connection{
+		ADBPath: s.defaults.ADBPath, Address: s.defaults.Address, Config: s.defaults.Config,
+		ClientType: s.defaults.ClientType, RuntimeStop: profile.RuntimeStopNever,
+		RuntimeStart: profile.RuntimeStartAuto,
+	}
+}
+
+func (s *ProfileService) EnsureDefaultProfile(ctx context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	count, err := s.repo.CountProfiles(ctx)
+	if err != nil {
+		return fmt.Errorf("count profiles: %w", err)
+	}
+	if count > 0 {
+		return nil
+	}
+	now := clock.NowMillis(s.clock)
+	created := &profile.Profile{
+		ID: id.NewV4(), Name: defaultProfileName, Connection: s.defaultConnection(),
+		InstanceOptions: map[string]any{}, TaskFlow: json.RawMessage("[]"),
+		Active: true, CreatedAtMs: now, UpdatedAtMs: now,
+	}
+	if err := s.repo.CreateProfile(ctx, created); err != nil {
+		return fmt.Errorf("create default profile: %w", err)
+	}
+	s.logInfo("default execution profile created", "profileId", created.ID, "name", created.Name)
+	return nil
+}
+
 func (s *ProfileService) Create(ctx context.Context, input ProfileCreateInput) (ProfileView, *fault.Error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -225,11 +267,7 @@ func (s *ProfileService) Create(ctx context.Context, input ProfileCreateInput) (
 	if exists {
 		return ProfileView{}, fault.Conflict("profile.name_conflict", "配置名称已存在", "配置名称必须唯一")
 	}
-	connection := profile.Connection{
-		ADBPath: s.defaults.ADBPath, Address: s.defaults.Address, Config: s.defaults.Config,
-		ClientType: s.defaults.ClientType, RuntimeStop: profile.RuntimeStopNever,
-		RuntimeStart: profile.RuntimeStartAuto,
-	}
+	connection := s.defaultConnection()
 	if input.Connection != nil {
 		connection = connectionFromView(*input.Connection, s.defaults)
 	}

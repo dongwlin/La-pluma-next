@@ -21,7 +21,7 @@
 ## 持久化
 
 - 唯一应用状态库是 SQLite 状态数据库；迁移前备份、失败恢复、旧 JSON 只读与坏数据隔离规则如上。Run 状态变更、revision 与事件序号同源事务写入；`paused` 是服务端持久状态。
-- `profiles.active` 至多一行且在有 profile 时恰好一行；计划、profile 关联与定时持久化，调度重启后从数据库重建，不依赖页面。
+- `profiles.active` 至多一行且在有 profile 时恰好一行；启动时若数据库没有任何 profile（包括既有已迁移空库），自动创建一个 active 的「默认配置」并沿用环境默认连接；已有 profile 与旧数据迁移结果保持原样且不重复创建；计划、profile 关联与定时持久化，调度重启后从数据库重建，不依赖页面。
 - 设置文档按固定 namespace 暴露（`ui`、`automation`、`notifications`、`preview`、`maintenance`），内部训练与每日标记文档不对 API 直接暴露；写入使用乐观并发 revision，冲突返回领域冲突错误；凭据只存设置文档，不进日志、诊断或错误体。
 - 大型 Run 结果外置到数据目录并记录引用、大小与校验和，不影响终态；日志写入有界内存窗口与按 Run 的 JSONL 文件，按保留策略清理，不写数据库大字段。日志读取与保留策略边界见[后端外部集成](backend-integrations.md)。
 - 文件系统必要对象：Copilot 导入文件、基建排班、参考数据、日志、结果外置文件与旧数据迁移输入；不生成 profile TOML 与临时任务文件；账户数据路径经 profile 目录服务解析，不手拼路径。

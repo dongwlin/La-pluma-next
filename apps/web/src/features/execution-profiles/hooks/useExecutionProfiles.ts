@@ -11,6 +11,7 @@ export interface ExecutionProfilesState {
   readonly activeProfileId: string | null
   readonly loadState: ExecutionProfilesLoadState
   readonly loadError: string | null
+  readonly retrying: boolean
   readonly reload: () => void
 }
 
@@ -43,6 +44,7 @@ export function useExecutionProfiles(): ExecutionProfilesState {
     activeProfileId: activeProfile?.id ?? null,
     loadState,
     loadError,
+    retrying: query.isError && query.isFetching,
     reload: () => {
       void query.refetch()
     },
