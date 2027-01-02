@@ -10,7 +10,7 @@ import {
 import { useExecutionProfiles } from '@/features/execution-profiles'
 
 export default function Dashboard() {
-  const { profiles, loadState, loadError, reload } = useExecutionProfiles()
+  const { profiles, loadState, loadError, retrying, reload } = useExecutionProfiles()
   const hasLoaded = useDashboardStore(state => state.hasLoaded)
   const { refreshDashboard } = useDashboardSnapshotRefresh()
   const hasProfiles = profiles.length > 0
@@ -21,7 +21,7 @@ export default function Dashboard() {
   return (
     <PageShell pageKind="dashboard" className="dashboard-page">
       {!hasProfiles && loadState === 'failed' ? (
-        <DashboardProfileLoadError loadError={loadError} onRetry={reload} />
+        <DashboardProfileLoadError loadError={loadError} retrying={retrying} onRetry={reload} />
       ) : !hasProfiles ? (
         <DashboardNoProfileState />
       ) : (
