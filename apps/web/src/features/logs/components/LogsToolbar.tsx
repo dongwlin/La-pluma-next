@@ -11,22 +11,21 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/shared/ui/select'
 import { Switch } from '@/shared/ui/switch'
 import { UnavailableAction } from '@/shared/components'
-import type { LogEventFilter, LogFilter } from '../model/logModel'
+import { LOG_LEVEL_OPTIONS } from '../model/logModel'
+import type { LogLevelFilter, LogViewMode } from '../types'
 
 interface LogsToolbarProps {
-  readonly autoScroll: boolean
-  readonly onAutoScrollChange: (value: boolean) => void
+  readonly viewMode: LogViewMode
+  readonly onViewModeChange: (mode: LogViewMode) => void
   readonly runId: string
   readonly runIds: readonly string[]
   readonly onRunIdChange: (value: string) => void
-  readonly events: LogEventFilter
-  readonly onEventsChange: (value: LogEventFilter) => void
-  readonly collapseRepeats: boolean
-  readonly onCollapseRepeatsChange: (value: boolean) => void
-  readonly filter: LogFilter
-  readonly onFilterChange: (filter: LogFilter) => void
+  readonly levelFilter: LogLevelFilter
+  readonly onLevelFilterChange: (level: LogLevelFilter) => void
   readonly search: string
   readonly onSearchChange: (value: string) => void
+  readonly collapseRepeats: boolean
+  readonly onCollapseRepeatsChange: (value: boolean) => void
   readonly viewingHistory: boolean
   readonly paused: boolean
   readonly onTogglePause: () => void
@@ -36,19 +35,17 @@ interface LogsToolbarProps {
 }
 
 export default function LogsToolbar({
-  autoScroll,
-  onAutoScrollChange,
+  viewMode,
+  onViewModeChange,
   runId,
   runIds,
   onRunIdChange,
-  events,
-  onEventsChange,
-  collapseRepeats,
-  onCollapseRepeatsChange,
-  filter,
-  onFilterChange,
+  levelFilter,
+  onLevelFilterChange,
   search,
   onSearchChange,
+  collapseRepeats,
+  onCollapseRepeatsChange,
   viewingHistory,
   paused,
   onTogglePause,
@@ -57,37 +54,14 @@ export default function LogsToolbar({
   onExport,
 }: LogsToolbarProps) {
   const runOptions = viewingHistory
-    ? [{ value: '', label: '历史文件不区分 Run' }]
+    ? [{ value: '', label: '当前历史 Run' }]
     : [
-        { value: '', label: '全部执行与未关联日志' },
+        { value: '', label: '全部执行与系统日志' },
         ...runIds.map(id => ({ value: id, label: `Run · ${id}` })),
       ]
 
-  const autoScrollControl = (
-    <Field
-      orientation="horizontal"
-      className={`log-toggle-control min-h-11 w-auto shrink-0 gap-3.5 ${viewingHistory ? 'opacity-50' : ''}`}
-    >
-      <FieldLabel htmlFor="logs-auto-scroll" className="truncate text-xs font-medium text-muted-foreground">
-        自动滚动
-      </FieldLabel>
-      <Switch
-        id="logs-auto-scroll"
-        size="sm"
-        checked={autoScroll}
-        onCheckedChange={onAutoScrollChange}
-        aria-label="自动滚动"
-        disabled={viewingHistory}
-      />
-    </Field>
-  )
-
   const exportButton = (
-    <Button
-      onClick={onExport}
-      size="sm"
-      disabled={!canExport}
-    >
+    <Button onClick={onExport} size="sm" disabled={!canExport}>
       <Download className="h-4 w-4" aria-hidden="true" />
       导出筛选结果
     </Button>
@@ -96,105 +70,90 @@ export default function LogsToolbar({
   return (
     <Card className="log-card log-toolbar-card gap-0 p-0!" data-region="toolbar">
       <CardContent className="log-toolbar">
-        <div className="log-toolbar-controls">
-          <Select
-            value={viewingHistory ? '' : runId}
-            onValueChange={(next, details) => { if (details.reason !== 'none' && next !== null) onRunIdChange(next) }}
-            disabled={viewingHistory}
-            items={runOptions}
-          >
-            <SelectTrigger aria-label="执行范围" className="col-span-2 w-full sm:col-auto sm:w-48">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {runOptions.map(item => (
-                <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={events}
-            onValueChange={(next, details) => { if (details.reason !== 'none' && next !== null) onEventsChange(next as LogEventFilter) }}
-            items={[
-              { value: 'key', label: '关键事件' },
-              { value: 'all', label: '全部事件' },
-            ]}
-          >
-            <SelectTrigger aria-label="事件范围" className="w-full sm:w-32">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {[
-                { value: 'key', label: '关键事件' },
-                { value: 'all', label: '全部事件' },
-              ].map(item => (
-                <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={filter}
-            onValueChange={(next, details) => { if (details.reason !== 'none' && next !== null) onFilterChange(next as LogFilter) }}
-            items={[
-              { value: 'all', label: '全部级别' },
-              { value: 'ERROR', label: '错误' },
-              { value: 'WARN', label: '警告' },
-              { value: 'INFO', label: '信息' },
-              { value: 'DEBUG', label: '调试' },
-            ]}
-          >
-            <SelectTrigger aria-label="日志级别" className="w-full sm:w-32">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {[
-                { value: 'all', label: '全部级别' },
-                { value: 'ERROR', label: '错误' },
-                { value: 'WARN', label: '警告' },
-                { value: 'INFO', label: '信息' },
-                { value: 'DEBUG', label: '调试' },
-              ].map(item => (
-                <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <InputGroup className="col-span-2 sm:col-auto sm:min-w-40 sm:flex-1">
-            <InputGroupAddon align="inline-start">
-              <Search className="h-4 w-4" aria-hidden="true" />
-            </InputGroupAddon>
-            <InputGroupInput
-              value={search}
-              autoComplete="off"
-              onChange={event => onSearchChange(event.target.value)}
-              placeholder="搜索日志内容"
-              aria-label="搜索日志内容"
-            />
-            {search && (
-              <InputGroupAddon align="inline-end">
-                <InputGroupButton
-                  size="icon-xs"
-                  aria-label="清除搜索"
-                  title="清除搜索"
-                  onClick={() => onSearchChange('')}
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                </InputGroupButton>
+        <div className="log-toolbar-top">
+          <div className="log-view-switch" role="group" aria-label="日志视图模式">
+            <button
+              type="button"
+              className={viewMode === 'readable' ? 'log-view-switch-btn is-active' : 'log-view-switch-btn'}
+              aria-pressed={viewMode === 'readable'}
+              onClick={() => onViewModeChange('readable')}
+            >
+              可读视图
+            </button>
+            <button
+              type="button"
+              className={viewMode === 'debug' ? 'log-view-switch-btn is-active' : 'log-view-switch-btn'}
+              aria-pressed={viewMode === 'debug'}
+              onClick={() => onViewModeChange('debug')}
+            >
+              调试视图
+            </button>
+          </div>
+          <div className="log-toolbar-controls">
+            <Select
+              value={viewingHistory ? '' : runId}
+              onValueChange={(next, details) => {
+                if (details.reason !== 'none' && next !== null) onRunIdChange(next)
+              }}
+              disabled={viewingHistory}
+              items={runOptions}
+            >
+              <SelectTrigger aria-label="执行范围" className="w-full sm:w-48">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {runOptions.map(item => (
+                  <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              value={levelFilter}
+              onValueChange={(next, details) => {
+                if (details.reason !== 'none' && next !== null) {
+                  onLevelFilterChange(next as LogLevelFilter)
+                }
+              }}
+              items={LOG_LEVEL_OPTIONS}
+            >
+              <SelectTrigger aria-label="日志级别" className="w-full sm:w-32">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {LOG_LEVEL_OPTIONS.map(item => (
+                  <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <InputGroup className="col-span-2 sm:col-auto sm:min-w-40 sm:flex-1">
+              <InputGroupAddon align="inline-start">
+                <Search className="h-4 w-4" aria-hidden="true" />
               </InputGroupAddon>
-            )}
-          </InputGroup>
+              <InputGroupInput
+                value={search}
+                autoComplete="off"
+                onChange={event => onSearchChange(event.target.value)}
+                placeholder="搜索摘要、任务或载荷"
+                aria-label="搜索日志内容"
+              />
+              {search && (
+                <InputGroupAddon align="inline-end">
+                  <InputGroupButton
+                    size="icon-xs"
+                    aria-label="清除搜索"
+                    title="清除搜索"
+                    onClick={() => onSearchChange('')}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </InputGroupButton>
+                </InputGroupAddon>
+              )}
+            </InputGroup>
+          </div>
         </div>
         <div className="log-toolbar-footer">
           <div className="log-toolbar-toggles">
-            {viewingHistory ? (
-              <UnavailableAction
-                action="自动滚动"
-                reason="历史文件不提供自动滚动"
-                className="inline-flex min-w-0"
-              >
-                {autoScrollControl}
-              </UnavailableAction>
-            ) : autoScrollControl}
-            <Field orientation="horizontal" className="log-toggle-control min-h-11 w-auto shrink-0 gap-3.5">
+            <Field orientation="horizontal" className="log-toggle-control min-h-9 w-auto shrink-0 gap-2.5">
               <FieldLabel htmlFor="logs-collapse-repeats" className="truncate text-xs font-medium text-muted-foreground">
                 折叠重复
               </FieldLabel>
@@ -222,11 +181,7 @@ export default function LogsToolbar({
               </Button>
             )}
             {!viewingHistory && (
-              <Button
-                onClick={onClear}
-                variant="outline"
-                size="sm"
-              >
+              <Button onClick={onClear} variant="outline" size="sm">
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
                 清屏
               </Button>

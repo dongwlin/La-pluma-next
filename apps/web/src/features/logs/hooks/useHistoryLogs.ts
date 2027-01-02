@@ -1,53 +1,55 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import {
-  HistoryLogSession,
+  HistoryLogsStore,
   type HistoryFilesOutcome,
-  type HistoryLogState,
-} from '../model/historyLogSession'
-import type { LogFile } from '../types'
+  type HistoryLogsState,
+} from '../model/historyLogsStore'
+import type { LogFileItem, LogVisibility } from '../types'
 
 export interface UseHistoryLogsOptions {
-  /** 测试或特殊场景注入的会话；省略时每个页面挂载创建独立实例。 */
-  readonly session?: HistoryLogSession
-  /** 当前执行配置；历史文件按它的设备目录读取与清理。 */
-  readonly profileId?: string
+  readonly store?: HistoryLogsStore
+  readonly visibility?: LogVisibility
 }
 
-export interface UseHistoryLogsResult extends HistoryLogState {
-  readonly selectFile: (file: LogFile) => void
+export interface UseHistoryLogsResult extends HistoryLogsState {
+  readonly selectFile: (file: LogFileItem) => void
   readonly backToRealtime: () => void
   readonly reloadFiles: () => Promise<HistoryFilesOutcome>
+  readonly loadMore: () => void
   readonly retry: () => void
   readonly reconcileSelection: () => boolean
 }
 
 export function useHistoryLogs({
-  session,
-  profileId,
+  store,
+  visibility = 'user',
 }: UseHistoryLogsOptions = {}): UseHistoryLogsResult {
-  const [ownedSession] = useState(() => new HistoryLogSession({ profileId }))
-  const instance = session ?? ownedSession
+  const [ownedStore] = useState(() => new HistoryLogsStore())
+  const instance = store ?? ownedStore
   const state = useSyncExternalStore(instance.subscribe, instance.getState, instance.getState)
+
+  useEffect(() => {
+    instance.setVisibility(visibility)
+  }, [instance, visibility])
 
   useEffect(() => {
     instance.start()
     return () => instance.stop()
   }, [instance])
 
-  const selectFile = useCallback((file: LogFile) => instance.selectFile(file), [instance])
+  const selectFile = useCallback((file: LogFileItem) => instance.selectFile(file), [instance])
   const backToRealtime = useCallback(() => instance.backToRealtime(), [instance])
   const reloadFiles = useCallback(() => instance.reloadFiles(), [instance])
+  const loadMore = useCallback(() => instance.loadMore(), [instance])
   const retry = useCallback(() => instance.retry(), [instance])
-  const reconcileSelection = useCallback(
-    () => instance.reconcileSelection(),
-    [instance],
-  )
+  const reconcileSelection = useCallback(() => instance.reconcileSelection(), [instance])
 
   return {
     ...state,
     selectFile,
     backToRealtime,
     reloadFiles,
+    loadMore,
     retry,
     reconcileSelection,
   }

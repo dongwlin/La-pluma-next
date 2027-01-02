@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef } from 'react'
 import { Badge } from '@/shared/ui/badge'
 import { Card } from '@/shared/ui/card'
 import { EmptyState, InlineAlert, Loading } from '@/shared/components'
-import { useRealtimeLogs } from '@/features/logs'
-import type { LogEntry } from '@/features/logs'
+import { formatLogTime, useRealtimeLogs } from '@/features/logs'
+import type { LogLevel } from '@/features/logs'
 import {
   isActiveRunState,
   isTerminalRunState,
@@ -32,11 +32,18 @@ const STATE_LABELS: Record<string, string> = {
   interrupted: '已中断',
 }
 
-const LEVEL_CLASS: Record<LogEntry['level'], string> = {
-  ERROR: 'status-danger',
-  WARN: 'status-warning',
-  INFO: 'brand-chip',
-  DEBUG: 'surface-soft text-muted-foreground',
+const LEVEL_CLASS: Record<LogLevel, string> = {
+  error: 'status-danger',
+  warn: 'status-warning',
+  info: 'brand-chip',
+  debug: 'surface-soft text-muted-foreground',
+}
+
+const LEVEL_LABEL: Record<LogLevel, string> = {
+  error: 'ERROR',
+  warn: 'WARN',
+  info: 'INFO',
+  debug: 'DEBUG',
 }
 
 const STEP_TYPE_LABELS: Record<string, string> = {
@@ -102,13 +109,10 @@ export default function MiniGameProgressPanel({
   isStopping,
 }: MiniGameProgressPanelProps) {
   const active = Boolean(run && isActiveRunState(run.state))
-  const realtime = useRealtimeLogs({ enabled: active })
-  const logRef = useRef<HTMLDivElement | null>(null)
   const runId = run?.runId ?? null
-  const logs = useMemo(() => {
-    const source = runId ? realtime.logs.filter(log => log.runId === runId) : []
-    return source.slice(-120)
-  }, [realtime.logs, runId])
+  const realtime = useRealtimeLogs({ enabled: active, runId, visibility: 'user' })
+  const logRef = useRef<HTMLDivElement | null>(null)
+  const logs = useMemo(() => realtime.logs.slice(-120), [realtime.logs])
 
   useEffect(() => {
     if (!active) return
@@ -205,12 +209,12 @@ export default function MiniGameProgressPanel({
                   {active ? '等待实时日志…' : '本次执行没有可用的实时日志'}
                 </p>
               ) : logs.map((log, index) => (
-                <div key={log.id ?? `${log.time}-${index}`} className="minigame-log-row">
-                  <time>{log.time}</time>
+                <div key={log.seq > 0 ? `${log.runId ?? ''}:${log.seq}` : `${log.ts}-${index}`} className="minigame-log-row">
+                  <time>{formatLogTime(log.ts)}</time>
                   <Badge variant="ghost" className={`minigame-log-level ${LEVEL_CLASS[log.level]}`}>
-                    {log.level}
+                    {LEVEL_LABEL[log.level]}
                   </Badge>
-                  <span className="minigame-log-message">{log.message}</span>
+                  <span className="minigame-log-message">{log.summary}</span>
                 </div>
               ))}
             </div>

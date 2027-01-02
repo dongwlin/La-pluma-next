@@ -1,232 +1,204 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, type RefObject } from 'react'
-import { useVirtualizer } from '@tanstack/react-virtual'
-import { AlertCircle, ArrowDown, ArrowLeft, FileText, Filter, History, Search } from 'lucide-react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react'
+import { AlertCircle, ArrowDown, ArrowLeft, FileText, History, LoaderCircle, Search } from 'lucide-react'
 import { Badge } from '@/shared/ui/badge'
 import { Button } from '@/shared/ui/button'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/shared/ui/card'
-import { Disclosure, FieldHint, Loading } from '@/shared/components'
-import { HISTORY_LOG_LINES } from '../model/historyLogSession'
-import { countAppendedRows, initialLogFollowState, reduceLogFollow } from '../model/logFollow'
+import { FieldHint, Loading } from '@/shared/components'
+import { HISTORY_PAGE_LIMIT } from '../model/historyLogsStore'
 import { formatLogFileSize } from '../model/logFileSize'
-import { getLogIdentity, getLogSourceText, type LogView, type VisibleLog } from '../model/logModel'
-import { REALTIME_LOG_LINES } from '../model/realtimeLogStream'
-import type { LogEntry, LogFile } from '../types'
+import { countAppendedRows, initialLogFollowState, reduceLogFollow } from '../model/logFollow'
+import {
+  buildTimelineSections,
+  collapseConsecutiveRecords,
+} from '../model/logModel'
+import { REALTIME_LOG_LIMIT } from '../model/realtimeLogSession'
+import type { LogFileItem, LogRecord, LogStreamStatus, LogViewMode } from '../types'
+import DebugLogStream from './DebugLogStream'
+import ReadableLogTimeline from './ReadableLogTimeline'
 
-/** 距底部小于该值视为仍在底部，吸收取整与吸附误差。 */
-const FOLLOW_BOTTOM_GAP_PX = 4
+const FOLLOW_BOTTOM_THRESHOLD_PX = 32
 
-const LEVEL_BADGE_CLASS: Record<LogEntry['level'], string> = {
-  ERROR: 'bg-destructive/10 text-destructive-text',
-  WARN: 'bg-warning/10 text-warning-text',
-  INFO: 'bg-primary-soft text-primary-strong',
-  DEBUG: 'bg-muted text-muted-foreground',
-}
-
-const VIRTUAL_ROWS_THRESHOLD = 120
-
-function LogRow({ log }: { log: VisibleLog }) {
-  return (
-    <div className="log-row" data-log-row>
-      <div className="log-row-meta">
-        {log.time && <time>{log.time}</time>}
-        <Badge variant="secondary" className={LEVEL_BADGE_CLASS[log.level]}>{log.level}</Badge>
-      </div>
-      <div className="log-message">
-        <span data-log-message>{log.message}</span>
-        {log.count > 1 && (
-          <Badge variant="secondary" className="ml-2 bg-primary-soft px-1.5 text-primary-strong">
-            {`x${log.count}`}
-          </Badge>
-        )}
-        <Disclosure
-          className="log-raw rounded-none border-0 p-0"
-          label={log.count > 1 ? `查看 ${log.count} 条原文` : '原文'}
-          summaryClassName="w-fit min-h-6 text-xs font-semibold text-muted-foreground hover:text-primary-strong max-sm:min-h-11"
-          contentClassName="mt-0 gap-0 border-t-0 pt-0"
-        >
-          {log.members.map((annotation, index) => {
-            const record = annotation.record
-            return (
-              <div key={record.id || `${getLogIdentity(record)}-${index}`} className="log-record-detail">
-                <p>
-                  {log.count > 1 ? `第 ${index + 1} 条 · ` : ''}
-                  {record.timestamp || record.time || '时间未知'} · 源级别 {record.level}
-                  {record.source === 'history' ? ' · 历史文件' : ' · 实时采集'}
-                </p>
-                <p>Run：{record.runId || '未关联'}{record.operationId ? ` · Operation：${record.operationId}` : ''}</p>
-                {annotation.parseStatus === 'malformed' && <p>无法完整解析，已保留原文</p>}
-                <pre>{getLogSourceText(record)}</pre>
-                {record.envelope && <pre>{JSON.stringify(record.envelope, null, 2)}</pre>}
-              </div>
-            )
-          })}
-        </Disclosure>
-      </div>
-    </div>
-  )
-}
-
-function VirtualLogRows({
-  logs,
-  scrollRef,
-}: {
-  readonly logs: readonly VisibleLog[]
-  readonly scrollRef: RefObject<HTMLDivElement | null>
-}) {
-  const virtualizer = useVirtualizer({
-    count: logs.length,
-    getScrollElement: () => scrollRef.current,
-    estimateSize: () => 96,
-    overscan: 8,
-    getItemKey: index => {
-      const record = logs[index]?.members[0]?.record
-      return record ? getLogIdentity(record) : index
-    },
-  })
-
-  return (
-    <div
-      data-log-virtualized="true"
-      style={{ height: `${virtualizer.getTotalSize()}px`, position: 'relative' }}
-    >
-      {virtualizer.getVirtualItems().map(item => (
-        <div
-          key={item.key}
-          data-index={item.index}
-          ref={virtualizer.measureElement}
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            width: '100%',
-            transform: `translateY(${item.start}px)`,
-          }}
-        >
-          <LogRow log={logs[item.index]!} />
-        </div>
-      ))}
-    </div>
-  )
+const STREAM_STATUS_META: Record<LogStreamStatus, { readonly label: string; readonly className: string }> = {
+  idle: { label: '未连接', className: 'log-conn-badge is-muted' },
+  connecting: { label: '连接中', className: 'log-conn-badge is-info' },
+  connected: { label: '已连接', className: 'log-conn-badge is-success' },
+  reconnecting: { label: '重连中', className: 'log-conn-badge is-warn' },
+  paused: { label: '已暂停', className: 'log-conn-badge is-muted' },
+  error: { label: '错误', className: 'log-conn-badge is-error' },
 }
 
 interface LogConsoleProps {
+  readonly viewMode: LogViewMode
   readonly viewingHistory: boolean
-  readonly selectedFile: LogFile | null
+  readonly selectedFile: LogFileItem | null
+  readonly hasMoreHistory: boolean
+  readonly loadingMoreHistory: boolean
+  readonly onLoadMoreHistory: () => void
   readonly loading: boolean
   readonly error: string | null
-  readonly logs: readonly LogEntry[]
-  readonly unfilteredLogCount: number
-  readonly view: LogView
-  readonly autoScroll: boolean
+  readonly streamStatus: LogStreamStatus
   readonly paused: boolean
+  readonly sourceCount: number
+  readonly filteredRecords: readonly LogRecord[]
+  readonly collapseRepeats: boolean
   readonly onRetry: () => void
   readonly onBackToRealtime: () => void
   readonly onClearFilters: () => void
-  readonly onShowAllRuns: () => void
   readonly onOpenHistory: () => void
-  readonly scopeKey?: string
+  readonly scopeKey: string
 }
 
 export default function LogConsole({
+  viewMode,
   viewingHistory,
   selectedFile,
+  hasMoreHistory,
+  loadingMoreHistory,
+  onLoadMoreHistory,
   loading,
   error,
-  logs,
-  unfilteredLogCount,
-  view,
-  autoScroll,
+  streamStatus,
   paused,
+  sourceCount,
+  filteredRecords,
+  collapseRepeats,
   onRetry,
   onBackToRealtime,
   onClearFilters,
-  onShowAllRuns,
   onOpenHistory,
-  scopeKey = '',
+  scopeKey,
 }: LogConsoleProps) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const smoothScrollRef = useRef(false)
+  const smoothTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [follow, dispatchFollow] = useReducer(reduceLogFollow, initialLogFollowState)
-  const followEligible = autoScroll && !viewingHistory
-  const headingTitle = viewingHistory ? '历史日志' : '实时日志'
-  // 读取暂停、查看历史或上滑回顾旧行时都不应继续播报新增行，
-  // 否则屏幕阅读器会在用户主动停留的位置持续打断。
+  const followEligible = !viewingHistory
   const liveRegionMuted = paused || viewingHistory || (followEligible && follow.paused)
 
-  const layoutFingerprint = useMemo(() => JSON.stringify(view.visible.map(group => [
-    group.time, group.level, group.message, group.count,
-    ...group.members.map(member => getLogIdentity(member.record)),
-  ])), [view.visible])
+  const timelineSections = useMemo(
+    () => (viewMode === 'readable' ? buildTimelineSections(filteredRecords, collapseRepeats) : []),
+    [collapseRepeats, filteredRecords, viewMode],
+  )
 
-  // 智能跟随的开关边界：开关翻转或进出历史时无条件回到跟随状态，不让暂停
-  // 计数跨场景残留。
+  const debugItems = useMemo(
+    () => (viewMode === 'debug'
+      ? (collapseRepeats
+          ? collapseConsecutiveRecords(filteredRecords)
+          : filteredRecords.map((record, index) => ({
+              key: record.seq > 0 ? `${record.runId ?? ''}:${record.seq}` : `idx:${index}:${record.ts}`,
+              record,
+              count: 1,
+              members: [record],
+            })))
+      : []),
+    [collapseRepeats, filteredRecords, viewMode],
+  )
+
+  useEffect(() => () => {
+    if (smoothTimerRef.current !== null) clearTimeout(smoothTimerRef.current)
+  }, [])
+
   useEffect(() => {
     dispatchFollow({ type: 'reset' })
   }, [followEligible])
 
-  const handleContainerScroll = useCallback(() => {
+  const handleScroll = useCallback(() => {
     const node = containerRef.current
     if (!node) return
-    const distanceToBottom = node.scrollHeight - node.scrollTop - node.clientHeight
-    dispatchFollow({
-      type: distanceToBottom <= FOLLOW_BOTTOM_GAP_PX ? 'reach-bottom' : 'leave-bottom',
-    })
+    const distance = node.scrollHeight - node.scrollTop - node.clientHeight
+    if (distance <= FOLLOW_BOTTOM_THRESHOLD_PX) {
+      smoothScrollRef.current = false
+      if (smoothTimerRef.current !== null) {
+        clearTimeout(smoothTimerRef.current)
+        smoothTimerRef.current = null
+      }
+      dispatchFollow({ type: 'reach-bottom' })
+      return
+    }
+    if (!smoothScrollRef.current) {
+      dispatchFollow({ type: 'leave-bottom' })
+    }
   }, [])
 
-  // 只在开关打开的实时模式监听用户滚动；暂停期间保持监听以检测回到底部。
   useEffect(() => {
     if (!followEligible) return
     const node = containerRef.current
     if (!node) return
-    node.addEventListener('scroll', handleContainerScroll)
-    return () => node.removeEventListener('scroll', handleContainerScroll)
-  }, [followEligible, handleContainerScroll])
+    node.addEventListener('scroll', handleScroll, { passive: true })
+    return () => node.removeEventListener('scroll', handleScroll)
+  }, [followEligible, handleScroll])
 
-  // 只比较当前选定事实的身份；相同快照、无关事件与折叠切换不产生未读。
-  // 观察范围变化时清除上一个范围的跟随状态。
-  const previousLogsRef = useRef(view.selected)
+  const previousRecordsRef = useRef(filteredRecords)
   const previousScopeRef = useRef(scopeKey)
   useEffect(() => {
-    const previous = previousLogsRef.current
-    previousLogsRef.current = view.selected
+    const previous = previousRecordsRef.current
+    previousRecordsRef.current = filteredRecords
     if (previousScopeRef.current !== scopeKey) {
       previousScopeRef.current = scopeKey
       dispatchFollow({ type: 'reset' })
       return
     }
-    dispatchFollow({ type: 'append', count: countAppendedRows(previous, view.selected) })
-  }, [scopeKey, view.selected])
+    dispatchFollow({ type: 'append', count: countAppendedRows(previous, filteredRecords) })
+  }, [filteredRecords, scopeKey])
 
-  // 重复折叠与展开也会改变高度；跟随依赖布局内容，未读仍只比较事实。
-  // 智能暂停时保留用户位置。
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!followEligible || follow.paused) return
     const node = containerRef.current
     if (node) node.scrollTop = node.scrollHeight
-  }, [followEligible, follow.paused, layoutFingerprint])
+  }, [followEligible, follow.paused, filteredRecords, viewMode, collapseRepeats, loading])
 
-  const resumeFollow = useCallback(() => {
+  useEffect(() => {
+    if (!followEligible || follow.paused) return
+    const content = contentRef.current
+    const container = containerRef.current
+    if (!content || !container || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (!smoothScrollRef.current) {
+        container.scrollTop = container.scrollHeight
+      }
+    })
+    observer.observe(content)
+    return () => observer.disconnect()
+  }, [followEligible, follow.paused, loading])
+
+  const scrollToBottom = useCallback(() => {
     const node = containerRef.current
-    if (node) node.scrollTop = node.scrollHeight
+    if (!node) return
+    smoothScrollRef.current = true
+    if (smoothTimerRef.current !== null) clearTimeout(smoothTimerRef.current)
+    smoothTimerRef.current = setTimeout(() => {
+      smoothScrollRef.current = false
+      smoothTimerRef.current = null
+    }, 600)
     dispatchFollow({ type: 'reach-bottom' })
+    node.scrollTo({ top: node.scrollHeight, behavior: 'smooth' })
   }, [])
 
-  const visibleLogs = view.visible
-  const totalFacts = view.selected.length
+  const statusMeta = STREAM_STATUS_META[streamStatus]
+  const headingTitle = viewingHistory ? '历史日志' : '实时日志'
   const countLabel = loading
     ? '读取中'
-    : visibleLogs.length === totalFacts
-      ? `${totalFacts} 条`
-      : `${totalFacts} 条 · ${visibleLogs.length} 行`
-  const runFilteredEmpty = !viewingHistory && unfilteredLogCount > 0 && logs.length === 0
-  const filteredEmpty = logs.length > 0 && visibleLogs.length === 0
+    : sourceCount !== filteredRecords.length
+      ? `${filteredRecords.length} / ${sourceCount} 条`
+      : `${filteredRecords.length} 条`
+  const filteredEmpty = sourceCount > 0 && filteredRecords.length === 0
   const coverageHint = viewingHistory
-    ? `历史文件只读取尾部 ${HISTORY_LOG_LINES} 行；导出仅包含当前筛选结果。`
-    : `实时日志只显示最近 ${REALTIME_LOG_LINES} 条窗口，不代表完整执行日志；Run 筛选仅作用于当前窗口。`
+    ? `历史文件通过 /api/logs 结构化读取（单页最多 ${HISTORY_PAGE_LIMIT} 条），与实时模式共用渲染与导出格式。`
+    : `实时流基于 SSE 推送，本地窗口最多保留最新 ${REALTIME_LOG_LIMIT} 条；清屏仅影响当前视图。`
 
   return (
-    <Card className="log-card min-w-0 gap-0 p-0!">
-      <CardHeader className="border-b py-3.5">
-        <CardTitle role="heading" aria-level={2}>{headingTitle}</CardTitle>
+    <Card className="log-card log-console-card min-w-0 gap-0 p-0!">
+      <CardHeader className="border-b py-3">
+        <div className="log-console-title-row">
+          <CardTitle role="heading" aria-level={2}>{headingTitle}</CardTitle>
+          {!viewingHistory && (
+            <Badge variant="secondary" className={statusMeta.className} data-stream-status={streamStatus}>
+              <span className="log-conn-dot" aria-hidden="true" />
+              {statusMeta.label}
+            </Badge>
+          )}
+        </div>
         <CardAction>
           <div className="log-console-heading-actions">
             <Button
@@ -245,11 +217,7 @@ export default function LogConsole({
               {countLabel}
             </Badge>
             {viewingHistory && (
-              <Button
-                onClick={onBackToRealtime}
-                variant="outline"
-                size="sm"
-              >
+              <Button onClick={onBackToRealtime} variant="outline" size="sm">
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 返回实时
               </Button>
@@ -259,24 +227,42 @@ export default function LogConsole({
       </CardHeader>
       <CardContent className="log-console-content">
         {viewingHistory && selectedFile && (
-          <div className="surface-soft mb-3 flex min-w-0 items-center gap-2 rounded-xl px-3 py-2 text-xs text-muted-foreground">
+          <div className="log-history-banner">
             <FileText className="h-4 w-4 shrink-0 text-tertiary" aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate font-medium text-foreground" title={selectedFile.name}>
-              {selectedFile.name}
+            <span className="min-w-0 flex-1 truncate font-medium text-foreground" title={selectedFile.filename}>
+              {selectedFile.filename}
             </span>
-            <span className="hidden shrink-0 text-tertiary sm:inline">
-              {formatLogFileSize(selectedFile.size)}
+            <span className="hidden shrink-0 text-muted-foreground tabular-nums sm:inline">
+              {formatLogFileSize(selectedFile.sizeBytes)}
             </span>
+            {selectedFile.updatedAt && (
+              <span className="hidden shrink-0 text-muted-foreground md:inline">
+                {new Date(selectedFile.updatedAt).toLocaleString('zh-CN')}
+              </span>
+            )}
+            {hasMoreHistory && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onLoadMoreHistory}
+                disabled={loadingMoreHistory}
+              >
+                {loadingMoreHistory && <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+                加载更多
+              </Button>
+            )}
           </div>
         )}
-        {loading ? (
-          <div id="log-console-panel" className="log-console" aria-busy="true">
-            <div className="flex min-h-full items-center justify-center font-sans">
-              <Loading text="正在读取日志..." />
+
+        <div className="log-console-shell">
+          {loading ? (
+            <div id="log-console-panel" className="log-console" aria-busy="true">
+              <div className="log-console-state">
+                <Loading text="正在读取日志..." />
+              </div>
             </div>
-          </div>
-        ) : (
-          <div className="relative">
+          ) : (
             <div
               id="log-console-panel"
               ref={containerRef}
@@ -286,82 +272,62 @@ export default function LogConsole({
               aria-live={liveRegionMuted ? 'off' : 'polite'}
               aria-relevant="additions text"
             >
-              {error && logs.length === 0 && (
-                <div className="log-console-state is-error flex-wrap" role="alert">
-                  <AlertCircle className="h-5 w-5" aria-hidden="true" />
-                  <span>{error}</span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={onRetry}
-                  >
-                    重新加载
-                  </Button>
-                </div>
-              )}
-              {!error && logs.length === 0 && !runFilteredEmpty && (
-                <div className="log-console-state">
-                  <FileText className="h-5 w-5" aria-hidden="true" />
-                  <span>
-                    {viewingHistory
-                      ? '这个日志文件没有内容'
-                      : paused
-                        ? '日志读取已暂停，继续后重新读取'
-                        : '暂无实时日志，等待任务执行'}
-                  </span>
-                </div>
-              )}
-              {!error && runFilteredEmpty && (
-                <div className="log-console-state flex-wrap">
-                  <Filter className="h-5 w-5" aria-hidden="true" />
-                  <span>当前执行范围内没有日志</span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={onShowAllRuns}
-                  >
-                    显示全部执行
-                  </Button>
-                </div>
-              )}
-              {!error && filteredEmpty && (
-                <div className="log-console-state flex-wrap">
-                  <Search className="h-5 w-5" aria-hidden="true" />
-                  <span>没有符合当前筛选条件的日志</span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={onClearFilters}
-                  >
-                    清除筛选
-                  </Button>
-                </div>
-              )}
-              {visibleLogs.length > VIRTUAL_ROWS_THRESHOLD ? (
-                <VirtualLogRows logs={visibleLogs} scrollRef={containerRef} />
-              ) : visibleLogs.map((log, index) => (
-                <LogRow
-                  key={log.members[0]!.record.id || `${getLogIdentity(log.members[0]!.record)}-${index}`}
-                  log={log}
-                />
-              ))}
+              <div ref={contentRef} className="log-console-inner">
+                {error && sourceCount === 0 && (
+                  <div className="log-console-state is-error flex-wrap" role="alert">
+                    <AlertCircle className="h-5 w-5" aria-hidden="true" />
+                    <span>{error}</span>
+                    <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+                      重新连接
+                    </Button>
+                  </div>
+                )}
+                {!error && sourceCount === 0 && (
+                  <div className="log-console-state">
+                    <FileText className="h-5 w-5" aria-hidden="true" />
+                    <span>
+                      {viewingHistory
+                        ? '这个历史文件没有符合当前视图的记录'
+                        : paused
+                          ? '日志流已暂停，点击继续后自动追平'
+                          : '暂无实时日志，等待任务执行'}
+                    </span>
+                  </div>
+                )}
+                {!error && filteredEmpty && (
+                  <div className="log-console-state flex-wrap">
+                    <Search className="h-5 w-5" aria-hidden="true" />
+                    <span>没有符合当前筛选条件的日志</span>
+                    <Button type="button" variant="outline" size="sm" onClick={onClearFilters}>
+                      清除筛选
+                    </Button>
+                  </div>
+                )}
+                {filteredRecords.length > 0 && (
+                  viewMode === 'readable' ? (
+                    <ReadableLogTimeline sections={timelineSections} />
+                  ) : (
+                    <DebugLogStream items={debugItems} scrollRef={containerRef} />
+                  )
+                )}
+              </div>
             </div>
-            {followEligible && follow.paused && (
-              <Button
-                type="button"
-                size="sm"
-                className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 shadow-lg"
-                onClick={resumeFollow}
-              >
-                <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
-                {follow.pendingCount > 0 ? '有新日志' : '回到底部'}
-              </Button>
-            )}
-          </div>
-        )}
+          )}
+
+          {followEligible && follow.paused && (
+            <Button
+              type="button"
+              size="sm"
+              className="log-scroll-bottom-btn"
+              onClick={scrollToBottom}
+            >
+              <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+              {follow.pendingCount > 0
+                ? `有 ${follow.pendingCount} 条新日志 · 回到底部`
+                : '回到底部'}
+            </Button>
+          )}
+        </div>
       </CardContent>
     </Card>
   )
