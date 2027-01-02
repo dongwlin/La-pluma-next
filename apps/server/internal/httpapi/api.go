@@ -97,7 +97,7 @@ func New(deps Dependencies) (*API, error) {
 		})
 	})
 
-	if err := instance.registerOperations(); err != nil {
+	if err := instance.registerOperations(router); err != nil {
 		return nil, err
 	}
 	router.Get("/*", instance.serveWeb)

@@ -17,7 +17,23 @@ type Visibility string
 const (
 	VisibilityUser  Visibility = "user"
 	VisibilityDebug Visibility = "debug"
+	VisibilityAll   Visibility = "all"
 )
+
+const DefaultSubscriberBufferSize = 256
+
+func ParseVisibility(raw string) (Visibility, bool) {
+	switch strings.TrimSpace(raw) {
+	case "", string(VisibilityAll):
+		return "", true
+	case string(VisibilityUser):
+		return VisibilityUser, true
+	case string(VisibilityDebug):
+		return VisibilityDebug, true
+	default:
+		return "", false
+	}
+}
 
 type Tone string
 
@@ -59,18 +75,50 @@ type Record struct {
 	Raw        string         `json:"raw,omitempty"`
 }
 
+type subscriber struct {
+	ch chan Record
+}
+
 type Buffer struct {
-	mu       sync.RWMutex
-	capacity int
-	records  []Record
-	seq      uint64
+	mu          sync.RWMutex
+	capacity    int
+	records     []Record
+	seq         uint64
+	subscribers map[*subscriber]struct{}
 }
 
 func NewBuffer(capacity int) *Buffer {
 	if capacity <= 0 {
 		capacity = 5000
 	}
-	return &Buffer{capacity: capacity, records: make([]Record, 0, capacity)}
+	return &Buffer{
+		capacity:    capacity,
+		records:     make([]Record, 0, capacity),
+		subscribers: make(map[*subscriber]struct{}),
+	}
+}
+
+func (b *Buffer) Subscribe(bufferSize int) (<-chan Record, func()) {
+	if bufferSize <= 0 {
+		bufferSize = DefaultSubscriberBufferSize
+	}
+	sub := &subscriber{ch: make(chan Record, bufferSize)}
+	b.mu.Lock()
+	if b.subscribers == nil {
+		b.subscribers = make(map[*subscriber]struct{})
+	}
+	b.subscribers[sub] = struct{}{}
+	b.mu.Unlock()
+	var once sync.Once
+	unsubscribe := func() {
+		once.Do(func() {
+			b.mu.Lock()
+			delete(b.subscribers, sub)
+			close(sub.ch)
+			b.mu.Unlock()
+		})
+	}
+	return sub.ch, unsubscribe
 }
 
 func (b *Buffer) Append(record Record) Record {
@@ -100,6 +148,12 @@ func (b *Buffer) Append(record Record) Record {
 	} else {
 		copy(b.records, b.records[1:])
 		b.records[len(b.records)-1] = record
+	}
+	for sub := range b.subscribers {
+		select {
+		case sub.ch <- record:
+		default:
+		}
 	}
 	return record
 }
@@ -156,6 +210,42 @@ func (b *Buffer) Query(filter Filter) []Record {
 	return out
 }
 
+func (b *Buffer) ListAfter(afterSeq uint64, filter Filter) []Record {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	filter.AfterSeq = afterSeq
+	if afterSeq > 0 {
+		limit := filter.Limit
+		out := make([]Record, 0)
+		for _, record := range b.records {
+			if !MatchFilter(record, filter) {
+				continue
+			}
+			out = append(out, record)
+			if limit > 0 && len(out) == limit {
+				break
+			}
+		}
+		return out
+	}
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 200
+	}
+	out := make([]Record, 0, limit)
+	for i := len(b.records) - 1; i >= 0 && len(out) < limit; i-- {
+		record := b.records[i]
+		if !MatchFilter(record, filter) {
+			continue
+		}
+		out = append(out, record)
+	}
+	for left, right := 0, len(out)-1; left < right; left, right = left+1, right-1 {
+		out[left], out[right] = out[right], out[left]
+	}
+	return out
+}
+
 func MatchFilter(record Record, filter Filter) bool {
 	if record.Seq <= filter.AfterSeq {
 		return false
@@ -166,7 +256,7 @@ func MatchFilter(record Record, filter Filter) bool {
 	if filter.Level != "" && !levelMatches(record.Level, filter.Level) {
 		return false
 	}
-	if filter.Visibility != "" && record.Visibility != filter.Visibility {
+	if filter.Visibility != "" && filter.Visibility != VisibilityAll && record.Visibility != filter.Visibility {
 		return false
 	}
 	if filter.Source != "" && record.Source != filter.Source {
