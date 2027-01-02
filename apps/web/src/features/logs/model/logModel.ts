@@ -335,6 +335,86 @@ function readElapsedMs(record: LogRecord, startTs: number): number | undefined {
   return undefined
 }
 
+const COALESCED_SYNC_SUBTASKS = new Set(['DepotInfo', 'OperBoxInfo'])
+
+function isRedundantCompletedEcho(record: LogRecord, matchedCompleted: boolean): boolean {
+  if (matchedCompleted && record.what === 'TaskChainCompleted') return true
+  if (
+    (record.source === 'run' || record.source === 'system')
+    && (record.summary.startsWith('开始步骤：') || record.summary.startsWith('步骤完成：'))
+  ) {
+    return true
+  }
+  return false
+}
+
+function coalesceSectionSyncRecords(
+  cards: readonly LogCardGroup[],
+  sectionId: string,
+): LogCardGroup[] {
+  const groups = new Map<string, LogRecord[]>()
+  for (const card of cards) {
+    for (const item of card.items) {
+      const subTask = item.record.subTask
+      if (subTask && COALESCED_SYNC_SUBTASKS.has(subTask)) {
+        const list = groups.get(subTask) ?? []
+        list.push(...item.members)
+        groups.set(subTask, list)
+      }
+    }
+  }
+  if (groups.size === 0) return [...cards]
+
+  const lastKeyBySubTask = new Map<string, string>()
+  for (const card of cards) {
+    for (const item of card.items) {
+      const subTask = item.record.subTask
+      if (subTask && COALESCED_SYNC_SUBTASKS.has(subTask)) {
+        lastKeyBySubTask.set(subTask, item.key)
+      }
+    }
+  }
+
+  const out: LogCardGroup[] = []
+  for (const card of cards) {
+    const nextItems: CollapsedLogItem[] = []
+    let startTs = Number.POSITIVE_INFINITY
+    let endTs = 0
+    for (const item of card.items) {
+      const subTask = item.record.subTask
+      if (subTask && COALESCED_SYNC_SUBTASKS.has(subTask)) {
+        if (lastKeyBySubTask.get(subTask) !== item.key) continue
+        const members = groups.get(subTask) ?? [...item.members]
+        const latest = members[members.length - 1] ?? item.record
+        const first = members[0] ?? latest
+        nextItems.push({
+          key: item.key,
+          record: latest,
+          count: members.length,
+          members,
+        })
+        if (first.ts > 0 && first.ts < startTs) startTs = first.ts
+        if (latest.ts > endTs) endTs = latest.ts
+        continue
+      }
+      nextItems.push(item)
+      const firstMember = item.members[0] ?? item.record
+      const lastMember = item.members[item.members.length - 1] ?? item.record
+      if (firstMember.ts > 0 && firstMember.ts < startTs) startTs = firstMember.ts
+      if (lastMember.ts > endTs) endTs = lastMember.ts
+    }
+    if (nextItems.length === 0) continue
+    out.push({
+      ...card,
+      id: `${sectionId}:card:${nextItems[0]!.key}`,
+      startTs: Number.isFinite(startTs) ? startTs : card.startTs,
+      endTs: endTs > 0 ? endTs : card.endTs,
+      items: nextItems,
+    })
+  }
+  return out
+}
+
 export function buildTimelineSections(
   records: readonly LogRecord[],
   collapseRepeats: boolean,
@@ -380,9 +460,15 @@ export function buildTimelineSections(
         matched.status = endStatus
         matched.endTs = record.ts
         matched.elapsedMs = readElapsedMs(record, matched.startTs)
-        matched.records.push(record)
+        if (!isRedundantCompletedEcho(record, endStatus === 'completed')) {
+          matched.records.push(record)
+        }
         continue
       }
+    }
+
+    if (isRedundantCompletedEcho(record, false) && sections.some(s => !s.isGlobal)) {
+      continue
     }
 
     const target = sections.length > 0 ? sections[sections.length - 1]! : ensureGlobalSection(record.ts)
@@ -400,7 +486,10 @@ export function buildTimelineSections(
     ...(section.elapsedMs !== undefined ? { elapsedMs: section.elapsedMs } : {}),
     status: section.status,
     ...(section.headerRecord ? { headerRecord: section.headerRecord } : {}),
-    cards: buildCards(section.records, section.id, collapseRepeats),
+    cards: coalesceSectionSyncRecords(
+      buildCards(section.records, section.id, collapseRepeats),
+      section.id,
+    ),
     recordCount: section.records.length,
   }))
 }
@@ -435,32 +524,44 @@ export function formatRecordDetailPayload(record: LogRecord): {
   readonly rawText: string | null
   readonly dataJson: string | null
 } {
-  const hasData = Boolean(record.data && Object.keys(record.data).length > 0)
   let rawText: string | null = null
   let rawCompact: string | null = null
 
   if (record.raw) {
-    try {
-      const parsed: unknown = JSON.parse(record.raw)
-      rawText = JSON.stringify(parsed, null, 2)
-      rawCompact = JSON.stringify(parsed)
-    } catch {
-      rawText = record.raw
-      rawCompact = record.raw.trim()
+    const trimmedRaw = record.raw.trim()
+    if (trimmedRaw && trimmedRaw !== '{}' && trimmedRaw !== '[]') {
+      try {
+        const parsed: unknown = JSON.parse(trimmedRaw)
+        rawText = JSON.stringify(parsed, null, 2)
+        rawCompact = JSON.stringify(parsed)
+      } catch {
+        rawText = record.raw
+        rawCompact = trimmedRaw
+      }
     }
   }
 
   let dataJson: string | null = null
-  if (hasData && record.data) {
-    try {
-      const compact = JSON.stringify(record.data)
-      if (!rawCompact || rawCompact !== compact) {
-        dataJson = JSON.stringify(record.data, null, 2)
+  if (record.data) {
+    const filteredEntries = Object.entries(record.data).filter(([key]) => key !== 'profileId')
+    if (filteredEntries.length > 0) {
+      const filteredData = Object.fromEntries(filteredEntries)
+      try {
+        const compact = JSON.stringify(filteredData)
+        if (!rawCompact || rawCompact !== compact) {
+          dataJson = JSON.stringify(filteredData, null, 2)
+        }
+      } catch {
+        dataJson = null
       }
-    } catch {
-      dataJson = null
     }
   }
 
   return { rawText, dataJson }
+}
+
+export function hasMeaningfulDetails(record: LogRecord, count: number): boolean {
+  if (count > 1) return true
+  const { rawText, dataJson } = formatRecordDetailPayload(record)
+  return Boolean(rawText || dataJson)
 }

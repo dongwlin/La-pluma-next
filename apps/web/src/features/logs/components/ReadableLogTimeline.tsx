@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { ChevronRight, Clock, Sparkles } from 'lucide-react'
 import { Badge } from '@/shared/ui/badge'
-import { Disclosure } from '@/shared/components'
 import {
   extractDropItems,
   extractStringArray,
   formatElapsedMs,
   formatLogTime,
+  hasMeaningfulDetails,
   resolveRecordTone,
   type CollapsedLogItem,
   type LogCardGroup,
@@ -15,6 +15,8 @@ import {
 } from '../model/logModel'
 import type { LogRecord } from '../types'
 import LogRecordDetails from './LogRecordDetails'
+
+const RECRUIT_OPER_PREVIEW_LIMIT = 8
 
 const SECTION_STATUS_LABELS: Record<TaskSectionStatus, string> = {
   running: '进行中',
@@ -39,34 +41,50 @@ function DropContent({ record }: { readonly record: LogRecord }) {
         {curTimes !== null ? ` · 第 ${curTimes} 次` : ''}
       </div>
       <div className="log-chip-flow">
-        {drops.map(item => (
-          <span
-            key={`${item.itemId}:${item.name}`}
-            className={item.add > 0 ? 'log-drop-chip has-add' : 'log-drop-chip'}
-          >
-            <span className="log-drop-name">{item.name}</span>
-            <span className="log-drop-total">{`×${item.total}`}</span>
-            {item.add > 0 && (
-              <span className="log-drop-add">{`+${item.add}`}</span>
-            )}
-          </span>
-        ))}
+        {drops.map(item => {
+          const showDelta = item.add > 0 && item.total > item.add
+          return (
+            <span
+              key={`${item.itemId}:${item.name}`}
+              className={showDelta ? 'log-drop-chip has-add' : 'log-drop-chip'}
+            >
+              <span className="log-drop-name">{item.name}</span>
+              <span className="log-drop-total">{`×${item.total}`}</span>
+              {showDelta && (
+                <span className="log-drop-add">{`+${item.add}`}</span>
+              )}
+            </span>
+          )
+        })}
       </div>
     </div>
   )
 }
 
 function RecruitContent({ record }: { readonly record: LogRecord }) {
+  const [opersExpanded, setOpersExpanded] = useState(false)
   const tags = extractStringArray(record.data, 'tags')
   const operators = extractStringArray(record.data, 'operators')
   const level = typeof record.data?.level === 'number' ? record.data.level : 0
   const isRare = record.tone === 'rare' || level >= 5
 
+  const title = record.what === 'RecruitTagsDetected'
+    ? '识别到公招标签'
+    : record.what === 'RecruitPreservedTag'
+      ? '保留公招标签'
+      : record.what === 'RecruitResult'
+        ? '公招结果'
+        : record.summary
+  const hasMoreOpers = operators.length > RECRUIT_OPER_PREVIEW_LIMIT
+  const shownOpers = opersExpanded || !hasMoreOpers
+    ? operators
+    : operators.slice(0, RECRUIT_OPER_PREVIEW_LIMIT)
+
   return (
     <div className="log-rich-block">
       <div className="log-recruit-heading">
         {isRare && <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-        <span className="log-card-summary">{record.summary}</span>
+        <span className="log-card-summary">{tags.length > 0 || operators.length > 0 || level > 0 ? title : record.summary}</span>
         {level > 0 && (
           <span className={isRare ? 'log-star-badge is-rare' : 'log-star-badge'}>
             {`${level}★`}
@@ -87,7 +105,19 @@ function RecruitContent({ record }: { readonly record: LogRecord }) {
       )}
       {operators.length > 0 && (
         <div className="log-recruit-opers">
-          {`可能干员：${operators.join('、')}`}
+          <span>
+            {`可能干员：${shownOpers.join('、')}`}
+            {!opersExpanded && hasMoreOpers ? ` 等 ${operators.length} 名` : ''}
+          </span>
+          {hasMoreOpers && (
+            <button
+              type="button"
+              className="log-inline-link"
+              onClick={() => setOpersExpanded(value => !value)}
+            >
+              {opersExpanded ? '收起' : `展开全部 ${operators.length} 名`}
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -126,10 +156,11 @@ function LogItemBody({ record }: { readonly record: LogRecord }) {
 }
 
 function LogCardItemRow({ item }: { readonly item: CollapsedLogItem }) {
+  const [expanded, setExpanded] = useState(false)
   const { record, count, members } = item
   const tone = resolveRecordTone(record)
   const isError = record.level === 'error' || tone === 'error'
-  const hasDetails = isError || Boolean(record.raw) || count > 1
+  const showDetailsToggle = hasMeaningfulDetails(record, count)
 
   return (
     <div className={`log-card-item is-tone-${tone}${isError ? ' is-error-item' : ''}`}>
@@ -137,19 +168,30 @@ function LogCardItemRow({ item }: { readonly item: CollapsedLogItem }) {
         <div className="log-card-item-content">
           <LogItemBody record={record} />
         </div>
-        {count > 1 && (
-          <Badge variant="secondary" className="log-repeat-badge">
-            {`×${count}`}
-          </Badge>
-        )}
+        <div className="log-card-item-actions">
+          {count > 1 && (
+            <Badge variant="secondary" className="log-repeat-badge">
+              {`×${count}`}
+            </Badge>
+          )}
+          {showDetailsToggle && (
+            <button
+              type="button"
+              className="log-detail-toggle"
+              aria-expanded={expanded}
+              onClick={() => setExpanded(value => !value)}
+            >
+              <ChevronRight
+                className={`log-detail-toggle-icon h-3 w-3 shrink-0${expanded ? ' is-open' : ''}`}
+                aria-hidden="true"
+              />
+              {count > 1 ? `${count} 条详情` : '详情'}
+            </button>
+          )}
+        </div>
       </div>
-      {hasDetails && (
-        <Disclosure
-          className="log-detail-disclosure"
-          label={count > 1 ? `查看 ${count} 条详情` : '查看详情'}
-          summaryClassName="log-detail-trigger"
-          contentClassName="mt-1 gap-2 border-t-0 p-0"
-        >
+      {expanded && (
+        <div className="log-card-item-details">
           {members.map((member, idx) => (
             <LogRecordDetails
               key={`${member.seq}:${idx}`}
@@ -158,7 +200,7 @@ function LogCardItemRow({ item }: { readonly item: CollapsedLogItem }) {
               total={count}
             />
           ))}
-        </Disclosure>
+        </div>
       )}
     </div>
   )
@@ -171,7 +213,7 @@ function LogCardBlock({ card }: { readonly card: LogCardGroup }) {
 
   return (
     <article
-      className={`log-timeline-card is-tone-${card.tone}${card.hasError ? ' is-error' : ''}`}
+      className={`log-timeline-card is-tone-${card.tone}`}
       data-log-card
     >
       <div className="log-timeline-card-time">
@@ -225,13 +267,9 @@ function TaskSectionBlock({
           )}
         </span>
       </button>
-      {!collapsed && (
+      {!collapsed && section.cards.length > 0 && (
         <div className="log-section-cards">
-          {section.cards.length > 0 ? (
-            section.cards.map(card => <LogCardBlock key={card.id} card={card} />)
-          ) : (
-            <div className="log-section-empty">等待任务输出…</div>
-          )}
+          {section.cards.map(card => <LogCardBlock key={card.id} card={card} />)}
         </div>
       )}
     </section>
