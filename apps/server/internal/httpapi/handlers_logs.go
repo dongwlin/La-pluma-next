@@ -18,6 +18,7 @@ const (
 	logStreamBufferSize = 512
 	sseKeepaliveEvery   = 15 * time.Second
 	sseWriteTimeout     = 10 * time.Second
+	sseKeepaliveFrame   = ": keepalive\n\n"
 )
 
 type logsFilesOutput struct {
@@ -84,7 +85,10 @@ func (a *API) handleLogsStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
-	if err := writeAndFlushSSE(controller, nil); err != nil {
+	if err := writeAndFlushSSE(controller, func() error {
+		_, err := io.WriteString(w, sseKeepaliveFrame)
+		return err
+	}); err != nil {
 		return
 	}
 
@@ -137,7 +141,7 @@ func (a *API) handleLogsStream(w http.ResponseWriter, r *http.Request) {
 			lastSentSeq = record.Seq
 		case <-ticker.C:
 			if err := writeAndFlushSSE(controller, func() error {
-				_, err := io.WriteString(w, ": keepalive\n\n")
+				_, err := io.WriteString(w, sseKeepaliveFrame)
 				return err
 			}); err != nil {
 				return
